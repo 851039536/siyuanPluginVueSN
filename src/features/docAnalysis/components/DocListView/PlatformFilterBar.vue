@@ -4,7 +4,7 @@
     <div
       class="platform-filter-bar__scroller"
       role="group"
-      aria-label="平台过滤"
+      :aria-label="i18n.platformFilter"
     >
       <Button
         v-for="platform in platforms"
@@ -15,7 +15,7 @@
         size="xsmall"
         dense
         :aria-pressed="platform.id === activeId"
-        :title="`查看未发布至${platform.name}的文档`"
+        :title="unpublishedTitle(platform.name)"
         @click="emit('select', platform.id)"
       >
         {{ platform.name }}
@@ -31,7 +31,7 @@
         size="xsmall"
         dense
         icon="x"
-        title="清除平台过滤"
+        :title="i18n.clearPlatformFilter"
         @click="emit('select', activeId)"
       />
     </div>
@@ -45,13 +45,13 @@
         icon="mdi:information-outline"
         :size="12"
       />
-      <span>已发布其他平台 · 待发布至<strong>{{ activeName }}</strong></span>
+      <span>{{ i18n.pendingToPlatform }}<strong>{{ activeName }}</strong></span>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import type { PlatformMeta } from "../../types/index"
+import type { DocI18n, PlatformMeta } from "../../types/index"
 import { Icon } from "@iconify/vue"
 import Button from "@/components/Button.vue"
 
@@ -64,13 +64,20 @@ interface Props {
   activeName: string
   /** 各平台待补发文档数 */
   counts: Record<string, number>
+  /** docAnalysis 分片 i18n（无障碍标签与提示文案） */
+  i18n: DocI18n
 }
 
-defineProps<Props>()
+const props = defineProps<Props>()
 
 const emit = defineEmits<{
   (e: "select", platformId: string): void
 }>()
+
+/** chip 悬停提示（{platform} 占位替换） */
+function unpublishedTitle(platformName: string): string {
+  return (props.i18n.viewUnpublishedTo || "").replace("{platform}", platformName)
+}
 </script>
 
 <style lang="scss" scoped>

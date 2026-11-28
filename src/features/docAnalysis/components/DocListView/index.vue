@@ -10,6 +10,7 @@
       :stats-filter="statsFilter"
       :sort-field="filterOptions.sortField"
       :sort-order="filterOptions.sortOrder"
+      :i18n="i18n"
       @sort-change="(field) => $emit('sortChange', field)"
       @toggle-sort-order="$emit('toggleSortOrder')"
       @clear-stats-filter="$emit('clearStatsFilter')"
@@ -22,6 +23,7 @@
       :active-id="activePlatformFilter"
       :active-name="activePlatformName"
       :counts="platformUnpublishedCounts"
+      :i18n="i18n"
       @select="(id) => $emit('selectPlatform', id)"
     />
 
@@ -36,7 +38,7 @@
           :size="32"
           class="list-state__loading"
         />
-        <span>正在查询文档...</span>
+        <span>{{ i18n.loadingDocs }}</span>
       </div>
 
       <div
@@ -44,10 +46,10 @@
         class="list-state"
       >
         <Message severity="secondary">
-          设置筛选条件后点击查询，或从统计面板点击卡片查看
+          {{ i18n.idleHint }}
         </Message>
         <p class="list-state__hint">
-          支持标题搜索、全文搜索、字数范围筛选、书签过滤、多平台发布
+          {{ i18n.idleHintSub }}
         </p>
       </div>
 
@@ -75,7 +77,7 @@
           <span
             v-else
             class="load-more-text"
-          >滚动加载更多 ({{ visibleCount }}/{{ queryState.results.length }})</span>
+          >{{ loadMoreText }}</span>
         </div>
       </template>
 
@@ -90,7 +92,7 @@
           v-if="!activePlatformFilter"
           class="list-state__hint"
         >
-          尝试调整搜索条件或选择其他笔记本
+          {{ i18n.noMatchHint }}
         </p>
       </div>
 
@@ -164,8 +166,15 @@ const hasMoreDocs = computed(() => visibleCount.value < props.queryState.results
 /** 空态文案：平台过滤下语义为「该平台已全部发布」 */
 const emptyMessage = computed(() =>
   props.activePlatformFilter
-    ? `${props.activePlatformName} 已全部发布`
-    : "没有找到符合条件的文档",
+    ? (props.i18n.allPublishedTo || "").replace("{platform}", props.activePlatformName)
+    : props.i18n.noMatch,
+)
+
+/** 分批加载提示（已渲染数 / 总数） */
+const loadMoreText = computed(() =>
+  (props.i18n.loadMore || "")
+    .replace("{shown}", String(visibleCount.value))
+    .replace("{total}", String(props.queryState.results.length)),
 )
 
 /** 空态语义色：平台过滤已清空时为成功（绿），否则中性 */

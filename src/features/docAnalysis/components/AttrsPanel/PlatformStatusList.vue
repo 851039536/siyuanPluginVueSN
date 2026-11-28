@@ -11,7 +11,7 @@
       }"
       role="button"
       tabindex="0"
-      :title="platform.published ? `点击取消 ${platform.name} 发布状态` : `点击标记 ${platform.name} 已发布`"
+      :title="platform.published ? unmarkTitle(platform.name) : markTitle(platform.name)"
       @click="emit('toggle', platform)"
       @keydown.enter="emit('toggle', platform)"
     >
@@ -36,7 +36,7 @@
         size="xsmall"
         :variant="platform.published ? 'success' : 'secondary'"
       >
-        {{ platform.published ? "已发布" : "未发布" }}
+        {{ platform.published ? i18n.published : i18n.unpublished }}
       </Tag>
 
       <!-- 行内操作：排版发布 / 前往发布 -->
@@ -49,7 +49,7 @@
           size="xsmall"
           dense
           icon="themeColor"
-          title="排版发布：在编辑器内格式化后复制发布"
+          :title="i18n.publishFromAttrs"
           @click.stop="emit('format')"
         />
         <Button
@@ -58,7 +58,7 @@
           dense
           icon="openInNew"
           :loading="publishGoLoading === platform.id"
-          title="复制标题和内容后前往发布"
+          :title="i18n.copyAndGoTitle"
           @click.stop="emit('go', platform)"
         />
       </div>
@@ -67,7 +67,7 @@
 </template>
 
 <script setup lang="ts">
-import type { PlatformStatusItem } from "../../types/index"
+import type { DocI18n, PlatformStatusItem } from "../../types/index"
 import { Icon } from "@iconify/vue"
 import Button from "@/components/Button.vue"
 import Tag from "@/components/Tag.vue"
@@ -78,15 +78,27 @@ interface Props {
   markingPlatform: string | null
   /** 正在执行「前往发布」的平台 id */
   publishGoLoading: string | null
+  /** docAnalysis 分片 i18n（状态徽章与操作提示） */
+  i18n: DocI18n
 }
 
-defineProps<Props>()
+const props = defineProps<Props>()
 
 const emit = defineEmits<{
   (e: "toggle", platform: PlatformStatusItem): void
   (e: "format"): void
   (e: "go", platform: PlatformStatusItem): void
 }>()
+
+/** 标记发布提示（{platform} 占位替换） */
+function markTitle(platformName: string): string {
+  return (props.i18n.markPublishedHint || "").replace("{platform}", platformName)
+}
+
+/** 取消发布提示（{platform} 占位替换） */
+function unmarkTitle(platformName: string): string {
+  return (props.i18n.unmarkPublishedHint || "").replace("{platform}", platformName)
+}
 </script>
 
 <style lang="scss" scoped>

@@ -7,6 +7,7 @@
 import type {
   DeductionOptionDef,
   DepthStats,
+  DocI18nKey,
   DocStats,
   FilterOptions,
   HealthSettings,
@@ -17,16 +18,16 @@ import type {
 } from "./index"
 import { PUBLISH_PLATFORMS } from "@/config/publishPlatforms"
 
-/** 排序字段下拉选项（value 与 SortField 联合类型编译期绑定，避免模板 option 硬编码脱节） */
-export const SORT_FIELD_OPTIONS: { value: SortField, label: string }[] = [
-  { value: "wordCount", label: "按字数" },
-  { value: "title", label: "按标题" },
-  { value: "notebook", label: "按笔记本" },
-  { value: "updated", label: "按更新时间" },
-  { value: "depth", label: "按深度" },
-  { value: "refCount", label: "按引用数" },
-  { value: "imageCount", label: "按图片数" },
-  { value: "bookmark", label: "按书签" },
+/** 排序字段下拉选项（value 与 SortField 联合类型编译期绑定；labelKey 由视图层按 i18n 解析） */
+export const SORT_FIELD_OPTIONS: { value: SortField, labelKey: DocI18nKey }[] = [
+  { value: "wordCount", labelKey: "sortByWordCount" },
+  { value: "title", labelKey: "sortByTitleField" },
+  { value: "notebook", labelKey: "sortByNotebookField" },
+  { value: "updated", labelKey: "sortByUpdated" },
+  { value: "depth", labelKey: "sortByDepth" },
+  { value: "refCount", labelKey: "sortByRefCount" },
+  { value: "imageCount", labelKey: "sortByImageCount" },
+  { value: "bookmark", labelKey: "sortByBookmark" },
 ]
 
 /** 默认过滤选项 */
@@ -102,42 +103,52 @@ export const DEFAULT_PUBLISH_PROMOTE: PublishPromoteConfig = {
   text: "公众号搜「oykperson」，一起学习，共同成长！",
 }
 
-/** 统计类别中文标签 */
-const CATEGORY_LABELS: Record<string, string> = {
-  "0B": "0B 空文档",
-  "small": "< 1KB",
-  "medium": "1~10KB",
-  "large": "10~100KB",
-  "xlarge": ">100KB",
-  "duplicate": "重名文档",
-  "7days": "7天内更新",
-  "30days": "7~30天更新",
-  "1to2month": "1~2月更新",
-  "2to3month": "2~3月更新",
-  "halfYear": "半年以上未更新",
-  "deep": "深层文档(≥5层)",
-  "hasRef": "含引用",
-  "hasImage": "含图片",
-  "hasBookmark": "有书签",
-  "noBookmark": "无书签",
-  "fullPublish": "完整发布",
-  "partialPublish": "部分发布",
-  "noPublish": "未发布",
-  "hasTag": "有标签",
-  "noTag": "无标签",
-  "hasAlias": "有别名",
-  "hasMemo": "有备注",
-  "incomingRef": "被引用",
-  "orphanDoc": "孤文档",
+/** 统计类别 i18n 键映射（键名固定，文案由视图层解析） */
+const CATEGORY_LABEL_KEYS: Record<string, DocI18nKey> = {
+  "0B": "cat0B",
+  "small": "catSmall",
+  "medium": "catMedium",
+  "large": "catLarge",
+  "xlarge": "catXlarge",
+  "duplicate": "catDuplicate",
+  "7days": "cat7days",
+  "30days": "cat30days",
+  "1to2month": "cat1to2month",
+  "2to3month": "cat2to3month",
+  "halfYear": "catHalfYear",
+  "deep": "catDeep",
+  "hasRef": "catHasRef",
+  "hasImage": "catHasImage",
+  "hasBookmark": "catHasBookmark",
+  "noBookmark": "catNoBookmark",
+  "fullPublish": "catFullPublish",
+  "partialPublish": "catPartialPublish",
+  "noPublish": "catNoPublish",
+  "hasTag": "catHasTag",
+  "noTag": "catNoTag",
+  "hasAlias": "catHasAlias",
+  "hasMemo": "catHasMemo",
+  "incomingRef": "catIncomingRef",
+  "orphanDoc": "catOrphanDoc",
 }
 
-/** 获取统计类别的中文标签 */
-export function getCategoryLabel(category: string): string {
-  return CATEGORY_LABELS[category] || category
+/** 获取统计类别的 i18n 键（未知类别返回 undefined，由调用方决定不显示） */
+export function getCategoryLabelKey(category: string): DocI18nKey | undefined {
+  return CATEGORY_LABEL_KEYS[category]
 }
 
-/** 字数分布最高档标签（健康度扣分项引用此常量，避免字符串耦合） */
-export const WC_TOP_BIN_LABEL = ">2万字"
+/** 字数分布最高档标识（健康度扣分项引用此常量，避免字符串耦合） */
+export const WC_TOP_BIN_ID = "20000plus"
+
+/** 字数分档 id → i18n 键（id 为稳定数据标识，文案随语言变化） */
+export const WORD_COUNT_BIN_LABEL_KEYS: Record<string, DocI18nKey> = {
+  "0to500": "wcBin0to500",
+  "500to2000": "wcBin500to2000",
+  "2000to5000": "wcBin2000to5000",
+  "5000to10000": "wcBin5000to10000",
+  "10000to20000": "wcBin10000to20000",
+  [WC_TOP_BIN_ID]: "wcBin20000plus",
+}
 
 /** 无标签文档数（totalDocs - taggedDocs，质量卡片与健康度扣分项共用同一口径） */
 export function untaggedDocsCount(stats: DocStats): number {
@@ -155,21 +166,21 @@ export const DEFAULT_HEALTH_SETTINGS: HealthSettings = {
 
 /** 可选扣分项注册表（按当前功能已有统计指标生成） */
 export const DEDUCTION_OPTIONS: DeductionOptionDef[] = [
-  { key: "zeroByte", label: "0B空", resolve: (stats) => stats.zeroByteDocs },
+  { key: "zeroByte", labelKey: "dedZeroByte", resolve: (stats) => stats.zeroByteDocs },
   {
     key: "duplicate",
-    label: "重名超出",
+    labelKey: "dedDuplicate",
     resolve: (_stats, ctx) => Math.max(0, ctx.effectiveDupDocs - ctx.effectiveDupGroupCount),
   },
   {
     key: "noBookmark",
-    label: "无书签(排除0B)",
+    labelKey: "dedNoBookmark",
     resolve: (stats) => Math.max(0, stats.noBookmarkDocs - stats.zeroByteDocs),
   },
-  { key: "partialPublish", label: "部分发布", resolve: (stats) => stats.partialPublishDocs },
+  { key: "partialPublish", labelKey: "dedPartialPublish", resolve: (stats) => stats.partialPublishDocs },
   {
     key: "deepGt7",
-    label: "深度>7",
+    labelKey: "dedDeepGt7",
     resolve: (_stats, _ctx, depthStats: DepthStats) =>
       depthStats.depthDistribution
         .filter((d) => d.depth > 7)
@@ -177,17 +188,17 @@ export const DEDUCTION_OPTIONS: DeductionOptionDef[] = [
   },
   {
     key: "wcGt20000",
-    label: "字数>2万",
+    labelKey: "dedWcGt20000",
     resolve: (stats) =>
       stats.wordCountDistribution
-        .filter((d) => d.label === WC_TOP_BIN_LABEL)
+        .filter((d) => d.id === WC_TOP_BIN_ID)
         .reduce((sum, d) => sum + d.count, 0),
   },
-  { key: "orphan", label: "孤文档", resolve: (stats) => stats.orphanDocs },
+  { key: "orphan", labelKey: "dedOrphan", resolve: (stats) => stats.orphanDocs },
   {
     key: "noTag",
-    label: "无标签",
+    labelKey: "dedNoTag",
     resolve: (stats) => untaggedDocsCount(stats),
   },
-  { key: "noPublish", label: "未发布", resolve: (stats) => stats.noPublishDocs },
+  { key: "noPublish", labelKey: "dedNoPublish", resolve: (stats) => stats.noPublishDocs },
 ]

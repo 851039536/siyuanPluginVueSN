@@ -6,11 +6,11 @@
   >
     <!-- 结果计数 / 空态 / 错误 -->
     <span class="result-bar__count">
-      <template v-if="status === 'success'">共 <strong>{{ count }}</strong> 条</template>
+      <template v-if="status === 'success'">{{ resultCountText }}</template>
       <span
         v-else-if="status === 'empty'"
         class="result-bar__muted"
-      >未找到符合条件的文档</span>
+      >{{ i18n.noResults }}</span>
       <span
         v-else-if="status === 'error'"
         class="result-bar__error"
@@ -24,10 +24,10 @@
       size="xsmall"
       variant="primary"
       closable
-      close-label="清除统计筛选"
+      :close-label="i18n.clearStatsFilter"
       @close="emit('clearStatsFilter')"
     >
-      {{ getCategoryLabel(statsFilter) }}
+      {{ statsLabel }}
     </Tag>
 
     <!-- 排序字段 + 方向 -->
@@ -38,9 +38,9 @@
       <Select
         class="result-bar__sort-select"
         :model-value="sortField"
-        :options="SORT_FIELD_OPTIONS"
+        :options="sortOptions"
         size="xsmall"
-        aria-label="排序字段"
+        :aria-label="i18n.sortFieldLabel"
         @update:model-value="handleSortChange"
       />
       <Button
@@ -48,7 +48,7 @@
         size="xsmall"
         dense
         :icon="sortOrder === 'asc' ? 'chevronUp' : 'chevronDown'"
-        :title="sortOrder === 'asc' ? '升序' : '降序'"
+        :title="sortOrder === 'asc' ? i18n.ascending : i18n.descending"
         @click="emit('toggleSortOrder')"
       />
     </div>
@@ -57,14 +57,17 @@
 
 <script setup lang="ts">
 import type {
+  DocI18n,
   QueryStatus,
   SortField,
   SortOrder,
 } from "../../types/index"
+import { computed } from "vue"
 import Button from "@/components/Button.vue"
 import Select from "@/components/Select.vue"
 import Tag from "@/components/Tag.vue"
-import { getCategoryLabel, SORT_FIELD_OPTIONS } from "../../types/index"
+import { getCategoryLabelKey, SORT_FIELD_OPTIONS } from "../../types/index"
+import { resolveI18n } from "../../utils/docI18n"
 import { normalizeSelectValue } from "../../utils/selectOptions"
 
 interface Props {
@@ -77,15 +80,33 @@ interface Props {
   statsFilter: string
   sortField: SortField
   sortOrder: SortOrder
+  /** docAnalysis 分片 i18n（计数/标签/排序文案） */
+  i18n: DocI18n
 }
 
-defineProps<Props>()
+const props = defineProps<Props>()
 
 const emit = defineEmits<{
   (e: "sortChange", field: string): void
   (e: "toggleSortOrder"): void
   (e: "clearStatsFilter"): void
 }>()
+
+/** 结果计数文案（{count} 占位替换） */
+const resultCountText = computed(() =>
+  (props.i18n.resultCountShort || "").replace("{count}", String(props.count)),
+)
+
+/** 统计筛选标签文案（类别 → i18n 键 → 当前语言；未映射类别不显示键名） */
+const statsLabel = computed(() => {
+  const key = getCategoryLabelKey(props.statsFilter)
+  return key ? resolveI18n(props.i18n, key) : ""
+})
+
+/** 排序字段选项（元数据持 i18n 键，此处解析为显示文案） */
+const sortOptions = computed(() =>
+  SORT_FIELD_OPTIONS.map((opt) => ({ value: opt.value, label: resolveI18n(props.i18n, opt.labelKey) })),
+)
 
 /** 排序字段载荷归一为字符串后上报 */
 function handleSortChange(value: string | number | boolean | null) {

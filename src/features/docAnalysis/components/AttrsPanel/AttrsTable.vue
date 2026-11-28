@@ -2,8 +2,8 @@
 <template>
   <section class="attrs-table">
     <div class="attr-row attr-head">
-      <div class="attr-key">属性</div>
-      <div class="attr-value">值</div>
+      <div class="attr-key">{{ i18n.attrColumnKey }}</div>
+      <div class="attr-value">{{ i18n.attrColumnValue }}</div>
     </div>
     <div
       v-for="item in items"
@@ -23,8 +23,8 @@
             :icon="expandedYaml.has(item.key) ? 'chevronDown' : 'chevronRight'"
             @click="toggleYaml(item.key)"
           >
-            <span class="yaml-label">YAML 内容</span>
-            <span class="yaml-size">({{ countYamlLines(item.value) }} 行)</span>
+            <span class="yaml-label">{{ i18n.yamlContent }}</span>
+            <span class="yaml-size">{{ yamlLinesText(item.value) }}</span>
           </Button>
           <pre
             v-if="expandedYaml.has(item.key)"
@@ -47,7 +47,7 @@
             size="xsmall"
             dense
             icon="copy"
-            title="复制值"
+            :title="i18n.copyValue"
             @click="copyValue(item.value)"
           />
         </template>
@@ -57,7 +57,7 @@
 </template>
 
 <script setup lang="ts">
-import type { AttrDisplayItem } from "../../types/index"
+import type { AttrDisplayItem, DocI18n } from "../../types/index"
 import { ref, watch } from "vue"
 import Button from "@/components/Button.vue"
 import { copyToClipboard } from "@/utils/domUtils"
@@ -67,6 +67,8 @@ interface Props {
   items: AttrDisplayItem[]
   /** 当前文档 id（切换时重置 YAML 折叠状态） */
   docId: string
+  /** docAnalysis 分片 i18n（表头/YAML 折叠文案） */
+  i18n: DocI18n
 }
 
 const props = defineProps<Props>()
@@ -92,6 +94,11 @@ watch(() => props.docId, () => {
 
 function countYamlLines(value: string): number {
   return value.split("\n").length
+}
+
+/** YAML 行数文案（"({count} 行)"） */
+function yamlLinesText(value: string): string {
+  return (props.i18n.yamlLines || "").replace("{count}", String(countYamlLines(value)))
 }
 
 function copyValue(value: string) {

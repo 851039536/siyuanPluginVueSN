@@ -2,6 +2,7 @@
  * 文档分析功能 - 核心业务聚合入口（查询执行器 + 平台操作 + 统计逻辑组装）
  */
 import type { Plugin } from "siyuan"
+import { showMessage } from "siyuan"
 import { reactive, ref } from "vue"
 import { lsNotebooks } from "@/api"
 import { openBlock } from "@/utils/domUtils"
@@ -24,6 +25,7 @@ import { fetchDocPlatformSets } from "../utils/platformPublish"
 import { escapeSql, quoteSql } from "@/utils/sqlHelpers"
 import { buildIdInClause } from "../utils/sqlHelpers"
 import { getDocAnalysisStorage } from "../utils/docStorage"
+import { resolveI18n } from "../utils/docI18n"
 import { sortDocs } from "../utils/sortDocs"
 import { useDocQuery } from "./useDocQuery"
 import { useDocStats } from "./useDocStats"
@@ -36,6 +38,11 @@ import { usePersistedRef } from "./usePersistedRef"
 export function useDocAnalysis(plugin: Plugin) {
   const storage = getDocAnalysisStorage(plugin)
   const notebooks = ref<NotebookInfo[]>([])
+
+  /** 文案解析（缺失时返回空串并告警，不向界面暴露键名） */
+  function t(key: string): string {
+    return resolveI18n((plugin.i18n as any)?.docAnalysis || {}, key)
+  }
 
   // ============================================================
   // 健康度扣分项设置（加载 + 变更自动持久化）
@@ -62,6 +69,7 @@ export function useDocAnalysis(plugin: Plugin) {
         zeroByteExcludeBookmarks: saved.zeroByteExcludeBookmarks ?? [],
       }
     },
+    onError: () => showMessage(t("saveConfigFailed"), 3000, "error"),
   })
 
   const queryState = reactive<QueryState>({
@@ -97,6 +105,7 @@ export function useDocAnalysis(plugin: Plugin) {
     buildNotebookCondition,
     buildNotebookMap,
     getZeroByteExcludeBookmarks: () => healthSettings.value.zeroByteExcludeBookmarks,
+    i18n: (plugin.i18n as any)?.docAnalysis || {},
   })
 
   // ============================================================
@@ -126,18 +135,24 @@ export function useDocAnalysis(plugin: Plugin) {
           .filter((nb: any) => !nb.closed)
           .map((nb: any) => ({ id: nb.id, name: nb.name }))
       }
-    } catch (e) { console.error("加载笔记本列表失败:", e) }
+    } catch (e) {
+      console.error("[文档分析] 加载笔记本列表失败:", e)
+      showMessage(t("loadNotebooksFailed"), 3000, "error")
+    }
   }
 
   async function loadSavedOptions() {
     try { Object.assign(filterOptions, await storage.options.loadOrDefault()) }
-    catch (e) { console.error("加载文档分析配置失败:", e) }
+    catch (e) {
+      console.error("[文档分析] 加载配置失败:", e)
+      showMessage(t("loadConfigFailed"), 3000, "error")
+    }
   }
 
   async function saveOptions(): Promise<boolean> {
     try { return await storage.options.save({ ...filterOptions }) }
     catch (e) {
-      console.error("保存文档分析配置失败:", e)
+      console.error("[文档分析] 保存配置失败:", e)
       return false
     }
   }
@@ -149,7 +164,10 @@ export function useDocAnalysis(plugin: Plugin) {
 
   async function saveViewSettings(settings: ViewSettings): Promise<boolean> {
     try { return await storage.viewSettings.save(settings) }
-    catch (e) { console.error("保存视图设置失败:", e) }
+    catch (e) {
+      console.error("[文档分析] 保存视图设置失败:", e)
+      showMessage(t("saveViewFailed"), 3000, "error")
+    }
     return false
   }
 
@@ -164,7 +182,7 @@ export function useDocAnalysis(plugin: Plugin) {
       if (filterOptions.wordCountMax > 0) conds += `AND COALESCE(sw.total_word_count, 0) <= ${filterOptions.wordCountMax} `
     }
     await runDocQuery({ extraWhere: conds, orderBy: needWcFilter ? "word_count ASC" : "b.content ASC", skipSizeJoin: !needWcFilter })
-    await saveOptions()
+    if (!await saveOptions()) showMessage(t("saveConfigFailed"), 3000, "error")
   }
 
   // ============================================================

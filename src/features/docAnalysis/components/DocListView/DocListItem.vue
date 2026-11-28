@@ -46,7 +46,7 @@
           icon="mdi:sitemap-outline"
           class="badge-icon"
         />
-        {{ doc.depth }}层
+        {{ depthText }}
       </span>
       <span
         v-if="(doc.refCount ?? 0) > 0"
@@ -56,7 +56,7 @@
           icon="mdi:link-variant"
           class="badge-icon"
         />
-        {{ doc.refCount }}引用
+        {{ refText }}
       </span>
       <span
         v-if="(doc.imageCount ?? 0) > 0"
@@ -81,19 +81,21 @@
     </div>
     <div class="doc-actions">
       <div class="attrs-btn-wrapper">
-        <button
+        <Button
           class="action-btn attrs-btn"
-          title="查看属性"
+          variant="ghost"
+          size="xsmall"
+          dense
+          icon="info"
+          :title="i18n.viewAttrs"
           @click.stop="$emit('attrs', doc.id)"
-        >
-          <Icon icon="mdi:information-outline" />
-        </button>
+        />
         <div
           v-if="doc.unpublishedPlatforms"
           class="unpublished-tooltip"
         >
           <div class="tooltip-header">
-            未发布平台
+            {{ i18n.unpublishedPlatforms }}
           </div>
           <div
             v-for="name in doc.unpublishedPlatforms"
@@ -106,7 +108,7 @@
           class="unpublished-tooltip published-all"
         >
           <div class="tooltip-header">
-            全部已发布
+            {{ i18n.allPublished }}
           </div>
         </div>
       </div>
@@ -125,10 +127,12 @@
 import type { DocI18n, DocInfo } from "../../types/index"
 import { Icon } from "@iconify/vue"
 import { computed } from "vue"
+import Button from "@/components/Button.vue"
 import {
   formatBytes,
   formatWordCount,
 } from "../../utils/format"
+import { formatI18n, resolveI18n } from "../../utils/docI18n"
 
 interface Props {
   doc: DocInfo
@@ -143,9 +147,25 @@ defineEmits<{
   (e: "attrs", docId: string): void
 }>()
 
+/** 文案解析（缺失时返回空串并告警，不向界面暴露键名） */
+function t(key: string): string {
+  return resolveI18n(props.i18n, key)
+}
+
+/** 文案解析 + 占位符替换（"{count}" 形式） */
+function fill(key: string, values: Record<string, string | number>): string {
+  return formatI18n(props.i18n, key, values)
+}
+
 const formatSize = computed(() => formatBytes(props.doc.contentSize))
 // 字数文案模板：wordCountNormal="{count} 字"、wordCountLarge="{countTenK} 万字"
 const formatWords = computed(() => formatWordCount(props.doc.wordCount, props.i18n.wordCountNormal, props.i18n.wordCountLarge))
+
+/** 深度徽章文案（"{count}层"） */
+const depthText = computed(() => fill("depthUnit", { count: props.doc.depth ?? 0 }))
+
+/** 引用徽章文案（"{count}引用"） */
+const refText = computed(() => fill("refUnit", { count: props.doc.refCount ?? 0 }))
 
 /** 解析思源 yyyyMMddHHmmss 格式时间字符串为 Date */
 function parseSiyuanTime(ts: string): Date | null {
@@ -175,11 +195,11 @@ const timeInfo = computed<{ class: string, label: string }>(() => {
   else if (diffDays > 180) cls = "time-red"
 
   let label: string
-  if (diffSec < 60) label = "刚刚"
-  else if (diffSec < 3600) label = `${Math.floor(diffSec / 60)}分钟前`
-  else if (diffSec < 86400) label = `${Math.floor(diffSec / 3600)}小时前`
-  else if (diffDays < 30) label = `${Math.floor(diffDays)}天前`
-  else if (diffDays < 180) label = `${Math.floor(diffDays / 30)}月前`
+  if (diffSec < 60) label = t("justNow")
+  else if (diffSec < 3600) label = fill("minutesAgo", { count: Math.floor(diffSec / 60) })
+  else if (diffSec < 86400) label = fill("hoursAgo", { count: Math.floor(diffSec / 3600) })
+  else if (diffDays < 30) label = fill("daysAgo", { count: Math.floor(diffDays) })
+  else if (diffDays < 180) label = fill("monthsAgo", { count: Math.floor(diffDays / 30) })
   else {
     label = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`
   }

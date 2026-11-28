@@ -74,7 +74,8 @@ export function usePublishEditor(deps: UsePublishEditorDeps) {
         await storage.publishPromote.save({ ...promoteConfig.value })
       }
       catch (e) {
-        console.error("保存推广文案配置失败:", e)
+        console.error("[文档分析] 保存推广文案配置失败:", e)
+        showMessage(deps.i18n.savePromoteFailed, 3000, "error")
       }
     }, 300)
   }
@@ -100,7 +101,8 @@ export function usePublishEditor(deps: UsePublishEditorDeps) {
       }
     } catch (e) {
       if (token !== contentToken) return
-      console.error("加载文档内容失败:", e)
+      console.error("[文档分析] 加载文档内容失败:", e)
+      showMessage(deps.i18n.publishFetchFailed, 3000, "error")
     }
   }
 
@@ -166,8 +168,9 @@ export function usePublishEditor(deps: UsePublishEditorDeps) {
       renderedHtml.value = applyTheme(rawHtml, theme)
       lastRenderedMd = md
     } catch (e) {
-      console.error("渲染 Markdown 失败:", e)
-      renderedHtml.value = `<p style="color:red;">渲染失败: ${e instanceof Error ? e.message : "未知错误"}</p>`
+      console.error("[文档分析] 渲染 Markdown 失败:", e)
+      const reason = e instanceof Error ? e.message : deps.i18n.unknownError
+      renderedHtml.value = `<p style="color:red;">${(deps.i18n.renderErrorDetail || "").replace("{message}", reason)}</p>`
     }
   }
 
@@ -182,7 +185,7 @@ export function usePublishEditor(deps: UsePublishEditorDeps) {
     // 一键排版：触发重新渲染
     lastRenderedMd = ""
     render()
-    showMessage("已应用微信公众号排版", 2000, "info")
+    showMessage(deps.i18n.formatSuccess, 2000, "info")
   }
 
   async function copyHtml() {
@@ -190,7 +193,7 @@ export function usePublishEditor(deps: UsePublishEditorDeps) {
     // 末尾追加公众号推广文案（HTML 版，启用且文案非空时）
     const footer = buildPromoteFooterHtml(getPromoteConfig())
     await copyToClipboard(renderedHtml.value + footer)
-    showMessage("HTML 已复制到剪贴板，可直接粘贴到公众号后台", 2000, "info")
+    showMessage(deps.i18n.copyHtmlSuccess, 2000, "info")
   }
 
   async function copyMarkdown() {
@@ -199,15 +202,15 @@ export function usePublishEditor(deps: UsePublishEditorDeps) {
     const footer = buildPromoteFooterMd(getPromoteConfig())
     const md = mdText.value.trim() ? mdText.value + footer : mdText.value
     await copyToClipboard(md)
-    showMessage("Markdown 原文已复制到剪贴板", 2000, "info")
+    showMessage(deps.i18n.copyMdSuccess, 2000, "info")
   }
 
   function downloadHtml() {
     if (!renderedHtml.value) return
-    const fullHtml = buildExportableHtml(renderedHtml.value, "发布文章")
+    const fullHtml = buildExportableHtml(renderedHtml.value, deps.i18n.downloadFileName)
     const blob = new Blob([fullHtml], { type: "text/html;charset=utf-8" })
     triggerBlobDownload(blob, `article-${Date.now()}.html`)
-    showMessage("HTML 文件下载中...", 2000, "info")
+    showMessage(deps.i18n.downloadSuccess, 2000, "info")
   }
 
   async function publishToDoocs() {

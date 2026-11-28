@@ -109,7 +109,7 @@ export class DocAnalysisManager {
         tab,
       })
     } catch (error) {
-      console.error("[DocAnalysis] openWindow failed, tab stays in main window:", error)
+      console.error("[文档分析] 打开独立窗口失败，页签保留在主窗口:", error)
     }
   }
 
@@ -127,7 +127,7 @@ export class DocAnalysisManager {
         position: "right",
       })
     } catch (error) {
-      console.error("[DocAnalysis] openTab failed:", error)
+      console.error("[文档分析] 打开页签失败:", error)
       return null
     }
   }

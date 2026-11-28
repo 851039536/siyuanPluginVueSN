@@ -15,7 +15,7 @@
           :value="tab.key"
         >
           <Icon :icon="tab.icon" />
-          {{ tab.label }}
+          {{ i18n[tab.labelKey] }}
         </Tab>
       </TabList>
     </Tabs>
@@ -36,7 +36,7 @@
         size="xsmall"
         dense
         icon="cogOutline"
-        title="设置"
+        :title="i18n.settings"
         @click="emit('openSettings')"
       />
       <Button
@@ -46,7 +46,7 @@
         :loading="statsLoading"
         @click="emit('analyze')"
       >
-        {{ statsLoading ? "分析中" : "分析" }}
+        {{ statsLoading ? i18n.analyzing : i18n.analyze }}
       </Button>
     </div>
   </div>
@@ -82,15 +82,16 @@ const emit = defineEmits<{
 
 interface TabDef {
   key: DocTabKey
-  label: string
+  /** Tab 文案的 i18n 键 */
+  labelKey: string
   icon: string
 }
 
 /** Tab 元数据（新增 Tab 只需在此加一项） */
 const TABS: TabDef[] = [
-  { key: "stats", label: "统计", icon: "mdi:chart-bar" },
-  { key: "list", label: "文档列表", icon: "mdi:format-list-bulleted" },
-  { key: "publish", label: "排版", icon: "mdi:brush" },
+  { key: "stats", labelKey: "tabStats", icon: "mdi:chart-bar" },
+  { key: "list", labelKey: "tabList", icon: "mdi:format-list-bulleted" },
+  { key: "publish", labelKey: "tabPublish", icon: "mdi:brush" },
 ]
 
 /** 共享 Tabs 载荷为 string | number，收敛回 DocTabKey 后交父层回写 */

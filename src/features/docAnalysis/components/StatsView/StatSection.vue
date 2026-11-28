@@ -31,13 +31,14 @@
     <StatTable
       :rows="rows"
       :active-id="activeId"
+      :i18n="i18n"
       @select="(id) => emit('select', id)"
     />
   </Panel>
 </template>
 
 <script setup lang="ts">
-import type { StatTableRow } from "../../types/index"
+import type { DocI18n, StatTableRow } from "../../types/index"
 import { computed } from "vue"
 import { Icon } from "@iconify/vue"
 import Panel from "@/components/Panel.vue"
@@ -56,6 +57,8 @@ interface Props {
   collapsed: boolean
   /** 头部补充说明（如人均平台数、平均深度） */
   hint?: string
+  /** docAnalysis 分片 i18n（摘要空态文案 + 表格表头） */
+  i18n: DocI18n
 }
 
 const props = defineProps<Props>()
@@ -68,7 +71,7 @@ const emit = defineEmits<{
 /** 收起态摘要：取前两个非零项，如 "0B 12 · <1KB 34" */
 const summary = computed(() => {
   const nonZero = props.rows.filter((row) => row.count > 0).slice(0, 2)
-  if (nonZero.length === 0) return "暂无数据"
+  if (nonZero.length === 0) return props.i18n.noData
   return nonZero.map((row) => `${row.label} ${row.count}`).join(" · ")
 })
 </script>

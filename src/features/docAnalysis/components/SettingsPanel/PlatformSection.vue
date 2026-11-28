@@ -10,80 +10,93 @@
       <!-- 完整发布判定切换（undefined 视为参与判定）与可见性切换收在行尾控件组，精简列数 -->
       <!-- 名称 -->
       <span class="cell-field cell-name">
-        <input
-          v-model="p.name"
-          type="text"
+        <Input
           class="cell-input"
-          :class="{ error: getError(idx, 'name') }"
+          :class="{ 'cell-input--error': getError(idx, 'name') }"
+          :model-value="p.name"
+          size="xsmall"
           placeholder="CSDN"
-          @input="commit"
+          :aria-label="i18n.platformNameLabel"
+          @update:model-value="(v) => updateField(idx, 'name', v)"
         />
       </span>
 
       <!-- ID -->
       <span class="cell-field cell-id">
-        <input
-          v-model="p.id"
-          type="text"
+        <Input
           class="cell-input cell-input--mono"
-          :class="{ error: getError(idx, 'id') }"
+          :class="{ 'cell-input--error': getError(idx, 'id') }"
+          :model-value="p.id"
+          size="xsmall"
           placeholder="csdn"
-          @input="commit"
+          :aria-label="i18n.platformIdLabel"
+          @update:model-value="(v) => updateField(idx, 'id', v)"
         />
       </span>
 
       <!-- 匹配关键词 -->
       <span class="cell-field cell-matchers">
-        <input
-          :value="p.matchers.join(', ')"
-          type="text"
+        <Input
           class="cell-input cell-input--mono"
+          :model-value="p.matchers.join(', ')"
+          size="xsmall"
           placeholder="csdn, csdnblog"
-          @input="updateMatchers(idx, $event)"
+          :aria-label="i18n.platformMatchersLabel"
+          @update:model-value="(v) => updateField(idx, 'matchers', v)"
         />
       </span>
 
       <!-- 行尾控件组：判定/可见性开关 + 排序/删除操作 -->
       <span class="cell-controls">
-        <button
+        <Button
           class="row-btn-icon fullcheck-toggle"
           :class="{ active: p.fullCheck !== false }"
-          :title="(p.fullCheck !== false) ? '参与完整发布判定' : '不参与完整发布判定'"
+          variant="ghost"
+          size="xsmall"
+          dense
+          :icon="p.fullCheck !== false ? 'checkCircle' : 'circleOutline'"
+          :title="p.fullCheck !== false ? i18n.platformFullCheckOn : i18n.platformFullCheckOff"
           @click="toggleFullCheck(idx)"
-        >
-          <Icon :icon="(p.fullCheck !== false) ? 'mdi:check-circle' : 'mdi:circle-outline'" />
-        </button>
-        <button
+        />
+        <Button
           class="row-btn-icon"
-          :title="p.hidden ? '取消隐藏' : '隐藏'"
+          variant="ghost"
+          size="xsmall"
+          dense
+          :icon="p.hidden ? 'eyeOff' : 'eye'"
+          :title="p.hidden ? i18n.platformUnhide : i18n.platformHide"
           @click="toggleHidden(idx)"
-        >
-          <Icon :icon="p.hidden ? 'mdi:eye-off-outline' : 'mdi:eye-outline'" />
-        </button>
+        />
         <span class="cell-controls-divider" />
-        <button
+        <Button
           class="row-btn-icon"
+          variant="ghost"
+          size="xsmall"
+          dense
+          icon="chevronUp"
           :disabled="idx === 0"
-          title="上移"
+          :title="i18n.moveUp"
           @click="moveUp(idx)"
-        >
-          <Icon icon="mdi:chevron-up" />
-        </button>
-        <button
+        />
+        <Button
           class="row-btn-icon"
+          variant="ghost"
+          size="xsmall"
+          dense
+          icon="chevronDown"
           :disabled="idx === localPlatforms.length - 1"
-          title="下移"
+          :title="i18n.moveDown"
           @click="moveDown(idx)"
-        >
-          <Icon icon="mdi:chevron-down" />
-        </button>
-        <button
+        />
+        <Button
           class="row-btn-icon row-btn-icon--danger"
-          title="删除"
+          variant="ghost"
+          size="xsmall"
+          dense
+          icon="deleteOutline"
+          :title="i18n.delete"
           @click="removePlatform(idx)"
-        >
-          <Icon icon="mdi:delete-outline" />
-        </button>
+        />
       </span>
     </div>
 
@@ -93,26 +106,30 @@
       class="platform-empty"
     >
       <Icon icon="mdi:cloud-off-outline" />
-      <span>暂未配置任何平台，点击「新增平台」添加</span>
+      <span>{{ i18n.platformEmpty }}</span>
     </div>
 
     <!-- 平台操作栏 -->
     <div class="platform-actions">
-      <button
-        class="platform-btn"
+      <Button
+        variant="ghost"
+        size="xsmall"
+        dense
+        icon="plus"
         @click="addPlatform"
       >
-        <Icon icon="mdi:plus" />
-        新增平台
-      </button>
-      <button
-        class="platform-btn"
-        title="恢复为默认平台列表"
+        {{ i18n.addPlatform }}
+      </Button>
+      <Button
+        variant="ghost"
+        size="xsmall"
+        dense
+        icon="refreshLeft"
+        :title="i18n.resetDefaultTitle"
         @click="resetToDefault"
       >
-        <Icon icon="mdi:restore" />
-        恢复默认
-      </button>
+        {{ i18n.resetDefault }}
+      </Button>
     </div>
   </section>
 </template>
@@ -120,11 +137,15 @@
 <script setup lang="ts">
 import { Icon } from "@iconify/vue"
 import { ref, watch } from "vue"
-import type { PlatformMeta } from "../../types/index"
+import Button from "@/components/Button.vue"
+import Input from "@/components/Input.vue"
+import type { DocI18n, PlatformMeta } from "../../types/index"
 import { DEFAULT_PLATFORM_META } from "../../types/index"
 
 interface Props {
   visible: boolean
+  /** docAnalysis 分片 i18n（校验/操作提示文案） */
+  i18n: DocI18n
 }
 
 const props = defineProps<Props>()
@@ -179,9 +200,15 @@ function commit() {
   platforms.value = localPlatforms.value.map((p) => ({ ...p, matchers: [...p.matchers] }))
 }
 
-function updateMatchers(idx: number, event: Event) {
-  const raw = (event.target as HTMLInputElement).value
-  localPlatforms.value[idx].matchers = raw.split(/[,，]/).map((s) => s.trim()).filter(Boolean)
+/** 字段回写（Input 载荷为 string | number | null；matchers 支持中英文逗号分隔） */
+function updateField(idx: number, field: "name" | "id" | "matchers", value: string | number | null) {
+  const text = value === null ? "" : String(value)
+  if (field === "matchers") {
+    localPlatforms.value[idx].matchers = text.split(/[,，]/).map((s) => s.trim()).filter(Boolean)
+  }
+  else {
+    localPlatforms.value[idx][field] = text
+  }
   commit()
 }
 

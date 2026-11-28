@@ -11,6 +11,8 @@ interface Options<T> {
   defaultValue: () => T
   /** 加载后的兜底归一（如过滤已废弃的枚举 key） */
   normalize?: (saved: T) => T
+  /** 持久化失败回调（供调用方给出用户可见反馈，缺省仅记录日志） */
+  onError?: (error: unknown) => void
 }
 
 /**
@@ -39,7 +41,8 @@ export function usePersistedRef<T>(slot: TypedStorage<T>, opts: Options<T>) {
     try {
       await slot.save(val)
     } catch (e) {
-      console.error("保存文档分析配置失败:", e)
+      console.error("[文档分析] 保存配置失败:", e)
+      opts.onError?.(e)
     }
   }, { deep: true })
 

@@ -2,9 +2,9 @@
 <template>
   <Dialog
     :visible="visible"
-    header="设置"
+    :header="i18n.settings"
     size="medium"
-    close-label="关闭设置"
+    :close-label="i18n.settingsClose"
     dismissable-mask
     @update:visible="handleVisibleChange"
   >
@@ -22,7 +22,7 @@
           :value="s.key"
         >
           <Icon :icon="s.icon" />
-          {{ s.label }}
+          {{ i18n[s.labelKey] }}
         </Tab>
       </TabList>
     </Tabs>
@@ -34,6 +34,7 @@
         v-model:enabledDeductions="draft.enabledDeductions"
         v-model:zeroByteExcludeBookmarks="draft.zeroByteExcludeBookmarks"
         :bookmark-distribution="bookmarkDistribution"
+        :i18n="i18n"
       />
 
       <!-- 名称排除分区：重名文档名称排除 -->
@@ -41,6 +42,7 @@
         v-show="activeSection === 'exclude'"
         :visible="visible"
         v-model:names="draft.duplicateNames"
+        :i18n="i18n"
       />
 
       <!-- 平台管理分区：平台增删/排序/判定/隐藏 -->
@@ -49,6 +51,7 @@
         :visible="visible"
         v-model:platforms="draft.platforms"
         v-model:valid="platformValid"
+        :i18n="i18n"
       />
 
       <!-- 查询默认分区：隐藏零值 + 默认笔记本 + 默认排序 -->
@@ -59,10 +62,14 @@
         v-model:sortField="draft.sortField"
         v-model:sortOrder="draft.sortOrder"
         :notebooks="notebooks"
+        :i18n="i18n"
       />
 
       <!-- 发布标准分区：书签语义说明（原面板底部常驻提示迁入） -->
-      <PublishStandardSection v-show="activeSection === 'standard'" />
+      <PublishStandardSection
+        v-show="activeSection === 'standard'"
+        :i18n="i18n"
+      />
     </div>
 
     <!-- 底部操作栏 -->
@@ -73,7 +80,7 @@
         dense
         @click="handleCancel"
       >
-        取消
+        {{ i18n.cancel }}
       </Button>
       <Button
         variant="primary"
@@ -83,7 +90,7 @@
         :loading="saving"
         @click="handleSave"
       >
-        保存
+        {{ i18n.save }}
       </Button>
     </template>
   </Dialog>
@@ -98,6 +105,7 @@ import Tab from "@/components/Tab.vue"
 import TabList from "@/components/TabList.vue"
 import Tabs from "@/components/Tabs.vue"
 import type {
+  DocI18n,
   DocStats,
   FilterOptions,
   HealthSettings,
@@ -122,6 +130,8 @@ interface Props {
   notebooks: NotebookInfo[]
   /** 文档统计（书签分布供 0B 排除书签选项） */
   stats: DocStats
+  /** docAnalysis 分片 i18n（标题/分区/操作文案） */
+  i18n: DocI18n
 }
 
 const props = defineProps<Props>()
@@ -138,13 +148,13 @@ const saving = ref(false)
 /** 配置分区 key */
 type SectionKey = "health" | "exclude" | "platform" | "query" | "standard"
 
-/** 顶部分类标签页元数据（图标 + 文案；新增分区在此追加一项即可） */
-const SECTIONS: { key: SectionKey, label: string, icon: string }[] = [
-  { key: "health", label: "健康度", icon: "mdi:heart-pulse" },
-  { key: "exclude", label: "名称排除", icon: "mdi:filter-remove-outline" },
-  { key: "platform", label: "平台管理", icon: "mdi:cloud-check-outline" },
-  { key: "query", label: "查询默认", icon: "mdi:tune-variant" },
-  { key: "standard", label: "发布标准", icon: "mdi:bookmark-check-outline" },
+/** 顶部分类标签页元数据（图标 + i18n 键；新增分区在此追加一项即可） */
+const SECTIONS: { key: SectionKey, labelKey: string, icon: string }[] = [
+  { key: "health", labelKey: "secHealth", icon: "mdi:heart-pulse" },
+  { key: "exclude", labelKey: "secExclude", icon: "mdi:filter-remove-outline" },
+  { key: "platform", labelKey: "secPlatform", icon: "mdi:cloud-check-outline" },
+  { key: "query", labelKey: "secQuery", icon: "mdi:tune-variant" },
+  { key: "standard", labelKey: "secStandard", icon: "mdi:bookmark-check-outline" },
 ]
 
 /** 当前激活的配置分区 */

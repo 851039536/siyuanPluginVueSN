@@ -3,9 +3,9 @@
   <table class="stat-table">
     <thead>
       <tr>
-        <th class="st-th st-th-name">名称</th>
-        <th class="st-th st-th-count">数量</th>
-        <th class="st-th st-th-pct">占比</th>
+        <th class="st-th st-th-name">{{ i18n.thName }}</th>
+        <th class="st-th st-th-count">{{ i18n.thCount }}</th>
+        <th class="st-th st-th-pct">{{ i18n.thPct }}</th>
       </tr>
     </thead>
     <tbody>
@@ -31,12 +31,14 @@
 </template>
 
 <script setup lang="ts">
-import type { StatTableRow } from "../../types/index"
+import type { DocI18n, StatTableRow } from "../../types/index"
 
 interface Props {
   rows: StatTableRow[]
   /** 高亮行 id（对应 activeFilter） */
   activeId?: string
+  /** docAnalysis 分片 i18n（表头文案） */
+  i18n: DocI18n
 }
 
 defineProps<Props>()

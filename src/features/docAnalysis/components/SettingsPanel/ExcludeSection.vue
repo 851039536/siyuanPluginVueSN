@@ -1,22 +1,28 @@
 <!-- 文档分析功能 - 设置弹窗名称排除分区（重名文档名称排除） -->
 <template>
   <section class="settings-section">
-    <p class="settings-hint">每行一个文档名称，包含该名称的文档将从重名统计中排除（不区分大小写）</p>
-    <textarea
-      :value="text"
+    <p class="settings-hint">{{ i18n.excludeHint }}</p>
+    <Textarea
       class="settings-textarea"
-      rows="3"
-      placeholder="输入要排除的名称，每行一个..."
-      @input="handleInput"
+      :model-value="text"
+      size="small"
+      :rows="3"
+      resize="vertical"
+      :placeholder="i18n.excludePlaceholder"
+      @update:model-value="handleInput"
     />
   </section>
 </template>
 
 <script setup lang="ts">
 import { ref, watch } from "vue"
+import Textarea from "@/components/Textarea.vue"
+import type { DocI18n } from "../../types/index"
 
 interface Props {
   visible: boolean
+  /** docAnalysis 分片 i18n（说明与占位文案） */
+  i18n: DocI18n
 }
 
 const props = defineProps<Props>()
@@ -31,10 +37,11 @@ watch(() => props.visible, (v) => {
   if (v) text.value = names.value.join("\n")
 }, { immediate: true })
 
-function handleInput(e: Event) {
-  text.value = (e.target as HTMLTextAreaElement).value
+/** 文本域回写：按行拆分去空并去重后同步 v-model */
+function handleInput(value: string) {
+  text.value = value
   names.value = [...new Set(
-    text.value.split("\n").map((s) => s.trim()).filter(Boolean),
+    value.split("\n").map((s) => s.trim()).filter(Boolean),
   )]
 }
 </script>

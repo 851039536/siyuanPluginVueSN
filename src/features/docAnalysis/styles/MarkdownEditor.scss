@@ -32,31 +32,38 @@
   font-family: $ff-mono;
 }
 
-.md-editor-textarea {
+// 共享 Textarea 去壳：编辑区为无边框深色代码面，沿用原有配色与铺满高度
+.md-editor-input {
+  display: flex;
   flex: 1;
+  flex-direction: column;
   min-height: 0;
-  width: 100%;
-  border: none;
-  outline: none;
-  resize: none;
-  padding: $s-px14 $s-4;
-  background: transparent;
-  color: #e0e0e0;
-  font-family: $ff-mono;
-  font-size: $t-sm;
-  line-height: 1.7;
-  tab-size: 2;
 
-  &::placeholder {
-    color: rgba(255, 255, 255, 0.2);
-    font-style: italic;
+  :deep(.si-textarea__wrapper) {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    border: none;
+    border-radius: 0;
+    background: transparent;
   }
 
-  @include da-scrollbar(rgba(255, 255, 255, 0.12), transparent);
+  :deep(.si-textarea__field) {
+    flex: 1;
+    min-height: 0;
+    padding: $s-px14 $s-4;
+    background: transparent;
+    color: #e0e0e0;
+    font-family: $ff-mono;
+    font-size: $t-sm;
+    line-height: 1.7;
+    tab-size: 2;
 
-  &:focus {
     &::placeholder {
-      color: rgba(255, 255, 255, 0.1);
+      color: rgba(255, 255, 255, 0.2);
+      font-style: italic;
     }
+
+    @include da-scrollbar(rgba(255, 255, 255, 0.12), transparent);
   }
 }

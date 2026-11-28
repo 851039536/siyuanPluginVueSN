@@ -26,43 +26,17 @@
   color: var(--b3-theme-on-surface-light);
 }
 
-// ============ checkbox 行（健康度/0B 排除书签） ============
-.settings-check-row {
-  display: flex;
-  align-items: center;
-  gap: $s-1;
-  padding: $s-px2 $s-1;
-  border-radius: $r-base;
-  cursor: pointer;
-  font-size: $t-xs;
-
-  &:hover {
-    background: var(--b3-list-hover);
-  }
-
-  input[type="checkbox"] {
-    accent-color: var(--b3-theme-primary);
-    margin: 0;
-    flex-shrink: 0;
-  }
-
-  .settings-check-label {
-    flex: 1;
-    color: var(--b3-theme-on-background);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-}
-
+// ============ 扣分项勾选（共享 Checkbox，两列排布） ============
 .deduction-list {
   display: flex;
   flex-wrap: wrap;
   gap: 0 $s-1;
 
-  .settings-check-row {
+  :deep(.si-checkbox) {
     flex: 0 0 calc(50% - #{$s-1} / 2);
     box-sizing: border-box;
+    padding: $s-px2 $s-1;
+    font-size: $t-xs;
   }
 }
 

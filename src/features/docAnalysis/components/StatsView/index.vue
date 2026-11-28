@@ -8,11 +8,13 @@
         :health-pct="healthPct"
         :health-tooltip="healthTooltip"
         :pending-publish="stats.noPublishDocs"
+        :i18n="i18n"
       />
 
       <!-- 大小分布条：点击区间下钻（与「大小分布」分区行点击等价） -->
       <DistributionBar
         :segments="sizeSegments"
+        :i18n="i18n"
         @select="(id) => $emit('selectCategory', id)"
       />
 
@@ -27,6 +29,7 @@
           :active-id="activeFilter"
           :collapsed="isCollapsed(section.key)"
           :hint="section.hint"
+          :i18n="i18n"
           @select="(id) => handleRowSelect(section.key, id)"
           @update:collapsed="(v) => setCollapsed(section.key, v)"
         />
@@ -42,7 +45,7 @@
         :height="40"
         class="placeholder-icon"
       />
-      <p>点击「分析」查看文档统计</p>
+      <p>{{ i18n.clickAnalyze }}</p>
     </div>
   </div>
 </template>
@@ -50,6 +53,7 @@
 <script setup lang="ts">
 import type {
   DepthStats,
+  DocI18n,
   DocStats,
   DuplicateNameGroup,
   ExtraRowKind,
@@ -64,6 +68,7 @@ import {
   ref,
 } from "vue"
 import { useStatsOverview } from "../../composables/useStatsOverview"
+import { formatI18n, resolveI18n } from "../../utils/docI18n"
 import DistributionBar from "./DistributionBar.vue"
 import HeroCard from "./HeroCard.vue"
 import StatSection from "./StatSection.vue"
@@ -77,6 +82,8 @@ interface Props {
   healthSettings: HealthSettings
   /** 是否隐藏零值行（设置弹窗持久化，父级传入） */
   hideZero: boolean
+  /** docAnalysis 分片 i18n（分区标题/分布标签解析） */
+  i18n: DocI18n
 }
 
 const props = defineProps<Props>()
@@ -89,6 +96,16 @@ const emit = defineEmits<{
 }>()
 
 const statSections = STAT_SECTIONS as readonly StatSectionDef[]
+
+/** 文案解析（缺失时返回空串并告警，不向界面暴露键名） */
+function t(key: string): string {
+  return resolveI18n(props.i18n, key)
+}
+
+/** 文案解析 + 占位符替换（"{name}" 形式） */
+function fill(key: string, values: Record<string, string | number>): string {
+  return formatI18n(props.i18n, key, values)
+}
 
 /** 分区汇总卡片 id 集（下钻分流用，模块级预计算避免每次点击重建） */
 const SUMMARY_IDS_BY_SECTION = new Map(
@@ -110,7 +127,7 @@ const {
 const bookmarkRows = computed<StatTableRow[]>(() =>
   props.stats.bookmarkDistribution.map((item) => ({
     id: item.value,
-    label: item.value || "(空值)",
+    label: item.value || t("emptyValue"),
     count: item.count,
     pct: pctStr(item.count),
     clickable: true,
@@ -140,11 +157,11 @@ const EXTRA_SELECT_DISPATCH: Record<ExtraRowKind, (id: string) => void> = {
   platformDistribution: (id) => emit("selectPlatform", id),
 }
 
-/** 字数分布表格行（不可下钻） */
+/** 字数分布表格行（标签按 id 从 i18n 解析，不可下钻） */
 const wordCountRows = computed<StatTableRow[]>(() =>
   props.stats.wordCountDistribution.map((item) => ({
-    id: item.label,
-    label: item.label,
+    id: item.id,
+    label: t(`wcBin${item.id}`),
     count: item.count,
     pct: pctStr(item.count),
   })),
@@ -174,19 +191,19 @@ interface SectionView {
 const sections = computed<SectionView[]>(() => {
   const list: SectionView[] = statSections.map((section) => ({
     key: section.key,
-    title: section.title,
+    title: t(section.titleKey),
     icon: section.icon,
     rows: section.extraRows
       ? [...toCardRows(section.cards), ...EXTRA_ROW_SOURCES[section.extraRows]()]
       : toCardRows(section.cards),
     hint: section.key === "publish"
-      ? `人均 ${avgPlatformsPerDoc.value} 平台 · 覆盖率 ${coveragePct.value}%`
+      ? fill("publishHint", { avg: avgPlatformsPerDoc.value, pct: coveragePct.value })
       : undefined,
   }))
 
   list.push({
     key: "quality",
-    title: "文档质量",
+    title: t("qualitySection"),
     icon: "mdi:clipboard-check-outline",
     rows: toCardRows(QUALITY_CARDS),
   })
@@ -194,7 +211,7 @@ const sections = computed<SectionView[]>(() => {
   if (props.stats.wordCountDistribution.length > 0) {
     list.push({
       key: "wordCount",
-      title: "字数分布",
+      title: t("wordCountSection"),
       icon: "mdi:text-short",
       rows: wordCountRows.value,
     })
@@ -203,10 +220,10 @@ const sections = computed<SectionView[]>(() => {
   if (props.depthStats.depthDistribution.length > 0) {
     list.push({
       key: "depth",
-      title: "深度分布",
+      title: t("depthSection"),
       icon: "mdi:chart-bar",
       rows: depthRows.value,
-      hint: `均 ${props.depthStats.avgDepth} 层 · 最深 ${props.depthStats.maxDepth} 层`,
+      hint: fill("depthHint", { avg: props.depthStats.avgDepth, max: props.depthStats.maxDepth }),
     })
   }
 

@@ -3,7 +3,7 @@
   <div
     class="da-dist"
     role="group"
-    aria-label="文档大小分布"
+    :aria-label="i18n.docSizeDistribution"
   >
     <template v-if="visibleSegments.length > 0">
       <Button
@@ -23,18 +23,20 @@
     <span
       v-else
       class="da-dist__empty"
-    >暂无数据</span>
+    >{{ i18n.noData }}</span>
   </div>
 </template>
 
 <script setup lang="ts">
-import type { StatTableRow } from "../../types/index"
+import type { DocI18n, StatTableRow } from "../../types/index"
 import { computed } from "vue"
 import Button from "@/components/Button.vue"
 
 interface Props {
   /** 分段数据（id/label/count/colorClass 与统计表行同构） */
   segments: StatTableRow[]
+  /** docAnalysis 分片 i18n（空态/无障碍标签） */
+  i18n: DocI18n
 }
 
 const props = defineProps<Props>()

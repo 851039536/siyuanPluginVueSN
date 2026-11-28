@@ -18,6 +18,7 @@
       :options="filterOptions"
       :notebooks="notebooks"
       :is-querying="queryState.status === 'loading'"
+      :i18n="i18n"
       @query="handleQuery"
       @reset="handleReset"
     />
@@ -35,6 +36,7 @@
         :effective-duplicate-groups="effectiveDuplicateGroups"
         :health-settings="healthSettings"
         :hide-zero="viewSettings.hideZero"
+        :i18n="i18n"
         @selectCategory="handleSelectCategory"
         @selectBookmark="queryByBookmark"
         @selectPlatform="handleSelectPlatform"
@@ -96,6 +98,7 @@
       :filter-options="filterOptions"
       :notebooks="notebooks"
       :stats="docStats"
+      :i18n="i18n"
       @close="settingsVisible = false"
       @saved="persistSettings"
     />
@@ -258,7 +261,7 @@ const {
   show: handleShowAttrs,
   close: handleCloseAttrs,
   refresh: handleRefreshAttrs,
-} = useAttrsPanel()
+} = useAttrsPanel(props.i18n.loadAttrsFailed)
 
 /** 执行查询 */
 function handleQuery() {

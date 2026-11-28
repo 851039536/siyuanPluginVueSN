@@ -3,55 +3,50 @@
   <section class="settings-section">
     <!-- 扣分项配置区：勾选的项才参与扣分分析 -->
     <div class="deduction-list">
-      <label
+      <Checkbox
         v-for="opt in deductionOptions"
         :key="opt.key"
-        class="settings-check-row"
-      >
-        <input
-          type="checkbox"
-          :checked="enabledDeductions.includes(opt.key)"
-          @change="toggleDeduction(opt.key, ($event.target as HTMLInputElement).checked)"
-        />
-        <span class="settings-check-label">{{ opt.label }}</span>
-      </label>
+        :model-value="enabledDeductions.includes(opt.key)"
+        binary
+        :label="i18n[opt.labelKey]"
+        @update:model-value="(checked) => toggleDeduction(opt.key, !!checked)"
+      />
     </div>
 
     <!-- 0B 排除书签区：带被勾选书签的文档整体剔除出统计口径 -->
     <div class="settings-subsection">
-      <div class="settings-subsection-title">0B 排除书签（带以下书签的文档不计入统计）</div>
+      <div class="settings-subsection-title">{{ i18n.healthSubsection }}</div>
       <div
         v-if="bookmarkOptions.length > 0"
         class="bookmark-list"
       >
-        <label
+        <Checkbox
           v-for="bk in bookmarkOptions"
           :key="bk"
-          class="settings-check-row"
-        >
-          <input
-            type="checkbox"
-            :checked="zeroByteExcludeBookmarks.includes(bk)"
-            @change="toggleBookmark(bk, ($event.target as HTMLInputElement).checked)"
-          />
-          <span class="settings-check-label">{{ bk || "(空值)" }}</span>
-        </label>
+          :model-value="zeroByteExcludeBookmarks.includes(bk)"
+          binary
+          :label="bk || i18n.emptyValue"
+          @update:model-value="(checked) => toggleBookmark(bk, !!checked)"
+        />
       </div>
       <p
         v-else
         class="settings-empty-tip"
-      >暂无书签，可先在思源中为文档添加书签</p>
+      >{{ i18n.noBookmarksTip }}</p>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
 import { computed } from "vue"
-import type { BookmarkDetail, DeductionKey } from "../../types/index"
+import Checkbox from "@/components/Checkbox.vue"
+import type { BookmarkDetail, DeductionKey, DocI18n } from "../../types/index"
 import { DEDUCTION_OPTIONS } from "../../types/index"
 
 interface Props {
   bookmarkDistribution: BookmarkDetail[]
+  /** docAnalysis 分片 i18n（扣分项与排除书签文案） */
+  i18n: DocI18n
 }
 
 const props = defineProps<Props>()

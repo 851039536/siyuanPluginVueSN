@@ -39,6 +39,7 @@
 
   // 极窄面板兜底：标签内部本就带图标，隐藏文字标签 + 去掉图标间距，
   // 优先保证右侧「分析」主按钮完整可见（不被裁切）。
+  // 注：这是面板宽度自适应断点，不是移动端断点，故不走 `@include mobile`。
   @media (max-width: 340px) {
     .panel-header__tabs :deep(.si-tab) {
       gap: 0;

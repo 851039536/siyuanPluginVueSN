@@ -6,6 +6,7 @@ import type {
   CardValueContext,
   DeductionKey,
   DepthStats,
+  DocI18n,
   DocStats,
   DuplicateNameGroup,
   HealthSettings,
@@ -13,6 +14,7 @@ import type {
   StatTableRow,
 } from "../types/index"
 import { DEDUCTION_OPTIONS } from "../types/index"
+import { formatI18n, resolveI18n } from "../utils/docI18n"
 import { PLATFORM_META } from "./platformMeta"
 
 /** useStatsOverview 入参（仅取计算逻辑需要的 props 字段） */
@@ -23,6 +25,8 @@ export interface UseStatsOverviewProps {
   effectiveDuplicateGroups: DuplicateNameGroup[]
   /** 健康度设置（启用的扣分项） */
   healthSettings: HealthSettings
+  /** docAnalysis 分片 i18n（解析元数据表中的文案键） */
+  i18n: DocI18n
 }
 
 /**
@@ -70,17 +74,27 @@ export function useStatsOverview(props: UseStatsOverviewProps) {
     return Number((((total - Math.min(total, issues)) / total) * 100).toFixed(2))
   })
 
+  /** 文案解析（缺失时返回空串并告警，不向界面暴露键名） */
+  function t(key: string): string {
+    return resolveI18n(props.i18n, key)
+  }
+
+  /** 文案解析 + 占位符替换（"{count}" 形式） */
+  function fill(key: string, values: Record<string, string | number>): string {
+    return formatI18n(props.i18n, key, values)
+  }
+
   const healthTooltip = computed(() => {
     const { total, issues, counts } = _healthBreakdown.value
-    if (!total) return "暂无数据"
+    if (!total) return t("noData")
     const healthy = Math.max(0, total - Math.min(total, issues))
     const enabled = new Set(props.healthSettings.enabledDeductions)
     const lines = DEDUCTION_OPTIONS
       .filter((opt) => enabled.has(opt.key))
-      .map((opt) => `  ${opt.label} ${counts.get(opt.key) ?? 0}`)
+      .map((opt) => `  ${t(opt.labelKey)} ${counts.get(opt.key) ?? 0}`)
     return [
-      `健康文档 ${healthy} / ${total}（同一文档可能有多类问题，故百分比可能偏低）`,
-      `扣分项:`,
+      fill("healthTooltipHead", { healthy, total }),
+      t("healthTooltipDeductions"),
       ...lines,
     ].join("\n")
   })
@@ -95,9 +109,16 @@ export function useStatsOverview(props: UseStatsOverviewProps) {
   }
 
   function cardLabel(card: StatCardDef): string {
-    if (card.suffixValue) return `${card.shortLabel}(${card.suffixValue(props.stats, valueCtx.value)})`
-    if (card.suffixStatKey) return `${card.shortLabel}(${props.stats[card.suffixStatKey]})`
-    return card.shortLabel
+    const label = t(card.labelKey)
+    if (card.suffixValue) {
+      const suffix = card.suffixValue(props.stats, valueCtx.value)
+      const suffixText = card.suffixUnitKey
+        ? fill(card.suffixUnitKey, { count: suffix })
+        : String(suffix)
+      return `${label}(${suffixText})`
+    }
+    if (card.suffixStatKey) return `${label}(${props.stats[card.suffixStatKey]})`
+    return label
   }
 
   /** 数量占总文档数百分比（平台分布可超 100%，故不加 100 上限；保留 1 位小数，避免小数量被取整为 0%/1%） */

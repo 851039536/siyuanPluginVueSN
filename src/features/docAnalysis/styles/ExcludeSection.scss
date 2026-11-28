@@ -12,21 +12,9 @@
   opacity: 0.7;
 }
 
-// ============ 名称排除文本域 ============
+// ============ 名称排除文本域（共享 Textarea，仅统一等宽字体与字号） ============
 .settings-textarea {
   width: 100%;
-  padding: $s-1;
-  border: 1px solid var(--b3-border-color);
-  border-radius: $r-base;
-  background: var(--b3-theme-surface);
-  color: var(--b3-theme-on-background);
-  font-size: $t-xs;
   font-family: $ff-mono;
-  resize: vertical;
-  outline: none;
-  box-sizing: border-box;
-
-  &:focus {
-    border-color: var(--b3-theme-primary);
-  }
+  font-size: $t-xs;
 }

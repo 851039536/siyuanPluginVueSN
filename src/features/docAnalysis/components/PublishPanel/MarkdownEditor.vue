@@ -1,40 +1,41 @@
-<!-- Markdown 编辑器组件 - 纯文本输入框 -->
+<!-- Markdown 编辑器组件 - 共享 Textarea 承载的纯文本编辑区 -->
 <template>
   <div class="md-editor">
     <div class="md-editor-header">
       <span class="md-editor-label">Markdown</span>
-      <span class="md-editor-hint">支持标准 Markdown 语法</span>
+      <span class="md-editor-hint">{{ i18n.markdownHint }}</span>
     </div>
-    <textarea
-      class="md-editor-textarea"
-      :value="modelValue"
+    <Textarea
+      class="md-editor-input"
+      :model-value="modelValue"
       :placeholder="placeholder"
-      spellcheck="false"
-      @input="handleInput"
+      resize="none"
+      :spellcheck="false"
+      @update:model-value="(v) => emit('update:modelValue', v)"
     />
   </div>
 </template>
 
 <script setup lang="ts">
+import type { DocI18n } from "../../types/index"
+import Textarea from "@/components/Textarea.vue"
+
 interface Props {
   modelValue: string
   placeholder?: string
+  /** docAnalysis 分片 i18n（编辑区提示文案） */
+  i18n: DocI18n
 }
+
+withDefaults(defineProps<Props>(), {
+  placeholder: "",
+})
 
 interface Emits {
   (e: "update:modelValue", value: string): void
 }
 
-const props = withDefaults(defineProps<Props>(), {
-  placeholder: "在此输入或粘贴 Markdown...",
-})
-
 const emit = defineEmits<Emits>()
-
-function handleInput(event: Event) {
-  const target = event.target as HTMLTextAreaElement
-  emit("update:modelValue", target.value)
-}
 </script>
 
 <style lang="scss" scoped>

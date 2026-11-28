@@ -163,9 +163,9 @@ export interface DocStats {
   bookmarkDistribution: BookmarkDetail[]
 }
 
-/** 字数分档 */
+/** 字数分档（id 为稳定标识，label 由视图层按 i18n 解析） */
 export interface WordCountBin {
-  label: string
+  id: string
   count: number
 }
 
@@ -186,6 +186,15 @@ export interface PlatformMeta {
   /** 是否参与完整发布判定（false 时该平台不纳入完整发布/部分发布/未发布统计；默认 true） */
   fullCheck?: boolean
 }
+
+/**
+ * docAnalysis 分片 i18n 键
+ *
+ * 由 `zh_CN` 分片的结构类型推导：分片键改名/删除时，所有静态引用它的元数据与模板
+ * 会在 `pnpm typecheck` 阶段报错，避免「漏配后界面显示键名」。
+ * 中英一致性由 `pnpm i18n:verify` 保证。
+ */
+export type DocI18nKey = keyof typeof import("@/i18n/zh_CN/docAnalysis.json").default.docAnalysis
 
 /** docAnalysis 分片 i18n（扁平键值对，供各组件 Props 统一引用） */
 export type DocI18n = Record<string, string>
@@ -274,7 +283,8 @@ export interface CardValueContext {
 /** 单个统计卡片定义 */
 export interface StatCardDef {
   id: string
-  shortLabel: string
+  /** 显示标签的 i18n 键（由视图层解析，元数据表不持有文案） */
+  labelKey: DocI18nKey
   statKey?: keyof DocStats
   colorClass: CardColorClass
   /** 卡片后缀（如重名卡片显示 "(N组)"）：对应 DocStats 字段 */
@@ -283,6 +293,8 @@ export interface StatCardDef {
   resolveValue?: (stats: DocStats, ctx: CardValueContext) => number
   /** 函数计算后缀（优先级高于 suffixStatKey），返回字符串或数字 */
   suffixValue?: (stats: DocStats, ctx: CardValueContext) => string | number
+  /** 函数计算后缀的单位 i18n 键（如 "{count}组"），与 suffixValue 配合使用 */
+  suffixUnitKey?: DocI18nKey
 }
 
 /** 统计分区动态追加行来源（书签值分布/平台分布，点击下钻事件与来源一一对应） */
@@ -291,7 +303,8 @@ export type ExtraRowKind = "bookmarkDistribution" | "platformDistribution"
 /** 统计分区定义 */
 export interface StatSectionDef {
   key: string
-  title: string
+  /** 分区标题的 i18n 键 */
+  titleKey: DocI18nKey
   icon: string
   cards: StatCardDef[]
   /** 分区动态追加行来源（默认无；声明后表格在汇总卡片行后追加该分布行，点击 emit 对应下钻事件） */
@@ -335,8 +348,8 @@ export type DeductionKey =
 /** 健康度扣分项定义（元数据驱动，resolve 与旧硬编码公式逐项一致） */
 export interface DeductionOptionDef {
   key: DeductionKey
-  /** 显示名称 */
-  label: string
+  /** 显示名称的 i18n 键 */
+  labelKey: DocI18nKey
   /** 计算当前扣分数量（depthStats 仅供深度项使用） */
   resolve: (stats: DocStats, ctx: CardValueContext, depthStats: DepthStats) => number
 }

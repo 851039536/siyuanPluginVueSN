@@ -6,6 +6,8 @@
   display: flex;
   flex-direction: column;
   height: 100%;
+  // 根容器统一基础字号，子组件按语义档位（$t-2xs / $t-xs / $t-sm）相对覆盖
+  font-size: $t-xs;
   background: var(--b3-theme-background);
   color: var(--b3-theme-on-background);
   overflow: hidden;

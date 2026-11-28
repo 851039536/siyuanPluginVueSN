@@ -2,6 +2,7 @@
  * 文档分析功能 - 统计维度逻辑（状态 + 分析 + 分类下钻）
  */
 import type { Plugin } from "siyuan"
+import { showMessage } from "siyuan"
 import { computed, onScopeDispose, reactive, ref } from "vue"
 import { sql } from "@/api"
 import type {
@@ -22,6 +23,7 @@ import {
   analyzePlatformPublish,
   analyzeUpdateTime,
   analyzeWordCount,
+  consumeAnalysisFailure,
 } from "../utils/docStatsAnalyzer"
 import { filterDuplicateGroups } from "../utils/duplicateFilter"
 import type { DocQueryConfig } from "../utils/categoryQueryConfig"
@@ -29,6 +31,7 @@ import { quoteSql } from "@/utils/sqlHelpers"
 import { buildBookmarkExcludeClause } from "../utils/sqlHelpers"
 import { SIZE_WORDCOUNT_SUBQUERY } from "../utils/sqlConstants"
 import { resolveCategoryPlan } from "../utils/categoryResolver"
+import { resolveI18n } from "../utils/docI18n"
 import { usePersistedRef } from "./usePersistedRef"
 
 /** useDocStats 依赖注入接口（由 useDocAnalysis 提供共享状态与查询执行器） */
@@ -47,6 +50,11 @@ export interface UseDocStatsDeps {
  * 统计逻辑 composable（须在 useDocAnalysis 内部调用，effect scope 由 index.vue setup 提供）
  */
 export function useDocStats(plugin: Plugin, storage: DocAnalysisStorage, deps: UseDocStatsDeps) {
+  /** 文案解析（缺失时返回空串并告警，不向界面暴露键名） */
+  function t(key: string): string {
+    return resolveI18n((plugin.i18n as any)?.docAnalysis || {}, key)
+  }
+
   const docStats = reactive<DocStats>(makeDefaultDocStats())
   const depthStats = ref<DepthStats>({ depthDistribution: [], maxDepth: 0, avgDepth: 0 })
   const statsLoading = ref(false)
@@ -56,6 +64,7 @@ export function useDocStats(plugin: Plugin, storage: DocAnalysisStorage, deps: U
   /** 重名排除名称（加载后变更自动持久化） */
   const { state: duplicateNameFilter, load: loadDuplicateNameFilter } = usePersistedRef(storage.duplicateNameFilter, {
     defaultValue: () => [],
+    onError: () => showMessage(t("saveConfigFailed"), 3000, "error"),
   })
   const platformUnpublishedCounts = ref<Record<string, number>>({})
 
@@ -141,7 +150,12 @@ export function useDocStats(plugin: Plugin, storage: DocAnalysisStorage, deps: U
 
       hasAnalyzed.value = true
       analyzedNotebookId = deps.filterOptions.notebookId
-    } catch (e) { console.error("分析文档统计失败:", e) }
+      // 任一子维度失败汇总为一次提示，不打断其余维度的结果
+      if (consumeAnalysisFailure()) showMessage(t("analyzePartialFailed"), 3000, "error")
+    } catch (e) {
+      console.error("[文档分析] 分析文档统计失败:", e)
+      showMessage(t("analyzeFailed"), 3000, "error")
+    }
     finally { if (token === analyzeToken) statsLoading.value = false }
   }
 
@@ -163,7 +177,7 @@ export function useDocStats(plugin: Plugin, storage: DocAnalysisStorage, deps: U
     deps.queryState.results = []
     deps.queryState.hasQueried = true
     // 提示文案："筛选条件已变化，请重新分析"
-    deps.queryState.errorMessage = (plugin.i18n as any)?.docAnalysis?.reAnalyzeRequired || ""
+    deps.queryState.errorMessage = t("reAnalyzeRequired")
     deps.queryState.status = "error"
     return true
   }

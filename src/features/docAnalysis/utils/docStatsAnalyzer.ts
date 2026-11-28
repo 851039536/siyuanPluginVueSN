@@ -3,11 +3,30 @@
  */
 import { sql } from "@/api"
 import type { BookmarkDetail, DocStats, DepthStats, PlatformMeta } from "../types/index"
-import { WC_TOP_BIN_LABEL } from "../types/constants"
+import { WC_TOP_BIN_ID } from "../types/constants"
 import { TIME_BIN_DAYS, TIME_INTERVALS } from "./categoryQueryConfig"
 import { daysAgoStr } from "./sqlHelpers"
 import { fetchDocPlatformSets } from "./platformPublish"
 import { SIZE_WORDCOUNT_SUBQUERY, DOC_DEPTH_EXPR } from "./sqlConstants"
+
+/**
+ * 子维度失败标记：单个维度查询失败时置位，由 analyzeDocStats 汇总后统一提示一次，
+ * 避免逐条弹窗刷屏，同时不静默吞掉错误。
+ */
+let partialFailure = false
+
+/** 记录子维度失败（统一日志前缀 + 置位汇总标记） */
+function reportFailure(label: string, error: unknown) {
+  partialFailure = true
+  console.error(`[文档分析] ${label}失败:`, error)
+}
+
+/** 读取并清除子维度失败标记（每次分析结束时消费一次） */
+export function consumeAnalysisFailure(): boolean {
+  const failed = partialFailure
+  partialFailure = false
+  return failed
+}
 
 /** 时间分档 → SQL 别名（与 DocStats 字段一一对应） */
 const TIME_BUCKET_ALIASES: Record<string, string> = {
@@ -47,7 +66,7 @@ export async function analyzeUpdateTime(notebookCondition: string, docStats: Doc
       docStats.updatedIn2To3Months = r.in_2_to_3_months || 0
       docStats.updatedOverHalfYear = r.over_half_year || 0
     }
-  } catch (e) { console.error("更新时间分析失败:", e) }
+  } catch (e) { reportFailure("更新时间分析", e) }
 }
 
 export async function analyzeDepth(notebookCondition: string, docStats: DocStats, depthStats: DepthStats) {
@@ -76,7 +95,7 @@ export async function analyzeDepth(notebookCondition: string, docStats: DocStats
       depthStats.avgDepth = Math.round(avgDepth * 10) / 10
       docStats.deepDocs = distribution.filter((d) => d.depth >= 5).reduce((s: number, d) => s + d.count, 0)
     }
-  } catch (e) { console.error("文档深度分析失败:", e) }
+  } catch (e) { reportFailure("文档深度分析", e) }
 }
 
 export async function analyzeWordCount(notebookCondition: string, docStats: DocStats) {
@@ -96,15 +115,15 @@ export async function analyzeWordCount(notebookCondition: string, docStats: DocS
     if (rows?.length > 0) {
       const r = rows[0]
       docStats.wordCountDistribution = [
-        { label: "0~500字", count: r.wc_0_500 || 0 },
-        { label: "500~2000字", count: r.wc_500_2000 || 0 },
-        { label: "2000~5000字", count: r.wc_2000_5000 || 0 },
-        { label: "5000~1万字", count: r.wc_5000_10000 || 0 },
-        { label: "1万~2万字", count: r.wc_10000_20000 || 0 },
-        { label: WC_TOP_BIN_LABEL, count: r.wc_20000_plus || 0 },
+        { id: "0to500", count: r.wc_0_500 || 0 },
+        { id: "500to2000", count: r.wc_500_2000 || 0 },
+        { id: "2000to5000", count: r.wc_2000_5000 || 0 },
+        { id: "5000to10000", count: r.wc_5000_10000 || 0 },
+        { id: "10000to20000", count: r.wc_10000_20000 || 0 },
+        { id: WC_TOP_BIN_ID, count: r.wc_20000_plus || 0 },
       ]
     }
-  } catch (e) { console.error("字数分布分析失败:", e) }
+  } catch (e) { reportFailure("字数分布分析", e) }
 }
 
 export async function analyzeContentScan(
@@ -164,7 +183,7 @@ export async function analyzeContentScan(
     for (const id of allDocIds) { if (!hasOutOrIn.has(id)) orphans.add(id) }
     result.orphanDocIds = orphans
     docStats.orphanDocs = orphans.size
-  } catch (e) { console.error("内容扫描分析失败:", e) }
+  } catch (e) { reportFailure("内容扫描分析", e) }
   return result
 }
 
@@ -183,7 +202,7 @@ export async function analyzeBookmarks(notebookCondition: string, docStats: DocS
       : []
     docStats.bookmarkDistribution = distribution
     docStats.bookmarkedDocs = distribution.reduce((sum, d) => sum + d.count, 0)
-  } catch (e) { console.error("书签分析失败:", e) }
+  } catch (e) { reportFailure("书签分析", e) }
 }
 
 export async function analyzePlatformPublish(
@@ -239,7 +258,7 @@ export async function analyzePlatformPublish(
     result.platformUnpublishedCounts = unpubCounts
     result.fullPublishDocIds = fullSet
     result.noPublishDocIds = noSet
-  } catch (e) { console.error("平台发布状态分析失败:", e) }
+  } catch (e) { reportFailure("平台发布状态分析", e) }
   return result
 }
 
@@ -248,7 +267,7 @@ export async function analyzeContentQuality(notebookCondition: string, docStats:
   try {
     const tagRows = await sql(`SELECT id FROM blocks WHERE type = 'd' AND tag != '' ${notebookCondition} LIMIT 50000`)
     if (tagRows) for (const row of tagRows) result.taggedDocIds.add(String(row.id))
-  } catch (e) { console.error("标签统计失败:", e) }
+  } catch (e) { reportFailure("标签统计", e) }
   docStats.taggedDocs = result.taggedDocIds.size
 
   try {
@@ -258,6 +277,6 @@ export async function analyzeContentQuality(notebookCondition: string, docStats:
     ])
     docStats.aliasedDocs = aliasRows?.[0]?.cnt ?? 0
     docStats.memoedDocs = memoRows?.[0]?.cnt ?? 0
-  } catch (e) { console.error("别名/备注统计失败:", e) }
+  } catch (e) { reportFailure("别名/备注统计", e) }
   return result
 }

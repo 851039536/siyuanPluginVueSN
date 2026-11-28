@@ -9,7 +9,7 @@
       <div
         class="publish-mode-switch"
         role="group"
-        aria-label="编辑/预览切换"
+        :aria-label="props.i18n.modeSwitchAria"
       >
         <Button
           variant="ghost"
@@ -18,7 +18,7 @@
           :aria-pressed="viewMode === 'edit'"
           @click="viewMode = 'edit'"
         >
-          编辑
+          {{ props.i18n.edit }}
         </Button>
         <Button
           variant="ghost"
@@ -27,7 +27,7 @@
           :aria-pressed="viewMode === 'preview'"
           @click="viewMode = 'preview'"
         >
-          预览
+          {{ props.i18n.preview }}
         </Button>
       </div>
       <div class="publish-toolbar__left">
@@ -49,10 +49,10 @@
           dense
           icon="themeColor"
           :disabled="!mdText"
-          title="一键应用微信公众号排版规则"
+          :title="props.i18n.formatRuleTitle"
           @click="handleFormat"
         >
-          一键排版
+          {{ props.i18n.formatBtn }}
         </Button>
       </div>
     </div>
@@ -63,10 +63,10 @@
       class="publish-tip"
       severity="info"
       closable
-      close-label="关闭提示"
+      :close-label="props.i18n.formatTipClose"
       @close="showTip = false"
     >
-      提示：排版完成后点击<strong>「发布」</strong>按钮，内容将复制到剪贴板并跳转至 <strong>md.doocs.org</strong>；如需同步到多平台，请配合 <strong>COSE - 多平台文章同步插件</strong> 使用
+      {{ props.i18n.formatTipPre }}<strong>{{ props.i18n.formatTipPublishBtn }}</strong>{{ props.i18n.formatTipPost }}
     </Message>
 
     <!-- 推广文案设置 -->
@@ -96,6 +96,7 @@
         <MarkdownEditor
           v-model="mdText"
           :placeholder="placeholderText"
+          :i18n="props.i18n"
         />
       </div>
       <div class="publish-divider" />
@@ -117,10 +118,10 @@
           dense
           icon="copy"
           :disabled="!renderedHtml"
-          title="复制微信兼容的 HTML（可直接粘贴到公众号后台）"
+          :title="props.i18n.copyHtmlTitle"
           @click="copyHtml"
         >
-          复制 HTML
+          {{ props.i18n.copyHtml }}
         </Button>
         <Button
           variant="ghost"
@@ -128,10 +129,10 @@
           dense
           icon="copy"
           :disabled="!mdText"
-          title="复制 Markdown 原文"
+          :title="props.i18n.copyMdTitle"
           @click="copyMarkdown"
         >
-          复制 MD
+          {{ props.i18n.copyMd }}
         </Button>
         <Button
           variant="ghost"
@@ -139,10 +140,10 @@
           dense
           icon="download"
           :disabled="!renderedHtml"
-          title="下载为 HTML 文件"
+          :title="props.i18n.downloadTitle"
           @click="downloadHtml"
         >
-          下载
+          {{ props.i18n.download }}
         </Button>
         <Button
           variant="success"
@@ -150,10 +151,10 @@
           dense
           icon="openInNew"
           :disabled="!mdText"
-          title="复制 Markdown 内容后跳转到 md.doocs.org 发布"
+          :title="props.i18n.publishTitle"
           @click="publishToDoocs"
         >
-          发布
+          {{ props.i18n.publish }}
         </Button>
       </div>
     </div>

@@ -40,16 +40,7 @@
   margin: 0 $s-px2;
 }
 
-// 完整发布判定切换
-.fullcheck-toggle {
-  color: var(--b3-theme-on-surface-light);
-
-  &.active {
-    color: var(--b3-theme-success, #{$c-success});
-  }
-}
-
-// 字段单元格
+// 字段单元格（共享 Input：宽度由外层控制，内层去壳为透明紧凑输入）
 .cell-field {
   display: flex;
   flex-direction: column;
@@ -59,29 +50,13 @@
 
 .cell-input {
   width: 100%;
-  padding: $s-px3 $s-px6;
-  border: 1px solid transparent;
-  border-radius: $r-px3;
-  background: transparent;
-  color: var(--b3-theme-on-background);
-  font-size: $t-xs;
-  outline: none;
-  transition: border-color 0.12s, background 0.12s;
 
   &--mono {
     font-family: $ff-mono;
   }
 
-  &:hover {
-    border-color: var(--b3-border-color);
-  }
-
-  &:focus {
-    border-color: var(--b3-theme-primary);
-    background: var(--b3-theme-background);
-  }
-
-  &.error {
+  // 校验失败态：仅改描边色，不额外渲染提示文本
+  &--error :deep(.si-input__wrapper) {
     border-color: var(--b3-theme-error, #{$c-danger});
   }
 }
@@ -90,36 +65,13 @@
 .cell-id       { width: 80px; flex-shrink: 0; }
 .cell-matchers { flex: 1; min-width: 0; }
 
-// 操作按钮组间距由 .cell-controls 统一提供
+// 行内图标按钮：几何由共享 Button（xsmall + dense）提供，此处只补语义色
+.row-btn-icon--danger:hover:not(:disabled) {
+  color: var(--b3-theme-error, #{$c-danger});
+}
 
-.row-btn-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border: none;
-  border-radius: $r-px3;
-  background: transparent;
-  color: var(--b3-theme-on-surface-light);
-  cursor: pointer;
-  font-size: $t-base;
-  transition: color 0.12s, background 0.12s;
-
-  &:hover:not(:disabled) {
-    color: var(--b3-theme-primary);
-    background: var(--b3-theme-primary-lightest, rgba(53, 120, 226, 0.08));
-  }
-
-  &:disabled {
-    opacity: 0.25;
-    cursor: not-allowed;
-  }
-
-  &--danger:hover:not(:disabled) {
-    color: var(--b3-theme-error, #{$c-danger});
-    background: rgba($c-danger, 0.08);
-  }
+.platform-row .fullcheck-toggle.active {
+  color: var(--b3-theme-success, #{$c-success});
 }
 
 // 平台空状态
@@ -140,24 +92,6 @@
   display: flex;
   gap: $s-1;
   margin-top: $s-1;
-}
-
-.platform-btn {
-  display: flex;
-  align-items: center;
-  gap: $s-px2;
-  padding: $s-px2 $s-1;
-  border: 1px solid var(--b3-border-color);
-  border-radius: $r-base;
-  background: transparent;
-  color: var(--b3-theme-on-background);
-  font-size: $t-xs;
-  cursor: pointer;
-  transition: background 0.12s;
-
-  &:hover {
-    background: var(--b3-theme-surface-light);
-  }
 }
 
 // ============ 响应式：窄面板下平台行允许横向滚动 ============

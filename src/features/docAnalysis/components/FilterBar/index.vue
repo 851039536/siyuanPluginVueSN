@@ -7,7 +7,7 @@
         class="filter-bar__keyword"
         :model-value="options.titleKeyword"
         size="xsmall"
-        placeholder="标题搜索"
+        :placeholder="i18n.searchTitlePlaceholder"
         prefix-icon="search"
         clearable
         @update:model-value="(v) => setKeyword('titleKeyword', v)"
@@ -17,7 +17,7 @@
         class="filter-bar__keyword"
         :model-value="options.contentKeyword"
         size="xsmall"
-        placeholder="全文搜索"
+        :placeholder="i18n.searchContentPlaceholder"
         prefix-icon="search"
         clearable
         @update:model-value="(v) => setKeyword('contentKeyword', v)"
@@ -31,7 +31,7 @@
         :loading="isQuerying"
         @click="triggerQuery"
       >
-        {{ isQuerying ? "查询中" : "查询" }}
+        {{ isQuerying ? i18n.querying : i18n.query }}
       </Button>
     </div>
 
@@ -44,7 +44,7 @@
         :icon="expanded ? 'chevronUp' : 'chevronDown'"
         @click="expanded = !expanded"
       >
-        高级筛选
+        {{ i18n.advancedFilter }}
         <span
           v-if="advancedCount > 0"
           class="filter-bar__count"
@@ -56,7 +56,7 @@
         size="xsmall"
         dense
         icon="x"
-        title="清空所有过滤条件"
+        :title="i18n.clearAllFilters"
         @click="emit('reset')"
       />
     </div>
@@ -72,7 +72,7 @@
           :model-value="options.wordCountMin || ''"
           type="number"
           size="xsmall"
-          placeholder="字数"
+          :placeholder="i18n.wordCountPlaceholder"
           @update:model-value="(v) => setWordCount('wordCountMin', v)"
           @keydown.enter="triggerQuery"
         />
@@ -82,7 +82,7 @@
           :model-value="options.wordCountMax || ''"
           type="number"
           size="xsmall"
-          placeholder="上限"
+          :placeholder="i18n.wordCountMaxPlaceholder"
           @update:model-value="(v) => setWordCount('wordCountMax', v)"
           @keydown.enter="triggerQuery"
         />
@@ -93,14 +93,14 @@
         :model-value="options.notebookId"
         :options="notebookOptions"
         size="xsmall"
-        aria-label="笔记本过滤"
+        :aria-label="i18n.notebookFilter"
         @update:model-value="setNotebook"
       />
       <Input
         class="filter-bar__bookmark"
         :model-value="options.bookmarkName"
         size="xsmall"
-        placeholder="书签"
+        :placeholder="i18n.bookmarkPlaceholder"
         clearable
         @update:model-value="(v) => setKeyword('bookmarkName', v)"
         @keydown.enter="triggerQuery"
@@ -111,6 +111,7 @@
 
 <script setup lang="ts">
 import type {
+  DocI18n,
   FilterOptions,
   NotebookInfo,
 } from "../../types/index"
@@ -129,6 +130,8 @@ interface Props {
   options: FilterOptions
   notebooks: NotebookInfo[]
   isQuerying: boolean
+  /** docAnalysis 分片 i18n（搜索/筛选文案） */
+  i18n: DocI18n
 }
 
 const props = defineProps<Props>()

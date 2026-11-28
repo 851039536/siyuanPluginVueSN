@@ -4,8 +4,11 @@
 import { onBeforeUnmount, ref } from "vue"
 import { getBlockAttrs } from "@/api"
 
-/** 属性面板状态与操作 */
-export function useAttrsPanel() {
+/**
+ * 属性面板状态与操作
+ * @param fallbackMessage 加载失败且异常无 message 时的兜底文案（由调用方传入 i18n 文案）
+ */
+export function useAttrsPanel(fallbackMessage: string) {
   const visible = ref(false)
   const docId = ref("")
   const attrs = ref<Record<string, string> | null>(null)
@@ -27,7 +30,7 @@ export function useAttrsPanel() {
       attrs.value = data
     } catch (e: unknown) {
       if (current !== token) return
-      error.value = e instanceof Error ? e.message : "加载属性失败"
+      error.value = e instanceof Error ? e.message : fallbackMessage
     } finally {
       if (current === token) loading.value = false
     }

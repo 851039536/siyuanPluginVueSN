@@ -16,8 +16,8 @@
           v-html="html"
         />
         <div class="preview-card-footer">
-          <span>预览效果</span>
-          <span>微信公众号</span>
+          <span>{{ i18n.previewEffect }}</span>
+          <span>{{ i18n.wechatAccount }}</span>
         </div>
       </div>
     </div>

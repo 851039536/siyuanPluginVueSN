@@ -2,9 +2,9 @@
 <template>
   <Dialog
     :visible="visible"
-    header="文档属性"
+    :header="i18n.attrsTitle"
     size="medium"
-    close-label="关闭文档属性"
+    :close-label="i18n.attrsClose"
     dismissable-mask
     @update:visible="handleVisibleChange"
   >
@@ -14,7 +14,7 @@
         :id="headerId"
         :class="[titleClass, 'attrs-title']"
       >
-        文档属性
+        {{ i18n.attrsTitle }}
         <span
           v-if="attrs"
           class="attrs-doc-title"
@@ -32,7 +32,7 @@
           :size="28"
           class="attrs-state__loading"
         />
-        <span>加载属性中...</span>
+        <span>{{ i18n.attrsLoading }}</span>
       </div>
 
       <Message
@@ -50,12 +50,13 @@
               icon="mdi:cloud-check-outline"
               :size="12"
             />
-            平台发布状态
+            {{ i18n.platformPublishStatus }}
           </div>
           <PlatformStatusList
             :platforms="platforms"
             :marking-platform="markingPlatform"
             :publish-go-loading="publishGoLoading"
+            :i18n="i18n"
             @toggle="handlePlatformClick"
             @format="handlePublishFormat"
             @go="handlePublishGo"
@@ -66,6 +67,7 @@
         <AttrsTable
           :items="displayItems"
           :doc-id="docId"
+          :i18n="i18n"
         />
       </template>
     </div>
@@ -80,7 +82,7 @@
         :loading="mdCopyLoading"
         @click="copyMdContent"
       >
-        {{ mdCopyLoading ? "获取中..." : "复制 MD" }}
+        {{ mdCopyLoading ? i18n.copying : i18n.copyMd }}
       </Button>
       <span class="attrs-footer-spacer" />
       <Button
@@ -90,7 +92,7 @@
         icon="copy"
         @click="copyAllAttrs"
       >
-        复制全部
+        {{ i18n.copyAll }}
       </Button>
       <Button
         variant="ghost"
@@ -98,7 +100,7 @@
         dense
         icon="openInNew"
         :loading="doocsLoading"
-        title="复制 Markdown 内容后跳转到 md.doocs.org"
+        :title="i18n.doocsOpenTitle"
         @click="goToDoocs"
       >
         doocs.org
@@ -109,7 +111,7 @@
         dense
         @click="emit('close')"
       >
-        关闭
+        {{ i18n.close }}
       </Button>
     </template>
   </Dialog>
@@ -219,9 +221,10 @@ async function togglePublished(platform: PlatformStatusItem, publish: boolean) {
   if (!config) return
 
   const docLabel = docTitle.value || props.docId
-  const message = publish
-    ? `确认将「${docLabel}」标记为已在 ${config.name} 发布？`
-    : `确认取消「${docLabel}」在 ${config.name} 的发布状态？`
+  const template = publish ? props.i18n.confirmMarkPublished : props.i18n.confirmUnmarkPublished
+  const message = (template || "")
+    .replace("{title}", docLabel)
+    .replace("{platform}", config.name)
   // eslint-disable-next-line no-alert
   if (!confirm(message)) return
 
@@ -242,7 +245,7 @@ async function togglePublished(platform: PlatformStatusItem, publish: boolean) {
     emit("refresh")
   }
   catch (e) {
-    console.error("标记发布状态失败:", e)
+    console.error("[文档分析] 标记发布状态失败:", e)
     showMessage(props.i18n.publishMarkFailed, 3000, "error")
   }
   finally {

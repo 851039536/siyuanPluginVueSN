@@ -2,11 +2,11 @@
 <template>
   <div class="publish-standard">
     <p class="publish-standard__intro">
-      书签用于标记文档的发布状态，统计口径与平台判定均以此为准：
+      {{ i18n.standardIntro }}
     </p>
     <ul class="publish-standard__list">
       <li
-        v-for="row in ROWS"
+        v-for="row in rows"
         :key="row.key"
         class="publish-standard__row"
       >
@@ -21,13 +21,22 @@
       </li>
     </ul>
     <p class="publish-standard__note">
-      提示：「已发布」状态下需重新设置分类书签（如 C#），否则不计入已发布分类统计。
+      {{ i18n.standardNote }}
     </p>
   </div>
 </template>
 
 <script setup lang="ts">
+import { computed } from "vue"
 import Tag from "@/components/Tag.vue"
+import type { DocI18n } from "../../types/index"
+
+interface Props {
+  /** docAnalysis 分片 i18n（发布标准说明文案） */
+  i18n: DocI18n
+}
+
+const props = defineProps<Props>()
 
 interface StandardRow {
   key: string
@@ -36,14 +45,39 @@ interface StandardRow {
   variant: "warning" | "info" | "success" | "secondary"
 }
 
-/** 发布标准行（与原面板底部提示内容一致） */
-const ROWS: StandardRow[] = [
-  { key: "pending", label: "待发布", desc: "调整好的文章，等待发布", variant: "warning" },
-  { key: "published", label: "已发布", desc: "发布完成后需重新区分书签，如：已发布 → C#", variant: "info" },
-  { key: "none-1", label: "无", desc: "无需理会操作", variant: "secondary" },
-  { key: "none-2", label: "无", desc: "暂未分类的文档，不计入统计数据", variant: "secondary" },
-  { key: "category", label: "其他描述", desc: "如 JS、C#、API 等：属于已发布并已完成分类处理", variant: "success" },
-]
+/** 发布标准行（文案全部取自 i18n，与原面板底部提示语义一致） */
+const rows = computed<StandardRow[]>(() => [
+  {
+    key: "pending",
+    label: props.i18n.standardPendingLabel,
+    desc: props.i18n.standardPendingDesc,
+    variant: "warning",
+  },
+  {
+    key: "published",
+    label: props.i18n.standardPublishedLabel,
+    desc: props.i18n.standardPublishedDesc,
+    variant: "info",
+  },
+  {
+    key: "none-1",
+    label: props.i18n.standardNoneLabel,
+    desc: props.i18n.standardNoneDesc1,
+    variant: "secondary",
+  },
+  {
+    key: "none-2",
+    label: props.i18n.standardNoneLabel,
+    desc: props.i18n.standardNoneDesc2,
+    variant: "secondary",
+  },
+  {
+    key: "category",
+    label: props.i18n.standardCategoryLabel,
+    desc: props.i18n.standardCategoryDesc,
+    variant: "success",
+  },
+])
 </script>
 
 <style lang="scss" scoped>

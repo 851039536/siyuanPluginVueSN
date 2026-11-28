@@ -4,7 +4,7 @@
 import { onScopeDispose } from "vue"
 import { sql } from "@/api"
 import { quoteSqlList } from "@/utils/sqlHelpers"
-import type { DocInfo, FilterOptions, QueryState } from "../types/index"
+import type { DocI18n, DocInfo, FilterOptions, QueryState } from "../types/index"
 import type { DocQueryConfig } from "../utils/categoryQueryConfig"
 import { buildDocQuerySql } from "../utils/docQueryBuilder"
 import { mapRowsToDocs } from "../utils/docRows"
@@ -25,6 +25,8 @@ export interface UseDocQueryDeps {
   buildNotebookMap: () => Map<string, string>
   /** 0B 排除书签列表 */
   getZeroByteExcludeBookmarks: () => string[]
+  /** docAnalysis 分片 i18n（查询失败兜底文案） */
+  i18n: DocI18n
 }
 
 /**
@@ -86,8 +88,8 @@ export function useDocQuery(deps: UseDocQueryDeps) {
       deps.queryState.status = "success"
     } catch (error) {
       if (token !== queryToken) return
-      console.error("查询文档列表失败:", error)
-      deps.queryState.errorMessage = (error as Error).message || "查询失败"
+      console.error("[文档分析] 查询文档列表失败:", error)
+      deps.queryState.errorMessage = (error as Error).message || deps.i18n.queryFailed
       deps.queryState.status = "error"
       setResults([])
     }
@@ -102,7 +104,7 @@ export function useDocQuery(deps: UseDocQueryDeps) {
       for (const doc of docs) {
         doc.unpublishedPlatforms = computeUnpublishedPlatformNames(docPublishedMap.get(doc.id) || new Set(), PLATFORM_META.value)
       }
-    } catch (e) { console.error("查询文档发布属性失败:", e) }
+    } catch (e) { console.error("[文档分析] 查询文档发布属性失败:", e) }
   }
 
   return { runDocQuery, setResults, setEmptyState, resetQueryState }

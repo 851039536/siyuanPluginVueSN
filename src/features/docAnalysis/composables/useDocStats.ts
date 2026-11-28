@@ -264,7 +264,7 @@ export function useDocStats(plugin: Plugin, storage: DocAnalysisStorage, deps: U
 
   return {
     docStats, depthStats, statsLoading, hasAnalyzed, statsFilter,
-    duplicateGroups, effectiveDuplicateGroups, duplicateNameFilter, platformUnpublishedCounts,
+    effectiveDuplicateGroups, duplicateNameFilter, platformUnpublishedCounts,
     analyzeDocStats, queryByBookmark, queryByStatsCategory,
     loadDuplicateNameFilter,
   }

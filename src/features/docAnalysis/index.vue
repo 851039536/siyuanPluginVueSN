@@ -1,64 +1,20 @@
 <!-- 文档分析功能 - Dock 侧边栏主面板，含统计/列表/排版三 Tab -->
 <template>
   <div class="doc-analysis-panel">
-    <!-- Tab 切换栏：共享 Tabs 五件套（受控 value；非 lazy 以保留各面板内部状态） -->
-    <div class="tab-bar">
-      <Tabs
-        :value="activeTab"
-        size="xsmall"
-        class="tab-bar__tabs"
-        @update:value="(v) => activeTab = v as TabKey"
-      >
-        <TabList>
-          <Tab
-            v-for="tab in TABS"
-            :key="tab.key"
-            :value="tab.key"
-          >
-            <Icon :icon="tab.icon" />
-            {{ tab.label }}
-          </Tab>
-        </TabList>
-      </Tabs>
-      <div class="tab-bar-spacer" />
-      <!-- 在独立窗口打开（浮动窗口内隐藏；关闭浮动窗口自动移回主窗口） -->
-      <button
-        v-if="!isFloating"
-        class="float-btn"
-        :title="i18n.openFloatingWindow"
-        @click="openFloatingWindow"
-      >
-        <Icon
-          icon="mdi:open-in-new"
-          :size="14"
-        />
-      </button>
-      <!-- 设置入口：齿轮打开统一设置弹窗 -->
-      <button
-        class="settings-btn"
-        title="设置"
-        @click="settingsVisible = true"
-      >
-        <Icon
-          icon="mdi:cog-outline"
-          :size="14"
-        />
-      </button>
-      <button
-        class="analyze-btn"
-        :disabled="statsLoading"
-        @click="handleAnalyze"
-      >
-        <Icon
-          :icon="statsLoading ? 'mdi:loading' : 'mdi:play'"
-          :class="{ 'spin-icon': statsLoading }"
-        />
-        {{ statsLoading ? '分析中...' : '分析' }}
-      </button>
-    </div>
+    <!-- 顶栏：主 Tab 切换 + 浮动窗口 / 设置 / 分析动作 -->
+    <PanelHeader
+      :active-tab="activeTab"
+      :stats-loading="statsLoading"
+      :is-floating="isFloating"
+      :i18n="i18n"
+      @update:active-tab="(v) => activeTab = v"
+      @analyze="handleAnalyze"
+      @open-settings="settingsVisible = true"
+      @open-floating="openFloatingWindow"
+    />
 
-    <!-- 过滤设置区 -->
-    <FilterSettings
+    <!-- 过滤栏：常驻搜索行 + 可折叠高级筛选 -->
+    <FilterBar
       :options="filterOptions"
       :notebooks="notebooks"
       :is-querying="queryState.status === 'loading'"
@@ -195,6 +151,7 @@ import type { Plugin } from "siyuan"
 import type { SettingsDraft } from "./components/SettingsPanel/index.vue"
 import type {
   DocI18n,
+  DocTabKey,
   PlatformMeta,
   ViewSettings,
 } from "./types/index"
@@ -211,12 +168,10 @@ import {
 import {
   getBlockAttrs,
 } from "@/api"
-import Tab from "@/components/Tab.vue"
-import TabList from "@/components/TabList.vue"
-import Tabs from "@/components/Tabs.vue"
 import AttrsPanel from "./components/AttrsPanel/index.vue"
-import FilterSettings from "./components/DocListView/FilterSettings.vue"
 import DocListView from "./components/DocListView/index.vue"
+import FilterBar from "./components/FilterBar/index.vue"
+import PanelHeader from "./components/PanelHeader/index.vue"
 import PublishPanel from "./components/PublishPanel/index.vue"
 import SettingsPanel from "./components/SettingsPanel/index.vue"
 import StatsOverview from "./components/StatsView/index.vue"
@@ -318,35 +273,8 @@ function handlePlatformFilter(matcher: string) {
   queryByMissingPlatform(matcher)
 }
 
-// Tab 定义（元数据驱动渲染，新增 Tab 只需在此加一项）
-type TabKey = "stats" | "list" | "publish"
-
-interface TabDef {
-  key: TabKey
-  label: string
-  icon: string
-}
-
-const TABS: TabDef[] = [
-  {
-    key: "stats",
-    label: "统计",
-    icon: "mdi:chart-bar",
-  },
-  {
-    key: "list",
-    label: "文档列表",
-    icon: "mdi:format-list-bulleted",
-  },
-  {
-    key: "publish",
-    label: "排版",
-    icon: "mdi:brush",
-  },
-]
-
 // Tab 切换
-const activeTab = ref<TabKey>("stats")
+const activeTab = ref<DocTabKey>("stats")
 
 // 发布面板状态
 const publishDocId = ref<string | undefined>(undefined)
@@ -440,11 +368,16 @@ function handleSelectPlatform(platformId: string) {
   activeTab.value = "list"
 }
 
-/** 清除统计过滤 */
-function clearStatsFilter() {
+/** 重置统计口径过滤（统计下钻 key + 重名排除）并清空列表结果 */
+function resetStatsState() {
   statsFilter.value = ""
   duplicateNameFilter.value = []
   resetQueryState()
+}
+
+/** 清除统计过滤 */
+function clearStatsFilter() {
+  resetStatsState()
 }
 
 /** 平台列表是否发生变化（JSON 序列化比对，顺序敏感） */
@@ -486,10 +419,8 @@ async function handleSettingsSaved(draft: SettingsDraft) {
 /** 一键清空所有过滤条件 */
 function handleReset() {
   Object.assign(filterOptions, DEFAULT_FILTER_OPTIONS)
-  statsFilter.value = ""
-  duplicateNameFilter.value = []
   activePlatformFilter.value = ""
-  resetQueryState()
+  resetStatsState()
 }
 
 /** 排序字段变更（来自 DocListView 转发） */

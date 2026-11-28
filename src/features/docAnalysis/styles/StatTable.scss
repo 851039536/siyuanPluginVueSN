@@ -93,21 +93,18 @@
   text-overflow: ellipsis;
 }
 
-// 数据突出展示：数量列（等宽字体 + 语义色）
-.st-td-count {
-  text-align: right;
-  font-family: $ff-mono;
-  font-weight: $fw-semibold;
-}
-
 .st-td-pct {
   text-align: right;
   font-family: $ff-mono;
   opacity: 0.6;
 }
 
-// ============ 数量列语义色（原卡片 colorClass 迁移） ============
+// ============ 数据突出展示：数量列（等宽字体 + 语义色，原卡片 colorClass 迁移） ============
 .st-td-count {
+  text-align: right;
+  font-family: $ff-mono;
+  font-weight: $fw-semibold;
+
   &.zero { color: var(--b3-theme-error, #{$c-danger}); }
   &.small, &.time-yellow { color: $c-warning; }
   &.medium, &.large, &.xlarge, &.time-cyan { color: $c-info; }

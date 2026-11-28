@@ -90,11 +90,3 @@
   padding: $s-3 $s-4;
   border-top: 1px solid var(--b3-border-color);
 }
-
-// 弹窗内容滚动区
-%modal-body {
-  flex: 1;
-  overflow-y: auto;
-  padding: $s-2;
-  @include da-scrollbar;
-}

@@ -1,0 +1,112 @@
+@use "@/variables.scss" as *;
+@use "./mixins" as *;
+
+// 过滤栏：常驻搜索行 + 高级筛选折叠
+.filter-bar {
+  display: flex;
+  flex-direction: column;
+  gap: $s-1;
+  // 上下 6px 为视觉舒适值（无对应 Token），左右对齐上方 Tab 栏 8px
+  padding: $s-px6 $s-2;
+  border-bottom: 1px solid var(--b3-border-color);
+
+  .filter-bar__row {
+    display: flex;
+    align-items: center;
+    gap: $s-1;
+    min-width: 0;
+  }
+
+  .filter-bar__keyword {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .filter-bar__query {
+    flex-shrink: 0;
+  }
+
+  // 折叠头：左侧「高级筛选」+ 生效项数徽标，右侧清空按钮
+  .filter-bar__toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $s-1;
+    min-width: 0;
+  }
+
+  .filter-bar__count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 14px;
+    height: 14px;
+    margin-left: $s-px3;
+    padding: 0 $s-px3;
+    border-radius: $r-full;
+    background: var(--b3-theme-primary);
+    color: var(--b3-theme-on-primary);
+    font-size: $t-2xs;
+    font-weight: $fw-semibold;
+    line-height: 1;
+  }
+
+  // 高级筛选区：字数范围 / 笔记本 / 书签
+  .filter-bar__advanced {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: $s-1;
+    min-width: 0;
+  }
+
+  .filter-bar__wordcount {
+    display: flex;
+    align-items: center;
+    gap: $s-px3;
+    flex-shrink: 0;
+
+    // 共享 Input 根节点为 width: 100%，此处用双类提高特异性固定窄宽度
+    .filter-bar__wordcount-input {
+      flex: 0 0 56px;
+      width: 56px;
+    }
+  }
+
+  .filter-bar__separator {
+    font-size: $t-xs;
+    color: var(--b3-theme-on-surface-light);
+    flex-shrink: 0;
+  }
+
+  .filter-bar__notebook {
+    flex: 1 1 120px;
+    min-width: 0;
+  }
+
+  .filter-bar__bookmark {
+    flex: 1 1 100px;
+    min-width: 0;
+  }
+}
+
+// 移动端：搜索行与高级筛选行允许换行，输入框保底可读宽度（避免被按钮挤压成窄条）
+@include mobile {
+  .filter-bar {
+    .filter-bar__row,
+    .filter-bar__advanced {
+      flex-wrap: wrap;
+    }
+
+    .filter-bar__keyword,
+    .filter-bar__bookmark {
+      flex: 1 1 140px;
+      min-width: 140px;
+    }
+
+    .filter-bar__notebook {
+      flex: 1 1 140px;
+      min-width: 140px;
+    }
+  }
+}

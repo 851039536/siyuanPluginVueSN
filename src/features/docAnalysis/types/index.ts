@@ -55,6 +55,9 @@ export interface DepthStats {
 export type SortField = "wordCount" | "title" | "notebook" | "updated" | "depth" | "refCount" | "imageCount" | "bookmark"
 export type SortOrder = "asc" | "desc"
 
+/** Dock 面板主 Tab 标识（统计 / 文档列表 / 排版） */
+export type DocTabKey = "stats" | "list" | "publish"
+
 /** 查询状态 */
 export type QueryStatus = "idle" | "loading" | "success" | "error" | "empty"
 

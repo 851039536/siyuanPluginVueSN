@@ -5,6 +5,7 @@ import type { Plugin } from "siyuan"
 import { emitCustomEvent } from "@/utils/eventBus"
 import { createVueDockApp } from "@/utils/vueAppHelper"
 import DocAnalysisPanel from "./index.vue"
+import { getDocAnalysisI18n } from "./types/i18n"
 import { DocAnalysisManager } from "./types/manager"
 
 /**
@@ -29,7 +30,7 @@ export function registerDocAnalysis(plugin: Plugin) {
     title: (plugin.i18n as any)?.docAnalysis?.title || "文档分析",
     type: "doc-analysis-dock",
     width: 400,
-    i18n: (plugin.i18n as any)?.docAnalysis || {},
+    i18n: getDocAnalysisI18n(plugin),
   })
 
   // 注册快捷键命令 - 触发 Dock 显示

@@ -2,8 +2,10 @@
  * 文档分析功能 - 类型定义
  *
  * 常量 / 默认值 / 元数据表拆分至 ./constants 与 ./statCards，
+ * i18n 键清单与类型拆分至 ./i18n；
  * 本文件保持为纯类型定义；末尾统一再导出，既有 `types/index` 导入路径保持不变。
  */
+import type { DocI18nKey } from "./i18n"
 
 // ============================================================
 // 类型定义
@@ -187,17 +189,7 @@ export interface PlatformMeta {
   fullCheck?: boolean
 }
 
-/**
- * docAnalysis 分片 i18n 键
- *
- * 由 `zh_CN` 分片的结构类型推导：分片键改名/删除时，所有静态引用它的元数据与模板
- * 会在 `pnpm typecheck` 阶段报错，避免「漏配后界面显示键名」。
- * 中英一致性由 `pnpm i18n:verify` 保证。
- */
-export type DocI18nKey = keyof typeof import("@/i18n/zh_CN/docAnalysis.json").docAnalysis
-
-/** docAnalysis 分片 i18n（扁平键值对，覆盖全部分片键；模板误写键名会在 typecheck 报错） */
-export type DocI18n = Record<DocI18nKey, string>
+// i18n 键清单与类型统一定义在 ./i18n（白名单常量派生，避免 JSON 模块类型导入）
 
 /** 发布推广文案配置 */
 export interface PublishPromoteConfig {
@@ -368,3 +360,4 @@ export interface HealthSettings {
 
 export * from "./constants"
 export * from "./statCards"
+export * from "./i18n"

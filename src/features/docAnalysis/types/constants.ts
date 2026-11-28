@@ -7,7 +7,6 @@
 import type {
   DeductionOptionDef,
   DepthStats,
-  DocI18nKey,
   DocStats,
   FilterOptions,
   HealthSettings,
@@ -16,6 +15,7 @@ import type {
   SortField,
   ViewSettings,
 } from "./index"
+import type { DocI18nKey } from "./i18n"
 import { PUBLISH_PLATFORMS } from "@/config/publishPlatforms"
 
 /** 排序字段下拉选项（value 与 SortField 联合类型编译期绑定；labelKey 由视图层按 i18n 解析） */

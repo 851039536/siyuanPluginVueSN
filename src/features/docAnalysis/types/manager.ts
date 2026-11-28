@@ -16,6 +16,7 @@ import {
   h,
 } from "vue"
 import DocAnalysisPanel from "../index.vue"
+import { getDocAnalysisI18n } from "./i18n"
 
 /** 文档分析自定义页签类型 */
 export const DOC_ANALYSIS_TAB_TYPE = "doc-analysis-tab"
@@ -83,7 +84,7 @@ export class DocAnalysisManager {
   private buildProps(): Record<string, any> {
     return {
       plugin: this.plugin,
-      i18n: (this.plugin.i18n as any)?.docAnalysis || {},
+      i18n: getDocAnalysisI18n(this.plugin),
     }
   }
 

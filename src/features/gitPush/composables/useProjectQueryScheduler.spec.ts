@@ -23,7 +23,7 @@
 //
 // 用假 manager，不启动任何 git 子进程。
 import type { Ref } from "vue"
-import type { GitProject, PushStatusInfo } from "../types/storage"
+import type { GitProject, PushStatusInfo, WorkingTreeInfo } from "../types/storage"
 import {
   beforeEach,
   describe,
@@ -525,5 +525,87 @@ describe("useProjectQueryScheduler —— 无变化轮次不替换状态对象",
     await scheduler.loadPushStatus("P1", { force: true })
     expect(scheduler.pushStatuses.value.P1).not.toBe(first)
     expect(scheduler.pushStatuses.value.P1?.needsPush).toBe(true)
+  })
+})
+
+// 写代数（markWrite）：跨写操作的旧查询
+//
+// 背景：写后刷新（暂存 / 丢弃 / 提交 / 切分支 / stash）一旦命中单飞，会复用「写之前发起」
+// 的在飞查询。它带回的是写前快照，而 isLatest() 只识别「更新的同域查询」，识别不了
+// 「跨写操作的旧查询」—— 旧快照被写回缓存后，卡片继续显示已被丢弃的变更（点开差异却是空的），
+// 直到手动刷新才恢复。markWrite 让写后查询必然另起一笔，且旧结果晚到也写不进去。
+describe("useProjectQueryScheduler —— 写代数（markWrite）", () => {
+  let projects: Ref<GitProject[]>
+
+  beforeEach(() => {
+    projects = ref<GitProject[]>([makeProject()])
+  })
+
+  /** 写之前取到的脏快照（迟到的旧结果） */
+  function dirtyTree(): WorkingTreeInfo {
+    return {
+      branch: "main",
+      files: [{
+        path: "a.ts",
+        status: "modified",
+        staged: false,
+      }],
+      stagedCount: 0,
+      unstagedCount: 1,
+      untrackedCount: 0,
+      hasChanges: true,
+    }
+  }
+
+  it("写后 force 刷新不复用写之前的在飞查询，旧结果晚到也不覆盖", async () => {
+    const gate = deferred<WorkingTreeInfo>()
+    let calls = 0
+    const manager = {
+      getBranch: vi.fn(async () => "main"),
+      getWorkingTreeStatus: vi.fn(() => {
+        calls++
+        return calls === 1 ? gate.promise : Promise.resolve(makeWorkingTree("main"))
+      }),
+      checkPushStatus: vi.fn(),
+    }
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    // 写之前发起（force：模拟另一处手动刷新正在飞）
+    const beforeWrite = scheduler.loadWorkingTree("P1", { force: true })
+    scheduler.markWrite("P1")
+    await scheduler.loadWorkingTree("P1", { force: true })
+
+    // 未被复用：写后刷新真正发起了新查询，且落的是写后结果
+    expect(manager.getWorkingTreeStatus).toHaveBeenCalledTimes(2)
+    expect(scheduler.workingTrees.value.P1?.hasChanges).toBe(false)
+
+    // 写前的旧结果现在才到：不得覆盖写后结果
+    gate.resolve(dirtyTree())
+    await beforeWrite
+    expect(scheduler.workingTrees.value.P1?.hasChanges).toBe(false)
+  })
+
+  it("写后非 force 刷新同样穿过写之前的在飞查询", async () => {
+    const gate = deferred<WorkingTreeInfo>()
+    let calls = 0
+    const manager = {
+      getBranch: vi.fn(async () => "main"),
+      getWorkingTreeStatus: vi.fn(() => {
+        calls++
+        return calls === 1 ? gate.promise : Promise.resolve(makeWorkingTree("main"))
+      }),
+      checkPushStatus: vi.fn(),
+    }
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    const beforeWrite = scheduler.loadWorkingTree("P1")
+    scheduler.markWrite("P1")
+    await scheduler.loadWorkingTree("P1")
+
+    expect(manager.getWorkingTreeStatus).toHaveBeenCalledTimes(2)
+
+    gate.resolve(dirtyTree())
+    await beforeWrite
+    expect(scheduler.workingTrees.value.P1?.hasChanges).toBe(false)
   })
 })

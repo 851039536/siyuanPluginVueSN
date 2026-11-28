@@ -216,7 +216,7 @@ import Divider from "@/components/Divider.vue"
 import { diffViewPrefs } from "../../composables/useDiffViewPrefs"
 import { CARD_SERVICES_KEY } from "../../types"
 import type { NumstatEntry } from "../../utils"
-import { buildSectionedTreeRows, countRawDiffLines, diffCacheKey, nextDiffContext, shouldAutoLoadDiff } from "../../utils"
+import { buildSectionedTreeRows, countRawDiffLines, diffCacheKey, isSamePatchMap, nextDiffContext, shouldAutoLoadDiff } from "../../utils"
 import DiffViewBar from "../common/DiffViewBar.vue"
 import LoadMoreButton from "../common/LoadMoreButton.vue"
 import DiffFileSection from "./DiffFileSection.vue"
@@ -232,6 +232,11 @@ const props = defineProps<{
   diffLoading: Record<string, boolean>
   /** 单文件取数状态（与 fileDiffs 同键；变更集路径的二进制由内容识别） */
   diffStatus: Record<string, DiffStatus>
+  /**
+   * 工作区代数（调度器「查过一次」的计数）。
+   * 文件清单没变、内容却变了（同一文件再改一次）时，只有它能触发变更集重取。
+   */
+  treeVersion: number
   gitOpLoading: boolean
   /** 打开时要定位到的文件（从文件列表 / 目录树 / 文件浏览器点进来） */
   focusFile: FileChange | null
@@ -498,6 +503,10 @@ async function refreshChangesets(force = false) {
       unstaged: unstagedRaw ?? EMPTY_CHANGESET,
     }
     if (changesets.value.staged === next.staged && changesets.value.unstaged === next.unstaged) return
+    // 工作区代数变化会再取一次（覆盖「清单没变、内容变了」），但内容逐字相同时不替换：
+    // 否则全部文件段重建 + 侧栏统计重算，白付一次重渲染
+    if (isSamePatchMap(changesets.value.staged, next.staged)
+      && isSamePatchMap(changesets.value.unstaged, next.unstaged)) return
     changesets.value = next
   } catch {
     // 意外拒绝（数据层已把 git 失败包成 null，这里兜的是更上游的编程错误）：
@@ -667,6 +676,20 @@ watch(() => props.files, () => {
     staged: EMPTY_OVERVIEW,
     unstaged: EMPTY_OVERVIEW,
   }
+  void refreshChangesets()
+})
+
+/**
+ * 工作区代数变化 → 重取变更集。
+ *
+ * 为什么需要：文件清单没变、内容却变了（同一个文件再改一次）时 `props.files` 引用不变
+ * （isSameWorkingTree 判定值未变就不替换对象），上面那个 watch 不会触发，弹窗会一直
+ * 展示旧补丁 —— 用户看到的就是「没有改动却还显示差异」。
+ *
+ * 这里**不**收起已展开的上下文：每轮探测都折叠一次会把正在看的位置打散；展开档位
+ * 由用户下次展开时按当前版本重取。
+ */
+watch(() => props.treeVersion, () => {
   void refreshChangesets()
 })
 

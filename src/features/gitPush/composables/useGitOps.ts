@@ -95,6 +95,8 @@ export function useGitOps(manager: GitPushManager, projects: Ref<GitProject[]>, 
         const project = requireProject(projects, id)
         stepper.step("switchExec", branch)
         await manager.switchBranch(resolveValidPath(project), branch)
+        // 写完成：让调度器不再复用切分支之前发起的在飞查询（其快照取自旧分支）
+        scheduler.markWrite(id)
         // 分支已切换：写入新分支名，避免后续查询再发一次 rev-parse
         scheduler.setBranch(id, branch)
         stepper.step("refreshState")
@@ -140,6 +142,8 @@ export function useGitOps(manager: GitPushManager, projects: Ref<GitProject[]>, 
     // 变更类操作统一抛错（而非静默跳过），由调用方的 handleGitOp 展示错误
     const project = requireProject(projects, id)
     await fn(resolveValidPath(project))
+    // 写完成后、重载之前递增写代数：中断「写之前发起、写之后才返回」的旧查询
+    scheduler.markWrite(id)
     await reloadWorkingTreeAfterWrite(id)
   }
 
@@ -169,6 +173,8 @@ export function useGitOps(manager: GitPushManager, projects: Ref<GitProject[]>, 
   async function discardFile(id: string, file: string, staged: boolean, status: string) {
     const project = requireProject(projects, id)
     await manager.discardFile(resolveValidPath(project), file, staged, status)
+    // 丢弃是写操作：写后重载由调用方（useGitHandlers 的流水线）发起，这里只负责递增写代数
+    scheduler.markWrite(id)
   }
 
   /** 批量丢弃（全部 / 选中）：一次写锁 + 分组命令，与文件数无关 */
@@ -176,6 +182,7 @@ export function useGitOps(manager: GitPushManager, projects: Ref<GitProject[]>, 
     if (files.length === 0) return
     const project = requireProject(projects, id)
     await manager.discardFiles(resolveValidPath(project), files)
+    scheduler.markWrite(id)
   }
 
   async function doCommit(id: string, message: string): Promise<string> {
@@ -187,6 +194,8 @@ export function useGitOps(manager: GitPushManager, projects: Ref<GitProject[]>, 
         const result = await manager.commit(resolveValidPath(project), message)
         // 立即失效推送状态缓存，防止 loadPushStatus 完成前的智能跳过用到陈旧的 ahead=0
         manager.invalidatePushStatusCache(id)
+        // 写完成：写后重载必须基于提交之后的状态，不得复用提交之前发起的在飞查询
+        scheduler.markWrite(id)
         // 强制重查推送状态：提交改变了 ahead 计数，ensure 语义会因已有缓存而跳过；
         // 工作区与分支名未变，复用缓存分支名避免再次 rev-parse
         const branch = workingTrees.value[id]?.branch
@@ -209,6 +218,8 @@ export function useGitOps(manager: GitPushManager, projects: Ref<GitProject[]>, 
   async function undoLastOp(id: string): Promise<UndoOutcome> {
     const project = requireProject(projects, id)
     const outcome = await manager.undoLastOp(resolveValidPath(project))
+    // 撤销同样是写操作：先递增写代数，再发起写后重载
+    scheduler.markWrite(id)
     const branch = workingTrees.value[id]?.branch
     await Promise.all([
       reloadWorkingTreeAfterWrite(id),
@@ -248,7 +259,9 @@ export function useGitOps(manager: GitPushManager, projects: Ref<GitProject[]>, 
           const project = requireProject(projects, id)
           stepper.step(plan[0])
           await fn(resolveValidPath(project))
-          // Stash 列表已下沉卡片，操作后经脏标记通知重载
+          // Stash 列表已下沉卡片，操作后经脏标记通知重载；
+          // 写代数先递增，保证下面的工作区重载不复用 stash 之前发起的查询
+          scheduler.markWrite(id)
           stepper.step(plan[plan.length - 1])
           bumpCardRefresh(id, "stash")
           await reloadWorkingTreeAfterWrite(id)

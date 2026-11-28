@@ -100,6 +100,19 @@ export interface ProjectQueryScheduler {
   /** 取出并清空该项目的脏域集合（卡片 epoch watch 调用） */
   consumeDirty: (id: string) => Set<ProjectQueryKind> | undefined
 
+  // ── 写代数 ──
+  /**
+   * 标记该项目刚完成一次本地写操作（暂存 / 丢弃 / 提交 / 切分支 / stash / 撤销）。
+   *
+   * 为什么需要：查询结果的正确性只对「取数那一刻」成立。写之前发起、写之后才返回的查询
+   * 带回的是写前快照，而 `isLatest()` 只识别「更新的同域查询」，识别不了「跨写操作的旧查询」——
+   * 旧快照会被写回缓存，卡片继续显示已不存在的变更（点开差异却是空的），直到手动刷新才恢复。
+   * 递增后 `run` 不再复用写前发起的在飞任务（含 force 任务），写后查询必然拿到写后状态。
+   *
+   * 调用时机：写命令**成功后、写后重载之前**立即调用（早于重载发起，才能把重载与旧查询隔开）。
+   */
+  markWrite: (id: string) => void
+
   // ── 状态查询（Tier 1） ──
   /** 解析当前分支名（单飞 + 缓存；force 时重查） */
   resolveBranch: (id: string, opts?: { force?: boolean }) => Promise<string>

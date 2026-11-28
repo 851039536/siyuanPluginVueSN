@@ -9,6 +9,7 @@ import {
   countRawDiffLines,
   detectBinaryDiff,
   diffCacheKey,
+  isSamePatchMap,
   nextDiffContext,
   pairChangeBlock,
   DIFF_SIGN,
@@ -229,6 +230,33 @@ describe("countDiffStats", () => {
 
   it("纯新增文件 del 为 0", () => {
     expect(countDiffStats(parseDiffLines("@@ -0,0 +1,2 @@\n+a\n+b"))).toEqual({ add: 2, del: 0 })
+  })
+})
+
+describe("isSamePatchMap（审阅流变更集的内容比对）", () => {
+  it("键与补丁逐字相同 → true（内容未变，可跳过替换）", () => {
+    const a = {
+      "a.ts": "@@ -1 +1 @@\n-x\n+y",
+      "b.ts": "@@ -1 +1 @@\n-m\n+n",
+    }
+    const b = {
+      "a.ts": "@@ -1 +1 @@\n-x\n+y",
+      "b.ts": "@@ -1 +1 @@\n-m\n+n",
+    }
+    expect(isSamePatchMap(a, b)).toBe(true)
+  })
+
+  it("同一路径的补丁变了 → false（必须替换，否则弹窗停在旧补丁）", () => {
+    expect(isSamePatchMap({ "a.ts": "-x\n+y" }, { "a.ts": "-x\n+z" })).toBe(false)
+  })
+
+  it("键集合不同（文件增删）→ false", () => {
+    expect(isSamePatchMap({ "a.ts": "p" }, { "a.ts": "p", "b.ts": "p" })).toBe(false)
+    expect(isSamePatchMap({ "a.ts": "p", "b.ts": "p" }, { "a.ts": "p" })).toBe(false)
+  })
+
+  it("空映射与空映射 → true", () => {
+    expect(isSamePatchMap({}, {})).toBe(true)
   })
 })
 

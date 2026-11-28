@@ -223,6 +223,22 @@ export function countRawDiffLines(raw: string): { add: number, del: number } {
   }
 }
 
+/**
+ * 两份「路径 → 补丁」映射是否逐字相同。
+ *
+ * 用途：审阅流的变更集会在工作区每查一次后重取（覆盖「文件清单没变、内容变了」的情形），
+ * 内容未变时据此跳过替换，避免全部文件段重建、侧栏统计重算这类白付的重渲染。
+ * 键集合先比长度再逐键比较：补丁文本用 `!==` 即可（同内容不同字符串实例也按值比较）。
+ */
+export function isSamePatchMap(a: Record<string, string>, b: Record<string, string>): boolean {
+  const keys = Object.keys(a)
+  if (keys.length !== Object.keys(b).length) return false
+  for (const key of keys) {
+    if (a[key] !== b[key]) return false
+  }
+  return true
+}
+
 /** 单文件 diff 的最小分析配额（变更文件数超过预算容量时，仅完整覆盖前 capacity 个文件，其余由变更文件清单兜底） */
 const MIN_PER_FILE_DIFF_BUDGET = 500
 /** 单个 hunk 的最小保留字符数（大文件 diff 按此配额均匀采样 hunk） */

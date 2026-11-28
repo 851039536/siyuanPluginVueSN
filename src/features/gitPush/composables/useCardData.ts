@@ -18,6 +18,7 @@ import type {
 import type { CardTabId } from "../types/cardTab"
 import type { MdFileEntry } from "./useMarkdownFiles"
 import {
+  computed,
   inject,
   onMounted,
   ref,
@@ -104,7 +105,6 @@ interface CardDataState {
   /** 差异缓存的在飞去重表与版本记录 */
   diffInflight: Map<string, Promise<unknown>>
   diffMeta: Record<string, number>
-  diffTreeVersion: number
 }
 
 /** 项目 id + 主路径 → 卡片态（路径变更视为另一个项目，避免复用旧仓库数据） */
@@ -156,7 +156,6 @@ function createState(project: () => GitProject): CardDataState {
     remoteTagsRequested: false,
     diffInflight: new Map<string, Promise<unknown>>(),
     diffMeta: {},
-    diffTreeVersion: 0,
   }
 }
 
@@ -215,6 +214,19 @@ export function useCardData(project: () => GitProject) {
     scheduler,
   } = services
   const state = acquireState(project)
+
+  /**
+   * 工作区「查过一次」的代数（调度器持有，只增不减），作为 diff 缓存的唯一失效判据，
+   * 同时下发给审阅流弹窗，让它在文件清单没变时也能发现「内容变了」。
+   *
+   * 为什么直接读调度器而不是在本层累加：本地计数器靠 watch 推进，卡片卸载期间
+   * （切分类 / 切视图）发生的查询数不到；重挂载后本地值仍停在卸载前，单文件 diff
+   * 会把那次查询之前的内容当成本轮结果继续复用。直接读全局代数天然覆盖这段空窗。
+   *
+   * ⚠️ 不能用 `watch(workingTrees[id])` 的引用代替：值未变时调度器不替换对象（P1-5），
+   *   而用户把同一个已修改文件再改一次时快照完全相同、diff 内容却已变化。
+   */
+  const treeVersion = computed(() => scheduler.workingTreeEpoch.value[state.projectId] ?? 0)
 
   /** 当前项目有效路径（多设备路径解析，实时求值不缓存） */
   const path = () => resolveValidPath(state.project())
@@ -456,11 +468,11 @@ export function useCardData(project: () => GitProject) {
    */
   async function loadDiff(file: string, staged: boolean, opts?: { force?: boolean, status?: string, context?: number }) {
     const key = diffCacheKey(file, staged, opts?.context ?? 0)
-    if (!opts?.force && key in state.fileDiffs.value && state.diffMeta[key] === state.diffTreeVersion) return
+    if (!opts?.force && key in state.fileDiffs.value && state.diffMeta[key] === treeVersion.value) return
     const inflight = state.diffInflight.get(key)
     if (inflight) return inflight
     // 取数时快照版本：响应期间工作区若刷新，本条结果自动降级为「过期」（下次读取重新取）
-    const fetchedAtVersion = state.diffTreeVersion
+    const fetchedAtVersion = treeVersion.value
     const exec = (async () => {
       const release = await diffLoadSemaphore.acquire()
       try {
@@ -525,10 +537,10 @@ export function useCardData(project: () => GitProject) {
   async function loadChangeset(staged: boolean, opts?: { force?: boolean }): Promise<Record<string, string> | null> {
     const scope = staged ? "s" : "u"
     const cached = changesetCache[scope]
-    if (!opts?.force && cached && cached.at === state.diffTreeVersion) return cached.diffs
+    if (!opts?.force && cached && cached.at === treeVersion.value) return cached.diffs
     const inflight = changesetInflight.get(scope)
     if (inflight) return inflight
-    const fetchedAtVersion = state.diffTreeVersion
+    const fetchedAtVersion = treeVersion.value
     const exec = (async () => {
       const diffs = await manager.getChangesetDiff(path(), staged)
       changesetCache[scope] = {
@@ -571,14 +583,6 @@ export function useCardData(project: () => GitProject) {
     if (kinds.has("conflicts")) safeReload(loadConflicts(true))
   }
 
-  // 工作区「查过一次」的代数：每查询一次即递增，作为单文件 diff 缓存的失效判据。
-  // ⚠️ 不能改成 watch `workingTrees[id]` 的对象引用：P1-5 之后值未变就不替换引用，
-  //    「引用没变」不再等于「没查过」；而用户把同一个已修改文件再改一次时快照完全相同、
-  //    diff 内容却已变化，只能靠这个代数发现。
-  watch(() => scheduler.workingTreeEpoch.value[state.projectId], () => {
-    state.diffTreeVersion++
-  })
-
   // 单值 epoch watch：替代原 5 个按域 watch（每个都读取同一个 cardRefreshSignals 对象，
   // 任一域变更都令全部卡片的全部 watcher 重新求值）。无脏域时本回调立即返回。
   watch(() => scheduler.epoch.value, applyDirty)
@@ -604,6 +608,8 @@ export function useCardData(project: () => GitProject) {
     fileDiffs: state.fileDiffs,
     diffLoading: state.diffLoading,
     diffStatus: state.diffStatus,
+    /** 工作区代数（diff 缓存失效判据；审阅流按它判断「内容可能已变」） */
+    treeVersion,
     mdFiles: state.mdFiles,
     detailsError: state.detailsError,
     ensureDetailsLoaded,

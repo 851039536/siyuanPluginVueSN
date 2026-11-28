@@ -248,6 +248,7 @@
         :file-diffs="fileDiffs"
         :diff-loading="diffLoading"
         :diff-status="diffStatus"
+        :tree-version="treeVersion"
         :git-op-loading="gitOpLoading"
         :focus-file="activeDiffFile"
         :get-changeset="getChangeset"
@@ -443,6 +444,11 @@ const props = defineProps<{
   diffLoading: Record<string, boolean>
   /** 差异取数状态（二进制 / 超限 / 失败与无差异区分） */
   diffStatus: Record<string, DiffStatus>
+  /**
+   * 工作区代数（调度器「查过一次」的计数）。
+   * diff 内容可能变而文件清单不变（同一文件再改一次），审阅流按它判断要不要重取变更集。
+   */
+  treeVersion: number
   generatedMsg: string
   gitOpLoading: boolean
   /** 工作区刷新加载中 */

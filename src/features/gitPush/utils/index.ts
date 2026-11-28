@@ -53,6 +53,7 @@ export {
   diffCacheKey,
   DIFF_CONTEXT_LEVELS,
   DIFF_SIGN,
+  isSamePatchMap,
   nextDiffContext,
   pairChangeBlock,
   parseDiffLines,

@@ -130,6 +130,7 @@
           :file-diffs="fileDiffs"
           :diff-loading="diffLoading"
           :diff-status="diffStatus"
+          :tree-version="treeVersion"
           :git-op-loading="gitOpLoading || false"
           :refreshing-working-tree="refreshingWorkingTree || false"
           :has-conflicts="conflicts.length > 0"
@@ -378,6 +379,7 @@ const {
   fileDiffs,
   diffLoading,
   diffStatus,
+  treeVersion,
   mdFiles,
   detailsError,
   ensureDetailsLoaded,

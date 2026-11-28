@@ -60,10 +60,12 @@ export function useProjectQueryScheduler(
   /** 响应式脏信号：任何 invalidate 递增（卡片只 watch 此单值） */
   const epoch = ref(0)
 
-  /** 在飞查询：键 `${id}:${kind}` → task + 是否 force（同键并发时按 force 语义决定共享或穿透） */
-  const inflight = new Map<string, { task: Promise<unknown>, force: boolean }>()
+  /** 在飞查询：键 `${id}:${kind}` → task + 是否 force（同键并发时按 force 语义决定共享或穿透）+ 发起时的写代数 */
+  const inflight = new Map<string, { task: Promise<unknown>, force: boolean, writeGen: number }>()
   /** 各域最后一次成功加载时间戳（ms），支撑 ensure 与节流 */
   const lastLoadedAt = new Map<string, number>()
+  /** 每项目「本地写操作」代数（markWrite 递增；只用于 run 的在飞复用判据，无 UI 消费者） */
+  const writeGenerations = new Map<string, number>()
   /** 分支名缓存：分支名是 pushStatus / workingTree 的共同前置，缓存后每轮至多 1 次 rev-parse */
   const branchCache = new Map<string, string>()
   /** 脏域集合（非响应式；epoch 负责通知，脏集负责「哪些域」） */
@@ -77,8 +79,20 @@ export function useProjectQueryScheduler(
     return generations.get(id) ?? 0
   }
 
+  function writeGenerationOf(id: string): number {
+    return writeGenerations.get(id) ?? 0
+  }
+
   function isCurrentGeneration(id: string, gen: number): boolean {
     return generationOf(id) === gen
+  }
+
+  /**
+   * 标记该项目完成了一次本地写操作（见 ProjectQueryScheduler.markWrite 的类型注释）。
+   * 递增后，写之前发起的所有在飞查询都会在 `run` 里失去复用资格 —— 它们的快照可能取自写之前。
+   */
+  function markWrite(id: string): void {
+    writeGenerations.set(id, writeGenerationOf(id) + 1)
   }
 
   // ── ① 单飞原语 ──
@@ -91,9 +105,16 @@ export function useProjectQueryScheduler(
   ): Promise<T> {
     const key = queryKey(id, kind)
     // 非 force 请求共享任意在飞任务；force 请求只在在飞任务本身也是 force 时共享，
-    // 否则穿透后台探测的在飞查询，确保手动刷新拿到新分支/新状态（两个 force 仍去重）
+    // 否则穿透后台探测的在飞查询，确保手动刷新拿到新分支/新状态（两个 force 仍去重）。
+    //
+    // ⚠️ 写代数不同时必须新建：那个在飞任务是在**写之前**发起的，快照可能取自写之前
+    //    （典型：后台探测的 status 读到了丢弃/提交前的磁盘），复用它等于把旧状态写回缓存，
+    //    表现为卡片继续显示已不存在的变更、点开差异却是空的，直到手动刷新。force 语义本身
+    //    表达不了「跨写操作」这件事，故这里是独立判据（force 任务同样不复用）。
     const pending = inflight.get(key)
-    if (pending && (!opts?.force || pending.force)) return pending.task as Promise<T>
+    const writeGen = writeGenerationOf(id)
+    const pendingFrozenByWrite = pending !== undefined && pending.writeGen !== writeGen
+    if (pending && !pendingFrozenByWrite && (!opts?.force || pending.force)) return pending.task as Promise<T>
 
     // 新建任务即抢占序号：force 穿透后旧任务即使晚到，也不再是最新任务
     const token = (runSeq.get(key) ?? 0) + 1
@@ -107,7 +128,11 @@ export function useProjectQueryScheduler(
       if (isLatest() && isCurrentGeneration(id, gen)) lastLoadedAt.set(key, Date.now())
       return result
     })()
-    inflight.set(key, { task, force: !!opts?.force })
+    inflight.set(key, {
+      task,
+      force: !!opts?.force,
+      writeGen,
+    })
     try {
       return await task
     } finally {
@@ -377,6 +402,7 @@ export function useProjectQueryScheduler(
     delete workingTreeEpoch.value[id]
     branchCache.delete(id)
     dirty.delete(id)
+    writeGenerations.delete(id)
     // 递增代数：在飞查询完成时据此丢弃结果，避免旧路径状态回写
     generations.set(id, generationOf(id) + 1)
     const prefix = `${id}:`
@@ -402,6 +428,7 @@ export function useProjectQueryScheduler(
     isFresh,
     invalidate,
     consumeDirty,
+    markWrite,
     resolveBranch,
     setBranch,
     loadPushStatus,

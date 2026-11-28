@@ -1,0 +1,80 @@
+@use "@/variables.scss" as *;
+
+// 平台快捷过滤栏：单行横向滚动 chips（隐藏滚动条）+ 过滤语义提示
+.platform-filter-bar {
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--b3-border-color);
+
+  .platform-filter-bar__scroller {
+    display: flex;
+    align-items: center;
+    gap: $s-1;
+    padding: $s-1 $s-px10;
+    overflow-x: auto;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+  }
+
+  .platform-chip {
+    flex-shrink: 0;
+    padding: $s-px2 $s-2;
+    border: 1px solid var(--b3-border-color);
+    border-radius: $r-sm;
+    color: var(--b3-theme-on-surface-light);
+    white-space: nowrap;
+
+    &:hover {
+      border-color: var(--b3-theme-primary);
+      color: var(--b3-theme-primary);
+    }
+  }
+
+  .platform-chip--active {
+    border-color: var(--b3-theme-primary);
+    color: var(--b3-theme-primary);
+    background: var(--b3-theme-primary-lightest, rgba(53, 120, 226, 0.08));
+
+    .platform-chip__badge {
+      background: var(--b3-theme-primary);
+      color: var(--b3-theme-on-primary);
+    }
+  }
+
+  .platform-chip__badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 14px;
+    height: 14px;
+    margin-left: $s-px3;
+    padding: 0 $s-px3;
+    border-radius: $r-sm;
+    background: var(--b3-theme-on-surface-light, #{$c-muted});
+    color: var(--b3-theme-on-primary, #{$c-bg});
+    font-size: $t-2xs;
+    font-weight: $fw-bold;
+    font-family: $ff-mono;
+    line-height: 1;
+  }
+
+  .platform-chip__clear {
+    flex-shrink: 0;
+  }
+
+  .platform-filter-hint {
+    display: flex;
+    align-items: center;
+    gap: $s-px6;
+    padding: 0 $s-px10 $s-px6;
+    font-size: $t-2xs;
+    color: var(--b3-theme-on-surface-light);
+
+    strong {
+      margin: 0 $s-px2;
+      color: var(--b3-theme-primary);
+    }
+  }
+}

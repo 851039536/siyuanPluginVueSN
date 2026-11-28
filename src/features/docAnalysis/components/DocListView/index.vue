@@ -1,118 +1,52 @@
-<!-- 文档列表视图 - 平台快捷过滤栏 + 排序/结果计数 + 列表渲染 + 分批滚动加载 -->
+<!-- 文档列表视图 - 结果栏 + 平台快捷过滤 + 列表渲染 + 分批滚动加载 -->
 <template>
   <div class="tab-panel doc-list-panel">
-    <!-- 平台快捷过滤栏：查看已发布其他平台、但未发布至所选平台的文档 -->
-    <div class="platform-filter-bar">
-      <span class="platform-filter-label">平台过滤</span>
-      <button
-        v-for="platform in visiblePlatforms"
-        :key="platform.id"
-        class="platform-chip"
-        :class="{ active: activePlatformFilter === platform.id }"
-        :title="`查看未发布至${platform.name}的文档`"
-        @click="$emit('selectPlatform', platform.id)"
-      >
-        {{ platform.name }}
-        <span
-          v-if="platformUnpublishedCounts[platform.id]"
-          class="platform-chip-badge"
-        >{{ platformUnpublishedCounts[platform.id] }}</span>
-      </button>
-      <button
-        v-if="activePlatformFilter"
-        class="platform-chip-clear"
-        title="清除平台过滤"
-        @click="$emit('selectPlatform', activePlatformFilter)"
-      >
-        <Icon icon="mdi:close" />
-      </button>
-    </div>
-    <!-- 平台过滤提示（激活时显示，说明当前列表筛选语义） -->
-    <div
-      v-if="activePlatformFilter"
-      class="platform-filter-hint"
-    >
-      <Icon icon="mdi:information-outline" />
-      <span>已发布其他平台 · 待发布至<strong>{{ activePlatformName }}</strong></span>
-    </div>
+    <!-- 结果栏：计数 / 统计筛选标签 / 排序（在滚动区外，天然吸顶） -->
+    <ResultBar
+      :has-queried="queryState.hasQueried"
+      :status="queryState.status"
+      :count="queryState.results.length"
+      :error-message="queryState.errorMessage"
+      :stats-filter="statsFilter"
+      :sort-field="filterOptions.sortField"
+      :sort-order="filterOptions.sortOrder"
+      @sort-change="(field) => $emit('sortChange', field)"
+      @toggle-sort-order="$emit('toggleSortOrder')"
+      @clear-stats-filter="$emit('clearStatsFilter')"
+    />
 
-    <!-- 排序和结果数 -->
-    <div
-      v-if="queryState.hasQueried"
-      class="result-bar"
-    >
-      <div class="result-count">
-        <span v-if="queryState.status === 'success'">
-          共找到 <strong>{{ queryState.results.length }}</strong> 个文档
-          <span
-            v-if="statsFilter"
-            class="filter-tag"
-          >
-            ({{ getCategoryLabel(statsFilter) }})
-            <button
-              class="filter-tag-close"
-              @click="$emit('clearStatsFilter')"
-            >&times;</button>
-          </span>
-        </span>
-        <span
-          v-else-if="queryState.status === 'empty'"
-          class="empty-hint"
-        >
-          未找到符合条件的文档
-        </span>
-        <span
-          v-else-if="queryState.status === 'error'"
-          class="error-hint"
-        >
-          {{ queryState.errorMessage }}
-        </span>
-      </div>
-      <div
-        v-if="queryState.results.length > 0"
-        class="sort-controls"
-      >
-        <!-- 排序字段：共享 Select（纯受控 ⇒ handler 内回写） -->
-        <Select
-          class="sort-select-field"
-          :model-value="filterOptions.sortField"
-          :options="SORT_FIELD_OPTIONS"
-          size="xsmall"
-          aria-label="排序字段"
-          @update:model-value="handleSortChange"
-        />
-        <button
-          class="sort-order-btn"
-          @click="$emit('toggleSortOrder')"
-        >
-          <Icon :icon="filterOptions.sortOrder === 'asc' ? 'mdi:sort-ascending' : 'mdi:sort-descending'" />
-        </button>
-      </div>
-    </div>
+    <!-- 平台快捷过滤：单行横滚 chips，未发布至所选平台的文档 -->
+    <PlatformFilterBar
+      v-if="visiblePlatforms.length > 0"
+      :platforms="visiblePlatforms"
+      :active-id="activePlatformFilter"
+      :active-name="activePlatformName"
+      :counts="platformUnpublishedCounts"
+      @select="(id) => $emit('selectPlatform', id)"
+    />
 
-    <!-- 文档列表 -->
+    <!-- 文档列表（独立滚动区） -->
     <div class="doc-list-container">
       <div
         v-if="queryState.status === 'loading'"
-        class="loading-state"
+        class="list-state"
       >
         <Icon
           icon="mdi:loading"
-          class="loading-icon"
+          :size="32"
+          class="list-state__loading"
         />
         <span>正在查询文档...</span>
       </div>
 
       <div
         v-else-if="queryState.status === 'idle' && !queryState.hasQueried"
-        class="empty-state"
+        class="list-state"
       >
-        <Icon
-          icon="mdi:file-document-multiple-outline"
-          class="empty-icon"
-        />
-        <p>设置筛选条件后点击查询，或从统计面板点击卡片查看</p>
-        <p class="empty-desc">
+        <Message severity="secondary">
+          设置筛选条件后点击查询，或从统计面板点击卡片查看
+        </Message>
+        <p class="list-state__hint">
           支持标题搜索、全文搜索、字数范围筛选、书签过滤、多平台发布
         </p>
       </div>
@@ -135,7 +69,8 @@
           <Icon
             v-if="isLoadingMore"
             icon="mdi:loading"
-            class="loading-icon"
+            :size="16"
+            class="load-more__loading"
           />
           <span
             v-else
@@ -146,36 +81,26 @@
 
       <div
         v-else-if="queryState.status === 'empty'"
-        class="empty-state"
-        :class="{ 'empty-state--done': activePlatformFilter }"
+        class="list-state"
       >
-        <Icon
-          icon="mdi:file-check-outline"
-          class="empty-icon"
-        />
-        <p v-if="activePlatformFilter">
-          {{ activePlatformName }} 已全部发布
-        </p>
-        <p v-else>
-          没有找到符合条件的文档
-        </p>
-        <p class="empty-desc">
+        <Message :severity="emptySeverity">
+          {{ emptyMessage }}
+        </Message>
+        <p
+          v-if="!activePlatformFilter"
+          class="list-state__hint"
+        >
           尝试调整搜索条件或选择其他笔记本
         </p>
       </div>
 
       <div
         v-else-if="queryState.status === 'error'"
-        class="empty-state"
+        class="list-state"
       >
-        <Icon
-          icon="mdi:alert-circle-outline"
-          class="empty-icon error"
-        />
-        <p>查询出错</p>
-        <p class="empty-desc">
+        <Message severity="error">
           {{ queryState.errorMessage }}
-        </p>
+        </Message>
       </div>
     </div>
   </div>
@@ -195,13 +120,10 @@ import {
   ref,
   watch,
 } from "vue"
-import Select from "@/components/Select.vue"
-import {
-  getCategoryLabel,
-  SORT_FIELD_OPTIONS,
-} from "../../types/index"
+import Message from "@/components/Message.vue"
 import DocListItem from "./DocListItem.vue"
-import { normalizeSelectValue } from "../../utils/selectOptions"
+import PlatformFilterBar from "./PlatformFilterBar.vue"
+import ResultBar from "./ResultBar.vue"
 
 interface Props {
   queryState: QueryState
@@ -220,7 +142,7 @@ interface Props {
 
 const props = defineProps<Props>()
 
-const emit = defineEmits<{
+defineEmits<{
   (e: "open", docId: string): void
   (e: "attrs", docId: string): void
   (e: "sortChange", field: string): void
@@ -238,6 +160,18 @@ let observer: IntersectionObserver | null = null
 
 const visibleDocs = computed(() => props.queryState.results.slice(0, visibleCount.value))
 const hasMoreDocs = computed(() => visibleCount.value < props.queryState.results.length)
+
+/** 空态文案：平台过滤下语义为「该平台已全部发布」 */
+const emptyMessage = computed(() =>
+  props.activePlatformFilter
+    ? `${props.activePlatformName} 已全部发布`
+    : "没有找到符合条件的文档",
+)
+
+/** 空态语义色：平台过滤已清空时为成功（绿），否则中性 */
+const emptySeverity = computed<"success" | "secondary">(() =>
+  props.activePlatformFilter ? "success" : "secondary",
+)
 
 function loadMore() {
   if (hasMoreDocs.value && !isLoadingMore.value) {
@@ -287,14 +221,9 @@ onBeforeUnmount(() => {
     observer = null
   }
 })
-
-/** 排序字段变更（转发给父层 updateSort）；载荷归一为字符串 */
-function handleSortChange(value: string | number | boolean | null) {
-  emit("sortChange", normalizeSelectValue(value))
-}
 </script>
 
 <style lang="scss" scoped>
+@use "../../styles/panel.scss";
 @use "../../styles/DocListView.scss";
-@use "../../styles/index.scss";
 </style>

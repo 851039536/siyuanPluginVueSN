@@ -1,0 +1,23 @@
+// 文档分析面板骨架（根容器 + Tab 滚动容器，供主入口与文档列表共用）
+@use "@/variables.scss" as *;
+@use "./mixins" as *;
+
+.doc-analysis-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--b3-theme-background);
+  color: var(--b3-theme-on-background);
+  overflow: hidden;
+}
+
+.tab-panel {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  // 右侧留白，避免滚动条/内容紧贴侧边栏（多 Tab 共用根容器统一加一次）
+  padding-right: $s-2;
+  @include da-scrollbar;
+}

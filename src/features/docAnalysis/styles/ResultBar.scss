@@ -1,0 +1,48 @@
+@use "@/variables.scss" as *;
+
+// 结果栏：计数 / 筛选标签 / 排序，单行不换行
+.result-bar {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  padding: $s-px6 $s-px10;
+  border-bottom: 1px solid var(--b3-border-color);
+  flex-shrink: 0;
+
+  .result-bar__count {
+    font-size: $t-xs;
+    color: var(--b3-theme-on-surface-light);
+    white-space: nowrap;
+
+    strong {
+      color: var(--b3-theme-primary);
+      font-family: $ff-mono;
+      font-weight: $fw-semibold;
+    }
+  }
+
+  .result-bar__muted {
+    color: var(--b3-theme-on-surface-light);
+  }
+
+  .result-bar__error {
+    color: var(--b3-theme-error, #{$c-danger});
+  }
+
+  .result-bar__tag {
+    flex-shrink: 0;
+  }
+
+  .result-bar__sort {
+    display: flex;
+    align-items: center;
+    gap: $s-1;
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+
+  // 共享 Select 根节点为 width: 100%，双类提高特异性固定窄宽度
+  .result-bar__sort .result-bar__sort-select {
+    width: 104px;
+  }
+}

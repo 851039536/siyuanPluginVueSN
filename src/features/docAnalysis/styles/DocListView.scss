@@ -1,118 +1,63 @@
-// 文档分析 - 文档列表视图专属样式（平台快捷过滤栏）
 @use "@/variables.scss" as *;
 @use "./mixins" as *;
 
-// ============================================================
-// 平台快捷过滤栏（原在 index.scss，随组件收敛进文档列表 Tab）
-// ============================================================
-.platform-filter-bar {
-  display: flex;
-  align-items: center;
-  gap: $s-1;
-  padding: $s-1 $s-px10;
-  border-bottom: 1px solid var(--b3-border-color);
-  flex-shrink: 0;
-  overflow-x: auto;
+// 文档列表 Tab：外层不滚动，列表区独立滚动（结果栏/平台栏等价吸顶）
+.doc-list-panel {
+  overflow: hidden;
+}
+
+.doc-list-container {
+  flex: 1;
+  overflow-y: auto;
+  min-height: 0;
   @include da-scrollbar;
+}
 
-  &::-webkit-scrollbar {
-    height: 2px;
+// ============ 加载 / 空态 / 错误态 ============
+.list-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: $s-2;
+  padding: $s-8 $s-4;
+  text-align: center;
+  font-size: $t-xs;
+  color: var(--b3-theme-on-surface-light);
+
+  .list-state__loading {
+    color: var(--b3-theme-primary);
+    @include da-spin-icon;
   }
 
-  .platform-filter-label {
+  // 共享 Message 在居中容器内铺满，避免被压缩成窄条
+  :deep(.si-message) {
+    width: 100%;
+    text-align: left;
+  }
+
+  .list-state__hint {
+    margin: 0;
     font-size: $t-2xs;
-    font-weight: $fw-bold;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    opacity: 0.35;
-    white-space: nowrap;
-    margin-right: $s-px2;
-    flex-shrink: 0;
-  }
-
-  .platform-chip {
-    display: inline-flex;
-    align-items: center;
-    padding: $s-px2 $s-2;
-    border: 1px solid var(--b3-border-color);
-    border-radius: $r-sm;
-    background: transparent;
-    color: var(--b3-theme-on-surface-light);
-    font-size: $t-xs;
-    cursor: pointer;
-    white-space: nowrap;
-    flex-shrink: 0;
-    transition: all 0.12s;
-
-    &:hover {
-      border-color: var(--b3-theme-primary);
-      color: var(--b3-theme-primary);
-      background: var(--b3-theme-primary-lightest, rgba(53, 120, 226, 0.06));
-    }
-
-    &.active {
-      border-color: var(--b3-theme-error, #{$c-danger});
-      color: var(--b3-theme-error, #{$c-danger});
-      background: rgba($c-danger, 0.08);
-
-      .platform-chip-badge {
-        background: var(--b3-theme-error, #{$c-danger});
-        color: $c-bg;
-      }
-    }
-
-    .platform-chip-badge {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      min-width: 16px;
-      height: 15px;
-      padding: 0 $s-1;
-      border-radius: $r-sm;
-      background: var(--b3-theme-on-surface-light, #{$c-muted});
-      color: var(--b3-theme-on-primary, #{$c-bg});
-      font-size: $t-2xs;
-      font-weight: $fw-bold;
-      font-family: $ff-mono;
-      margin-left: $s-px3;
-      line-height: 1;
-    }
-  }
-
-  .platform-chip-clear {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 20px;
-    height: 20px;
-    border: none;
-    border-radius: $r-sm;
-    background: var(--b3-theme-surface-light);
-    color: var(--b3-theme-on-surface-light);
-    cursor: pointer;
-    font-size: $t-sm;
-    flex-shrink: 0;
-
-    &:hover {
-      background: var(--b3-theme-error, #{$c-danger});
-      color: var(--b3-theme-on-primary);
-    }
+    opacity: 0.7;
   }
 }
 
-.platform-filter-hint {
+// ============ 分批加载哨兵 ============
+.load-more-sentinel {
   display: flex;
   align-items: center;
-  gap: $s-px6;
-  padding: $s-1 $s-px10;
-  font-size: $t-xs;
+  justify-content: center;
+  padding: $s-3 $s-4;
   color: var(--b3-theme-on-surface-light);
-  background: var(--b3-theme-primary-lightest, rgba(53, 120, 226, 0.05));
-  border-bottom: 1px solid var(--b3-border-color);
-  flex-shrink: 0;
+  font-size: $t-2xs;
 
-  strong {
+  .load-more__loading {
     color: var(--b3-theme-primary);
-    margin: 0 $s-px2;
+    @include da-spin-icon;
+  }
+
+  .load-more-text {
+    opacity: 0.6;
   }
 }

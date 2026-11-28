@@ -216,6 +216,35 @@ export interface NotebookInfo {
   name: string
 }
 
+/** 属性面板中的平台发布状态行 */
+export interface PlatformStatusItem {
+  id: string
+  name: string
+  url: string
+  published: boolean
+}
+
+/** 属性表格渲染项 */
+export interface AttrDisplayItem {
+  key: string
+  label: string
+  value: string
+  /** 是否为平台 YAML 配置项（可折叠查看） */
+  isYaml: boolean
+}
+
+/** 设置弹窗聚合副本（统一保存一次性写入） */
+export interface SettingsDraft {
+  enabledDeductions: DeductionKey[]
+  zeroByteExcludeBookmarks: string[]
+  duplicateNames: string[]
+  hideZero: boolean
+  platforms: PlatformMeta[]
+  notebookId: string
+  sortField: SortField
+  sortOrder: SortOrder
+}
+
 /** 视图偏好设置 */
 export interface ViewSettings {
   /** 统计表格是否隐藏零值行 */

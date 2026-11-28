@@ -12,8 +12,7 @@
     <template #header="{ class: titleClass, headerId }">
       <span
         :id="headerId"
-        :class="titleClass"
-        class="attrs-title"
+        :class="[titleClass, 'attrs-title']"
       >
         文档属性
         <span
@@ -53,127 +52,21 @@
             />
             平台发布状态
           </div>
-          <div class="platform-status-list">
-            <div
-              v-for="platform in platforms"
-              :key="platform.id"
-              class="platform-status-item clickable"
-              :class="{
-                published: platform.published,
-                marking: markingPlatform === platform.id,
-              }"
-              role="button"
-              tabindex="0"
-              :title="platform.published ? `点击取消 ${platform.name} 发布状态` : `点击标记 ${platform.name} 已发布`"
-              @click="handlePlatformClick(platform)"
-              @keydown.enter="handlePlatformClick(platform)"
-            >
-              <div class="platform-info">
-                <Icon
-                  v-if="markingPlatform === platform.id"
-                  icon="mdi:loading"
-                  :size="12"
-                  class="status-icon spin-icon"
-                />
-                <Icon
-                  v-else
-                  :icon="platform.published ? 'mdi:check-circle' : 'mdi:minus-circle-outline'"
-                  :size="12"
-                  class="status-icon"
-                />
-                <span class="platform-name">{{ platform.name }}</span>
-              </div>
-
-              <!-- 状态徽章："已发布/未发布" -->
-              <Tag
-                size="xsmall"
-                :variant="platform.published ? 'success' : 'secondary'"
-              >
-                {{ platform.published ? "已发布" : "未发布" }}
-              </Tag>
-
-              <!-- 行内操作：排版发布 / 前往发布 -->
-              <div
-                v-if="!platform.published && platform.url"
-                class="platform-actions"
-              >
-                <Button
-                  variant="success"
-                  size="xsmall"
-                  dense
-                  icon="themeColor"
-                  title="排版发布：在编辑器内格式化后复制发布"
-                  @click.stop="handlePublishFormat"
-                />
-                <Button
-                  variant="primary"
-                  size="xsmall"
-                  dense
-                  icon="openInNew"
-                  :loading="publishGoLoading === platform.id"
-                  title="复制标题和内容后前往发布"
-                  @click.stop="handlePublishGo(platform)"
-                />
-              </div>
-            </div>
-          </div>
+          <PlatformStatusList
+            :platforms="platforms"
+            :marking-platform="markingPlatform"
+            :publish-go-loading="publishGoLoading"
+            @toggle="handlePlatformClick"
+            @format="handlePublishFormat"
+            @go="handlePublishGo"
+          />
         </section>
 
         <!-- 属性表格 -->
-        <section class="attrs-table">
-          <div class="attr-row attr-head">
-            <div class="attr-key">属性</div>
-            <div class="attr-value">值</div>
-          </div>
-          <div
-            v-for="item in displayItems"
-            :key="item.key"
-            class="attr-row"
-          >
-            <div class="attr-key">
-              {{ item.label }}
-            </div>
-            <div class="attr-value">
-              <template v-if="item.isYaml">
-                <Button
-                  class="yaml-toggle"
-                  variant="ghost"
-                  size="xsmall"
-                  dense
-                  :icon="expandedYaml.has(item.key) ? 'chevronDown' : 'chevronRight'"
-                  @click="toggleYaml(item.key)"
-                >
-                  <span class="yaml-label">YAML 内容</span>
-                  <span class="yaml-size">({{ countYamlLines(item.value) }} 行)</span>
-                </Button>
-                <pre
-                  v-if="expandedYaml.has(item.key)"
-                  class="yaml-content"
-                >{{ item.value }}</pre>
-              </template>
-              <template v-else>
-                <span
-                  v-if="item.value"
-                  class="attr-text"
-                >{{ item.value }}</span>
-                <span
-                  v-else
-                  class="attr-empty"
-                >—</span>
-                <Button
-                  v-if="item.value && COPYABLE_KEYS.has(item.key)"
-                  class="attr-copy-btn"
-                  variant="ghost"
-                  size="xsmall"
-                  dense
-                  icon="copy"
-                  title="复制值"
-                  @click="copyToClipboard(item.value)"
-                />
-              </template>
-            </div>
-          </div>
-        </section>
+        <AttrsTable
+          :items="displayItems"
+          :doc-id="docId"
+        />
       </template>
     </div>
 
@@ -228,7 +121,6 @@ import { showMessage } from "siyuan"
 import {
   computed,
   ref,
-  watch,
 } from "vue"
 import {
   setBlockAttrs,
@@ -236,15 +128,17 @@ import {
 import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
 import Message from "@/components/Message.vue"
-import Tag from "@/components/Tag.vue"
 import { copyToClipboard } from "@/utils/domUtils"
 import { PLATFORM_META } from "../../composables/platformMeta"
+import type { DocI18n, PlatformStatusItem } from "../../types/index"
+import { buildAttrDisplayItems } from "../../utils/attrsDisplay"
 import {
   getPlatformIdFromAttrKey,
   getPublishedPlatformIdsFromAttrs,
 } from "../../utils/platformPublish"
 import { copyDocForPublish, openExternalPublish } from "../../utils/publishActions"
-import type { DocI18n, PlatformMeta } from "../../types/index"
+import AttrsTable from "./AttrsTable.vue"
+import PlatformStatusList from "./PlatformStatusList.vue"
 
 interface Props {
   visible: boolean
@@ -269,47 +163,6 @@ function handleVisibleChange(value: boolean) {
   if (!value) emit("close")
 }
 
-const expandedYaml = ref(new Set<string>())
-
-function toggleYaml(key: string) {
-  const next = new Set(expandedYaml.value)
-  if (next.has(key)) {
-    next.delete(key)
-  }
-  else {
-    next.add(key)
-  }
-  expandedYaml.value = next
-}
-
-/** 切换文档时重置 YAML 折叠状态，避免跨文档残留 */
-watch(() => props.docId, () => {
-  expandedYaml.value = new Set()
-})
-
-function countYamlLines(value: string): number {
-  return value.split("\n").length
-}
-
-const ATTR_LABELS: Record<string, string> = {
-  id: "ID",
-  type: "类型",
-  title: "标题",
-  alias: "别名",
-  memo: "备注",
-  bookmark: "书签",
-  tags: "标签",
-  icon: "图标",
-  updated: "更新时间",
-  created: "创建时间",
-}
-
-const CORE_ATTRS = new Set(Object.keys(ATTR_LABELS))
-
-interface PlatformInfo extends Pick<PlatformMeta, "id" | "name" | "url"> {
-  published: boolean
-}
-
 const docTitle = computed(() => props.attrs?.title || "")
 
 const markingPlatform = ref<string | null>(null)
@@ -317,13 +170,28 @@ const mdCopyLoading = ref(false)
 const publishGoLoading = ref<string | null>(null)
 const doocsLoading = ref(false)
 
+/** 属性表格展示项 */
+const displayItems = computed(() => buildAttrDisplayItems(props.attrs))
+
+/** 平台发布状态行 */
+const platforms = computed<PlatformStatusItem[]>(() => {
+  const publishedIds = getPublishedPlatformIdsFromAttrs(props.attrs, PLATFORM_META.value)
+
+  return PLATFORM_META.value.map((config) => ({
+    id: config.id,
+    name: config.name,
+    published: publishedIds.has(config.id),
+    url: config.url,
+  }))
+})
+
 /** 排版发布：打开发布页 */
 function handlePublishFormat() {
   emit("publish", props.docId)
 }
 
 /** 前往发布：先复制标题+Markdown 内容到剪贴板，再打开平台 URL（类似 SyncCaster） */
-async function handlePublishGo(platform: PlatformInfo) {
+async function handlePublishGo(platform: PlatformStatusItem) {
   if (publishGoLoading.value) return
   publishGoLoading.value = platform.id
   const ok = await copyDocForPublish(props.docId, docTitle.value, props.i18n)
@@ -339,12 +207,12 @@ async function copyMdContent() {
   mdCopyLoading.value = false
 }
 
-async function handlePlatformClick(platform: PlatformInfo) {
+async function handlePlatformClick(platform: PlatformStatusItem) {
   await togglePublished(platform, !platform.published)
 }
 
 /** 标记/取消标记平台发布状态（共用「查找 config → confirm → 写入属性 → 刷新」流程） */
-async function togglePublished(platform: PlatformInfo, publish: boolean) {
+async function togglePublished(platform: PlatformStatusItem, publish: boolean) {
   if (!props.attrs || markingPlatform.value) return
 
   const config = PLATFORM_META.value.find((p) => p.id === platform.id)
@@ -413,64 +281,6 @@ function buildYamlTemplate(): string {
   lines.push("---")
   return lines.join("\n")
 }
-
-const platforms = computed<PlatformInfo[]>(() => {
-  const publishedIds = getPublishedPlatformIdsFromAttrs(props.attrs, PLATFORM_META.value)
-
-  return PLATFORM_META.value.map((config) => ({
-    id: config.id,
-    name: config.name,
-    published: publishedIds.has(config.id),
-    url: config.url,
-  }))
-})
-
-const COPYABLE_KEYS = new Set(["id", "title", "alias", "memo", "bookmark"])
-
-interface DisplayItem {
-  key: string
-  label: string
-  value: string
-  isYaml: boolean
-}
-
-const displayItems = computed<DisplayItem[]>(() => {
-  if (!props.attrs) return []
-
-  const items: DisplayItem[] = []
-
-  const sortedKeys = Object.keys(props.attrs).sort((a, b) => {
-    const aCore = CORE_ATTRS.has(a) ? 0 : 1
-    const bCore = CORE_ATTRS.has(b) ? 0 : 1
-    return aCore - bCore
-  })
-
-  for (const key of sortedKeys) {
-    const value = props.attrs[key]
-    const isYaml = key.startsWith("custom-") && key.endsWith("-yaml")
-
-    let label = key
-    if (isYaml) {
-      // 提取平台名：custom-csdn-yaml -> CSDN
-      const platformName = key
-        .replace(/^custom-/, "")
-        .replace(/-yaml$/, "")
-      label = `${platformName} 配置`
-    }
-    else if (ATTR_LABELS[key]) {
-      label = ATTR_LABELS[key]
-    }
-
-    items.push({
-      key,
-      label,
-      value,
-      isYaml,
-    })
-  }
-
-  return items
-})
 
 async function copyAllAttrs() {
   if (!props.attrs) return

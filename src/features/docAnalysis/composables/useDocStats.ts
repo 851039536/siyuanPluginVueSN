@@ -25,10 +25,10 @@ import {
 } from "../utils/docStatsAnalyzer"
 import { filterDuplicateGroups } from "../utils/duplicateFilter"
 import type { DocQueryConfig } from "../utils/categoryQueryConfig"
-import { EXISTS_MAP, SIZE_CONDITIONS, buildTimeConfig } from "../utils/categoryQueryConfig"
-import { quoteSql, quoteSqlList } from "@/utils/sqlHelpers"
-import { buildBookmarkExcludeClause, buildIdInClause, buildIdNotInClause } from "../utils/sqlHelpers"
-import { DOC_DEPTH_EXPR, IMAGE_SUBQUERY, REF_SUBQUERY, SIZE_WORDCOUNT_SUBQUERY } from "../utils/sqlConstants"
+import { quoteSql } from "@/utils/sqlHelpers"
+import { buildBookmarkExcludeClause } from "../utils/sqlHelpers"
+import { SIZE_WORDCOUNT_SUBQUERY } from "../utils/sqlConstants"
+import { resolveCategoryPlan } from "../utils/categoryResolver"
 import { usePersistedRef } from "./usePersistedRef"
 
 /** useDocStats 依赖注入接口（由 useDocAnalysis 提供共享状态与查询执行器） */
@@ -176,81 +176,25 @@ export function useDocStats(plugin: Plugin, storage: DocAnalysisStorage, deps: U
     }
     statsFilter.value = category
 
-    // 重名（使用 effectiveDuplicateGroups 单一过滤入口）
-    if (category === "duplicate") {
-      const titles = effectiveDuplicateGroups.value.map((g) => g.title)
-      if (titles.length === 0) { deps.setEmptyState(); return }
-      await runStatsQuery({ extraWhere: `AND b.content IN (${quoteSqlList(titles)})`, orderBy: "b.content ASC, content_size ASC" })
-      return
-    }
+    // 分类 → 查询计划（纯函数解析，顺序即优先级）
+    const plan = resolveCategoryPlan(category, {
+      duplicateTitles: effectiveDuplicateGroups.value.map((group) => group.title),
+      idSets: {
+        fullPublish: fullPublishDocIds,
+        noPublish: noPublishDocIds,
+        tagged: taggedDocIds,
+        incomingRef: incomingRefDocIds,
+        orphan: orphanDocIds,
+      },
+    })
 
-    // 大小
-    if (SIZE_CONDITIONS[category]) {
-      await runStatsQuery({ extraWhere: SIZE_CONDITIONS[category], orderBy: "word_count ASC" })
+    if (!plan.config) {
+      deps.setEmptyState()
       return
     }
-
-    // 时间（实时生成条件，避免时间戳冻结）
-    const timeConfig = buildTimeConfig(category)
-    if (timeConfig) { await runStatsQuery(timeConfig); return }
-
-    // 深度
-    if (category === "deep") {
-      await runStatsQuery({ extraWhere: `AND ${DOC_DEPTH_EXPR} >= 5`, orderBy: "doc_depth DESC" })
-      return
-    }
-    if (category.startsWith("depth_")) {
-      const d = Number.parseInt(category.slice(6), 10)
-      if (!isNaN(d)) { await runStatsQuery({ extraWhere: `AND ${DOC_DEPTH_EXPR} = ${d}`, orderBy: "b.updated DESC" }); return }
-    }
-
-    // 引用/图片（特殊 JOIN）
-    if (category === "hasRef") {
-      await runStatsQuery({ extraSelect: "COALESCE(r.ref_count, 0) as ref_count, 0 as image_count,", extraJoin: `INNER JOIN (${REF_SUBQUERY}) r ON b.id = r.root_id`, orderBy: "r.ref_count DESC" })
-      return
-    }
-    if (category === "hasImage") {
-      await runStatsQuery({ extraSelect: "0 as ref_count, COALESCE(img.image_count, 0) as image_count,", extraJoin: `INNER JOIN (${IMAGE_SUBQUERY}) img ON b.id = img.root_id`, orderBy: "img.image_count DESC" })
-      return
-    }
-
-    // ID 集映射
-    const ID_SET_MAP: Record<string, Set<string>> = {
-      fullPublish: fullPublishDocIds,
-      noPublish: noPublishDocIds,
-      hasTag: taggedDocIds,
-      incomingRef: incomingRefDocIds,
-      orphanDoc: orphanDocIds,
-    }
-    if (ID_SET_MAP[category]) {
-      if (requireReAnalyze()) return
-      await runStatsQuery({ extraWhere: buildIdInClause(ID_SET_MAP[category]) })
-      return
-    }
-    if (category === "partialPublish") {
-      if (requireReAnalyze()) return
-      const partialCond = fullPublishDocIds.size === 0 && noPublishDocIds.size === 0 ? "AND 1 = 0" : buildIdNotInClause(new Set([...fullPublishDocIds, ...noPublishDocIds]))
-      await runStatsQuery({ extraWhere: partialCond })
-      return
-    }
-    if (category === "noTag") {
-      if (requireReAnalyze()) return
-      await runStatsQuery({ extraWhere: buildIdNotInClause(taggedDocIds) })
-      return
-    }
-
-    // EXISTS 模式
-    if (EXISTS_MAP[category]) {
-      const cfg: DocQueryConfig = { extraWhere: EXISTS_MAP[category] }
-      if (category === "hasBookmark") {
-        cfg.bookmarkInner = true
-        cfg.orderBy = "bm.bookmark ASC"
-      }
-      await runStatsQuery(cfg)
-      return
-    }
-
-    deps.setEmptyState()
+    // ID 集类下钻依赖上次分析产物，笔记本过滤变化时需先重新分析
+    if (plan.requiresFreshAnalysis && requireReAnalyze()) return
+    await runStatsQuery(plan.config)
   }
 
   // ============================================================

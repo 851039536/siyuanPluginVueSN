@@ -97,18 +97,16 @@
       :notebooks="notebooks"
       :stats="docStats"
       @close="settingsVisible = false"
-      @saved="handleSettingsSaved"
+      @saved="persistSettings"
     />
   </div>
 </template>
 
 <script setup lang="ts">
 import type { Plugin } from "siyuan"
-import type { SettingsDraft } from "./components/SettingsPanel/index.vue"
 import type {
   DocI18n,
   DocTabKey,
-  PlatformMeta,
   ViewSettings,
 } from "./types/index"
 import {
@@ -116,13 +114,9 @@ import {
 } from "siyuan"
 import {
   computed,
-  onBeforeUnmount,
   onMounted,
   ref,
 } from "vue"
-import {
-  getBlockAttrs,
-} from "@/api"
 import AttrsPanel from "./components/AttrsPanel/index.vue"
 import DocListView from "./components/DocListView/index.vue"
 import FilterBar from "./components/FilterBar/index.vue"
@@ -131,7 +125,9 @@ import PublishPanel from "./components/PublishPanel/index.vue"
 import SettingsPanel from "./components/SettingsPanel/index.vue"
 import StatsOverview from "./components/StatsView/index.vue"
 import { PLATFORM_META } from "./composables/platformMeta"
+import { useAttrsPanel } from "./composables/useAttrsPanel"
 import { useDocAnalysis } from "./composables/useDocAnalysis"
+import { useSettingsPersist } from "./composables/useSettingsPersist"
 import {
   DEFAULT_FILTER_OPTIONS,
   DEFAULT_VIEW_SETTINGS,
@@ -204,6 +200,20 @@ const settingsVisible = ref(false)
 /** 视图偏好（隐藏零值等，由设置弹窗统一保存） */
 const viewSettings = ref<ViewSettings>({ ...DEFAULT_VIEW_SETTINGS })
 
+/** 统一设置持久化编排（SQL 层配置变化时自动重新分析） */
+const { persistSettings } = useSettingsPersist({
+  filterOptions,
+  healthSettings,
+  duplicateNameFilter,
+  viewSettings,
+  hasAnalyzed,
+  getPlatforms: () => PLATFORM_META.value,
+  saveOptions,
+  saveViewSettings,
+  savePlatformMeta,
+  analyze: analyzeDocStats,
+})
+
 /** 当前选中的平台过滤 */
 const activePlatformFilter = ref("")
 
@@ -235,59 +245,20 @@ function handlePublishDoc(docId: string) {
   publishDocId.value = docId
   activeTab.value = "publish"
   // 关闭属性弹窗，避免全屏遮罩盖住发布面板
-  attrsPanelVisible.value = false
+  handleCloseAttrs()
 }
 
-// 属性面板状态
-const attrsPanelVisible = ref(false)
-const attrsPanelDocId = ref("")
-const attrsData = ref<Record<string, string> | null>(null)
-const attrsLoading = ref(false)
-const attrsError = ref("")
-
-/** 属性加载令牌：使在途旧请求失效，避免快速切换文档时旧结果覆盖新结果 */
-let attrsToken = 0
-
-/** 加载指定文档的属性 */
-async function loadAttrs(docId: string) {
-  const token = ++attrsToken
-  attrsData.value = null
-  attrsError.value = ""
-  attrsLoading.value = true
-  try {
-    const data = await getBlockAttrs(docId)
-    if (token !== attrsToken) return
-    attrsData.value = data
-  }
-  catch (e: unknown) {
-    if (token !== attrsToken) return
-    attrsError.value = e instanceof Error ? e.message : "加载属性失败"
-  }
-  finally {
-    if (token === attrsToken) attrsLoading.value = false
-  }
-}
-
-function handleShowAttrs(docId: string) {
-  attrsPanelDocId.value = docId
-  attrsPanelVisible.value = true
-  loadAttrs(docId)
-}
-
-function handleCloseAttrs() {
-  attrsPanelVisible.value = false
-  attrsData.value = null
-  attrsError.value = ""
-}
-
-function handleRefreshAttrs() {
-  loadAttrs(attrsPanelDocId.value)
-}
-
-onBeforeUnmount(() => {
-  // 使在途属性加载失效，避免组件销毁后写响应式状态
-  attrsToken++
-})
+// 属性面板（打开/关闭/刷新与在途令牌由 useAttrsPanel 管理）
+const {
+  visible: attrsPanelVisible,
+  docId: attrsPanelDocId,
+  attrs: attrsData,
+  loading: attrsLoading,
+  error: attrsError,
+  show: handleShowAttrs,
+  close: handleCloseAttrs,
+  refresh: handleRefreshAttrs,
+} = useAttrsPanel()
 
 /** 执行查询 */
 function handleQuery() {
@@ -330,42 +301,6 @@ function resetStatsState() {
 /** 清除统计过滤 */
 function clearStatsFilter() {
   resetStatsState()
-}
-
-/** 平台列表是否发生变化（JSON 序列化比对，顺序敏感） */
-function platformsEqual(a: PlatformMeta[], b: PlatformMeta[]): boolean {
-  return JSON.stringify(a) === JSON.stringify(b)
-}
-
-/** 统一设置保存：一次性写入各持久化槽位，SQL 层配置变化时自动重新分析 */
-async function handleSettingsSaved(draft: SettingsDraft) {
-  // 健康度（watch 自动持久化）；0B 排除书签在 SQL 层生效，变化需重新分析
-  const excludeChanged =
-    draft.zeroByteExcludeBookmarks.join("\u0000") !== healthSettings.value.zeroByteExcludeBookmarks.join("\u0000")
-  healthSettings.value = {
-    enabledDeductions: draft.enabledDeductions,
-    zeroByteExcludeBookmarks: draft.zeroByteExcludeBookmarks,
-  }
-
-  // 重名排除（watch 自动持久化）
-  duplicateNameFilter.value = draft.duplicateNames
-
-  // 视图偏好（隐藏零值，显式保存）
-  const platformChanged = !platformsEqual(draft.platforms, PLATFORM_META.value)
-  viewSettings.value = { hideZero: draft.hideZero }
-  await saveViewSettings(viewSettings.value)
-
-  // 平台管理（显式保存 + 变更需重新分析）
-  await savePlatformMeta(draft.platforms)
-
-  // 默认笔记本/排序（显式保存）
-  filterOptions.notebookId = draft.notebookId
-  filterOptions.sortField = draft.sortField
-  filterOptions.sortOrder = draft.sortOrder
-  await saveOptions()
-
-  // SQL 层配置（排除书签/平台）变化且已分析时自动重新分析
-  if (hasAnalyzed.value && (excludeChanged || platformChanged)) handleAnalyze()
 }
 
 /** 一键清空所有过滤条件 */

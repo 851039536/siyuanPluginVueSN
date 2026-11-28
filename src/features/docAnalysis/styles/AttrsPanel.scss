@@ -1,5 +1,4 @@
-// 属性面板样式聚合入口：按原文件顺序引入三个分片，CSS 输出顺序与原单文件一致
+// 属性对话框样式聚合：基座 + 发布状态区标题（列表与表格各自在组件内引入）
 // 由 components/AttrsPanel/index.vue 单独引入
 @use './AttrsPanelBase.scss';
 @use './AttrsPanelPublish.scss';
-@use './AttrsPanelTable.scss';

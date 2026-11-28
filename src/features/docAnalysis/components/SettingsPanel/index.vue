@@ -98,14 +98,12 @@ import Tab from "@/components/Tab.vue"
 import TabList from "@/components/TabList.vue"
 import Tabs from "@/components/Tabs.vue"
 import type {
-  DeductionKey,
   DocStats,
   FilterOptions,
   HealthSettings,
   NotebookInfo,
   PlatformMeta,
-  SortField,
-  SortOrder,
+  SettingsDraft,
   ViewSettings,
 } from "../../types/index"
 import ExcludeSection from "./ExcludeSection.vue"
@@ -113,18 +111,6 @@ import HealthSection from "./HealthSection.vue"
 import PlatformSection from "./PlatformSection.vue"
 import PublishStandardSection from "./PublishStandardSection.vue"
 import QuerySection from "./QuerySection.vue"
-
-/** 设置弹窗聚合副本（统一保存一次性写入） */
-export interface SettingsDraft {
-  enabledDeductions: DeductionKey[]
-  zeroByteExcludeBookmarks: string[]
-  duplicateNames: string[]
-  hideZero: boolean
-  platforms: PlatformMeta[]
-  notebookId: string
-  sortField: SortField
-  sortOrder: SortOrder
-}
 
 interface Props {
   visible: boolean

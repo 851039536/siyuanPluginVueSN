@@ -90,6 +90,11 @@ const emit = defineEmits<{
 
 const statSections = STAT_SECTIONS as readonly StatSectionDef[]
 
+/** 分区汇总卡片 id 集（下钻分流用，模块级预计算避免每次点击重建） */
+const SUMMARY_IDS_BY_SECTION = new Map(
+  statSections.map((section) => [section.key, new Set(section.cards.map((card) => card.id))]),
+)
+
 /** 统计视图计算逻辑（健康度/卡片值/占比/平台分布） */
 const {
   healthPct,
@@ -238,7 +243,7 @@ function handleRowSelect(sectionKey: string, id: string) {
     return
   }
   const section = statSections.find((s) => s.key === sectionKey)
-  const summaryIds = new Set((section?.cards ?? []).map((c) => c.id))
+  const summaryIds = SUMMARY_IDS_BY_SECTION.get(sectionKey) ?? new Set<string>()
   if (summaryIds.has(id)) {
     emit("selectCategory", id)
     return

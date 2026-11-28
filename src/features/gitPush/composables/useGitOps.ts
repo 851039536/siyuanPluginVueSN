@@ -98,9 +98,11 @@ export function useGitOps(manager: GitPushManager, projects: Ref<GitProject[]>, 
         // 分支已切换：写入新分支名，避免后续查询再发一次 rev-parse
         scheduler.setBranch(id, branch)
         stepper.step("refreshState")
+        // 写后刷新必须 force：非 force 会并进「切分支之前」发起的状态查询，
+        // 把旧分支的工作区文件与 ahead/behind 写回缓存（卡片显示旧分支的变更）。
         await Promise.all([
-          loadWorkingTree(id, { branch }),
-          loadPushStatus(id, { branch }),
+          loadWorkingTree(id, { branch, force: true }),
+          loadPushStatus(id, { branch, force: true }),
         ])
         // 提交日志与分支列表已下沉卡片，切换分支后经脏标记通知重载
         stepper.step("reloadViews")
@@ -118,10 +120,20 @@ export function useGitOps(manager: GitPushManager, projects: Ref<GitProject[]>, 
 
   // ── 工作区操作 ──
 
-  /** 变更后重载工作区：复用缓存分支名，避免每次写操作再发一次 rev-parse */
+  /**
+   * 变更后重载工作区：复用缓存分支名，避免每次写操作再发一次 rev-parse。
+   *
+   * ⚠️ 必须 force（勿回退成普通调用）：写操作之后「数据必然已变」，而非 force 会命中
+   * 调度器的单飞去重，被**写之前就发起**的后台探测查询（它读的是写之前的磁盘状态）吞掉 ——
+   * 写后刷新静默失效、旧快照被写回缓存，卡片继续显示已被丢弃 / 已暂存的变更，点开差异却是空的，
+   * 直到用户手动刷新（默认 force）才恢复。
+   */
   function reloadWorkingTreeAfterWrite(id: string) {
     const branch = workingTrees.value[id]?.branch
-    return loadWorkingTree(id, branch ? { branch } : undefined)
+    return loadWorkingTree(id, {
+      force: true,
+      ...(branch ? { branch } : {}),
+    })
   }
 
   async function withProjectPath(id: string, fn: (path: string) => Promise<void>) {

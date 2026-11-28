@@ -49,7 +49,7 @@ export function useGitHandlers(deps: {
   /** 按域标记卡片自持数据为脏（log/tags/conflicts 已下沉 ProjectCard） */
   bumpCardRefresh: (id: string, ...domains: ProjectQueryKind[]) => void
   /** 重载工作区状态（调度器内部复用缓存分支名，无需调用方传 branch） */
-  loadWorkingTree: (id: string) => Promise<void>
+  loadWorkingTree: (id: string, opts?: { force?: boolean }) => Promise<void>
   /** 本地操作流水线（由 useGitOps 注入，包装真实 await 步骤） */
   runLocalPipeline: <T>(
     id: string,
@@ -128,7 +128,9 @@ export function useGitHandlers(deps: {
           stepper.step("discardExec", file)
           await discardFile(id, file, staged, status)
           stepper.step("refreshWorktree")
-          await loadWorkingTree(id)
+          // 写后刷新必须 force：否则会被「丢弃之前」发起的后台探测查询吞掉，
+          // 旧快照写回缓存后卡片仍显示已丢弃的文件，点开差异却是空的。
+          await loadWorkingTree(id, { force: true })
         } finally {
           releaseFlag(gitOpLoading.value, id)
         }
@@ -179,7 +181,8 @@ export function useGitHandlers(deps: {
           stepper.step("discardExec", `${files.length}`)
           await discardFiles(id, files)
           stepper.step("refreshWorktree")
-          await loadWorkingTree(id)
+          // 同 doDiscard：写后必须 force，避免复用写之前的在飞查询
+          await loadWorkingTree(id, { force: true })
         } finally {
           releaseFlag(gitOpLoading.value, id)
         }

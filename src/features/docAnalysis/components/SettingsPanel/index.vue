@@ -106,6 +106,7 @@ import TabList from "@/components/TabList.vue"
 import Tabs from "@/components/Tabs.vue"
 import type {
   DocI18n,
+  DocI18nKey,
   DocStats,
   FilterOptions,
   HealthSettings,
@@ -149,7 +150,7 @@ const saving = ref(false)
 type SectionKey = "health" | "exclude" | "platform" | "query" | "standard"
 
 /** 顶部分类标签页元数据（图标 + i18n 键；新增分区在此追加一项即可） */
-const SECTIONS: { key: SectionKey, labelKey: string, icon: string }[] = [
+const SECTIONS: { key: SectionKey, labelKey: DocI18nKey, icon: string }[] = [
   { key: "health", labelKey: "secHealth", icon: "mdi:heart-pulse" },
   { key: "exclude", labelKey: "secExclude", icon: "mdi:filter-remove-outline" },
   { key: "platform", labelKey: "secPlatform", icon: "mdi:cloud-check-outline" },

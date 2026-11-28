@@ -194,10 +194,10 @@ export interface PlatformMeta {
  * 会在 `pnpm typecheck` 阶段报错，避免「漏配后界面显示键名」。
  * 中英一致性由 `pnpm i18n:verify` 保证。
  */
-export type DocI18nKey = keyof typeof import("@/i18n/zh_CN/docAnalysis.json").default.docAnalysis
+export type DocI18nKey = keyof typeof import("@/i18n/zh_CN/docAnalysis.json").docAnalysis
 
-/** docAnalysis 分片 i18n（扁平键值对，供各组件 Props 统一引用） */
-export type DocI18n = Record<string, string>
+/** docAnalysis 分片 i18n（扁平键值对，覆盖全部分片键；模板误写键名会在 typecheck 报错） */
+export type DocI18n = Record<DocI18nKey, string>
 
 /** 发布推广文案配置 */
 export interface PublishPromoteConfig {

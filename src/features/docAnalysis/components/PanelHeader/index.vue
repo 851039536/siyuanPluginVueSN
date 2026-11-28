@@ -53,7 +53,7 @@
 </template>
 
 <script setup lang="ts">
-import type { DocI18n, DocTabKey } from "../../types/index"
+import type { DocI18n, DocI18nKey, DocTabKey } from "../../types/index"
 import { Icon } from "@iconify/vue"
 import Button from "@/components/Button.vue"
 import Tab from "@/components/Tab.vue"
@@ -83,7 +83,7 @@ const emit = defineEmits<{
 interface TabDef {
   key: DocTabKey
   /** Tab 文案的 i18n 键 */
-  labelKey: string
+  labelKey: DocI18nKey
   icon: string
 }
 

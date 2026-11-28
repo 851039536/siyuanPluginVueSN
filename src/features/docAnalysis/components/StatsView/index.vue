@@ -61,7 +61,7 @@ import type {
   StatSectionDef,
   StatTableRow,
 } from "../../types/index"
-import { QUALITY_CARDS, STAT_SECTIONS } from "../../types/index"
+import { QUALITY_CARDS, STAT_SECTIONS, WORD_COUNT_BIN_LABEL_KEYS } from "../../types/index"
 import { Icon } from "@iconify/vue"
 import {
   computed,
@@ -157,14 +157,17 @@ const EXTRA_SELECT_DISPATCH: Record<ExtraRowKind, (id: string) => void> = {
   platformDistribution: (id) => emit("selectPlatform", id),
 }
 
-/** 字数分布表格行（标签按 id 从 i18n 解析，不可下钻） */
+/** 字数分布表格行（标签按 id 映射到 i18n 键，不可下钻） */
 const wordCountRows = computed<StatTableRow[]>(() =>
-  props.stats.wordCountDistribution.map((item) => ({
-    id: item.id,
-    label: t(`wcBin${item.id}`),
-    count: item.count,
-    pct: pctStr(item.count),
-  })),
+  props.stats.wordCountDistribution.map((item) => {
+    const labelKey = WORD_COUNT_BIN_LABEL_KEYS[item.id]
+    return {
+      id: item.id,
+      label: labelKey ? t(labelKey) : "",
+      count: item.count,
+      pct: pctStr(item.count),
+    }
+  }),
 )
 
 /** 深度分布表格行（可下钻） */

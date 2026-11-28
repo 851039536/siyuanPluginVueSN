@@ -16,7 +16,8 @@ const warnedKeys = new Set<string>()
  * @returns 文案；缺失时返回空串（不回退键名）
  */
 export function resolveI18n(i18n: DocI18n, key: string): string {
-  const text = i18n?.[key]
+  // 动态键超出静态联合类型：运行时按普通字典取值，缺失走下面的空串分支
+  const text = (i18n as Record<string, string> | undefined)?.[key]
   if (text) return text
   if (!warnedKeys.has(key)) {
     warnedKeys.add(key)
@@ -31,7 +32,7 @@ export function resolveI18n(i18n: DocI18n, key: string): string {
  */
 export function formatI18n(i18n: DocI18n, key: string, values: Record<string, string | number>): string {
   return Object.entries(values).reduce(
-    (text, [name, value]) => text.replaceAll(`{${name}}`, String(value)),
+    (text, [name, value]) => text.split(`{${name}}`).join(String(value)),
     resolveI18n(i18n, key),
   )
 }

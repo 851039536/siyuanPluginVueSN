@@ -1,126 +1,105 @@
-<!-- 发布面板组件 - Markdown 编辑器 + 微信排版预览 + 导出 -->
+<!-- 排版面板 - Markdown 编辑器 + 微信排版预览（窄屏分段 / 宽屏分栏）+ 吸底导出操作栏 -->
 <template>
-  <div class="publish-panel">
-    <!-- 顶部工具栏 -->
+  <div
+    class="publish-panel"
+    :class="`publish-panel--mode-${viewMode}`"
+  >
+    <!-- 顶部：编辑/预览切换（窄屏）+ 推广设置 + 一键排版 -->
     <div class="publish-toolbar">
-      <div class="toolbar-left">
-        <span class="toolbar-label">微信公众号</span>
-        <button
-          class="toolbar-btn format-btn"
-          title="一键应用微信公众号排版规则"
-          :disabled="!mdText"
-          @click="handleFormat"
+      <div
+        class="publish-mode-switch"
+        role="group"
+        aria-label="编辑/预览切换"
+      >
+        <Button
+          variant="ghost"
+          size="xsmall"
+          dense
+          :aria-pressed="viewMode === 'edit'"
+          @click="viewMode = 'edit'"
         >
-          一键排版
-        </button>
-        <!-- 推广设置：展开/收起推广文案配置条 -->
-        <button
-          class="toolbar-btn promote-btn"
-          :class="{ active: promoteOpen }"
+          编辑
+        </Button>
+        <Button
+          variant="ghost"
+          size="xsmall"
+          dense
+          :aria-pressed="viewMode === 'preview'"
+          @click="viewMode = 'preview'"
+        >
+          预览
+        </Button>
+      </div>
+      <div class="publish-toolbar__left">
+        <Button
+          variant="ghost"
+          size="xsmall"
+          dense
+          :aria-pressed="promoteOpen"
           :title="props.i18n.promoteBtnTitle"
           @click="promoteOpen = !promoteOpen"
         >
-          <Icon icon="mdi:bullhorn-variant" />
           {{ props.i18n.promoteBtn }}
-        </button>
+        </Button>
       </div>
-      <div class="toolbar-right">
-        <button
-          class="toolbar-btn primary"
-          title="复制微信兼容的 HTML（可直接粘贴到公众号后台）"
-          :disabled="!renderedHtml"
-          @click="copyHtml"
-        >
-          复制 HTML
-        </button>
-        <button
-          class="toolbar-btn"
-          title="复制 Markdown 原文"
+      <div class="publish-toolbar__right">
+        <Button
+          variant="primary"
+          size="xsmall"
+          dense
+          icon="themeColor"
           :disabled="!mdText"
-          @click="copyMarkdown"
+          title="一键应用微信公众号排版规则"
+          @click="handleFormat"
         >
-          复制 MD
-        </button>
-        <button
-          class="toolbar-btn"
-          title="下载为 HTML 文件"
-          :disabled="!renderedHtml"
-          @click="downloadHtml"
-        >
-          下载
-        </button>
-        <button
-          class="toolbar-btn publish-external-btn"
-          title="复制 Markdown 内容后跳转到 md.doocs.org 发布"
-          :disabled="!mdText"
-          @click="publishToDoocs"
-        >
-          <Icon icon="mdi:open-in-new" />
-          发布
-        </button>
+          一键排版
+        </Button>
       </div>
     </div>
 
-    <!-- 提醒横幅 -->
-    <div
+    <!-- 流程提示（可关闭，点击 × 后不再显示） -->
+    <Message
       v-if="showTip"
-      class="publish-tip-bar"
+      class="publish-tip"
+      severity="info"
+      closable
+      close-label="关闭提示"
+      @close="showTip = false"
     >
-      <Icon
-        icon="mdi:information-outline"
-        class="tip-icon"
-      />
-      <span class="tip-text">
-        提示：排版完成后点击<strong>「发布」</strong>按钮，内容将复制到剪贴板并跳转至 <strong>md.doocs.org</strong>；如需同步到多平台，请配合 <strong>COSE - 多平台文章同步插件</strong> 使用
-      </span>
-      <button
-        class="tip-close-btn"
-        @click="showTip = false"
-      >
-        <Icon icon="mdi:close" />
-      </button>
-    </div>
+      提示：排版完成后点击<strong>「发布」</strong>按钮，内容将复制到剪贴板并跳转至 <strong>md.doocs.org</strong>；如需同步到多平台，请配合 <strong>COSE - 多平台文章同步插件</strong> 使用
+    </Message>
 
-    <!-- 推广文案设置条 -->
+    <!-- 推广文案设置 -->
     <div
       v-if="promoteOpen"
       class="promote-settings"
     >
-      <div class="promote-settings-row">
-        <!-- 推广开关："复制内容末尾追加推广文案" -->
-        <label class="promote-toggle">
-          <input
-            v-model="promoteConfig.enabled"
-            type="checkbox"
-            class="promote-checkbox"
-          />
-          <span>{{ props.i18n.promoteToggle }}</span>
-        </label>
-      </div>
-      <div class="promote-settings-row">
-        <!-- 推广文案输入框 -->
-        <textarea
-          v-model="promoteConfig.text"
-          class="promote-textarea"
-          rows="2"
-          :placeholder="props.i18n.promoteTextPlaceholder"
-        />
-      </div>
-      <div class="promote-settings-hint">
+      <Checkbox
+        v-model="promoteConfig.enabled"
+        binary
+        :label="props.i18n.promoteToggle"
+      />
+      <Textarea
+        v-model="promoteConfig.text"
+        size="small"
+        :rows="2"
+        :placeholder="props.i18n.promoteTextPlaceholder"
+      />
+      <p class="promote-settings__hint">
         {{ props.i18n.promoteHint }}
-      </div>
+      </p>
     </div>
 
-    <!-- 分屏编辑+预览区 -->
-    <div class="publish-split">
-      <div class="publish-editor-pane">
+    <!-- 编辑 / 预览：窄屏按模式单栏显示，宽屏（≥520px）并排 -->
+    <div class="publish-body">
+      <div class="publish-pane publish-editor">
         <MarkdownEditor
           v-model="mdText"
           :placeholder="placeholderText"
         />
       </div>
       <div class="publish-divider" />
-      <div class="publish-preview-pane">
+      <div class="publish-pane publish-preview">
         <PreviewPane
           :html="renderedHtml"
           :i18n="props.i18n"
@@ -128,14 +107,55 @@
       </div>
     </div>
 
-    <!-- 底部状态栏 -->
-    <div class="publish-statusbar">
-      <span class="statusbar-left">
-        {{ props.i18n.statusWordCount }}: {{ wordCount }}
-      </span>
-      <span class="statusbar-right">
-        微信公众号排版
-      </span>
+    <!-- 吸底操作栏：字数 + 复制/下载/发布 -->
+    <div class="publish-actions">
+      <span class="publish-actions__meta">{{ props.i18n.statusWordCount }} {{ wordCount }}</span>
+      <div class="publish-actions__group">
+        <Button
+          variant="ghost"
+          size="xsmall"
+          dense
+          icon="copy"
+          :disabled="!renderedHtml"
+          title="复制微信兼容的 HTML（可直接粘贴到公众号后台）"
+          @click="copyHtml"
+        >
+          复制 HTML
+        </Button>
+        <Button
+          variant="ghost"
+          size="xsmall"
+          dense
+          icon="copy"
+          :disabled="!mdText"
+          title="复制 Markdown 原文"
+          @click="copyMarkdown"
+        >
+          复制 MD
+        </Button>
+        <Button
+          variant="ghost"
+          size="xsmall"
+          dense
+          icon="download"
+          :disabled="!renderedHtml"
+          title="下载为 HTML 文件"
+          @click="downloadHtml"
+        >
+          下载
+        </Button>
+        <Button
+          variant="success"
+          size="xsmall"
+          dense
+          icon="openInNew"
+          :disabled="!mdText"
+          title="复制 Markdown 内容后跳转到 md.doocs.org 发布"
+          @click="publishToDoocs"
+        >
+          发布
+        </Button>
+      </div>
     </div>
   </div>
 </template>
@@ -143,7 +163,6 @@
 <script setup lang="ts">
 import type { Plugin } from "siyuan"
 import { showMessage } from "siyuan"
-import { Icon } from "@iconify/vue"
 import {
   computed,
   onUnmounted,
@@ -151,13 +170,15 @@ import {
   watch,
 } from "vue"
 import { exportMdContent } from "@/api"
+import Button from "@/components/Button.vue"
+import Checkbox from "@/components/Checkbox.vue"
+import Message from "@/components/Message.vue"
+import Textarea from "@/components/Textarea.vue"
 import { copyToClipboard, triggerBlobDownload } from "@/utils/domUtils"
+import { parseMarkdown } from "@/utils/mdRenderer"
 import type { DocI18n, PublishPromoteConfig, PublishTheme } from "../../types/index"
 import { DEFAULT_PUBLISH_PROMOTE } from "../../types/index"
 import { DocAnalysisStorage } from "../../types/storage"
-import { parseMarkdown } from "@/utils/mdRenderer"
-import { applyTheme, buildExportableHtml } from "../../utils/themeApplicator"
-import { DEFAULT_THEME } from "../../utils/themes"
 import {
   buildPromoteFooterHtml,
   buildPromoteFooterMd,
@@ -167,6 +188,8 @@ import {
   setPromoteConfig,
   stripFrontMatter,
 } from "../../utils/publishActions"
+import { applyTheme, buildExportableHtml } from "../../utils/themeApplicator"
+import { DEFAULT_THEME } from "../../utils/themes"
 import MarkdownEditor from "./MarkdownEditor.vue"
 import PreviewPane from "./PreviewPane.vue"
 
@@ -179,6 +202,9 @@ interface Props {
 
 const props = defineProps<Props>()
 
+/** 窄屏视图模式（宽屏由 CSS 强制并排，本状态不生效） */
+type ViewMode = "edit" | "preview"
+
 // ============================================================
 // 状态
 // ============================================================
@@ -186,6 +212,7 @@ const mdText = ref("")
 const currentTheme = ref<PublishTheme>(DEFAULT_THEME)
 const renderedHtml = ref("")
 const showTip = ref(true)
+const viewMode = ref<ViewMode>("edit")
 
 // ============================================================
 // 推广文案设置（开关 + 自定义文案，持久化到 storage）
@@ -226,20 +253,34 @@ function schedulePromoteSave() {
 watch(promoteConfig, schedulePromoteSave, { deep: true })
 
 // ============================================================
-// 加载文档内容（如果从文档列表打开）
+// 加载文档内容（docId 变化即重载，令牌失效在途旧请求）
 // ============================================================
+let contentToken = 0
+
 async function loadDocContent() {
-  if (props.docId) {
-    const result = await exportMdContent(props.docId)
+  const docId = props.docId
+  if (!docId) return
+
+  const token = ++contentToken
+  try {
+    const result = await exportMdContent(docId)
+    if (token !== contentToken) return
     if (result?.content) {
       // 剥离文档属性 front matter，编辑器内只保留正文
       mdText.value = stripFrontMatter(result.content)
     }
+  } catch (e) {
+    if (token !== contentToken) return
+    console.error("加载文档内容失败:", e)
   }
 }
 
-loadDocContent()
-loadPromoteConfig()
+// docId 变更（切换文档）时重新拉取正文，首次挂载立即执行
+watch(() => props.docId, () => {
+  void loadDocContent()
+}, { immediate: true })
+
+void loadPromoteConfig()
 
 // ============================================================
 // 占位文本
@@ -359,6 +400,7 @@ async function publishToDoocs() {
 // 清理
 // ============================================================
 onUnmounted(() => {
+  contentToken++
   if (debounceTimer) {
     clearTimeout(debounceTimer)
     debounceTimer = null

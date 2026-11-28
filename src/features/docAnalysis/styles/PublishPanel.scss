@@ -1,11 +1,22 @@
 @use "@/variables.scss" as *;
 
+// 排版面板：顶部模式切换 + 编辑/预览主体 + 吸底操作栏
 .publish-panel {
   display: flex;
   flex-direction: column;
   height: 100%;
   overflow: hidden;
   background: var(--b3-theme-background);
+
+  // 编辑/预览显示由模式变量驱动：窄屏单栏，宽屏并排（见文末 min-width 覆盖）
+  // 取值用 block 而非 flex：窗格内部件以 height:100% 铺满，转 flex 会让其退化为内容宽
+  --pane-editor: block;
+  --pane-preview: none;
+}
+
+.publish-panel--mode-preview {
+  --pane-editor: none;
+  --pane-preview: block;
 }
 
 // ============================================================
@@ -14,300 +25,151 @@
 .publish-toolbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: $s-2 $s-3;
-  border-bottom: 2px solid var(--b3-border-color);
-  background: var(--b3-theme-background);
+  gap: $s-1;
+  padding: $s-px6 $s-2;
+  border-bottom: 1px solid var(--b3-border-color);
   flex-shrink: 0;
-  gap: $s-2;
-  flex-wrap: nowrap;
+
+  .publish-mode-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: $s-px2;
+  }
+
+  .publish-toolbar__left {
+    display: flex;
+    align-items: center;
+    gap: $s-1;
+  }
+
+  .publish-toolbar__right {
+    display: flex;
+    align-items: center;
+    gap: $s-1;
+    margin-left: auto;
+  }
 }
 
-.toolbar-left {
-  display: flex;
-  align-items: center;
-  gap: $s-2;
-}
-
-.toolbar-right {
-  display: flex;
-  align-items: center;
-  gap: $s-1;
-}
-
-.toolbar-label {
-  font-size: $t-2xs;
-  font-weight: $fw-bold;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--b3-theme-on-surface-light);
-  opacity: 0.45;
-  white-space: nowrap;
-}
-
-.toolbar-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: $s-1;
-  padding: $s-1 $s-px10;
-  border: 1px solid var(--b3-border-color);
-  border-radius: $r-base;
-  background: transparent;
-  color: var(--b3-theme-on-surface-light);
-  font-size: $t-xs;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: border-color 0.12s, color 0.12s, background 0.12s;
-
-  &:hover:not(:disabled) {
-    border-color: var(--b3-theme-primary);
-    color: var(--b3-theme-primary);
-    background: var(--b3-theme-primary-lightest, rgba(53, 120, 226, 0.06));
-  }
-
-  &:disabled {
-    opacity: 0.35;
-    cursor: not-allowed;
-  }
-
-  &.primary {
-    border-color: var(--b3-theme-primary);
-    background: var(--b3-theme-primary);
-    color: var(--b3-theme-on-primary);
-    font-weight: $fw-medium;
-
-    &:hover:not(:disabled) {
-      opacity: 0.85;
-    }
-
-    &:disabled {
-      opacity: 0.35;
-      background: var(--b3-theme-primary);
-    }
-  }
-
-  &.format-btn {
-    color: var(--b3-theme-primary);
-
-    &:hover:not(:disabled) {
-      background: var(--b3-theme-primary-lightest, rgba(53, 120, 226, 0.1));
-    }
-  }
-
-  &.publish-external-btn {
-    border-color: var(--b3-theme-success, #{$c-success});
-    background: var(--b3-theme-success, #{$c-success});
-    color: $c-bg;
-    font-weight: $fw-medium;
-
-    &:hover:not(:disabled) {
-      opacity: 0.85;
-    }
-
-    &:disabled {
-      opacity: 0.35;
-      background: var(--b3-theme-success, #{$c-success});
-    }
-  }
+// 模式切换激活态（共用 Button ghost + aria-pressed）
+.publish-mode-switch [aria-pressed="true"] {
+  color: var(--b3-theme-primary);
+  background: var(--b3-theme-primary-lightest, rgba(53, 120, 226, 0.1));
 }
 
 // ============================================================
-// 提醒横幅
+// 流程提示（共享 Message）
 // ============================================================
-.publish-tip-bar {
+.publish-panel > .si-message {
+  margin: $s-1 $s-2 0;
+  flex-shrink: 0;
+}
+
+// ============================================================
+// 推广设置
+// ============================================================
+.promote-settings {
   display: flex;
-  align-items: center;
-  gap: $s-px6;
-  padding: $s-1 $s-px10;
-  background: var(--b3-theme-surface, rgba(255, 255, 255, 0.04));
-  border-bottom: 1px solid var(--b3-border-color, rgba(255, 255, 255, 0.06));
+  flex-direction: column;
+  gap: $s-1;
+  padding: $s-2;
+  border-bottom: 1px solid var(--b3-border-color);
+  background: var(--b3-theme-surface);
   flex-shrink: 0;
-}
 
-.tip-icon {
-  flex-shrink: 0;
-  font-size: $t-xs;
-  color: var(--b3-theme-on-surface-light);
-  opacity: 0.55;
-}
-
-.tip-text {
-  flex: 1;
-  font-size: $t-2xs;
-  line-height: $lh-normal;
-  color: var(--b3-theme-on-surface-light);
-  opacity: 0.65;
-
-  strong {
-    font-weight: $fw-semibold;
+  .promote-settings__hint {
+    margin: 0;
+    font-size: $t-2xs;
     color: var(--b3-theme-on-surface-light);
-    opacity: 0.9;
-  }
-}
-
-.tip-close-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  border: none;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--b3-theme-on-surface-light);
-  cursor: pointer;
-  flex-shrink: 0;
-  font-size: $t-2xs;
-  opacity: 0.35;
-  transition: opacity 0.12s;
-
-  &:hover {
     opacity: 0.7;
   }
 }
 
 // ============================================================
-// 推广设置条
+// 编辑 / 预览主体
 // ============================================================
-.promote-btn {
-  &.active {
-    border-color: var(--b3-theme-primary);
-    color: var(--b3-theme-primary);
-    background: var(--b3-theme-primary-lightest, rgba(53, 120, 226, 0.06));
-  }
-}
-
-.promote-settings {
-  display: flex;
-  flex-direction: column;
-  gap: $s-1;
-  padding: $s-2 $s-3;
-  border-bottom: 1px solid var(--b3-border-color);
-  background: var(--b3-theme-surface);
-  flex-shrink: 0;
-}
-
-.promote-settings-row {
-  display: flex;
-  align-items: center;
-  gap: $s-2;
-}
-
-.promote-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: $s-1;
-  font-size: $t-xs;
-  color: var(--b3-theme-on-surface-light);
-  cursor: pointer;
-}
-
-.promote-checkbox {
-  accent-color: var(--b3-theme-primary);
-  cursor: pointer;
-}
-
-.promote-textarea {
-  width: 100%;
-  padding: $s-1 $s-2;
-  border: 1px solid var(--b3-border-color);
-  border-radius: $r-base;
-  background: var(--b3-theme-background);
-  color: var(--b3-theme-on-surface-light);
-  font-size: $t-xs;
-  line-height: $lh-normal;
-  resize: vertical;
-  outline: none;
-  transition: border-color 0.12s;
-
-  &:focus {
-    border-color: var(--b3-theme-primary);
-  }
-}
-
-.promote-settings-hint {
-  font-size: $t-2xs;
-  color: var(--b3-theme-on-surface-light);
-  opacity: 0.55;
-}
-
-// ============================================================
-// 分屏编辑+预览区
-// ============================================================
-.publish-split {
+.publish-body {
   display: flex;
   flex: 1;
   min-height: 0;
   overflow: hidden;
 }
 
-.publish-editor-pane {
-  flex: 1;
+.publish-pane {
   min-width: 0;
   overflow: hidden;
 }
 
+.publish-editor {
+  display: var(--pane-editor);
+  flex: 1;
+}
+
+.publish-preview {
+  display: var(--pane-preview);
+  flex: 1.2;
+}
+
 .publish-divider {
+  display: none;
   width: 1px;
   background: var(--b3-border-color);
   flex-shrink: 0;
 }
 
-.publish-preview-pane {
-  flex: 1.2;
-  min-width: 0;
-  overflow: hidden;
-}
-
 // ============================================================
-// 底部状态栏
+// 吸底操作栏
 // ============================================================
-.publish-statusbar {
+.publish-actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: $s-1 $s-3;
+  gap: $s-1;
+  padding: $s-px6 $s-2;
   border-top: 1px solid var(--b3-border-color);
   background: var(--b3-theme-surface);
   flex-shrink: 0;
-  height: 28px;
-}
 
-.statusbar-left {
-  font-size: $t-xs;
-  color: var(--b3-theme-on-surface-light);
-  opacity: 0.6;
-  font-family: $ff-mono;
-}
-
-.statusbar-right {
-  font-size: $t-xs;
-  color: var(--b3-theme-on-surface-light);
-  opacity: 0.45;
-}
-
-// ============================================================
-// 窄屏适配（Dock 面板 < 420px 时上下排列）
-// ============================================================
-@media (max-width: 420px) {
-  .publish-split {
-    flex-direction: column;
+  .publish-actions__meta {
+    flex-shrink: 0;
+    font-size: $t-2xs;
+    font-family: $ff-mono;
+    color: var(--b3-theme-on-surface-light);
+    white-space: nowrap;
   }
 
-  .publish-editor-pane {
-    flex: 1;
+  // 极窄面板下操作按钮横向滚动，不挤压字数
+  .publish-actions__group {
+    display: flex;
+    align-items: center;
+    gap: $s-1;
+    margin-left: auto;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+
+    > * {
+      flex-shrink: 0;
+    }
+  }
+}
+
+// ============================================================
+// 宽屏（浮动窗口等 ≥520px）：恢复并排，隐藏模式切换
+// ============================================================
+@media (min-width: 520px) {
+  .publish-panel {
+    --pane-editor: block;
+    --pane-preview: block;
   }
 
   .publish-divider {
-    width: 100%;
-    height: 1px;
+    display: block;
   }
 
-  .publish-preview-pane {
-    flex: 1;
-  }
-
-  .toolbar-label {
+  .publish-mode-switch {
     display: none;
   }
 }

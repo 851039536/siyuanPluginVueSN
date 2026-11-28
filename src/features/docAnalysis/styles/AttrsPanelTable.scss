@@ -1,9 +1,9 @@
-// 属性面板 — 属性表格与页脚（自 AttrsPanel.scss 拆出，按原顺序引入）
+// 属性对话框 — 属性表格（外壳由共享 Dialog 提供）
 @use '@/variables.scss' as *;
 @use './mixins' as *;
 
 .attrs-table {
-  margin: $s-px14 $s-px18;
+  margin-top: $s-3;
   border: 1px solid var(--b3-border-color);
   border-radius: $r-base;
   overflow: hidden;
@@ -23,7 +23,7 @@
     }
   }
 
-  // 表头行：表面底色连成整行 + 强下边框 + 等宽大写标签，与 .attr-key 风格呼应
+  // 表头行：表面底色连成整行 + 强下边框 + 等宽大写标签
   .attr-head {
     border-bottom: 1px solid var(--b3-border-color);
 
@@ -40,9 +40,9 @@
   }
 
   .attr-key {
-    width: 160px;
+    width: 140px;
     flex-shrink: 0;
-    padding: $s-px10 $s-4;
+    padding: $s-px10 $s-3;
     font-size: $t-2xs;
     font-weight: $fw-bold;
     letter-spacing: 0.06em;
@@ -54,8 +54,12 @@
   }
 
   .attr-value {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: $s-1;
     flex: 1;
-    padding: $s-px10 $s-4;
+    padding: $s-px10 $s-3;
     font-size: $t-xs;
     color: var(--b3-theme-on-background);
     word-break: break-all;
@@ -70,43 +74,25 @@
       opacity: 0.5;
     }
 
+    // 复制按钮：共享 Button 新增态默认无底色，悬停时才提示可点
     .attr-copy-btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 22px;
-      height: 22px;
-      border: none;
-      border-radius: $r-sm;
-      background: transparent;
-      color: var(--b3-theme-on-surface-light);
-      cursor: pointer;
-      font-size: $t-xs;
       flex-shrink: 0;
-      vertical-align: middle;
-      margin-left: $s-2;
-      opacity: 0.4;
-      transition: opacity 0.12s;
-
-      &:hover {
-        opacity: 1;
-        color: var(--b3-theme-primary);
-        background: var(--b3-theme-surface-light);
-      }
     }
   }
 
+  // YAML 折叠触发器（共享 Button，去掉按钮几何只保留文本行观感）
   .yaml-toggle {
     display: flex;
     align-items: center;
-    gap: $s-1;
-    cursor: pointer;
-    padding: $s-px2 0;
-    user-select: none;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font-size: $t-xs;
+    color: var(--b3-theme-on-surface-light);
 
-    .toggle-icon {
-      font-size: $t-sm;
-      flex-shrink: 0;
+    &:hover {
+      color: var(--b3-theme-primary);
     }
 
     .yaml-label {
@@ -114,17 +100,13 @@
     }
 
     .yaml-size {
-      font-size: $t-xs;
-      color: var(--b3-theme-on-surface-light);
+      margin-left: $s-1;
       opacity: 0.7;
-    }
-
-    &:hover {
-      color: var(--b3-theme-primary);
     }
   }
 
   .yaml-content {
+    width: 100%;
     margin-top: $s-2;
     padding: $s-px10 $s-px14;
     background: var(--b3-theme-surface, rgba(0, 0, 0, 0.03));
@@ -151,78 +133,7 @@
   }
 }
 
-.attrs-panel-footer {
-  display: flex;
-  align-items: center;
-  gap: $s-2;
-  padding: $s-3 $s-px18;
-  border-top: 1px solid var(--b3-border-color);
-
-  .footer-spacer {
-    flex: 1;
-  }
-
-  .footer-btn {
-    display: flex;
-    align-items: center;
-    gap: $s-1;
-    padding: $s-px6 $s-px14;
-    border: 1px solid var(--b3-border-color);
-    border-radius: $r-base;
-    background: var(--b3-theme-background);
-    color: var(--b3-theme-on-background);
-    font-size: $t-xs;
-    cursor: pointer;
-
-    &:hover:not(:disabled) {
-      background: var(--b3-theme-surface-light);
-    }
-
-    &:disabled {
-      opacity: 0.6;
-      cursor: not-allowed;
-    }
-  }
-
-  .md-copy-btn {
-    color: var(--b3-theme-on-primary);
-    background: var(--b3-theme-primary);
-    border-color: var(--b3-theme-primary);
-
-    &:hover:not(:disabled) {
-      opacity: 0.85;
-      background: var(--b3-theme-primary);
-    }
-
-    .spin-icon {
-      @include da-spin-icon;
-    }
-  }
-
-  .doocs-btn {
-    color: $c-bg;
-    background: var(--b3-theme-success, #{$c-success});
-    border-color: var(--b3-theme-success, #{$c-success});
-
-    &:hover:not(:disabled) {
-      opacity: 0.85;
-      background: var(--b3-theme-success, #{$c-success});
-    }
-  }
+// Dialog 页脚内的弹性占位（把次要操作推到右侧）
+.attrs-footer-spacer {
+  flex: 1;
 }
-
-// 移动端：平台状态两列在窄屏会把平台名/状态/按钮挤成一行窄条，改为单列
-@include mobile {
-  .publish-status-section {
-    .platform-status-list {
-      grid-template-columns: 1fr;
-      max-height: none;
-
-      .platform-status-item {
-        // 触摸目标：行内操作按钮密集，整行留足高度避免误触
-        min-height: 40px;
-      }
-    }
-  }
-}
-

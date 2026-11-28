@@ -1,109 +1,99 @@
-<!-- 文档分析功能 - 统一设置弹窗（健康度/0B排除书签/名称排除/平台管理/查询默认，齿轮图标打开） -->
+<!-- 文档分析功能 - 统一设置对话框（健康度/0B排除书签/名称排除/平台管理/查询默认/发布标准） -->
 <template>
-  <Teleport to="body">
-    <div
-      v-if="visible"
-      class="settings-overlay"
-      @click.self="handleCancel"
+  <Dialog
+    :visible="visible"
+    header="设置"
+    size="medium"
+    close-label="关闭设置"
+    dismissable-mask
+    @update:visible="handleVisibleChange"
+  >
+    <!-- 顶部分类标签栏：配置分区切换（每屏只展示当前分区） -->
+    <Tabs
+      :value="activeSection"
+      size="xsmall"
+      class="settings-tabs"
+      @update:value="(v) => activeSection = v as SectionKey"
     >
-      <div
-        class="settings-panel"
-        tabindex="-1"
-        @keydown.esc="handleCancel"
-      >
-        <div class="settings-header">
-          <span class="settings-title">
-            <Icon icon="mdi:cog-outline" />
-            设置
-          </span>
-          <button
-            class="close-btn"
-            @click="handleCancel"
-          >
-            <Icon icon="mdi:close" />
-          </button>
-        </div>
-
-        <!-- 顶部分类标签栏：四个配置分区切换（每屏只展示当前分区，收敛弹窗高度） -->
-        <Tabs
-          :value="activeSection"
-          size="xsmall"
-          class="settings-tabs"
-          @update:value="(v) => activeSection = v as SectionKey"
+      <TabList>
+        <Tab
+          v-for="s in SECTIONS"
+          :key="s.key"
+          :value="s.key"
         >
-          <TabList>
-            <Tab
-              v-for="s in SECTIONS"
-              :key="s.key"
-              :value="s.key"
-            >
-              <Icon :icon="s.icon" />
-              {{ s.label }}
-            </Tab>
-          </TabList>
-        </Tabs>
+          <Icon :icon="s.icon" />
+          {{ s.label }}
+        </Tab>
+      </TabList>
+    </Tabs>
 
-        <div class="settings-body">
-          <!-- 健康度分区：扣分项勾选 + 0B 排除书签勾选 -->
-          <HealthSection
-            v-show="activeSection === 'health'"
-            v-model:enabledDeductions="draft.enabledDeductions"
-            v-model:zeroByteExcludeBookmarks="draft.zeroByteExcludeBookmarks"
-            :bookmark-distribution="bookmarkDistribution"
-          />
+    <div class="settings-body">
+      <!-- 健康度分区：扣分项勾选 + 0B 排除书签勾选 -->
+      <HealthSection
+        v-show="activeSection === 'health'"
+        v-model:enabledDeductions="draft.enabledDeductions"
+        v-model:zeroByteExcludeBookmarks="draft.zeroByteExcludeBookmarks"
+        :bookmark-distribution="bookmarkDistribution"
+      />
 
-          <!-- 名称排除分区：重名文档名称排除 -->
-          <ExcludeSection
-            v-show="activeSection === 'exclude'"
-            :visible="visible"
-            v-model:names="draft.duplicateNames"
-          />
+      <!-- 名称排除分区：重名文档名称排除 -->
+      <ExcludeSection
+        v-show="activeSection === 'exclude'"
+        :visible="visible"
+        v-model:names="draft.duplicateNames"
+      />
 
-          <!-- 平台管理分区：平台增删/排序/判定/隐藏 -->
-          <PlatformSection
-            v-show="activeSection === 'platform'"
-            :visible="visible"
-            v-model:platforms="draft.platforms"
-            v-model:valid="platformValid"
-          />
+      <!-- 平台管理分区：平台增删/排序/判定/隐藏 -->
+      <PlatformSection
+        v-show="activeSection === 'platform'"
+        :visible="visible"
+        v-model:platforms="draft.platforms"
+        v-model:valid="platformValid"
+      />
 
-          <!-- 查询默认分区：隐藏零值 + 默认笔记本 + 默认排序 -->
-          <QuerySection
-            v-show="activeSection === 'query'"
-            v-model:hideZero="draft.hideZero"
-            v-model:notebookId="draft.notebookId"
-            v-model:sortField="draft.sortField"
-            v-model:sortOrder="draft.sortOrder"
-            :notebooks="notebooks"
-          />
-        </div>
+      <!-- 查询默认分区：隐藏零值 + 默认笔记本 + 默认排序 -->
+      <QuerySection
+        v-show="activeSection === 'query'"
+        v-model:hideZero="draft.hideZero"
+        v-model:notebookId="draft.notebookId"
+        v-model:sortField="draft.sortField"
+        v-model:sortOrder="draft.sortOrder"
+        :notebooks="notebooks"
+      />
 
-        <div class="settings-footer">
-          <!-- 底部操作栏 -->
-          <button
-            class="settings-cancel"
-            @click="handleCancel"
-          >取消</button>
-          <button
-            class="settings-save"
-            :disabled="!platformValid || saving"
-            @click="handleSave"
-          >
-            <Icon
-              :icon="saving ? 'mdi:loading' : 'mdi:check'"
-              :class="{ 'spin-icon': saving }"
-            />
-            {{ saving ? '保存中...' : '保存' }}
-          </button>
-        </div>
-      </div>
+      <!-- 发布标准分区：书签语义说明（原面板底部常驻提示迁入） -->
+      <PublishStandardSection v-show="activeSection === 'standard'" />
     </div>
-  </Teleport>
+
+    <!-- 底部操作栏 -->
+    <template #footer>
+      <Button
+        variant="ghost"
+        size="xsmall"
+        dense
+        @click="handleCancel"
+      >
+        取消
+      </Button>
+      <Button
+        variant="primary"
+        size="xsmall"
+        dense
+        :disabled="!platformValid"
+        :loading="saving"
+        @click="handleSave"
+      >
+        保存
+      </Button>
+    </template>
+  </Dialog>
 </template>
 
 <script setup lang="ts">
 import { Icon } from "@iconify/vue"
 import { computed, reactive, ref, watch } from "vue"
+import Button from "@/components/Button.vue"
+import Dialog from "@/components/Dialog.vue"
 import Tab from "@/components/Tab.vue"
 import TabList from "@/components/TabList.vue"
 import Tabs from "@/components/Tabs.vue"
@@ -118,9 +108,10 @@ import type {
   SortOrder,
   ViewSettings,
 } from "../../types/index"
-import HealthSection from "./HealthSection.vue"
 import ExcludeSection from "./ExcludeSection.vue"
+import HealthSection from "./HealthSection.vue"
 import PlatformSection from "./PlatformSection.vue"
+import PublishStandardSection from "./PublishStandardSection.vue"
 import QuerySection from "./QuerySection.vue"
 
 /** 设置弹窗聚合副本（统一保存一次性写入） */
@@ -159,7 +150,7 @@ const platformValid = ref(true)
 const saving = ref(false)
 
 /** 配置分区 key */
-type SectionKey = "health" | "exclude" | "platform" | "query"
+type SectionKey = "health" | "exclude" | "platform" | "query" | "standard"
 
 /** 顶部分类标签页元数据（图标 + 文案；新增分区在此追加一项即可） */
 const SECTIONS: { key: SectionKey, label: string, icon: string }[] = [
@@ -167,6 +158,7 @@ const SECTIONS: { key: SectionKey, label: string, icon: string }[] = [
   { key: "exclude", label: "名称排除", icon: "mdi:filter-remove-outline" },
   { key: "platform", label: "平台管理", icon: "mdi:cloud-check-outline" },
   { key: "query", label: "查询默认", icon: "mdi:tune-variant" },
+  { key: "standard", label: "发布标准", icon: "mdi:bookmark-check-outline" },
 ]
 
 /** 当前激活的配置分区 */
@@ -201,6 +193,11 @@ watch(() => props.visible, (v) => {
 
 /** 书签分布（0B 排除书签选项数据源） */
 const bookmarkDistribution = computed(() => props.stats.bookmarkDistribution)
+
+/** Dialog 关闭请求（右上角 × / Esc / 遮罩）统一上报 close */
+function handleVisibleChange(value: boolean) {
+  if (!value) emit("close")
+}
 
 /** 统一保存：回写副本并 emit，由父级写入各持久化槽位 */
 function handleSave() {

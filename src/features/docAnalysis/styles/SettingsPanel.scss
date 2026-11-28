@@ -1,102 +1,14 @@
-// 文档分析设置弹窗外壳（仅 SettingsPanel/index.vue 引用）
-// 各分区样式已拆到 ExcludeSection / HealthSection / QuerySection / PlatformSection。
 @use "@/variables.scss" as *;
-@use "./mixins" as *;
 
-// ============ 设置弹窗容器 ============
-.settings-overlay {
-  @extend %modal-overlay;
-}
-
-.settings-panel {
-  @extend %modal-panel;
-  width: 700px;
-  max-width: 94vw;
-  // 固定高度：切换标签页时弹窗尺寸不跳动（内容超高由 .settings-body 内部滚动）
-  height: 520px;
-  max-height: 84vh;
-}
-
-.settings-header {
-  @extend %modal-header;
-  flex-shrink: 0;
-
-  .settings-title {
-    @extend %modal-title;
-  }
-
-  .close-btn {
-    @extend %modal-close-btn;
+// 设置对话框内容（外壳由共享 Dialog 承担）
+.settings-tabs {
+  :deep(.si-tablist) {
+    padding: 0;
   }
 }
 
 .settings-body {
-  flex: 1;
-  // 固定高度容器下的 flex 子项须可收缩，overflow-y:auto 才能生效（否则内容撑高弹窗）
-  min-height: 0;
-  overflow-y: auto;
-  padding: 0;
-  @include da-scrollbar;
-}
-
-.settings-footer {
-  @extend %modal-footer;
-  flex-shrink: 0;
-  padding: $s-1 $s-2;
-}
-
-// ============ 顶部分类标签栏 ============
-// 基线复用共享 TabList 的通栏下边线（与 s3Backup TabsShell、statistics 等顶栏同为单线观感），
-// 标签左右留白与弹窗内容（$s-4）对齐；激活下划线由组件压在基线上，此处不额外画线，避免双线。
-.settings-tabs {
-  flex-shrink: 0;
-
-  :deep(.si-tablist) {
-    padding: 0 $s-4;
-  }
-}
-
-// ============ 底部保存/取消按钮 ============
-.settings-cancel,
-.settings-save {
-  display: flex;
-  align-items: center;
-  gap: $s-px2;
-  padding: $s-px2 $s-2;
-  border: 1px solid var(--b3-border-color);
-  border-radius: $r-base;
-  font-size: $t-xs;
-  cursor: pointer;
-  transition: background 0.12s;
-}
-
-.settings-cancel {
-  background: transparent;
-  color: var(--b3-theme-on-surface-light);
-
-  &:hover {
-    background: var(--b3-list-hover);
-  }
-}
-
-.settings-save {
-  background: var(--b3-theme-primary);
-  color: var(--b3-theme-on-primary);
-  border-color: var(--b3-theme-primary);
-
-  &:hover:not(:disabled) {
-    opacity: 0.85;
-  }
-
-  &:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-}
-
-// ============ 响应式：窄面板下弹窗内容可横向滚动 ============
-@include mobile {
-  .settings-body {
-    overflow-x: auto;
-  }
+  // 固定最小高度：切换分区时弹窗高度不剧烈跳动（内容超出由 Dialog 内容区滚动）
+  min-height: 320px;
+  padding-top: $s-3;
 }

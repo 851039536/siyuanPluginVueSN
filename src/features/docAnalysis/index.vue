@@ -61,50 +61,6 @@
       @select-platform="handlePlatformFilter"
     />
 
-    <!-- 底部信息 -->
-    <div class="panel-footer">
-      <span class="footer-hint">点击文档可在思源中打开 · 点击发布图标发布文档</span>
-      <button
-        class="footer-toggle-tip"
-        @click="showPublishTip = !showPublishTip"
-      >
-        {{ showPublishTip ? '收起' : '发布标准' }}
-      </button>
-    </div>
-
-    <!-- 发布标准提示 -->
-    <div
-      v-if="showPublishTip"
-      class="publish-tip"
-    >
-      <h4><Icon
-        icon="mdi:format-list-bulleted"
-        height="14"
-      /> 书签 · 发布标准</h4>
-      <ul>
-        <li>
-          <span class="tip-badge pending">待发布</span>
-          <span>调整好的文章，等待发布</span>
-        </li>
-        <li>
-          <span class="tip-badge published">已发布</span>
-          <span>发布完成后需重新区分书签，如：<code>已发布</code> → <code>C#</code></span>
-        </li>
-        <li>
-          <span class="tip-badge none">无</span>
-          <span>无需理会操作</span>
-        </li>
-        <li>
-          <span class="tip-badge none">无</span>
-          <span>暂未分类的文档，不计入统计数据</span>
-        </li>
-        <li>
-          <span class="tip-badge category">其他描述</span>
-          <span>如 <code>JS</code>、<code>C#</code>、<code>API</code> 等：属于已发布并已完成分类处理</span>
-        </li>
-      </ul>
-    </div>
-
     <!-- 发布面板 -->
     <div
       v-show="activeTab === 'publish'"
@@ -155,7 +111,6 @@ import type {
   PlatformMeta,
   ViewSettings,
 } from "./types/index"
-import { Icon } from "@iconify/vue"
 import {
   getFrontend,
 } from "siyuan"
@@ -244,9 +199,6 @@ const {
 /** 非隐藏平台（过滤栏显示用） */
 const visiblePlatforms = computed(() => PLATFORM_META.value.filter((p) => !p.hidden))
 
-const showPublishTip = ref(false)
-
-/** 统一设置弹窗可见性 */
 const settingsVisible = ref(false)
 
 /** 视图偏好（隐藏零值等，由设置弹窗统一保存） */
@@ -445,5 +397,5 @@ onMounted(async () => {
 </script>
 
 <style lang="scss" scoped>
-@use "./styles/index.scss";
+@use "./styles/panel.scss";
 </style>

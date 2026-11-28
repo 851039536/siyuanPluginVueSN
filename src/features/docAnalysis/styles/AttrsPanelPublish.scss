@@ -1,9 +1,9 @@
-// 属性面板 — 发布状态区（自 AttrsPanel.scss 拆出，按原顺序引入）
+// 属性对话框 — 发布状态区（外壳由共享 Dialog 提供）
 @use '@/variables.scss' as *;
 @use './mixins' as *;
 
 .publish-status-section {
-  padding: $s-px14 $s-px18;
+  padding: 0 0 $s-3;
   border-bottom: 1px solid var(--b3-border-color);
 
   .section-title {
@@ -52,7 +52,6 @@
     }
 
     .status-icon {
-      font-size: $t-xs;
       flex-shrink: 0;
     }
 
@@ -63,26 +62,6 @@
       white-space: nowrap;
     }
 
-    // 状态徽章：辅助文字字号 + 小圆角底色标签
-    .status-badge {
-      flex-shrink: 0;
-      padding: 0 $s-2;
-      border-radius: $r-sm;
-      font-size: $t-2xs;
-      font-weight: $fw-bold;
-      letter-spacing: 0.04em;
-      line-height: $lh-normal;
-      background: var(--b3-theme-surface);
-      border: 1px solid var(--b3-border-color);
-      color: var(--b3-theme-on-surface-light);
-
-      &.is-published {
-        background: rgba($c-success, 0.12);
-        border-color: rgba($c-success, 0.3);
-        color: var(--b3-theme-success, #{$c-success});
-      }
-    }
-
     .platform-actions {
       display: flex;
       align-items: center;
@@ -91,60 +70,22 @@
       flex-shrink: 0;
     }
 
-    .publish-go-btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 20px;
-      height: 20px;
-      border: none;
-      border-radius: 50%;
-      background: var(--b3-theme-primary);
-      color: var(--b3-theme-on-primary);
-      cursor: pointer;
-      font-size: $t-xs;
-      flex-shrink: 0;
-
-      &:hover:not(:disabled) {
-        opacity: 0.85;
-      }
-
-      &:disabled {
-        opacity: 0.6;
-        cursor: wait;
-      }
-    }
-
-    .publish-format-btn {
-      background: var(--b3-theme-success, #{$c-success});
-      color: $c-bg;
-
-      &:hover:not(:disabled) {
-        background: var(--b3-theme-success, #{$c-success});
-      }
-    }
-
     // 未发布行 hover：泛浅绿提示可标记
     &.clickable {
       cursor: pointer;
 
-      &:hover {
+      &:hover,
+      &:focus-visible {
         background: rgba($c-success, 0.12);
         border-color: var(--b3-theme-success, #{$c-success});
 
         .status-icon {
           color: var(--b3-theme-success, #{$c-success});
         }
-
-        .status-badge.is-unpublished {
-          background: rgba($c-success, 0.12);
-          border-color: rgba($c-success, 0.3);
-          color: var(--b3-theme-success, #{$c-success});
-        }
       }
     }
 
-    // 已发布行：浅绿底 + 绿徽章
+    // 已发布行：浅绿底
     &.published {
       background: rgba($c-success, 0.08);
       border-color: rgba($c-success, 0.25);
@@ -163,12 +104,6 @@
         .status-icon {
           color: var(--b3-theme-error, #{$c-danger});
         }
-
-        .status-badge.is-published {
-          background: rgba($c-danger, 0.12);
-          border-color: rgba($c-danger, 0.3);
-          color: var(--b3-theme-error, #{$c-danger});
-        }
       }
     }
 
@@ -183,3 +118,17 @@
   }
 }
 
+// 移动端：平台状态两列会把平台名/状态/按钮挤成窄条，改为单列
+@include mobile {
+  .publish-status-section {
+    .platform-status-list {
+      grid-template-columns: 1fr;
+      max-height: none;
+
+      .platform-status-item {
+        // 触摸目标：行内操作按钮密集，整行留足高度避免误触
+        min-height: 40px;
+      }
+    }
+  }
+}

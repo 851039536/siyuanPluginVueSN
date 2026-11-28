@@ -1,0 +1,54 @@
+@use "@/variables.scss" as *;
+
+// 发布标准说明（设置分区）
+.publish-standard {
+  display: flex;
+  flex-direction: column;
+  gap: $s-2;
+
+  .publish-standard__intro {
+    margin: 0;
+    font-size: $t-xs;
+    color: var(--b3-theme-on-surface-light);
+  }
+
+  .publish-standard__list {
+    display: flex;
+    flex-direction: column;
+    gap: $s-2;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .publish-standard__row {
+    display: flex;
+    align-items: flex-start;
+    gap: $s-2;
+    padding: $s-2;
+    border: 1px solid var(--b3-border-color);
+    border-radius: $r-base;
+    background: var(--b3-theme-background);
+  }
+
+  .publish-standard__tag {
+    flex-shrink: 0;
+    min-width: 56px;
+    justify-content: center;
+  }
+
+  .publish-standard__desc {
+    flex: 1;
+    min-width: 0;
+    font-size: $t-xs;
+    line-height: $lh-normal;
+    color: var(--b3-theme-on-background);
+  }
+
+  .publish-standard__note {
+    margin: 0;
+    font-size: $t-2xs;
+    color: var(--b3-theme-on-surface-light);
+    opacity: 0.8;
+  }
+}

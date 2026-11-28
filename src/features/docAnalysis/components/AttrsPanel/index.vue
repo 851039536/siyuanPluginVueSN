@@ -1,64 +1,59 @@
-<!-- 文档属性面板 - 属性查看 + 平台发布状态标记 + 前往发布 -->
+<!-- 文档属性对话框 - 属性查看 + 平台发布状态标记 + 前往发布 -->
 <template>
-  <div
-    v-if="visible"
-    class="attrs-panel-overlay"
-    @click.self="$emit('close')"
+  <Dialog
+    :visible="visible"
+    header="文档属性"
+    size="medium"
+    close-label="关闭文档属性"
+    dismissable-mask
+    @update:visible="handleVisibleChange"
   >
-    <div class="attrs-panel">
-      <div class="attrs-panel-header">
-        <div class="header-title">
-          <Icon
-            icon="mdi:information-outline"
-            class="header-icon"
-          />
-          <span>文档属性</span>
-          <span
-            v-if="attrs"
-            class="header-doc-title"
-          >{{ attrs.title || docId }}</span>
-        </div>
-        <button
-          class="close-btn"
-          @click="$emit('close')"
-        >
-          <Icon icon="mdi:close" />
-        </button>
-      </div>
+    <!-- 标题栏：标题 + 文档名 -->
+    <template #header="{ class: titleClass, headerId }">
+      <span
+        :id="headerId"
+        :class="titleClass"
+        class="attrs-title"
+      >
+        文档属性
+        <span
+          v-if="attrs"
+          class="attrs-doc-title"
+        >{{ attrs.title || docId }}</span>
+      </span>
+    </template>
 
+    <div class="attrs-body">
       <div
         v-if="loading"
-        class="attrs-loading"
+        class="attrs-state"
       >
         <Icon
           icon="mdi:loading"
-          class="loading-icon"
+          :size="28"
+          class="attrs-state__loading"
         />
         <span>加载属性中...</span>
       </div>
 
-      <div
+      <Message
         v-else-if="error"
-        class="attrs-error"
+        severity="error"
       >
-        <Icon
-          icon="mdi:alert-circle"
-          class="error-icon"
-        />
-        <span>{{ error }}</span>
-      </div>
+        {{ error }}
+      </Message>
 
-      <div
-        v-else-if="attrs"
-        class="attrs-content"
-      >
-        <div class="publish-status-section">
+      <template v-else-if="attrs">
+        <!-- 平台发布状态 -->
+        <section class="publish-status-section">
           <div class="section-title">
-            <Icon icon="mdi:cloud-check-outline" />
+            <Icon
+              icon="mdi:cloud-check-outline"
+              :size="12"
+            />
             平台发布状态
           </div>
           <div class="platform-status-list">
-            <!-- 行式卡片：左侧状态图标 + 平台名 -->
             <div
               v-for="platform in platforms"
               :key="platform.id"
@@ -67,62 +62,65 @@
                 published: platform.published,
                 marking: markingPlatform === platform.id,
               }"
+              role="button"
+              tabindex="0"
               :title="platform.published ? `点击取消 ${platform.name} 发布状态` : `点击标记 ${platform.name} 已发布`"
               @click="handlePlatformClick(platform)"
+              @keydown.enter="handlePlatformClick(platform)"
             >
               <div class="platform-info">
                 <Icon
                   v-if="markingPlatform === platform.id"
                   icon="mdi:loading"
+                  :size="12"
                   class="status-icon spin-icon"
                 />
                 <Icon
                   v-else
                   :icon="platform.published ? 'mdi:check-circle' : 'mdi:minus-circle-outline'"
+                  :size="12"
                   class="status-icon"
                 />
                 <span class="platform-name">{{ platform.name }}</span>
               </div>
-              <!-- 中间状态徽章："已发布/未发布" -->
-              <span
-                class="status-badge"
-                :class="platform.published ? 'is-published' : 'is-unpublished'"
-              >{{ platform.published ? '已发布' : '未发布' }}</span>
-              <!-- 右侧操作按钮组：排版发布 / 前往发布 -->
+
+              <!-- 状态徽章："已发布/未发布" -->
+              <Tag
+                size="xsmall"
+                :variant="platform.published ? 'success' : 'secondary'"
+              >
+                {{ platform.published ? "已发布" : "未发布" }}
+              </Tag>
+
+              <!-- 行内操作：排版发布 / 前往发布 -->
               <div
                 v-if="!platform.published && platform.url"
                 class="platform-actions"
               >
-                <button
-                  class="publish-go-btn publish-format-btn"
+                <Button
+                  variant="success"
+                  size="xsmall"
+                  dense
+                  icon="themeColor"
                   title="排版发布：在编辑器内格式化后复制发布"
                   @click.stop="handlePublishFormat"
-                >
-                  <Icon icon="mdi:brush" />
-                </button>
-                <button
-                  class="publish-go-btn"
+                />
+                <Button
+                  variant="primary"
+                  size="xsmall"
+                  dense
+                  icon="openInNew"
+                  :loading="publishGoLoading === platform.id"
                   title="复制标题和内容后前往发布"
-                  :disabled="publishGoLoading === platform.id"
                   @click.stop="handlePublishGo(platform)"
-                >
-                  <Icon
-                    v-if="publishGoLoading === platform.id"
-                    icon="mdi:loading"
-                    class="spin-icon"
-                  />
-                  <Icon
-                    v-else
-                    icon="mdi:open-in-new"
-                  />
-                </button>
+                />
               </div>
             </div>
           </div>
-        </div>
+        </section>
 
-        <div class="attrs-table">
-          <!-- 表格表头："属性 / 值" -->
+        <!-- 属性表格 -->
+        <section class="attrs-table">
           <div class="attr-row attr-head">
             <div class="attr-key">属性</div>
             <div class="attr-value">值</div>
@@ -137,17 +135,17 @@
             </div>
             <div class="attr-value">
               <template v-if="item.isYaml">
-                <div
+                <Button
                   class="yaml-toggle"
+                  variant="ghost"
+                  size="xsmall"
+                  dense
+                  :icon="expandedYaml.has(item.key) ? 'chevronDown' : 'chevronRight'"
                   @click="toggleYaml(item.key)"
                 >
-                  <Icon
-                    :icon="expandedYaml.has(item.key) ? 'mdi:chevron-down' : 'mdi:chevron-right'"
-                    class="toggle-icon"
-                  />
                   <span class="yaml-label">YAML 内容</span>
                   <span class="yaml-size">({{ countYamlLines(item.value) }} 行)</span>
-                </div>
+                </Button>
                 <pre
                   v-if="expandedYaml.has(item.key)"
                   class="yaml-content"
@@ -162,61 +160,66 @@
                   v-else
                   class="attr-empty"
                 >—</span>
-                <button
+                <Button
                   v-if="item.value && COPYABLE_KEYS.has(item.key)"
                   class="attr-copy-btn"
+                  variant="ghost"
+                  size="xsmall"
+                  dense
+                  icon="copy"
                   title="复制值"
                   @click="copyToClipboard(item.value)"
-                >
-                  <Icon icon="mdi:content-copy" />
-                </button>
+                />
               </template>
             </div>
           </div>
-        </div>
-      </div>
-
-      <div class="attrs-panel-footer">
-        <button
-          class="footer-btn md-copy-btn"
-          :disabled="mdCopyLoading"
-          @click="copyMdContent"
-        >
-          <Icon
-            :icon="mdCopyLoading ? 'mdi:loading' : 'mdi:language-markdown'"
-            :class="{ 'spin-icon': mdCopyLoading }"
-          />
-          {{ mdCopyLoading ? '获取中...' : '复制 MD' }}
-        </button>
-        <div class="footer-spacer" />
-        <button
-          class="footer-btn"
-          @click="copyAllAttrs"
-        >
-          <Icon icon="mdi:content-copy" />
-          复制全部
-        </button>
-        <button
-          class="footer-btn doocs-btn"
-          title="复制 Markdown 内容后跳转到 md.doocs.org"
-          :disabled="doocsLoading"
-          @click="goToDoocs"
-        >
-          <Icon
-            :icon="doocsLoading ? 'mdi:loading' : 'mdi:open-in-new'"
-            :class="{ 'spin-icon': doocsLoading }"
-          />
-          doocs.org
-        </button>
-        <button
-          class="footer-btn"
-          @click="$emit('close')"
-        >
-          关闭
-        </button>
-      </div>
+        </section>
+      </template>
     </div>
-  </div>
+
+    <!-- 底部操作：复制 MD / 复制全部 / doocs / 关闭 -->
+    <template #footer>
+      <Button
+        variant="primary"
+        size="xsmall"
+        dense
+        icon="copy"
+        :loading="mdCopyLoading"
+        @click="copyMdContent"
+      >
+        {{ mdCopyLoading ? "获取中..." : "复制 MD" }}
+      </Button>
+      <span class="attrs-footer-spacer" />
+      <Button
+        variant="ghost"
+        size="xsmall"
+        dense
+        icon="copy"
+        @click="copyAllAttrs"
+      >
+        复制全部
+      </Button>
+      <Button
+        variant="ghost"
+        size="xsmall"
+        dense
+        icon="openInNew"
+        :loading="doocsLoading"
+        title="复制 Markdown 内容后跳转到 md.doocs.org"
+        @click="goToDoocs"
+      >
+        doocs.org
+      </Button>
+      <Button
+        variant="ghost"
+        size="xsmall"
+        dense
+        @click="emit('close')"
+      >
+        关闭
+      </Button>
+    </template>
+  </Dialog>
 </template>
 
 <script setup lang="ts">
@@ -230,6 +233,10 @@ import {
 import {
   setBlockAttrs,
 } from "@/api"
+import Button from "@/components/Button.vue"
+import Dialog from "@/components/Dialog.vue"
+import Message from "@/components/Message.vue"
+import Tag from "@/components/Tag.vue"
 import { copyToClipboard } from "@/utils/domUtils"
 import { PLATFORM_META } from "../../composables/platformMeta"
 import {
@@ -256,6 +263,11 @@ const emit = defineEmits<{
   (e: "refresh"): void
   (e: "publish", docId: string): void
 }>()
+
+/** Dialog 关闭请求（右上角 × / Esc / 遮罩）统一上报 close */
+function handleVisibleChange(value: boolean) {
+  if (!value) emit("close")
+}
 
 const expandedYaml = ref(new Set<string>())
 

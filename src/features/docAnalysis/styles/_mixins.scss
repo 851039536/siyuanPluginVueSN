@@ -1,8 +1,7 @@
-// 全局设计 Token（Codex 增强 Token：$r-base / $ff-mono / $font-size-* / $spacing-*）
+// 文档分析 - 共享 mixin（旋转动画 / 滚动条；弹窗外壳已统一交由共享 Dialog）
 @use '@/variables.scss' as *;
 
-// 旋转动画（loading spinner 共享）
-// 旋转图标
+// 旋转图标（loading spinner 共享）
 @mixin da-spin-icon {
   animation: spin 1s linear infinite;
 }
@@ -21,72 +20,4 @@
       background: $track;
     }
   }
-}
-
-// ============ 共享弹窗基类（%placeholder，供各弹窗 SCSS @extend） ============
-
-// 弹窗遮罩层（几何/居中对齐/层级委托 kit 的 si-overlay，仅保留本模块 0.35 底色）
-%modal-overlay {
-  @include si-overlay(10000, rgba(0, 0, 0, 0.35));
-}
-
-// 弹窗面板容器
-%modal-panel {
-  width: 400px;
-  max-width: 92vw;
-  max-height: 70vh;
-  background: var(--b3-theme-background);
-  border-radius: $r-base;
-  border: 1px solid var(--b3-border-color);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-// 弹窗头部
-%modal-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: $s-3 $s-4;
-  border-bottom: 1px solid var(--b3-border-color);
-}
-
-// 弹窗标题（$t-sm 为弹窗标题字号，与 PlatformManageModal 保持一致）
-%modal-title {
-  display: flex;
-  align-items: center;
-  gap: $s-1;
-  font-size: $t-sm;
-  font-weight: $fw-semibold;
-  color: var(--b3-theme-on-background);
-}
-
-// 弹窗右上角关闭按钮
-%modal-close-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border: 1px solid var(--b3-border-color);
-  border-radius: $r-base;
-  background: transparent;
-  color: var(--b3-theme-on-surface-light);
-  cursor: pointer;
-  font-size: $t-lg;
-
-  &:hover {
-    border-color: var(--b3-theme-primary);
-    color: var(--b3-theme-primary);
-  }
-}
-
-// 弹窗底部操作栏
-%modal-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: $s-2;
-  padding: $s-3 $s-4;
-  border-top: 1px solid var(--b3-border-color);
 }

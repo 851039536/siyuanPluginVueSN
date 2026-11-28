@@ -1,64 +1,35 @@
-<!-- 文档统计概览组件 - 表格化 2 列布局（Hero 汇总 + 各分区统计表格） -->
+<!-- 文档统计概览 - KPI 汇总 + 大小分布条 + 单列折叠分区表格 -->
 <template>
   <div class="stats-overview">
     <template v-if="hasAnalyzed">
-      <!-- Hero 汇总卡：总文档 + 健康度（问题详情见下方各统计表格） -->
+      <!-- KPI 汇总：总文档 / 健康度 / 待发布 -->
       <HeroCard
         :total-docs="stats.totalDocs"
         :health-pct="healthPct"
         :health-tooltip="healthTooltip"
+        :pending-publish="stats.noPublishDocs"
       />
 
-      <!-- 统计表格区块：2 列网格布局 -->
-      <div class="stats-grid">
-        <!-- 卡片类表格（大小/时间/书签/发布，元数据驱动；书签分区追加动态书签值行，发布分区追加平台分布行） -->
-        <StatTable
-          v-for="section in statSections"
+      <!-- 大小分布条：点击区间下钻（与「大小分布」分区行点击等价） -->
+      <DistributionBar
+        :segments="sizeSegments"
+        @select="(id) => $emit('selectCategory', id)"
+      />
+
+      <!-- 统计分区：单列可折叠，默认展开「大小分布」「更新时间」 -->
+      <div class="stats-sections">
+        <StatSection
+          v-for="section in sections"
           :key="section.key"
           :title="section.title"
           :icon="section.icon"
-          :rows="filterZeroRows(cardRowsMap[section.key])"
+          :rows="filterZeroRows(section.rows)"
           :active-id="activeFilter"
+          :collapsed="isCollapsed(section.key)"
+          :hint="section.hint"
           @select="(id) => handleRowSelect(section.key, id)"
-        >
-          <template #headerExtra>
-            <span
-              v-if="section.key === 'publish'"
-              class="section-hint"
-            >人均 {{ avgPlatformsPerDoc }} 平台 · 覆盖率 {{ coveragePct }}%</span>
-          </template>
-        </StatTable>
-
-        <!-- 文档质量表 -->
-        <StatTable
-          title="文档质量"
-          icon="mdi:clipboard-check-outline"
-          :rows="filterZeroRows(qualityRows)"
-          :active-id="activeFilter"
-          @select="(id) => $emit('selectCategory', id)"
+          @update:collapsed="(v) => setCollapsed(section.key, v)"
         />
-
-        <!-- 字数分布表 -->
-        <StatTable
-          v-if="stats.wordCountDistribution.length > 0"
-          title="字数分布"
-          icon="mdi:text-short"
-          :rows="filterZeroRows(wordCountRows)"
-        />
-
-        <!-- 深度分布表 -->
-        <StatTable
-          v-if="depthStats.depthDistribution.length > 0"
-          title="深度分布"
-          icon="mdi:chart-bar"
-          :rows="filterZeroRows(depthRows)"
-          @select="(id) => $emit('selectDepth', Number(id))"
-        >
-          <template #headerExtra>
-            <span class="section-hint">均 {{ depthStats.avgDepth }} 层 · 最深 {{ depthStats.maxDepth }} 层</span>
-          </template>
-        </StatTable>
-
       </div>
     </template>
 
@@ -68,6 +39,7 @@
     >
       <Icon
         icon="mdi:chart-box-outline"
+        :height="40"
         class="placeholder-icon"
       />
       <p>点击「分析」查看文档统计</p>
@@ -87,10 +59,14 @@ import type {
 } from "../../types/index"
 import { QUALITY_CARDS, STAT_SECTIONS } from "../../types/index"
 import { Icon } from "@iconify/vue"
-import { computed } from "vue"
+import {
+  computed,
+  ref,
+} from "vue"
 import { useStatsOverview } from "../../composables/useStatsOverview"
+import DistributionBar from "./DistributionBar.vue"
 import HeroCard from "./HeroCard.vue"
-import StatTable from "./StatTable.vue"
+import StatSection from "./StatSection.vue"
 
 interface Props {
   stats: DocStats
@@ -136,19 +112,6 @@ const bookmarkRows = computed<StatTableRow[]>(() =>
   })),
 )
 
-/** 卡片分区表格行映射（按分区 key 缓存；声明 extraRows 的分区在汇总卡片行后追加动态分布行） */
-const cardRowsMap = computed<Record<string, StatTableRow[]>>(() => {
-  const map: Record<string, StatTableRow[]> = {}
-  for (const section of statSections) {
-    const rows = toCardRows(section.cards)
-    map[section.key] = section.extraRows ? [...rows, ...EXTRA_ROW_SOURCES[section.extraRows]()] : rows
-  }
-  return map
-})
-
-/** 文档质量表格行 */
-const qualityRows = computed(() => toCardRows(QUALITY_CARDS))
-
 /** 平台分布表格行（点击下钻查看该平台已发布文档） */
 const platformRows = computed<StatTableRow[]>(() =>
   platformEntries.value.map((e) => ({
@@ -193,8 +156,87 @@ const depthRows = computed<StatTableRow[]>(() =>
   })),
 )
 
+/** 分区视图模型 */
+interface SectionView {
+  key: string
+  title: string
+  icon: string
+  rows: StatTableRow[]
+  hint?: string
+}
+
+/** 全部统计分区（元数据分区 + 质量/字数/深度三个独立分区，单列渲染） */
+const sections = computed<SectionView[]>(() => {
+  const list: SectionView[] = statSections.map((section) => ({
+    key: section.key,
+    title: section.title,
+    icon: section.icon,
+    rows: section.extraRows
+      ? [...toCardRows(section.cards), ...EXTRA_ROW_SOURCES[section.extraRows]()]
+      : toCardRows(section.cards),
+    hint: section.key === "publish"
+      ? `人均 ${avgPlatformsPerDoc.value} 平台 · 覆盖率 ${coveragePct.value}%`
+      : undefined,
+  }))
+
+  list.push({
+    key: "quality",
+    title: "文档质量",
+    icon: "mdi:clipboard-check-outline",
+    rows: toCardRows(QUALITY_CARDS),
+  })
+
+  if (props.stats.wordCountDistribution.length > 0) {
+    list.push({
+      key: "wordCount",
+      title: "字数分布",
+      icon: "mdi:text-short",
+      rows: wordCountRows.value,
+    })
+  }
+
+  if (props.depthStats.depthDistribution.length > 0) {
+    list.push({
+      key: "depth",
+      title: "深度分布",
+      icon: "mdi:chart-bar",
+      rows: depthRows.value,
+      hint: `均 ${props.depthStats.avgDepth} 层 · 最深 ${props.depthStats.maxDepth} 层`,
+    })
+  }
+
+  return list
+})
+
+/** 大小分布条分段（取自「大小分布」分区行） */
+const sizeSegments = computed(() => {
+  const sizeSection = sections.value.find((section) => section.key === "size")
+  return sizeSection?.rows ?? []
+})
+
+/** 默认展开的分区（其余收起，仅会话内记忆） */
+const expandedKeys = ref<Set<string>>(new Set(["size", "time"]))
+
+/** 分区是否收起 */
+function isCollapsed(key: string): boolean {
+  return !expandedKeys.value.has(key)
+}
+
+/** 记录分区展开/收起 */
+function setCollapsed(key: string, collapsed: boolean) {
+  const next = new Set(expandedKeys.value)
+  if (collapsed) next.delete(key)
+  else next.add(key)
+  expandedKeys.value = next
+}
+
 /** 表格行点击分流：分区汇总卡片行走 selectCategory，声明 extraRows 的追加行走对应专属下钻事件（id 全部由 STAT_SECTIONS 元数据推导，无硬编码） */
 function handleRowSelect(sectionKey: string, id: string) {
+  // 深度分布行点击 → 按具体深度下钻（id 为深度数值字符串）
+  if (sectionKey === "depth") {
+    emit("selectDepth", Number(id))
+    return
+  }
   const section = statSections.find((s) => s.key === sectionKey)
   const summaryIds = new Set((section?.cards ?? []).map((c) => c.id))
   if (summaryIds.has(id)) {

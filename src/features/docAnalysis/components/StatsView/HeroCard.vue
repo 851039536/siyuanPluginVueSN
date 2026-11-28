@@ -1,37 +1,43 @@
-<!-- 文档分析功能 - Hero 汇总卡组件（总文档 + 健康度，问题详情由下方统计表格展示） -->
+<!-- 文档统计概览 - Hero KPI 三列（总文档 / 健康度 / 待发布） -->
 <template>
   <div class="hero-card">
-    <div class="hero-top">
-      <div class="hero-left">
-        <span class="hero-label">总文档</span>
-        <span class="hero-value">{{ totalDocs }}</span>
-      </div>
-      <div class="hero-right">
-        <span class="hero-health-label">健康度</span>
+    <!-- KPI：总文档 -->
+    <div class="hero-kpi">
+      <span class="hero-kpi__value">{{ totalDocs.toLocaleString() }}</span>
+      <span class="hero-kpi__label">总文档</span>
+    </div>
+    <!-- KPI：健康度（悬停查看各扣分项明细） -->
+    <div
+      class="hero-kpi hero-kpi--health"
+      :title="healthTooltip"
+    >
+      <span class="hero-kpi__value">{{ healthPct.toFixed(2) }}%</span>
+      <span class="hero-kpi__label">健康度</span>
+      <div class="hero-kpi__bar">
         <div
-          class="hero-health-bar"
-          :title="healthTooltip"
-        >
-          <div
-            class="hero-health-fill"
-            :style="{ width: `${healthPct}%` }"
-          />
-        </div>
-        <span
-          class="hero-health-value"
-          :title="healthTooltip"
-        >{{ healthPct.toFixed(2) }}%</span>
+          class="hero-kpi__bar-fill"
+          :style="{ width: `${healthPct}%` }"
+        />
       </div>
+    </div>
+    <!-- KPI：待发布（未在任何平台发布） -->
+    <div class="hero-kpi">
+      <span class="hero-kpi__value">{{ pendingPublish.toLocaleString() }}</span>
+      <span class="hero-kpi__label">待发布</span>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
 interface Props {
-  /** 总文档数（仅取该字段，避免传入整个 DocStats） */
+  /** 总文档数 */
   totalDocs: number
+  /** 健康度百分比（0~100） */
   healthPct: number
+  /** 健康度明细（悬停提示） */
   healthTooltip: string
+  /** 待发布文档数（未在任何平台发布） */
+  pendingPublish: number
 }
 
 defineProps<Props>()

@@ -1,0 +1,43 @@
+@use "@/variables.scss" as *;
+
+// 大小分布条：单行 8px 占比条，分段点击下钻（图表交互元素，非通用按钮）
+.da-dist {
+  display: flex;
+  align-items: stretch;
+  min-height: 8px;
+  margin-bottom: $s-2;
+  border-radius: $r-sm;
+  background: var(--b3-theme-surface-light);
+  overflow: hidden;
+
+  // 分段复用共享 Button（variant=ghost + dense），仅覆写几何与底色
+  .da-dist__seg {
+    flex-basis: 0;
+    flex-shrink: 1;
+    height: 8px;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    transition: filter 0.12s ease;
+
+    &:hover {
+      filter: brightness(0.92);
+    }
+  }
+
+  // 区间语义色（与统计表数量列同族）
+  .da-dist__seg--zero { background: var(--b3-theme-error, #{$c-danger}); }
+  .da-dist__seg--small { background: $c-warning; }
+  .da-dist__seg--medium { background: $c-info; }
+  .da-dist__seg--large { background: var(--b3-theme-success, #{$c-success}); }
+  .da-dist__seg--xlarge { background: $c-accent; }
+
+  .da-dist__empty {
+    display: flex;
+    align-items: center;
+    padding-left: $s-2;
+    font-size: $t-2xs;
+    color: var(--b3-theme-on-surface-light);
+  }
+}

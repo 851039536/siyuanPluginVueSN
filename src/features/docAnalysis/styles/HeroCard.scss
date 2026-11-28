@@ -1,87 +1,61 @@
 @use "@/variables.scss" as *;
-@use "./mixins" as *;
 
-// ============ Hero 汇总卡 ============
+// ============ Hero KPI 三列汇总卡 ============
 .hero-card {
-  display: flex;
-  flex-direction: column;
-  padding: $s-2 $s-3;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   margin-bottom: $s-2;
   border: 1px solid var(--b3-border-color);
   border-radius: $r-base;
+  background: var(--b3-theme-background);
+  overflow: hidden;
+}
 
-  .hero-top {
-    display: flex;
-    align-items: center;
-    gap: $s-3;
+.hero-kpi {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: $s-px2;
+  min-width: 0;
+  padding: $s-2 $s-1;
+
+  &:not(:last-child) {
+    border-right: 1px solid var(--b3-border-color);
   }
 
-  .hero-left {
-    display: flex;
-    flex-direction: row;
-    align-items: baseline;
-    gap: $s-1;
-    flex-shrink: 0;
+  // 数据突出展示：KPI 数值（等宽 + 大字号，表格之外唯一的大号数字）
+  &__value {
+    font-size: $t-lg;
+    font-weight: $fw-bold;
+    font-family: $ff-mono;
+    font-variant-numeric: tabular-nums;
+    line-height: $lh-tight;
+    color: var(--b3-theme-on-background);
+    white-space: nowrap;
   }
 
-  .hero-label {
+  &__label {
     font-size: $t-2xs;
-    font-weight: $fw-semibold;
+    font-weight: $fw-medium;
     color: var(--b3-theme-on-surface-light);
     white-space: nowrap;
   }
 
-  // 数据突出展示：总文档数
-  .hero-value {
-    font-size: $t-lg;
-    font-weight: $fw-bold;
-    font-family: $ff-mono;
-    color: var(--b3-theme-on-background);
-    line-height: 1;
-  }
-
-  .hero-right {
-    flex: 1;
-    display: flex;
-    align-items: center;
-    gap: $s-2;
-    min-width: 0;
-  }
-
-  .hero-health-label {
-    font-size: $t-2xs;
-    font-weight: $fw-bold;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    opacity: 0.45;
-    white-space: nowrap;
-  }
-
-  .hero-health-bar {
-    flex: 1;
-    height: 6px;
+  // 健康度进度条（4px 视觉高度，悬停由外层 title 提供明细）
+  &__bar {
+    width: 72%;
+    height: 4px;
+    margin-top: $s-px2;
     border-radius: $r-px3;
     background: var(--b3-theme-surface-light);
     overflow: hidden;
-    min-width: 40px;
   }
 
-  .hero-health-fill {
+  &__bar-fill {
     height: 100%;
     border-radius: $r-px3;
     background: var(--b3-theme-primary);
-    transition: width 0.5s ease;
+    transition: width 0.12s ease;
   }
-
-  // 数据突出展示：健康度百分比
-  .hero-health-value {
-    font-size: $t-sm;
-    font-weight: $fw-bold;
-    font-family: $ff-mono;
-    color: var(--b3-theme-primary);
-    white-space: nowrap;
-  }
-
 }
-
-

@@ -1,0 +1,62 @@
+@use "@/variables.scss" as *;
+
+// 统计分区卡片：外壳由共享 Panel 承担，表格满宽铺满内容区
+.stat-section {
+  :deep(.si-panel__header) {
+    gap: $s-1;
+    padding: $s-px6 $s-2;
+  }
+
+  :deep(.si-panel__title) {
+    min-width: 0;
+  }
+
+  // 表格自带单元格内边距，内容区不再叠加留白
+  :deep(.si-panel__content) {
+    padding: 0;
+  }
+
+  .stat-section__header {
+    display: flex;
+    align-items: center;
+    gap: $s-1;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .stat-section__icon {
+    flex-shrink: 0;
+    color: var(--b3-theme-on-surface-light);
+  }
+
+  .stat-section__title {
+    flex-shrink: 0;
+    font-size: $t-xs;
+    font-weight: $fw-semibold;
+    color: var(--b3-theme-on-surface);
+  }
+
+  // 摘要：收起态的核心信息，单行省略
+  .stat-section__summary {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: $t-2xs;
+    font-weight: $fw-normal;
+    color: var(--b3-theme-on-surface-light);
+  }
+
+  .stat-section__hint {
+    flex: 0 1 auto;
+    max-width: 45%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: $t-2xs;
+    font-weight: $fw-normal;
+    color: var(--b3-theme-on-surface-light);
+    opacity: 0.8;
+  }
+}

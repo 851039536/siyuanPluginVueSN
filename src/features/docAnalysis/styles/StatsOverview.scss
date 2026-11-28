@@ -1,18 +1,15 @@
 @use "@/variables.scss" as *;
-@use "./mixins" as *;
 
 .stats-overview {
   // 右侧留白由父容器 .tab-panel 统一提供（padding-right: $s-2），此处不叠加
   padding: $s-2 0 $s-2 $s-3;
 }
 
-// ============ 分区元信息弱化（headerExtra 槽位） ============
-.section-hint {
-  font-weight: $fw-normal;
-  letter-spacing: 0;
-  text-transform: none;
-  font-size: $t-2xs;
-  color: var(--b3-theme-on-surface-light);
+// ============ 单列折叠分区（原两列瀑布流在 400px Dock 下每列仅 ~190px，三列表格被挤压） ============
+.stats-sections {
+  display: flex;
+  flex-direction: column;
+  gap: $s-2;
 }
 
 // ============ 占位状态 ============
@@ -26,29 +23,8 @@
   gap: $s-2;
 
   .placeholder-icon {
-    font-size: 40px; // 图标尺寸（占位图标，无精确 Token）
     opacity: 0.3;
   }
 
   p { margin: 0; }
-}
-
-// ============ 表格区块 2 列瀑布流布局 ============
-.stats-grid {
-  // CSS 多列瀑布流：各列独立堆叠，高度参差（列内纵向填充，首列填满再入次列）
-  columns: 2;
-  column-gap: $s-2;
-
-  // 瀑布流列内完整块：防止表格跨列拆分，垂直间距由自身底部外边距提供
-  .stat-table {
-    break-inside: avoid;
-    margin-bottom: $s-2;
-  }
-}
-
-// 移动端：两列瀑布流在窄屏会把表格压到不可读，改为单列
-@include mobile {
-  .stats-grid {
-    columns: 1;
-  }
 }

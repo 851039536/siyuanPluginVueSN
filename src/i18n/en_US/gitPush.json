@@ -10,6 +10,7 @@
     "pull": "Pull",
     "done": "Done",
     "failed": "Failed",
+    "canceled": "Canceled",
     "opResultOk": "{0} completed",
     "opResultFail": "{0} failed",
     "opResultSkip": "{0} skipped",

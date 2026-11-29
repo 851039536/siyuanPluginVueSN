@@ -36,7 +36,7 @@
   </div>
   <!-- 结果视图：操作完成后展示 -->
   <div
-    v-else-if="lines.length"
+    v-else-if="rows.length"
     class="gp-output"
   >
     <!-- 结果摘要头行：一眼看出「成功 / 失败 / 跳过」的整体结论与平台分布，
@@ -64,13 +64,58 @@
       />
     </div>
     <div class="gp-output-scroll">
-      <!-- 控制台逐行输出：头行带状态色，stdout/stderr 缩进显示 -->
-      <div
-        v-for="(line, idx) in lines"
-        :key="idx"
-        class="gp-console-line"
-        :class="`gp-console-line--${line.type}`"
-      >{{ line.text }}</div>
+      <!-- 逐平台结果行：状态图标 + 平台名 + 真实摘要 + 右对齐耗时；
+           摘要与整体结论重复时不再逐行复述，只保留有信息量的 git 输出 -->
+      <div class="gp-result-list">
+        <div
+          v-for="row in rows"
+          :key="row.key"
+          class="gp-result-row"
+          :class="`gp-result-row--${row.status}`"
+        >
+          <div class="gp-result-main">
+            <Icon
+              :icon="row.icon"
+              height="12"
+              class="gp-result-icon"
+            />
+            <span
+              class="gp-result-name"
+              :title="row.label"
+            >{{ row.label }}</span>
+            <span
+              v-if="row.statusText"
+              class="gp-result-status"
+            >{{ row.statusText }}</span>
+            <span
+              v-else-if="row.summary"
+              class="gp-result-summary"
+              :title="row.summary"
+            >{{ row.summary }}</span>
+            <span
+              v-if="row.duration"
+              class="gp-result-duration"
+              :title="row.durationTitle"
+            >{{ row.duration }}</span>
+          </div>
+          <!-- 推送后逐端校验结论：独立一行，避免与 git 原始输出混读 -->
+          <div
+            v-if="row.verifyText"
+            class="gp-result-verify"
+            :class="`gp-result-verify--${row.verifyStatus}`"
+          >{{ row.verifyText }}</div>
+          <div
+            v-for="(text, idx) in row.outLines"
+            :key="`out-${idx}`"
+            class="gp-result-detail gp-result-detail--out"
+          >{{ text }}</div>
+          <div
+            v-for="(text, idx) in row.errLines"
+            :key="`err-${idx}`"
+            class="gp-result-detail gp-result-detail--err"
+          >{{ text }}</div>
+        </div>
+      </div>
     </div>
     <!-- 存在失败条目时显示 AI 分析按钮；推送后校验发现未追平的端时给出只重推入口 -->
     <div
@@ -123,18 +168,32 @@ import { Icon } from "@iconify/vue"
 import { computed, onMounted, onUnmounted, ref, watch } from "vue"
 import { TimerRegistry } from "@/utils/timerRegistry"
 import Button from "@/components/Button.vue"
+import { formatDuration } from "../../utils/pipelineGraph"
 import AiErrorAnalysisDialog from "./AiErrorAnalysisDialog.vue"
 import OpPipeline from "./OpPipeline.vue"
 
 /** stdout 预览截断上限（字符数） */
 const MAX_STDOUT_PREVIEW = 500
 
-/** 控制台行类型：ok/fail/skip 为头行状态，out/err 为详情输出 */
-type ConsoleLineType = "ok" | "fail" | "skip" | "out" | "err"
+/** 结果行状态：取消与跳过共用中性色（均非失败） */
+type ResultRowStatus = "ok" | "fail" | "skip"
 
-interface ConsoleLine {
-  text: string
-  type: ConsoleLineType
+/** 单平台结果行视图模型（模板只消费界面所需的展示字段，判定逻辑全部前置） */
+interface ResultRow {
+  key: string
+  label: string
+  status: ResultRowStatus
+  icon: string
+  /** 跳过/取消的显式状态词（成功/失败由图标与头行表达，不重复文字） */
+  statusText: string
+  /** 有信息量的 git 摘要（与整体结论重复的兜底文案已剔除） */
+  summary: string
+  duration: string
+  durationTitle: string
+  verifyText: string
+  verifyStatus: ResultRowStatus | "out" | ""
+  outLines: string[]
+  errLines: string[]
 }
 
 const props = defineProps<{
@@ -184,11 +243,16 @@ const outcome = computed(() => {
 
   const type = failed > 0 ? "fail" : ok === 0 && (skipped > 0 || canceled > 0) ? "skip" : "ok"
   const actionText = props.action === "push" ? props.i18n.push : props.i18n.pull
+  // i18n 键缺失时跳过该计数，避免把 "undefined 1" 渲染进摘要
+  const countOf = (key: string, n: number): string => {
+    const label = String(props.i18n[key] ?? "")
+    return n > 0 && label ? `${label} ${n}` : ""
+  }
   const counts = [
-    ok > 0 ? `${props.i18n.done} ${ok}` : "",
-    failed > 0 ? `${props.i18n.failed} ${failed}` : "",
-    skipped > 0 ? `${props.i18n.opSkipped} ${skipped}` : "",
-    canceled > 0 ? `${props.i18n.canceled} ${canceled}` : "",
+    countOf("done", ok),
+    countOf("failed", failed),
+    countOf("opSkipped", skipped),
+    countOf("canceled", canceled),
   ].filter(Boolean).join(" · ")
 
   // 结论文案走带占位符的模板键：直接拼接「动作词 + 结果词」在英文下会粘成 "PushDone"/"PullFailed"
@@ -258,45 +322,50 @@ function truncate(text: string): string {
   return text.length > MAX_STDOUT_PREVIEW ? `${text.slice(0, MAX_STDOUT_PREVIEW)}...` : text
 }
 
-/** 单条结果 → 控制台行（头行 + 缩进详情行） */
-function entryToLines(entry: PushOutputEntry): ConsoleLine[] {
-  // 取消复用 skip 的中性色：它不是失败，不该出现红色告警，同时避免为此新增一套共享样式
-  const type: ConsoleLineType = entry.canceled ? "skip" : entry.ok ? "ok" : entry.skipped ? "skip" : "fail"
-  const marker = entry.canceled ? "[STOP]" : entry.ok ? "[ OK ]" : entry.skipped ? "[SKIP]" : "[FAIL]"
+/** 与整体结论重复的兜底摘要（如「推送完成」）：逐行复述只会制造噪音 */
+const genericSummaries = computed(() => {
+  const actionText = String(props.action === "push" ? props.i18n.opPush : props.i18n.opPull)
+  return new Set(
+    [props.i18n.opResultOk, props.i18n.opResultFail]
+      .map((template) => String(template ?? "").replace("{0}", actionText))
+      .filter(Boolean),
+  )
+})
+
+/** 单条结果 → 结果行视图模型 */
+function entryToRow(entry: PushOutputEntry): ResultRow {
+  // 取消与跳过共用中性色：它不是失败，不该出现红色告警
+  const status: ResultRowStatus = entry.canceled || entry.skipped ? "skip" : entry.ok ? "ok" : "fail"
+  const statusText = entry.canceled
+    ? String(props.i18n.canceled ?? "")
+    : entry.skipped ? String(props.i18n.opSkipped ?? "") : ""
   const hasDetail = Boolean(entry.fullStdout || entry.fullStderr)
-  // 头行：无详情输出时附带摘要（有详情时摘要即其首行，避免重复显示）；跳过与取消都没有有效耗时
-  const head = [
-    marker,
-    entry.label,
-    entry.skipped || entry.canceled ? "" : `${entry.duration}ms`,
-    hasDetail ? "" : entry.summary,
-  ].filter(Boolean).join(" · ")
-  const result: ConsoleLine[] = [{ text: head, type }]
-  // 推送后逐端校验结论：独立一行，避免与 git 原始输出混读
-  if (entry.verify) {
-    const verifyText = entry.verify === "synced"
-      ? props.i18n.verifySynced
-      : entry.verify === "mismatch"
-        ? props.i18n.verifyMismatch
-        : props.i18n.verifyUnconfirmed
-    result.push({
-      text: String(verifyText ?? ""),
-      type: entry.verify === "synced" ? "ok" : entry.verify === "mismatch" ? "fail" : "out",
-    })
+  const rawSummary = String(entry.summary ?? "").trim()
+  // 有原始输出时摘要即其首行；无输出且摘要只是整体结论时都不再重复展示
+  const summary = !hasDetail && rawSummary && !genericSummaries.value.has(rawSummary) ? rawSummary : ""
+  const hasDuration = !entry.skipped && !entry.canceled && entry.duration > 0
+  const verifyText = entry.verify === "synced"
+    ? String(props.i18n.verifySynced ?? "")
+    : entry.verify === "mismatch"
+      ? String(props.i18n.verifyMismatch ?? "")
+      : entry.verify === "unconfirmed" ? String(props.i18n.verifyUnconfirmed ?? "") : ""
+
+  return {
+    key: entry.platform,
+    label: entry.label,
+    status,
+    icon: status === "ok" ? "mdi:check-circle" : status === "fail" ? "mdi:alert-circle" : "mdi:minus-circle-outline",
+    statusText,
+    summary,
+    duration: hasDuration ? formatDuration(entry.duration) : "",
+    durationTitle: hasDuration ? `${entry.duration}ms` : "",
+    verifyText,
+    verifyStatus: entry.verify === "synced" ? "ok" : entry.verify === "mismatch" ? "fail" : entry.verify ? "out" : "",
+    outLines: entry.fullStdout ? truncate(entry.fullStdout).trimEnd().split("\n") : [],
+    errLines: entry.fullStderr ? truncate(entry.fullStderr).trimEnd().split("\n") : [],
   }
-  if (entry.fullStdout) {
-    for (const text of truncate(entry.fullStdout).trimEnd().split("\n")) {
-      result.push({ text, type: "out" })
-    }
-  }
-  if (entry.fullStderr) {
-    for (const text of truncate(entry.fullStderr).trimEnd().split("\n")) {
-      result.push({ text, type: "err" })
-    }
-  }
-  return result
 }
 
-/** 全部结果拍平为控制台逐行输出模型 */
-const lines = computed<ConsoleLine[]>(() => (props.entries ?? []).flatMap(entryToLines))
+/** 全部结果 → 结果行列表 */
+const rows = computed<ResultRow[]>(() => (props.entries ?? []).map(entryToRow))
 </script>

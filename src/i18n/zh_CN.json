@@ -1736,6 +1736,7 @@
     "pull": "拉取",
     "done": "完成",
     "failed": "失败",
+    "canceled": "已取消",
     "opResultOk": "{0}完成",
     "opResultFail": "{0}失败",
     "opResultSkip": "{0}已跳过",

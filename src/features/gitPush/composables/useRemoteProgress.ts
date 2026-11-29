@@ -4,7 +4,7 @@ import type { GitOpAction, GitProject, GitPushManager, PlatformKey, PushOutputEn
 import type { PipelineOp, PipelineStageKey, RemoteOpOptions } from "../types/pipeline"
 import { ref } from "vue"
 import { PLATFORM_META } from "../types"
-import { findProject, platformLabel, pruneRecordCache, resolveValidPath, opSummary } from "../utils"
+import { findProject, platformLabel, pruneRecordCache, opSummary } from "../utils"
 import { redactUrlCredentials } from "../utils/redact"
 import type { OpPipelineBridge, RemoteLaneStatus } from "./useOpPipeline"
 import { PULL_STAGE_PLAN, PUSH_STAGE_PLAN, SMART_PULL_STAGE_PLAN } from "../utils/opPipeline"
@@ -45,7 +45,6 @@ export function useRemoteProgress(
     result: Record<string, any>,
     action: "push" | "pull",
     durations: Record<string, number>,
-    usedPath?: string,
   ): PushOutputEntry[] {
     const entries: PushOutputEntry[] = []
     for (const pm of PLATFORM_META) {
@@ -69,20 +68,7 @@ export function useRemoteProgress(
         fullStderr: redactUrlCredentials(r.stderr ?? ""),
       })
     }
-    if (usedPath) {
-      const last = entries[entries.length - 1]
-      if (last) {
-        last.fullStdout += `\n\n[使用本地路径: ${usedPath}]`
-      }
-    }
     return entries
-  }
-
-  /** 获取项目有效路径 */
-  function getUsedPath(id: string): string | undefined {
-    const project = findProject(projects, id)
-    if (!project) return undefined
-    return resolveValidPath(project)
   }
 
   /**
@@ -278,7 +264,7 @@ export function useRemoteProgress(
       // 执行层已回传各远程真实耗时；这里的总时长仅作兜底（避免旧调用方缺字段时显示 0）
       const sharedDurations: Record<string, number> = {}
       for (const key of Object.keys(initProg)) { sharedDurations[key] = totalDuration }
-      outputsRef.value[id] = buildOutputEntries(result, action, sharedDurations, getUsedPath(id))
+      outputsRef.value[id] = buildOutputEntries(result, action, sharedDurations)
       pruneRecordCache(outputsRef.value)
       // 推送成功后逐端校验是否追平（附加信息：网络失败只标「未确认」，不改判推送结果）
       if (action === "push") void annotatePushVerification(id, outputsRef)

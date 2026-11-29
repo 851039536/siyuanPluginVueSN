@@ -108,29 +108,89 @@
     font-variant-numeric: tabular-nums;
     color: var(--b3-theme-on-surface-light);
   }
+}
 
-  &--ok {
-    color: var(--b3-theme-success);
-  }
+// ── 结果视图：逐平台结构化行 ──
+// 结构化结果属界面文案而非控制台输出，恢复界面字体；原始 stdout/stderr 才用等宽
+.gp-result-list {
+  display: flex;
+  flex-direction: column;
+  gap: $s-1;
+  font-family: inherit;
+}
 
-  &--fail {
-    color: var(--b3-theme-error);
-  }
+.gp-result-row {
+  display: flex;
+  flex-direction: column;
+  gap: $s-px1;
+  min-width: 0;
+}
 
-  &--skip {
-    color: var(--b3-theme-on-surface-light);
-    opacity: 0.6;
-  }
+.gp-result-main {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  min-width: 0;
+}
 
-  &--out {
-    padding-left: $s-3;
-    color: var(--b3-theme-on-surface-light);
-  }
+// 状态图标取语义色：成功绿 / 失败红 / 跳过-取消中性灰
+.gp-result-icon {
+  flex-shrink: 0;
 
-  &--err {
-    padding-left: $s-3;
-    color: var(--b3-theme-error);
-  }
+  .gp-result-row--ok & { color: var(--b3-theme-success); }
+  .gp-result-row--fail & { color: var(--b3-theme-error); }
+  .gp-result-row--skip & { color: var(--b3-theme-on-surface-light); }
+}
+
+// 平台名固定宽度不参与压缩，保证多行对齐
+.gp-result-name {
+  flex-shrink: 0;
+  font-weight: $fw-semibold;
+}
+
+// 跳过/取消的显式状态词（图标已弱化，需要文字补足语义）
+.gp-result-status {
+  flex-shrink: 0;
+  color: var(--b3-theme-on-surface-light);
+}
+
+// 真实 git 摘要：占满剩余宽度、单行省略，不与耗时抢位；失败时用错误色
+.gp-result-summary {
+  flex: 1;
+  min-width: 0;
+  @include text-ellipsis;
+  color: var(--b3-theme-on-surface-light);
+
+  .gp-result-row--fail & { color: var(--b3-theme-error); }
+}
+
+// 耗时右对齐 + 等宽数字：多行纵向对齐不抖动
+.gp-result-duration {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-family: $ff-mono;
+  font-variant-numeric: tabular-nums;
+  color: var(--b3-theme-on-surface-light);
+}
+
+// 推送后逐端校验结论：与行内摘要区分，保留语义色
+.gp-result-verify {
+  padding-left: calc(12px + #{$s-1});
+  color: var(--b3-theme-on-surface-light);
+
+  &--ok { color: var(--b3-theme-success); }
+  &--fail { color: var(--b3-theme-error); }
+}
+
+// 原始 stdout/stderr：等宽 + 缩进对齐平台名，可换行
+.gp-result-detail {
+  padding-left: calc(12px + #{$s-1});
+  font-family: $ff-mono;
+  white-space: pre-wrap;
+  word-break: break-all;
+  color: var(--b3-theme-on-surface-light);
+
+  &--err { color: var(--b3-theme-error); }
 }
 
 // 输出面板底部 AI 分析按钮区（失败条目时显示）

@@ -6,7 +6,10 @@
  * 使用 PluginStorage + TypedStorage 模式管理配置持久化。
  */
 import type { Plugin } from "siyuan"
-import type { S3Config } from "@/utils/s3/types"
+import type {
+  S3Config,
+  S3FileInfo,
+} from "@/utils/s3/types"
 import { PluginStorage } from "@/utils/pluginStorage"
 import { S3_BACKUP_CONFIG_KEY } from "@/utils/s3/types"
 import { TypedStorage } from "@/utils/typedStorage"
@@ -169,6 +172,90 @@ export interface DataFileEntry {
   relativePath: string
   mtime: number
   size: number
+}
+
+// ========== 工作区与云端最新备份对比 ==========
+
+/** 工作区 data 目录中修改时间最新的文件 */
+export interface LatestDataFile {
+  relativePath: string
+  /** 文件修改时间（本地时区 epoch 毫秒） */
+  mtime: number
+  size: number
+}
+
+/** 工作区最新修改扫描结果 */
+export interface LatestDataScanResult {
+  latest: LatestDataFile | null
+  /** 扫描到的文件总数（含无法读取元信息的文件） */
+  fileCount: number
+  /** 无法读取元信息的文件数（>0 时对比结果可能不完整） */
+  skippedCount: number
+}
+
+/** 云端最新备份及其时间来源 */
+export interface LatestCloudBackup {
+  file: S3FileInfo
+  /** 用于比较的 epoch 毫秒时间 */
+  timestamp: number
+  /** filename=备份文件名逻辑时间；upload=对象上传时间（文件名无法解析时的兜底） */
+  timeSource: "filename" | "upload"
+}
+
+/** 工作区数据与云端最新备份的对比结论 */
+export type LatestCompareStatus =
+  | "noCloudBackup"
+  | "emptyWorkspace"
+  | "workspaceNewer"
+  | "cloudUpToDate"
+
+// ========== 思源内置同步 S3 检查 ==========
+
+/** 思源同步提供商：S3（与 kernel/conf/sync.go 的 ProviderS3 保持一致） */
+export const SYNC_PROVIDER_S3 = 2
+
+/** 从 window.siyuan.config.sync 读取的只读配置快照（不含密钥） */
+export interface NativeSyncConfig {
+  provider: number
+  enabled: boolean
+  configured: boolean
+  endpoint: string
+  bucket: string
+  /** 最近同步时间（epoch 毫秒，0 表示从未同步） */
+  synced: number
+  /** 最近同步结果：0 未知，1 成功，2 失败 */
+  lastResult: number
+}
+
+/** 云端同步快照（/api/repo/getCloudRepoSnapshots 返回条目的展示投影） */
+export interface NativeSyncCloudSnapshot {
+  id: string
+  created: number
+  memo: string
+  count: number
+  size: number
+  hSize: string
+  systemName: string
+  systemOS: string
+}
+
+/** 思源内置同步 S3 的只读检查结论 */
+export type NativeSyncCheckStatus =
+  | "notS3"
+  | "notConfigured"
+  | "noCloudSnapshot"
+  | "emptyWorkspace"
+  | "workspaceNewer"
+  | "cloudUpToDate"
+  | "failed"
+
+/** 思源内置同步 S3 的只读检查结果 */
+export interface NativeSyncCheckResult {
+  status: NativeSyncCheckStatus
+  config: NativeSyncConfig
+  workspace: LatestDataScanResult | null
+  cloud: NativeSyncCloudSnapshot | null
+  error?: string
 }
 
 // ========== 备份校验值接口 ==========

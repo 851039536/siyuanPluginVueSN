@@ -66,6 +66,82 @@
   }
 }
 
+// ========== 工作区 vs 云端最新备份对比（BackupTab） ==========
+
+.latest-compare-result {
+  &.is-workspaceNewer {
+    border-color: $c-warning;
+  }
+
+  &.is-cloudUpToDate {
+    border-color: $c-success;
+  }
+
+  &.is-emptyWorkspace {
+    border-color: $c-warning;
+  }
+
+  &.is-noCloudBackup {
+    border-color: $c-info;
+  }
+
+  &.is-failed {
+    border-color: $c-danger;
+  }
+
+  .latest-compare-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $s-2;
+    margin-bottom: $s-2;
+  }
+
+  .latest-compare-title {
+    font-size: $t-sm;
+    font-weight: $fw-semibold;
+  }
+
+  .latest-compare-row {
+    display: flex;
+    align-items: flex-start;
+    gap: $s-2;
+    margin-top: $s-1;
+    font-size: $t-xs;
+  }
+
+  .latest-compare-label {
+    flex-shrink: 0;
+    color: var(--b3-theme-on-surface-light);
+  }
+
+  .latest-compare-value {
+    min-width: 0;
+    font-family: $ff-mono;
+    word-break: break-all;
+  }
+
+  .latest-compare-hint,
+  .latest-compare-warning,
+  .latest-compare-error {
+    margin: $s-2 0 0;
+    font-size: $t-2xs;
+  }
+
+  .latest-compare-hint {
+    color: var(--b3-theme-on-surface-light);
+  }
+
+  .latest-compare-warning {
+    color: $c-warning;
+  }
+
+  .latest-compare-error {
+    color: $c-danger;
+    word-break: break-all;
+  }
+}
+
 // ========== 哈希值展示（StoredChecksumsSection / DropVerifySection 共用） ==========
 
 .checksum-hash-value {

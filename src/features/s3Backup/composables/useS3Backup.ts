@@ -193,6 +193,19 @@ export function useS3Backup(options: { i18n: Record<string, string>, getSubPrefi
     }
   }
 
+  /**
+   * 列举 S3 备份文件（严格版：失败抛出）。
+   * 供只读对比使用：必须区分「云端确实没有备份」与「列表读取失败」，不能复用吞错的 listBackups。
+   */
+  async function listBackupsStrict(): Promise<S3FileInfo[]> {
+    isLoading.value = true
+    try {
+      return await fetchBackupList()
+    } finally {
+      isLoading.value = false
+    }
+  }
+
   /** 获取 S3 已有 Key 集合（失败抛异常，供去重判断使用） */
   async function listExistingKeys(): Promise<Set<string>> {
     const files = await fetchBackupList()
@@ -216,6 +229,7 @@ export function useS3Backup(options: { i18n: Record<string, string>, getSubPrefi
     uploadFileSmart,
     deleteObject,
     listBackups,
+    listBackupsStrict,
     listExistingKeys,
     downloadBackup,
     loadConfig,

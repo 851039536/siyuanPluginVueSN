@@ -12,7 +12,7 @@
       <Button
         variant="primary"
         size="xsmall"
-        :disabled="isAnyTaskRunning || isBackingUp || !canBackup || !workspacePath"
+        :disabled="isAnyTaskRunning || isBackingUp || isComparing || !canBackup || !workspacePath"
         :loading="isBackingUp"
         @click="$emit('performBackup')"
       >
@@ -22,11 +22,21 @@
       <Button
         variant="ghost"
         size="xsmall"
-        :disabled="isAnyTaskRunning || isBackingUp || isZipBackingUp || !workspacePath"
+        :disabled="isAnyTaskRunning || isBackingUp || isZipBackingUp || isComparing || !workspacePath"
         :loading="isZipBackingUp"
         @click="$emit('triggerZipBackup')"
       >
         {{ i18n.zipBackup }}
+      </Button>
+      <!-- 只读对比：扫描工作区最新修改与云端最新备份，不上传/下载/删除 -->
+      <Button
+        variant="ghost"
+        size="xsmall"
+        :disabled="isAnyTaskRunning || isBackingUp || isZipBackingUp || !canCompare"
+        :loading="isComparing"
+        @click="$emit('compareLatest')"
+      >
+        {{ isComparing ? i18n.comparing : i18n.compareLatest }}
       </Button>
     </div>
     <!-- 日期文件夹开关 -->
@@ -100,11 +110,15 @@ const props = defineProps<{
   backupModeLocalZip: boolean
   backupModeS3Upload: boolean
   isZipBackingUp: boolean
+  /** 对比按钮是否可用（S3 已配置且工作区就绪） */
+  canCompare: boolean
+  isComparing: boolean
   i18n: Record<string, string>
 }>()
 defineEmits<{
   (e: "performBackup"): void
   (e: "triggerZipBackup"): void
+  (e: "compareLatest"): void
 }>()
 // defineModel — 双向绑定（对齐同模块 AutoBackupCard 写法）
 const useDateFolder = defineModel<boolean>("useDateFolder", { required: true })

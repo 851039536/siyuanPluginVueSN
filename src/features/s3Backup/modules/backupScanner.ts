@@ -1,5 +1,6 @@
 import type {
   DataFileEntry,
+  LatestDataScanResult,
   LocalBackupInfo,
 } from "../types"
 /**
@@ -93,6 +94,67 @@ export async function scanBackupDir(deps: ScannerDeps, backupDir: string): Promi
     size: f.size,
     timestamp: f.mtimeMs,
   }))
+}
+
+/**
+ * 只读扫描数据目录，找出修改时间最新的文件（供工作区 vs 云端备份对比使用）。
+ * 与 scanDirectory 共用跳过目录规则，但不收集全量文件列表，只保留最大 mtime 与计数；
+ * 目录不可读时抛错（避免把「读取失败」误报成「没有更新」），单文件 stat 失败仅计数跳过。
+ */
+export async function scanLatestData(
+  deps: ScannerDeps,
+  dirPath: string,
+  skipDirs: Set<string>,
+): Promise<LatestDataScanResult> {
+  const {
+    fs,
+    path,
+  } = deps
+  let latest: LatestDataScanResult["latest"] = null
+  let fileCount = 0
+  let skippedCount = 0
+
+  async function walk(currentDir: string, relativeDir: string): Promise<void> {
+    let entries
+    try {
+      entries = await fs.readdir(currentDir, { withFileTypes: true })
+    } catch (err: unknown) {
+      throw new BackupError("scanDirFailed", `${currentDir} → ${getErrorMessage(err)}`)
+    }
+
+    for (const entry of entries) {
+      const fullPath = path.join(currentDir, entry.name)
+      const relativePath = relativeDir ? `${relativeDir}/${entry.name}` : entry.name
+
+      if (entry.isDirectory()) {
+        if (!skipDirs.has(entry.name)) {
+          await walk(fullPath, relativePath)
+        }
+      } else if (entry.isFile()) {
+        fileCount++
+        try {
+          const stats = await fs.stat(fullPath)
+          const mtime = stats.mtime.getTime()
+          if (!latest || mtime > latest.mtime) {
+            latest = {
+              relativePath,
+              mtime,
+              size: stats.size,
+            }
+          }
+        } catch {
+          skippedCount++
+        }
+      }
+    }
+  }
+
+  await walk(dirPath, "")
+  return {
+    latest,
+    fileCount,
+    skippedCount,
+  }
 }
 
 /**

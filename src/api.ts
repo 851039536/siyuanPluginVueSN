@@ -259,7 +259,7 @@ export interface DocDetail {
   content: string
   markdown: string
   /** SiYuan /api/filetree/getDoc 返回的块属性（可能是对象或 JSON 字符串，created/updated 可能在内） */
-  ial?: string | { created?: string; updated?: string }
+  ial?: string | { created?: string, updated?: string }
 }
 
 /**
@@ -1140,6 +1140,16 @@ export async function getRepoSnapshots(page: number = 1): Promise<SnapshotInfo[]
   const url = "/api/repo/getRepoSnapshots"
   const data = await request(url, { page })
   return data?.snapshots ?? []
+}
+
+/**
+ * 获取云端同步快照列表（严格版：失败抛出，供只读检查区分「无快照」与「读取失败」）
+ * 对应思源内置同步（S3/WebDAV/官方云）使用的 /api/repo/getCloudRepoSnapshots。
+ * @param page 页码（从 1 开始）
+ */
+export async function getCloudRepoSnapshotsStrict(page: number = 1): Promise<SnapshotInfo[]> {
+  const data = await requestOrThrow("/api/repo/getCloudRepoSnapshots", { page })
+  return Array.isArray(data?.snapshots) ? data.snapshots : []
 }
 
 /**

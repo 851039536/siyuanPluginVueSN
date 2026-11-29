@@ -6,6 +6,11 @@
  * 插件备份文件名判定、归档文件识别与惰性读取流创建、错误本地化与重试执行器。
  */
 import type { Buffer } from "node:buffer"
+import type {
+  LatestCloudBackup,
+  LatestCompareStatus,
+  S3FileInfo,
+} from "./types"
 import {
   getNodeModules,
   getNodeStream,
@@ -212,4 +217,111 @@ export function buildBackupUploadKey(
     baseName,
   } = splitBackupRelativePath(relativePath, fallbackDate)
   return buildS3Key(prefix, sub, baseName, useDateFolder ? datePath : "")
+}
+
+// ========== 工作区与云端最新备份对比 ==========
+
+/** 备份文件名内嵌时间（data-YYYYMMDD-HHmmss.zip 或日期子目录内的 YYYYMMDD-HHmmss.zip） */
+const BACKUP_NAME_TIME_RE = /^(?:data-)?(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})\.zip$/i
+
+/**
+ * 从本地列表名 / 云端对象 key 解析备份生成时间（本地时区 epoch 毫秒）。
+ * 仅接受插件备份命名；无法解析返回 null。
+ * 优先使用文件名而非 S3 LastModified：后者是上传时间，后传旧包会误判为「云端更新」。
+ */
+export function parseBackupTimestamp(nameOrKey: string): number | null {
+  const segments = nameOrKey.replace(/\\/g, "/").split("/")
+  const baseName = segments[segments.length - 1] || ""
+  const match = BACKUP_NAME_TIME_RE.exec(baseName)
+  if (!match) {
+    return null
+  }
+  const [, year, month, day, hour, minute, second] = match
+  const date = new Date(
+    Number(year),
+    Number(month) - 1,
+    Number(day),
+    Number(hour),
+    Number(minute),
+    Number(second),
+  )
+  const timestamp = date.getTime()
+  // Date 会把 13 月 / 32 日等非法值自动进位，必须回读各字段确认原值未被改写
+  if (
+    Number.isNaN(timestamp)
+    || date.getFullYear() !== Number(year)
+    || date.getMonth() !== Number(month) - 1
+    || date.getDate() !== Number(day)
+    || date.getHours() !== Number(hour)
+    || date.getMinutes() !== Number(minute)
+    || date.getSeconds() !== Number(second)
+  ) {
+    return null
+  }
+  return timestamp
+}
+
+/**
+ * 从云端列表选出最新备份。
+ * 存在可解析文件名的标准备份时优先在标准备份中比较；全部无法解析时才回退对象上传时间，
+ * 避免手工命名的对象用「上传时间」压过真正的备份生成时间。
+ */
+export function pickLatestCloudBackup(files: S3FileInfo[]): LatestCloudBackup | null {
+  const candidates: LatestCloudBackup[] = []
+  for (const file of files) {
+    const byName = parseBackupTimestamp(file.key || file.name)
+    if (byName !== null) {
+      candidates.push({
+        file,
+        timestamp: byName,
+        timeSource: "filename",
+      })
+      continue
+    }
+    if (file.timestamp === undefined || Number.isNaN(file.timestamp)) {
+      continue
+    }
+    candidates.push({
+      file,
+      timestamp: file.timestamp,
+      timeSource: "upload",
+    })
+  }
+
+  const named = candidates.filter((c) => c.timeSource === "filename")
+  const pool = named.length > 0 ? named : candidates
+  return pool.reduce<LatestCloudBackup | null>((latest, current) => {
+    return !latest || current.timestamp > latest.timestamp ? current : latest
+  }, null)
+}
+
+/** 从快照列表选出 created 最大的条目（时间缺失或非法的条目跳过；供思源内置同步 S3 检查） */
+export function pickLatestByCreated<T extends { created?: number }>(items: T[]): T | null {
+  let latest: T | null = null
+  let latestCreated = Number.NEGATIVE_INFINITY
+  for (const item of items) {
+    const created = item.created
+    if (created === undefined || Number.isNaN(created) || created <= 0) {
+      continue
+    }
+    if (created > latestCreated) {
+      latest = item
+      latestCreated = created
+    }
+  }
+  return latest
+}
+
+/** 对比工作区最新修改时间与云端最新备份时间；null 分别表示无数据文件 / 无云端备份 */
+export function compareLatestWithWorkspace(input: {
+  workspaceMtime: number | null
+  cloudTimestamp: number | null
+}): LatestCompareStatus {
+  if (input.cloudTimestamp === null) {
+    return "noCloudBackup"
+  }
+  if (input.workspaceMtime === null) {
+    return "emptyWorkspace"
+  }
+  return input.workspaceMtime > input.cloudTimestamp ? "workspaceNewer" : "cloudUpToDate"
 }

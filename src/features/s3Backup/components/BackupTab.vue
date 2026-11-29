@@ -31,10 +31,65 @@
       :backup-mode-local-zip="orch.backupModeLocal.localZip"
       :backup-mode-s3-upload="orch.backupModeLocal.s3Upload"
       :is-zip-backing-up="orch.isZipBackingUp"
+      :can-compare="orch.isConfigured && !!orch.workspaceRoot"
+      :is-comparing="orch.isComparing"
       :i18n="i18n"
       @perform-backup="orch.performManualBackup()"
       @trigger-zip-backup="orch.triggerZipBackupOnly()"
+      @compare-latest="orch.compareLatest()"
       @update:local-backup-dir="orch.onLocalBackupDirChanged()"
+    />
+
+    <!-- 工作区数据 vs 云端最新备份（只读对比，结果常驻面板） -->
+    <section
+      v-if="orch.latestCompareResult"
+      class="card-section latest-compare-result"
+      :class="`is-${orch.latestCompareResult.status}`"
+    >
+      <div class="latest-compare-header">
+        <span class="latest-compare-title">{{ i18n.latestCompareTitle }}</span>
+        <Tag
+          :variant="compareTagVariant"
+          size="xsmall"
+        >
+          {{ compareTagText }}
+        </Tag>
+      </div>
+      <template v-if="orch.latestCompareResult.status !== 'failed'">
+        <div class="latest-compare-row">
+          <span class="latest-compare-label">{{ i18n.workspaceData }}</span>
+          <span class="latest-compare-value">{{ compareWorkspaceText }}</span>
+        </div>
+        <div class="latest-compare-row">
+          <span class="latest-compare-label">{{ i18n.cloudLatestBackup }}</span>
+          <span class="latest-compare-value">{{ compareCloudText }}</span>
+        </div>
+        <!-- 有文件无法读取时提示结果可能不完整 -->
+        <p
+          v-if="compareSkippedText"
+          class="latest-compare-warning"
+        >
+          {{ compareSkippedText }}
+        </p>
+        <p class="latest-compare-hint">
+          {{ compareHintText }}
+        </p>
+      </template>
+      <p
+        v-else
+        class="latest-compare-error"
+      >
+        {{ orch.latestCompareResult.error }}
+      </p>
+    </section>
+
+    <!-- 思源内置同步 S3（只读检查，不是插件自己的 S3 备份配置） -->
+    <NativeSyncCheckCard
+      :config="orch.nativeSyncConfig"
+      :result="orch.nativeSyncCheckResult"
+      :is-checking="orch.isCheckingNativeSync"
+      :i18n="i18n"
+      @check="orch.checkNativeSync()"
     />
 
     <!-- 本地备份列表 -->
@@ -135,20 +190,110 @@
 
 <script setup lang="ts">
 import type { BackupOrchestrator } from "../composables/useBackupOrchestrator"
+import { computed } from "vue"
 import Button from "@/components/Button.vue"
 import ProgressBar from "@/components/ProgressBar.vue"
+import Tag from "@/components/Tag.vue"
 import { openFolderInExplorer } from "@/utils/electronDialog"
+import {
+  formatFileSize,
+  formatTime,
+} from "@/utils/format"
 import { getNodeModules } from "@/utils/nodeModules"
 import BackupListCard from "./BackupListCard.vue"
 import BackupProgressSection from "./BackupProgressSection.vue"
 import ManualBackupCard from "./ManualBackupCard.vue"
+import NativeSyncCheckCard from "./NativeSyncCheckCard.vue"
 import WorkspaceInfoCard from "./WorkspaceInfoCard.vue"
 
-defineProps<{
+const props = defineProps<{
   /** 备份编排聚合对象（由面板持有，本组件仅做视图投影） */
   orch: BackupOrchestrator
   i18n: Record<string, string>
 }>()
+
+/** 对比结论徽章配色（成功/危险/警告/信息四档） */
+type CompareTagVariant = "danger" | "success" | "warning" | "info"
+
+/** 对比结论 → 徽章配色 */
+const compareTagVariant = computed<CompareTagVariant>(() => {
+  switch (props.orch.latestCompareResult?.status) {
+    case "workspaceNewer":
+      return "danger"
+    case "cloudUpToDate":
+      return "success"
+    case "emptyWorkspace":
+      return "warning"
+    case "noCloudBackup":
+      return "info"
+    default:
+      return "danger"
+  }
+})
+
+/** 对比结论 → 徽章文案 */
+const compareTagText = computed(() => {
+  switch (props.orch.latestCompareResult?.status) {
+    case "workspaceNewer":
+      return props.i18n.compareWorkspaceNewer
+    case "cloudUpToDate":
+      return props.i18n.compareCloudUpToDate
+    case "emptyWorkspace":
+      return props.i18n.compareEmptyWorkspace
+    case "noCloudBackup":
+      return props.i18n.compareNoCloud
+    default:
+      return props.i18n.compareFailed
+  }
+})
+
+/** 工作区最新修改文件展示 */
+const compareWorkspaceText = computed(() => {
+  const latest = props.orch.latestCompareResult?.workspace?.latest
+  if (!latest) {
+    return props.i18n.compareWorkspaceEmpty
+  }
+  return props.i18n.compareWorkspaceValue
+    .replace("{file}", latest.relativePath)
+    .replace("{time}", formatTime(latest.mtime))
+    .replace("{count}", String(props.orch.latestCompareResult?.workspace?.fileCount ?? 0))
+})
+
+/** 云端最新备份展示（文件名无法解析时标注按上传时间） */
+const compareCloudText = computed(() => {
+  const cloud = props.orch.latestCompareResult?.cloud
+  if (!cloud) {
+    return props.i18n.compareCloudNone
+  }
+  const timeText = formatTime(cloud.timestamp)
+    + (cloud.timeSource === "upload" ? ` ${props.i18n.compareUploadTimeNote}` : "")
+  return props.i18n.compareCloudValue
+    .replace("{file}", cloud.file.name)
+    .replace("{time}", timeText)
+    .replace("{size}", formatFileSize(cloud.file.size))
+})
+
+/** 对比结论说明 */
+const compareHintText = computed(() => {
+  switch (props.orch.latestCompareResult?.status) {
+    case "workspaceNewer":
+      return props.i18n.compareWorkspaceNewerHint
+    case "cloudUpToDate":
+      return props.i18n.compareCloudUpToDateHint
+    case "emptyWorkspace":
+      return props.i18n.compareEmptyWorkspaceHint
+    case "noCloudBackup":
+      return props.i18n.compareNoCloudHint
+    default:
+      return ""
+  }
+})
+
+/** 有文件无法读取时提示结果可能不完整 */
+const compareSkippedText = computed(() => {
+  const count = props.orch.latestCompareResult?.workspace?.skippedCount ?? 0
+  return count > 0 ? props.i18n.compareSkipped.replace("{count}", String(count)) : ""
+})
 
 /** 打开下载文件所在目录（先由文件路径取父目录） */
 function openDownloadFolder(localPath: string): void {

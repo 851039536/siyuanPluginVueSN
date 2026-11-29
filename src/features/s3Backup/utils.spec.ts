@@ -1,0 +1,157 @@
+// src/features/s3Backup/utils.spec.ts — 工作区/云端最新备份对比纯函数单元测试
+import type { S3FileInfo } from "./types"
+import {
+  describe,
+  expect,
+  it,
+} from "vitest"
+import {
+  compareLatestWithWorkspace,
+  parseBackupTimestamp,
+  pickLatestByCreated,
+  pickLatestCloudBackup,
+} from "./utils"
+
+/** 构造云端列表条目（只填对比逻辑用到的字段） */
+function cloudFile(name: string, key: string, timestamp?: number): S3FileInfo {
+  return {
+    name,
+    key,
+    size: 1024,
+    lastModified: "",
+    timestamp,
+  }
+}
+
+describe("parseBackupTimestamp", () => {
+  it("解析顶层插件备份文件名（data-YYYYMMDD-HHmmss.zip）", () => {
+    const expected = new Date(2026, 6, 7, 1, 27, 35).getTime()
+    expect(parseBackupTimestamp("data-20260707-012735.zip")).toBe(expected)
+  })
+
+  it("解析本地日期子目录条目与云端 key，均取 basename", () => {
+    const expected = new Date(2026, 6, 7, 1, 27, 35).getTime()
+    expect(parseBackupTimestamp("data-20260707/20260707-012735.zip")).toBe(expected)
+    expect(parseBackupTimestamp("siyuan-backup/data-backup/20260707/data-20260707-012735.zip")).toBe(expected)
+    expect(parseBackupTimestamp("data-20260707\\20260707-012735.zip")).toBe(expected)
+  })
+
+  it("非插件命名返回 null", () => {
+    expect(parseBackupTimestamp("manual.zip")).toBeNull()
+    expect(parseBackupTimestamp("data-20260707-012735.7z")).toBeNull()
+  })
+
+  it("非法日期不依赖 Date 自动进位，直接返回 null", () => {
+    expect(parseBackupTimestamp("data-20261340-012735.zip")).toBeNull()
+    expect(parseBackupTimestamp("data-20260707-256099.zip")).toBeNull()
+  })
+})
+
+describe("pickLatestCloudBackup", () => {
+  it("按文件名逻辑时间选取最新标准备份", () => {
+    const latest = pickLatestCloudBackup([
+      cloudFile("data-20260706-010000.zip", "prefix/sub/20260706/data-20260706-010000.zip"),
+      cloudFile("data-20260707-020000.zip", "prefix/sub/20260707/data-20260707-020000.zip"),
+    ])
+    expect(latest?.file.name).toBe("data-20260707-020000.zip")
+    expect(latest?.timeSource).toBe("filename")
+  })
+
+  it("标准备份优先于手工命名对象，避免上传时间压过备份时间", () => {
+    const latest = pickLatestCloudBackup([
+      cloudFile("data-20260706-010000.zip", "prefix/sub/data-20260706-010000.zip", 1000),
+      cloudFile("manual.zip", "prefix/sub/manual.zip", Date.now()),
+    ])
+    expect(latest?.file.name).toBe("data-20260706-010000.zip")
+    expect(latest?.timeSource).toBe("filename")
+  })
+
+  it("全部无法解析文件名时回退对象上传时间", () => {
+    const latest = pickLatestCloudBackup([
+      cloudFile("older.zip", "prefix/sub/older.zip", 100),
+      cloudFile("manual.zip", "prefix/sub/manual.zip", 200),
+    ])
+    expect(latest?.file.name).toBe("manual.zip")
+    expect(latest?.timeSource).toBe("upload")
+  })
+
+  it("无可用时间戳时返回 null", () => {
+    expect(pickLatestCloudBackup([cloudFile("manual.zip", "prefix/sub/manual.zip")])).toBeNull()
+  })
+})
+
+describe("pickLatestByCreated", () => {
+  it("按 created 取最大条目", () => {
+    const latest = pickLatestByCreated([
+      {
+        id: "a",
+        created: 100,
+      },
+      {
+        id: "b",
+        created: 300,
+      },
+      {
+        id: "c",
+        created: 200,
+      },
+    ])
+    expect(latest?.id).toBe("b")
+  })
+
+  it("跳过时间缺失或非正的条目", () => {
+    const latest = pickLatestByCreated([
+      { id: "missing" },
+      {
+        id: "zero",
+        created: 0,
+      },
+      {
+        id: "valid",
+        created: 1,
+      },
+    ])
+    expect(latest?.id).toBe("valid")
+  })
+
+  it("全部无效时返回 null", () => {
+    expect(pickLatestByCreated([{ id: "missing" }, {
+      id: "zero",
+      created: 0,
+    }])).toBeNull()
+  })
+})
+
+describe("compareLatestWithWorkspace", () => {
+  it("云端无备份时优先报告 noCloudBackup", () => {
+    expect(compareLatestWithWorkspace({
+      workspaceMtime: 100,
+      cloudTimestamp: null,
+    })).toBe("noCloudBackup")
+  })
+
+  it("工作区无数据文件时报告 emptyWorkspace", () => {
+    expect(compareLatestWithWorkspace({
+      workspaceMtime: null,
+      cloudTimestamp: 100,
+    })).toBe("emptyWorkspace")
+  })
+
+  it("工作区修改晚于云端备份时报告 workspaceNewer", () => {
+    expect(compareLatestWithWorkspace({
+      workspaceMtime: 101,
+      cloudTimestamp: 100,
+    })).toBe("workspaceNewer")
+  })
+
+  it("工作区修改不晚于云端备份时报告 cloudUpToDate", () => {
+    expect(compareLatestWithWorkspace({
+      workspaceMtime: 100,
+      cloudTimestamp: 100,
+    })).toBe("cloudUpToDate")
+    expect(compareLatestWithWorkspace({
+      workspaceMtime: 99,
+      cloudTimestamp: 100,
+    })).toBe("cloudUpToDate")
+  })
+})

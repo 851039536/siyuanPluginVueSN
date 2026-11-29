@@ -15,6 +15,7 @@ import {
   ref,
   watch,
 } from "vue"
+import { getCloudRepoSnapshotsStrict } from "@/api"
 import { useStatusBarTask } from "@/features/statusBar/composables/useStatusBarTask"
 import { getErrorMessage } from "@/utils/stringUtils"
 import {
@@ -32,8 +33,10 @@ import { useAutoBackupTrigger } from "./useAutoBackupTrigger"
 import { useBackupRecords } from "./useBackupRecords"
 import { useCloudBackupActions } from "./useCloudBackupActions"
 import { useFullS3Upload } from "./useFullS3Upload"
+import { useLatestCompare } from "./useLatestCompare"
 import { useLocalBackupList } from "./useLocalBackupList"
 import { useLocalZipBackup } from "./useLocalZipBackup"
+import { useNativeSyncCheck } from "./useNativeSyncCheck"
 import { useS3Backup } from "./useS3Backup"
 import { useS3ConfigStorage } from "./useS3ConfigStorage"
 import { useWorkspaceSettings } from "./useWorkspaceSettings"
@@ -108,6 +111,7 @@ export function useBackupOrchestrator(deps: BackupOrchestratorDeps) {
     uploadFileSmart,
     deleteObject,
     listBackups,
+    listBackupsStrict,
     listExistingKeys,
     downloadBackup,
     loadConfig,
@@ -312,6 +316,37 @@ export function useBackupOrchestrator(deps: BackupOrchestratorDeps) {
     i18n,
   })
 
+  // ========== 工作区 vs 云端最新备份（只读对比） ==========
+
+  const {
+    isComparing,
+    latestCompareResult,
+    compareLatest,
+    resetLatestCompare,
+  } = useLatestCompare({
+    getBackupManager: () => backupManager,
+    workspaceRoot,
+    isConfigured,
+    // 惰性求值：对比守卫与备份/下载互斥，避免任务运行期间列表状态交叉
+    isAnyTaskRunning: () => isAnyTaskRunning.value,
+    listBackupsStrict,
+    i18n,
+  })
+
+  // ========== 思源内置同步 S3（只读检查） ==========
+
+  const {
+    nativeSyncConfig,
+    isCheckingNativeSync,
+    nativeSyncCheckResult,
+    refreshNativeSyncConfig,
+    checkNativeSync,
+  } = useNativeSyncCheck({
+    getBackupManager: () => backupManager,
+    fetchCloudSnapshots: getCloudRepoSnapshotsStrict,
+    i18n,
+  })
+
   // 任务运行中实时同步进度到状态栏；结束时的 complete/fail 由各入口函数显式调用
   // 注：watch 会在 setup 阶段立即求值源 computed，必须放在状态声明之后，否则触发 TDZ 错误
   watch([isAnyTaskRunning, backupProgress], () => {
@@ -343,14 +378,17 @@ export function useBackupOrchestrator(deps: BackupOrchestratorDeps) {
       console.warn("[S3备份] backupManager 未初始化，无法执行备份")
       return false
     }
-    // 互斥守卫：任一备份/下载任务运行中都不启动新的全量流程（防止并发写共享进度）
-    if (isAnyTaskRunning.value) {
+    // 互斥守卫：任一备份/下载/只读对比运行中都不启动新的全量流程（防止并发写共享进度或对比读到中间态）
+    if (isAnyTaskRunning.value || isComparing.value) {
       return false
     }
     // 备份模式全关（或 S3 模式未配置）时直接跳过，避免空跑却更新备份时间并显示"备份完成"
     if (!canBackup.value) {
       return false
     }
+
+    // 备份会改变工作区/云端状态，旧对比结论立即失效
+    resetLatestCompare()
 
     // 进入即置位：目录对话框挂起期间也纳入互斥范围，防止自动备份 tick 穿透空窗并发执行
     isBackingUp.value = true
@@ -421,6 +459,8 @@ export function useBackupOrchestrator(deps: BackupOrchestratorDeps) {
     await loadS3Config()
     await loadWorkspaceSettings()
     await detectWorkspacePath()
+    // 读取思源内置同步配置（不读密钥），供面板展示与只读检查使用
+    refreshNativeSyncConfig()
     isInitialLoad.value = false
     initBackupManager()
     await Promise.all([hydrate(), hydrateUploadHostMap()])
@@ -456,6 +496,11 @@ export function useBackupOrchestrator(deps: BackupOrchestratorDeps) {
     canBackup,
     isAnyTaskRunning,
     isZipBackingUp,
+    isComparing,
+    latestCompareResult,
+    nativeSyncConfig,
+    isCheckingNativeSync,
+    nativeSyncCheckResult,
     localBackupList,
     isLoadingLocal,
     uploadingItems,
@@ -476,6 +521,10 @@ export function useBackupOrchestrator(deps: BackupOrchestratorDeps) {
     uploadLocalBackup,
     isAlreadyUploaded,
     refreshBackupList,
+    compareLatest,
+    resetLatestCompare,
+    refreshNativeSyncConfig,
+    checkNativeSync,
     handleDownload,
     handleDelete,
     downloadingKey,

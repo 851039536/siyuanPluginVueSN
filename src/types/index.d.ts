@@ -127,6 +127,21 @@ interface Window {
       system?: {
         workspaceDir?: string
       }
+      /** 思源内置云端同步配置（provider=2 表示 S3；不暴露密钥字段） */
+      sync?: {
+        provider?: number
+        enabled?: boolean
+        configured?: boolean
+        synced?: number
+        lastResult?: number
+        cloudName?: string
+        s3?: {
+          endpoint?: string
+          bucket?: string
+          region?: string
+          pathStyle?: boolean
+        }
+      }
     }
   }
   _sy_plugin_sample: {

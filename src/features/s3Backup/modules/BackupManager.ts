@@ -9,6 +9,7 @@
 import type { Buffer } from "node:buffer"
 import type {
   DataFileEntry,
+  LatestDataScanResult,
   LocalBackupInfo,
 } from "../types"
 import type { ScannerDeps } from "./backupScanner"
@@ -33,6 +34,7 @@ import {
   DATE_DIR_RE,
   scanBackupDir as scanBackupDirImpl,
   scanDirectory as scanDirectoryImpl,
+  scanLatestData as scanLatestDataImpl,
   SKIP_DIRS,
 } from "./backupScanner"
 
@@ -180,6 +182,15 @@ export class BackupManager {
     emitProgress(onProgress, "scanning", 100, files.length, files.length)
 
     return files
+  }
+
+  /**
+   * 只读扫描 data/ 最新修改文件（供工作区 vs 云端备份对比使用）。
+   * 不读取文件内容、不写盘；data 目录不存在时抛 dirNotFound。
+   */
+  async scanLatestData(): Promise<LatestDataScanResult> {
+    await this.validatePath(this.dataPath)
+    return scanLatestDataImpl(this.scannerDeps(), this.dataPath, new Set(SKIP_DIRS))
   }
 
   // ========== 本地 ZIP 模式：全量打包备份 ==========

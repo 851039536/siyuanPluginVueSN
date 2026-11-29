@@ -1,0 +1,83 @@
+// 思源内置同步 S3 检查卡片（只读配置与云端快照对比）
+@use '@/variables.scss' as *;
+
+.native-sync-card {
+  .native-sync-meta {
+    display: flex;
+    flex-direction: column;
+    gap: $s-1;
+  }
+
+  .native-sync-meta-row,
+  .native-sync-result-row {
+    display: flex;
+    align-items: flex-start;
+    gap: $s-2;
+    font-size: $t-xs;
+  }
+
+  .native-sync-label {
+    flex-shrink: 0;
+    color: var(--b3-theme-on-surface-light);
+    min-width: 4.5em;
+  }
+
+  .native-sync-value {
+    min-width: 0;
+    font-family: $ff-mono;
+    word-break: break-all;
+  }
+
+  .native-sync-readonly {
+    margin: $s-2 0 0;
+    font-size: $t-2xs;
+    color: var(--b3-theme-on-surface-light);
+  }
+
+  .native-sync-result {
+    margin-top: $s-3;
+    padding-top: $s-2;
+    border-top: 1px dashed var(--b3-theme-surface-lighter);
+  }
+
+  .native-sync-result-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $s-2;
+    margin-bottom: $s-2;
+    font-size: $t-sm;
+    font-weight: $fw-semibold;
+  }
+
+  .native-sync-result-row {
+    margin-top: $s-1;
+  }
+
+  .native-sync-memo {
+    margin-top: $s-1;
+    font-size: $t-2xs;
+    color: var(--b3-theme-on-surface-light);
+    word-break: break-all;
+  }
+
+  .native-sync-hint,
+  .native-sync-warning,
+  .native-sync-error {
+    margin: $s-2 0 0;
+    font-size: $t-2xs;
+  }
+
+  .native-sync-hint {
+    color: var(--b3-theme-on-surface-light);
+  }
+
+  .native-sync-warning {
+    color: $c-warning;
+  }
+
+  .native-sync-error {
+    color: $c-danger;
+    word-break: break-all;
+  }
+}

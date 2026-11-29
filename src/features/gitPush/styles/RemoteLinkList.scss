@@ -2,8 +2,8 @@
 @use "./mixins" as *;
 
 // ── 仓库链接 + Git 远程合并区块（EditProjectDialog）──
-// 一行 = 一个平台；行内并列「手填链接」与「实测远程」两个位置。
-// 两个数据源（项目记录 / .git/config）仍是两套持久化，这里只做视图配对，不改语义。
+// 一行 = 一个平台、一处地址；远程状态收敛成行头徽标，不再并列第二个 URL。
+// 两个数据源（项目记录 / .git/config）仍是两套持久化，写远程只是链接写入后的一步。
 
 .gp-rl-list {
   border: 1px solid var(--b3-border-color);
@@ -31,11 +31,31 @@
   font-weight: $fw-semibold;
 }
 
-// 两个位置并排：窄窗口下也不换行成两段，靠 ellipsis 兜住长 URL
+// 远程状态徽标：已配置（常规）/ 地址不一致（警示）/ 未配置（弱化）
+.gp-rl-badge {
+  flex-shrink: 0;
+  padding: 0 $s-px6;
+  border: 1px solid var(--b3-border-color);
+  border-radius: $r-sm;
+  font-size: $t-2xs;
+  line-height: 1.6;
+  opacity: 0.7;
+
+  &--warn {
+    border-color: var(--b3-theme-warning);
+    color: var(--b3-theme-warning);
+    opacity: 1;
+  }
+
+  &--muted {
+    opacity: 0.35;
+  }
+}
+
+// 地址格独占整行（远程名已经移到行头徽标里）
 .gp-rl-cells {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  column-gap: $s-3;
+  grid-template-columns: 1fr;
   row-gap: $s-px2;
   margin-top: $s-px2;
 }
@@ -65,19 +85,6 @@
   opacity: 0.6;
 }
 
-// 远程名可能与平台名不同（如 origin），单独标出以免和平台名混淆
-.gp-rl-remote-name {
-  flex-shrink: 0;
-  max-width: 96px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: $ff-mono;
-  font-size: $t-2xs;
-  font-weight: $fw-semibold;
-  opacity: 0.7;
-}
-
 // 位置空态（未配置 / 非平台远程的破折号）
 .gp-rl-none {
   flex: 1;
@@ -103,10 +110,19 @@
   min-width: 0;
 }
 
-// 远程名输入（仅新增远程时出现）：固定窄列
-.gp-rl-name-input {
-  flex-shrink: 0;
-  width: 108px;
+// 自动配置开关：默认开；关掉后只存链接、不写 .git/config
+.gp-rl-auto {
+  display: flex;
+  align-items: center;
+  gap: $s-px6;
+  margin-top: $s-1;
+  font-size: $t-2xs;
+  opacity: 0.75;
+  cursor: pointer;
+
+  input {
+    margin: 0;
+  }
 }
 
 .gp-rl-empty {

@@ -1,4 +1,4 @@
-<!-- 仓库链接 + Git 远程合并区块：一行一个平台，「手填链接」与「实测远程」两个位置共用一套增删改交互 -->
+<!-- 仓库链接 + Git 远程合并区块：一行一个平台、一个地址输入格，链接写入时按需自动配置远程 -->
 <template>
   <div class="gp-rl">
     <div
@@ -17,129 +17,29 @@
             height="12"
           />
           <span class="gp-rl-name">{{ row.name }}</span>
+          <!-- 远程状态徽标：已配置 / 地址不一致 / 未配置 -->
+          <span
+            v-if="row.remote"
+            class="gp-rl-badge"
+            :class="{ 'gp-rl-badge--warn': isMismatch(row) }"
+            :title="row.remote.url"
+          >{{ isMismatch(row) ? i18n.remoteLinkUrlMismatch : `${i18n.remoteLinkTagRemote} ${row.remote.name}` }}</span>
+          <span
+            v-else-if="row.link"
+            class="gp-rl-badge gp-rl-badge--muted"
+          >{{ i18n.remoteLinkNoRemote }}</span>
         </div>
+
         <div class="gp-rl-cells">
-          <!-- 位置一：手填链接（随项目持久化；非平台远程没有这个位置） -->
           <div class="gp-rl-cell">
             <span class="gp-rl-cell-label">{{ i18n.remoteLinkTagLink }}</span>
-            <template v-if="row.kind === 'platform'">
-              <!-- 编辑态（新增与修改共用）：保存成功才收起，失败保留输入并展示错误 -->
-              <template v-if="isEditing(row, 'link')">
-                <Input
-                  v-model="editUrl"
-                  size="xsmall"
-                  class="gp-rl-input"
-                  :placeholder="i18n.repoUrlPlaceholder"
-                  @keydown.enter="submitEdit"
-                  @keydown.escape="cancelEdit"
-                />
-                <button
-                  class="vp-btn vp-btn--primary vp-btn--xs"
-                  :disabled="submitting"
-                  @click="submitEdit"
-                >
-                  {{ i18n.save }}
-                </button>
-                <button
-                  class="vp-btn vp-btn--ghost vp-btn--xs"
-                  @click="cancelEdit"
-                >
-                  {{ i18n.cancel }}
-                </button>
-              </template>
-              <template v-else-if="row.link">
-                <span
-                  class="gp-rl-value"
-                  :title="row.link.url"
-                >{{ row.link.url }}</span>
-                <span class="gp-rl-actions">
-                  <!-- 复制链接 -->
-                  <button
-                    class="vp-btn vp-btn--ghost vp-btn--xs"
-                    :title="i18n.copyRepoLink"
-                    @click="onLinkCopy(row.platform)"
-                  >
-                    <Icon
-                      icon="mdi:content-copy"
-                      height="10"
-                    />
-                  </button>
-                  <!-- 下载并克隆（选目录 → manager.cloneRepoToProject → 日志 → 并入路径行） -->
-                  <button
-                    class="vp-btn vp-btn--ghost vp-btn--xs"
-                    :title="i18n.downloadRepo"
-                    :disabled="cloning || downloadingKey === row.key"
-                    @click="submitDownload(row)"
-                  >
-                    <Icon
-                      :icon="downloadingKey === row.key ? 'mdi:loading' : 'mdi:download-outline'"
-                      :class="{ 'gp-spin': downloadingKey === row.key }"
-                      height="10"
-                    />
-                  </button>
-                  <!-- 编辑链接 -->
-                  <button
-                    class="vp-btn vp-btn--ghost vp-btn--xs"
-                    :title="i18n.edit"
-                    @click="startEdit(row, 'link', false)"
-                  >
-                    <Icon
-                      icon="mdi:pencil-outline"
-                      height="10"
-                    />
-                  </button>
-                  <!-- 删除链接 -->
-                  <button
-                    class="vp-btn vp-btn--ghost vp-btn--xs gp-btn-danger"
-                    :title="i18n.delete"
-                    @click="onLinkRemove(row.platform)"
-                  >
-                    <Icon
-                      icon="mdi:delete-outline"
-                      height="10"
-                    />
-                  </button>
-                </span>
-              </template>
-              <template v-else>
-                <span class="gp-rl-none">{{ i18n.remoteLinkNotConfigured }}</span>
-                <button
-                  class="vp-btn vp-btn--ghost vp-btn--xs"
-                  :title="i18n.remoteLinkAddLink"
-                  @click="startEdit(row, 'link', true)"
-                >
-                  <Icon
-                    icon="mdi:plus"
-                    height="10"
-                  />
-                </button>
-              </template>
-            </template>
-            <span
-              v-else
-              class="gp-rl-none gp-rl-none--na"
-              :title="i18n.remoteLinkExtraNote"
-            >—</span>
-          </div>
-          <!-- 位置二：.git/config 实测远程（增删改直接作用于本地仓库） -->
-          <div class="gp-rl-cell">
-            <span class="gp-rl-cell-label">{{ i18n.remoteLinkTagRemote }}</span>
-            <template v-if="isEditing(row, 'remote')">
-              <!-- 新增远程时远程名可改（留空则用平台名），编辑时只改 URL -->
-              <Input
-                v-if="editing?.isAdd"
-                v-model="editName"
-                size="xsmall"
-                class="gp-rl-name-input"
-                :placeholder="i18n.remoteNamePlaceholder"
-                @keydown.enter="submitEdit"
-                @keydown.escape="cancelEdit"
-              />
+            <!-- 编辑态（新增与修改共用）：保存成功才收起，失败保留输入并展示错误 -->
+            <template v-if="isEditing(row)">
               <Input
                 v-model="editUrl"
                 size="xsmall"
                 class="gp-rl-input"
-                :placeholder="i18n.remoteUrlPlaceholder"
+                :placeholder="row.kind === 'platform' ? i18n.repoUrlPlaceholder : i18n.remoteUrlPlaceholder"
                 @keydown.enter="submitEdit"
                 @keydown.escape="cancelEdit"
               />
@@ -157,44 +57,95 @@
                 {{ i18n.cancel }}
               </button>
             </template>
-            <template v-else-if="row.remote">
-              <!-- 远程名（可能与平台名不同，如 origin） -->
-              <span class="gp-rl-remote-name">{{ row.remote.name }}</span>
+            <template v-else-if="rowUrl(row)">
               <span
                 class="gp-rl-value"
-                :title="row.remote.url"
-              >{{ row.remote.url }}</span>
+                :title="rowUrl(row)"
+              >{{ rowUrl(row) }}</span>
               <span class="gp-rl-actions">
-                <!-- 复制远程地址 -->
+                <!-- 复制地址（链接优先，回调按位置分派） -->
                 <button
                   class="vp-btn vp-btn--ghost vp-btn--xs"
-                  :title="i18n.remoteLinkCopyRemote"
-                  @click="onRemoteCopy(row.remote.name)"
+                  :title="row.link ? i18n.copyRepoLink : i18n.remoteLinkCopyRemote"
+                  @click="copyRow(row)"
                 >
                   <Icon
                     icon="mdi:content-copy"
                     height="10"
                   />
                 </button>
-                <!-- 编辑远程 URL -->
+                <!-- 下载并克隆（仅链接位置：远程没有「该从哪下」的语义） -->
+                <button
+                  v-if="row.link"
+                  class="vp-btn vp-btn--ghost vp-btn--xs"
+                  :title="i18n.downloadRepo"
+                  :disabled="cloning || downloadingKey === row.key"
+                  @click="submitDownload(row)"
+                >
+                  <Icon
+                    :icon="downloadingKey === row.key ? 'mdi:loading' : 'mdi:download-outline'"
+                    :class="{ 'gp-spin': downloadingKey === row.key }"
+                    height="10"
+                  />
+                </button>
+                <!-- 编辑链接（平台行才有链接；extra 行只能改远程） -->
                 <button
                   class="vp-btn vp-btn--ghost vp-btn--xs"
                   :title="i18n.edit"
-                  @click="startEdit(row, 'remote', false)"
+                  @click="startEdit(row, false)"
                 >
                   <Icon
                     icon="mdi:pencil-outline"
                     height="10"
                   />
                 </button>
-                <!-- 删除远程（等价 git remote remove） -->
+                <!-- 未配置远程：本行链接已就绪，一键落到 .git/config -->
                 <button
+                  v-if="row.link && !row.remote"
+                  class="vp-btn vp-btn--ghost vp-btn--xs"
+                  :title="i18n.remoteLinkConfigRemote"
+                  :disabled="submitting"
+                  @click="configRemoteOfRow(row)"
+                >
+                  <Icon
+                    icon="mdi:link-variant-plus"
+                    height="10"
+                  />
+                </button>
+                <!-- 地址不一致：不自动覆盖，交用户显式按链接更新 -->
+                <button
+                  v-if="isMismatch(row)"
+                  class="vp-btn vp-btn--ghost vp-btn--xs"
+                  :title="i18n.remoteLinkUpdateRemote"
+                  :disabled="submitting"
+                  @click="updateRemoteFromLink(row)"
+                >
+                  <Icon
+                    icon="mdi:sync"
+                    height="10"
+                  />
+                </button>
+                <!-- 删除链接（平台行；远程保留，删除远程走右侧独立按钮） -->
+                <button
+                  v-if="row.link"
                   class="vp-btn vp-btn--ghost vp-btn--xs gp-btn-danger"
                   :title="i18n.delete"
-                  @click="onRemoteRemove(row.remote.name)"
+                  @click="onLinkRemove(row.platform)"
                 >
                   <Icon
                     icon="mdi:delete-outline"
+                    height="10"
+                  />
+                </button>
+                <!-- 删除远程（等价 git remote remove） -->
+                <button
+                  v-if="row.remote"
+                  class="vp-btn vp-btn--ghost vp-btn--xs gp-btn-danger"
+                  :title="`${i18n.delete} · ${i18n.remoteLinkTagRemote} ${row.remote.name}`"
+                  @click="onRemoteRemove(row.remote.name)"
+                >
+                  <Icon
+                    icon="mdi:source-branch-remove"
                     height="10"
                   />
                 </button>
@@ -203,9 +154,10 @@
             <template v-else>
               <span class="gp-rl-none">{{ i18n.remoteLinkNotConfigured }}</span>
               <button
+                v-if="row.kind === 'platform'"
                 class="vp-btn vp-btn--ghost vp-btn--xs"
-                :title="i18n.remoteLinkAddRemote"
-                @click="startEdit(row, 'remote', true)"
+                :title="i18n.remoteLinkAddLink"
+                @click="startEdit(row, true)"
               >
                 <Icon
                   icon="mdi:plus"
@@ -217,13 +169,25 @@
         </div>
       </div>
     </div>
-    <!-- 空态：两块都为空时只有这一处提示 -->
+    <!-- 空态：两侧都为空时只有这一处提示 -->
     <div
       v-else
       class="gp-rl-empty"
     >
       {{ i18n.remoteLinksEmpty }}
     </div>
+
+    <!-- 自动配置开关：默认开，关掉后只存链接、不动 .git/config -->
+    <label
+      v-if="hasAnyAddOption || rows.length"
+      class="gp-rl-auto"
+    >
+      <input
+        v-model="autoConfig"
+        type="checkbox"
+      >
+      <span>{{ i18n.remoteLinkAutoConfig }}</span>
+    </label>
 
     <!-- 添加行：选平台后按模式补链接或补远程（两种都加满后整行隐藏） -->
     <div
@@ -281,13 +245,13 @@
       </button>
     </div>
 
-    <!-- 两套错误合并到一处：按出现先后排序，互不覆盖 -->
+    <!-- 两套错误 + 自动配置提示合并到一处：按出现先后排序，互不覆盖 -->
     <div
-      v-if="errorLines.length"
+      v-if="noticeLines.length"
       class="gp-error gp-rl-error"
     >
       <div
-        v-for="line in errorLines"
+        v-for="line in noticeLines"
         :key="line"
       >
         {{ line }}
@@ -305,8 +269,8 @@
 </template>
 
 <script setup lang="ts">
-// 合并区块容器：只组合 useRepoLinks / useProjectRemotes 的输出（两个 composable 本身不改，
-// 因为「手填链接随项目同步」与「远程读写 .git/config」的持久化语义不同，硬并会串味）
+// 合并区块容器：一个行内地址同时代表「手填链接」与「Git 远程」两个数据源，
+// 写远程只在链接写入成功后按 planRemoteConfig 的决策执行（绝不覆盖已指向别处的同名远程）
 import type { SelectOption } from "@/components/Select.vue"
 import type { RemoteLinkRowView } from "../../utils/remoteLinkRows"
 import type { RemoteRowItem } from "./EditableRemoteList.vue"
@@ -319,11 +283,8 @@ import {
 } from "vue"
 import Input from "@/components/Input.vue"
 import Select from "@/components/Select.vue"
-import { buildRemoteLinkRows } from "../../utils/remoteLinkRows"
+import { buildRemoteLinkRows, isRemoteUrlMismatch, planRemoteConfig } from "../../utils/remoteLinkRows"
 import CloneLogPanel from "./CloneLogPanel.vue"
-
-/** 位置类型：手填链接 / 实测远程 */
-type CellSide = "link" | "remote"
 
 const props = defineProps<{
   /** useRepoLinks.rows —— 已配置的手填链接 */
@@ -362,33 +323,65 @@ const props = defineProps<{
 // ── 行合并（视图层配对，两个数据源各自即时持久化） ──
 const rows = computed<RemoteLinkRowView[]>(() => buildRemoteLinkRows(props.linkRows, props.remoteRows))
 
+/** 行内展示的地址：手填链接优先，没有链接时退回实测远程（历史项目只有远程） */
+function rowUrl(row: RemoteLinkRowView): string {
+  return row.link?.url ?? row.remote?.url ?? ""
+}
+
+/** 两个位置都非空且指向不同仓库 */
+function isMismatch(row: RemoteLinkRowView): boolean {
+  return !!row.link && !!row.remote && isRemoteUrlMismatch(row.link.url, row.remote.url)
+}
+
 /** 组件卸载后跳过异步回调的状态写入，避免克隆/保存等操作污染已卸载实例 */
 let disposed = false
 onUnmounted(() => {
   disposed = true
 })
 
-// ── 行内编辑 / 添加（两种位置共用一套状态机） ──
-const editing = ref<{ row: RemoteLinkRowView, side: CellSide, isAdd: boolean } | null>(null)
+// ── 行内编辑 / 添加（地址格共用一套状态机） ──
+const editing = ref<{ row: RemoteLinkRowView, isAdd: boolean } | null>(null)
 const editUrl = ref("")
-/** 远程名（仅「新增远程」时需要；编辑已有远程只改 URL） */
-const editName = ref("")
 const submitting = ref(false)
 /** 正在下载（克隆）的行 key（驱动转圈图标与禁用态） */
 const downloadingKey = ref("")
+/** 添加链接时是否同时写 .git/config（默认开；关掉后只存链接） */
+const autoConfig = ref(true)
+/** 自动配置的人话提示（冲突时说明「为什么没写」） */
+const configHint = ref("")
 
-function isEditing(row: RemoteLinkRowView, side: CellSide): boolean {
-  return editing.value?.row.key === row.key && editing.value.side === side
+function isEditing(row: RemoteLinkRowView): boolean {
+  return editing.value?.row.key === row.key
 }
 
-function startEdit(row: RemoteLinkRowView, side: CellSide, isAdd: boolean): void {
-  editing.value = { row, side, isAdd }
-  editUrl.value = side === "link" ? (row.link?.url ?? "") : (row.remote?.url ?? "")
-  editName.value = side === "remote" ? (row.remote?.name ?? row.platform) : ""
+function startEdit(row: RemoteLinkRowView, isAdd: boolean): void {
+  // extra 行没有链接位置（链接是平台概念），只允许改远程地址
+  editing.value = { row, isAdd }
+  editUrl.value = rowUrl(row)
 }
 
 function cancelEdit(): void {
   editing.value = null
+}
+
+/**
+ * 链接写入成功后按 planRemoteConfig 决定是否落 .git/config。
+ * 冲突（同名远程指向别处）只提示不覆盖，用户可按行内「按链接更新」显式覆盖。
+ */
+async function applyRemoteConfig(platform: string, url: string): Promise<void> {
+  configHint.value = ""
+  if (!autoConfig.value) {
+    return
+  }
+  const plan = planRemoteConfig(props.remoteRows, platform, url)
+  if (plan.action === "reuse") {
+    return
+  }
+  if (plan.action === "conflict") {
+    configHint.value = String(props.i18n.remoteLinkRemoteConflict).replace("{0}", plan.name)
+    return
+  }
+  await props.onRemoteAdd(plan.name, url)
 }
 
 async function submitEdit(): Promise<void> {
@@ -401,23 +394,20 @@ async function submitEdit(): Promise<void> {
   if (!url) {
     return
   }
-  const side = current.side
-  const platform = current.row.platform
-  const remoteName = current.row.remote?.name ?? ""
+  const row = current.row
   submitting.value = true
   try {
     let ok = false
-    if (side === "link") {
-      ok = current.isAdd ? await props.onLinkAdd(platform, url) : await props.onLinkSave(platform, url)
-    } else if (current.isAdd) {
-      // 新增远程：远程名留空时回退平台名（与旧版「平台下拉即远程名」的行为一致）
-      const name = editName.value.trim() || platform
-      ok = await props.onRemoteAdd(name, url)
-    } else {
-      ok = await props.onRemoteSave(remoteName, url)
+    if (row.kind === "platform") {
+      ok = current.isAdd ? await props.onLinkAdd(row.platform, url) : await props.onLinkSave(row.platform, url)
+    } else if (row.remote) {
+      ok = await props.onRemoteSave(row.remote.name, url)
     }
     if (ok && !disposed) {
       editing.value = null
+      if (row.kind === "platform") {
+        await applyRemoteConfig(row.platform, url)
+      }
     }
   } finally {
     if (!disposed) {
@@ -426,8 +416,51 @@ async function submitEdit(): Promise<void> {
   }
 }
 
+/** 行内「配置远程」：链接已经有，只是 .git/config 里还没有 */
+async function configRemoteOfRow(row: RemoteLinkRowView): Promise<void> {
+  const url = row.link?.url ?? ""
+  if (!url || submitting.value) {
+    return
+  }
+  submitting.value = true
+  try {
+    await applyRemoteConfig(row.platform, url)
+  } finally {
+    if (!disposed) {
+      submitting.value = false
+    }
+  }
+}
+
+/** 地址不一致时的显式覆盖（用户点了才写） */
+async function updateRemoteFromLink(row: RemoteLinkRowView): Promise<void> {
+  const url = row.link?.url ?? ""
+  const name = row.remote?.name ?? ""
+  if (!url || !name || submitting.value) {
+    return
+  }
+  submitting.value = true
+  try {
+    await props.onRemoteSave(name, url)
+  } finally {
+    if (!disposed) {
+      submitting.value = false
+    }
+  }
+}
+
+function copyRow(row: RemoteLinkRowView): void {
+  if (row.link) {
+    props.onLinkCopy(row.platform)
+    return
+  }
+  if (row.remote) {
+    props.onRemoteCopy(row.remote.name)
+  }
+}
+
 async function submitDownload(row: RemoteLinkRowView): Promise<void> {
-  if (downloadingKey.value || props.cloning || row.kind !== "platform") {
+  if (downloadingKey.value || props.cloning || row.kind !== "platform" || !row.link) {
     return
   }
   downloadingKey.value = row.key
@@ -441,7 +474,7 @@ async function submitDownload(row: RemoteLinkRowView): Promise<void> {
 }
 
 // ── 添加行（链接 / 远程两种模式，仍是同一套「选平台 + 填 URL + 添加」） ──
-const addMode = ref<CellSide>("link")
+const addMode = ref<"link" | "remote">("link")
 const addPlatform = ref("")
 const addName = ref("")
 const addUrl = ref("")
@@ -468,7 +501,7 @@ function syncAddSelection(): void {
 // 候选随持久化变化（刚加过的平台会从选项里消失），选中项必须跟着收敛
 watch([addMode, () => props.linkAddOptions, () => props.remoteAddOptions], syncAddSelection, { immediate: true, deep: true })
 
-function switchAddMode(mode: CellSide): void {
+function switchAddMode(mode: "link" | "remote"): void {
   if (mode === "link" && props.linkAddOptions.length === 0) {
     return
   }
@@ -493,6 +526,9 @@ async function submitAdd(): Promise<void> {
     if (ok && !disposed) {
       addUrl.value = ""
       addName.value = ""
+      if (addMode.value === "link") {
+        await applyRemoteConfig(platform, url)
+      }
     }
   } finally {
     if (!disposed) {
@@ -501,11 +537,11 @@ async function submitAdd(): Promise<void> {
   }
 }
 
-// ── 两套错误合并展示：按「谁先变成非空」排序（错误清零后序号失效，下次重新计） ──
+// ── 两套错误 + 自动配置提示合并展示：按「谁先变成非空」排序 ──
 const errorSeq = ref<{ link: number, remote: number }>({ link: 0, remote: 0 })
 let errorCounter = 0
 
-function trackError(kind: CellSide, text: string): void {
+function trackError(kind: "link" | "remote", text: string): void {
   if (!text) {
     errorSeq.value[kind] = 0
     return
@@ -518,14 +554,17 @@ function trackError(kind: CellSide, text: string): void {
 watch(() => props.linkError, (text) => trackError("link", text), { immediate: true })
 watch(() => props.remoteError, (text) => trackError("remote", text), { immediate: true })
 
-/** 合并后的错误行：先出现的先显示，两条都在就两条都显示 */
-const errorLines = computed<string[]>(() => {
+/** 合并后的提示行：先出现的先显示，两条都在就两条都显示 */
+const noticeLines = computed<string[]>(() => {
   const entries: { text: string, seq: number }[] = []
   if (props.linkError) {
     entries.push({ text: props.linkError, seq: errorSeq.value.link || Number.MAX_SAFE_INTEGER })
   }
   if (props.remoteError) {
     entries.push({ text: props.remoteError, seq: errorSeq.value.remote || Number.MAX_SAFE_INTEGER })
+  }
+  if (configHint.value) {
+    entries.push({ text: configHint.value, seq: 0 })
   }
   return entries.sort((a, b) => a.seq - b.seq).map((e) => e.text)
 })

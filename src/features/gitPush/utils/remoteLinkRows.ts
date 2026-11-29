@@ -105,3 +105,67 @@ export function buildRemoteLinkRows(
 
   return rows
 }
+
+/**
+ * 两个远程地址是否指向同一个仓库。
+ * 忽略大小写、末尾斜杠与 `.git` 后缀——用户手填的地址与 `.git/config` 里的地址常有一两处写法差异。
+ */
+export function sameRemoteUrl(a: string, b: string): boolean {
+  const norm = (s: string): string =>
+    s.trim()
+      .replace(/\/+$/, "")
+      .replace(/\.git$/i, "")
+      .toLowerCase()
+  if (!norm(a) || !norm(b)) {
+    return false
+  }
+  return norm(a) === norm(b)
+}
+
+/** 自动配置远程的决策结果 */
+export type RemoteConfigPlan =
+  /** 已有远程指向同一地址：不写入，直接复用 */
+  | { action: "reuse", name: string }
+  /** 该平台名未被占用：用 `name` 新建远程 */
+  | { action: "add", name: string }
+  /** 同名远程已指向别的地址：不覆盖，交用户决定 */
+  | { action: "conflict", name: string }
+
+/**
+ * 决定「手填链接」要不要落到 `.git/config`。
+ *
+ * 判据顺序（前一条命中即停）：
+ * 1. 已有任意远程指向同一地址 → reuse（同仓库换个远程名没有意义，重建只会多一条重复项）；
+ * 2. 平台名未被占用 → add；
+ * 3. 同名远程指向别的地址 → conflict（**绝不覆盖**，覆盖会静默改掉 push 目标）。
+ *
+ * @param remoteRows useProjectRemotes.rows —— 当前实测远程
+ * @param platformKey 平台 key，同时用作默认远程名
+ * @param url 手填链接地址
+ */
+export function planRemoteConfig(
+  remoteRows: RemoteRowItem[],
+  platformKey: string,
+  url: string,
+): RemoteConfigPlan {
+  const sameUrl = remoteRows.find((r) => sameRemoteUrl(r.url, url))
+  if (sameUrl) {
+    return { action: "reuse", name: sameUrl.key }
+  }
+  const sameName = remoteRows.find((r) => r.key === platformKey)
+  if (sameName) {
+    return { action: "conflict", name: platformKey }
+  }
+  return { action: "add", name: platformKey }
+}
+
+/**
+ * 行内两个位置的地址是否不一致（都不为空且指向不同仓库）。
+ * 只用于给「按链接更新远程」按钮做提示，不参与写入决策。
+ */
+export function isRemoteUrlMismatch(linkUrl: string, remoteUrl: string): boolean {
+  if (!linkUrl || !remoteUrl) {
+    return false
+  }
+  return !sameRemoteUrl(linkUrl, remoteUrl)
+}

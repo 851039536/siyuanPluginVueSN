@@ -10,7 +10,7 @@ import {
   expect,
   it,
 } from "vitest"
-import { buildRemoteLinkRows, resolveRemoteRowPlatform } from "./remoteLinkRows"
+import { buildRemoteLinkRows, isRemoteUrlMismatch, planRemoteConfig, resolveRemoteRowPlatform, sameRemoteUrl } from "./remoteLinkRows"
 
 /** 手填链接行（useRepoLinks.rows 的形状：key 为平台 key，name/icon 来自 PLATFORM_META） */
 function linkRow(platform: "github" | "gitee" | "gitea" | "cnb", url: string): RemoteRowItem {
@@ -135,5 +135,64 @@ describe("resolveRemoteRowPlatform", () => {
     expect(resolveRemoteRowPlatform(remoteRow("origin", "x", "gitea"))?.key).toBe("gitea")
     expect(resolveRemoteRowPlatform({ key: "origin", url: "x", name: "origin" })).toBeUndefined()
     expect(resolveRemoteRowPlatform({ key: "GitHub", url: "x", name: "GitHub", icon: "mdi:github" })?.key).toBe("github")
+  })
+})
+
+describe("sameRemoteUrl", () => {
+  it("忽略末尾斜杠、.git 后缀与大小写差异", () => {
+    expect(sameRemoteUrl("https://github.com/a/b", "https://github.com/a/b/")).toBe(true)
+    expect(sameRemoteUrl("https://github.com/a/b.git", "https://github.com/a/b")).toBe(true)
+    expect(sameRemoteUrl("https://GitHub.com/A/B", "https://github.com/a/b")).toBe(true)
+  })
+
+  it("空地址不算相同（避免把「没配」误判成「已配」）", () => {
+    expect(sameRemoteUrl("", "")).toBe(false)
+    expect(sameRemoteUrl("https://github.com/a/b", "")).toBe(false)
+  })
+
+  it("不同仓库不相同", () => {
+    expect(sameRemoteUrl("https://github.com/a/b", "https://github.com/a/c")).toBe(false)
+  })
+})
+
+describe("planRemoteConfig", () => {
+  it("没有远程时用平台 key 新建", () => {
+    expect(planRemoteConfig([], "github", "https://github.com/a/b")).toEqual({ action: "add", name: "github" })
+  })
+
+  it("已有远程指向同一地址时复用，不重复建一条", () => {
+    const plan = planRemoteConfig(
+      [remoteRow("origin", "https://github.com/a/b.git", "github")],
+      "github",
+      "https://github.com/a/b",
+    )
+    expect(plan).toEqual({ action: "reuse", name: "origin" })
+  })
+
+  it("平台名已被占用但指向别的地址时判冲突，绝不覆盖", () => {
+    const plan = planRemoteConfig(
+      [remoteRow("github", "https://github.com/other/repo", "github")],
+      "github",
+      "https://github.com/a/b",
+    )
+    expect(plan).toEqual({ action: "conflict", name: "github" })
+  })
+
+  it("同名远程指向同一地址时按复用处理（不覆盖也不新建）", () => {
+    const plan = planRemoteConfig(
+      [remoteRow("github", "https://github.com/a/b", "github")],
+      "github",
+      "https://github.com/a/b",
+    )
+    expect(plan).toEqual({ action: "reuse", name: "github" })
+  })
+})
+
+describe("isRemoteUrlMismatch", () => {
+  it("两侧都有值且指向不同仓库才算不一致", () => {
+    expect(isRemoteUrlMismatch("https://github.com/a/b", "https://github.com/a/c")).toBe(true)
+    expect(isRemoteUrlMismatch("https://github.com/a/b", "https://github.com/a/b.git")).toBe(false)
+    expect(isRemoteUrlMismatch("", "https://github.com/a/b")).toBe(false)
+    expect(isRemoteUrlMismatch("https://github.com/a/b", "")).toBe(false)
   })
 })

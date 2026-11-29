@@ -71,6 +71,12 @@
       >
         {{ isChecking ? i18n.nativeSyncChecking : i18n.nativeSyncCheck }}
       </Button>
+      <!-- 持久化开关：勾选后启动思源自动检查一次 -->
+      <Checkbox
+        v-model="autoCheck"
+        :label="i18n.autoCheckNativeSync"
+        size="xsmall"
+      />
     </div>
 
     <!-- 同步配置（不含密钥，降为次要信息） -->
@@ -109,6 +115,7 @@ import type {
 } from "../types"
 import { computed } from "vue"
 import Button from "@/components/Button.vue"
+import Checkbox from "@/components/Checkbox.vue"
 import Tag from "@/components/Tag.vue"
 import { formatTime } from "@/utils/format"
 import { SYNC_PROVIDER_S3 } from "../types"
@@ -123,6 +130,9 @@ const props = defineProps<{
 defineEmits<{
   (e: "check"): void
 }>()
+
+/** 持久化开关：启动后自动检查 */
+const autoCheck = defineModel<boolean>("autoCheck", { required: true })
 
 type SyncTagVariant = "default" | "info" | "warning" | "success" | "danger"
 

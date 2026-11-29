@@ -155,6 +155,7 @@
   "nativeSyncEmptyWorkspaceHint": "No readable files found",
   "nativeSyncFailed": "Check Failed",
   "nativeSyncReadOnlyHint": "Read-only; does not trigger sync",
+  "autoCheckNativeSync": "Auto-check on startup",
   "filesCount": "{count} files",
   "s3NotConfigured": "S3 is not configured, please complete the S3 connection configuration first",
   "noFilesToBackup": "No files to backup in workspace",

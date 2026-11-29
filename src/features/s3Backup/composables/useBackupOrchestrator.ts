@@ -82,6 +82,7 @@ export function useBackupOrchestrator(deps: BackupOrchestratorDeps) {
     s3SubPrefix,
     backupModeLocal,
     autoBackupEnabled,
+    autoCheckNativeSync,
     backupFrequency,
     backupTime,
     keepBackupCount,
@@ -468,6 +469,11 @@ export function useBackupOrchestrator(deps: BackupOrchestratorDeps) {
     if (isConfigured.value) {
       await refreshBackupList()
     }
+    // 启动后自动检查（用户勾选）或浮框「检查同步」排队请求：只读，不阻塞面板初始化
+    const pendingNativeSyncCheck = getS3BackupInstance()?.consumeNativeSyncCheckRequest() ?? false
+    if (autoCheckNativeSync.value || pendingNativeSyncCheck) {
+      void checkNativeSync()
+    }
   }
 
   // ========== 聚合导出 ==========
@@ -488,6 +494,7 @@ export function useBackupOrchestrator(deps: BackupOrchestratorDeps) {
     s3SubPrefix,
     backupModeLocal,
     autoBackupEnabled,
+    autoCheckNativeSync,
     backupFrequency,
     backupTime,
     keepBackupCount,

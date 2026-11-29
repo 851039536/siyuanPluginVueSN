@@ -16,6 +16,7 @@
  */
 export const CUSTOM_EVENTS = {
   OPEN_PROMPTS: "openPrompts",
+  OPEN_S3_BACKUP_NATIVE_SYNC_CHECK: "openS3BackupNativeSyncCheck",
 } as const
 
 export function emitCustomEvent<T = any>(

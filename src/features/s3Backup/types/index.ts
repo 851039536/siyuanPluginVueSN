@@ -54,6 +54,8 @@ export interface BackupSettings {
   useDateFolder: boolean
   /** 是否启用自动备份 */
   autoBackupEnabled: boolean
+  /** 启动后是否自动执行一次思源同步 S3 只读检查 */
+  autoCheckNativeSync: boolean
   /** 备份频率 */
   backupFrequency: BackupFrequency
   /** 每日备份时间 */
@@ -155,6 +157,7 @@ export const DEFAULT_BACKUP_SETTINGS: BackupSettings = {
   workspaceRoot: "",
   useDateFolder: true,
   autoBackupEnabled: false,
+  autoCheckNativeSync: false,
   backupFrequency: "daily",
   backupTime: "03:00",
   keepBackupCount: 7,

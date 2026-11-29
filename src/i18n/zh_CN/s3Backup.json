@@ -155,6 +155,7 @@
   "nativeSyncEmptyWorkspaceHint": "未找到可读文件",
   "nativeSyncFailed": "检查失败",
   "nativeSyncReadOnlyHint": "只读检查，不会触发同步",
+  "autoCheckNativeSync": "启动后自动检查",
   "filesCount": "{count} 个文件",
   "s3NotConfigured": "S3 未配置，请先完成 S3 连接配置",
   "noFilesToBackup": "工作区没有可备份的文件",

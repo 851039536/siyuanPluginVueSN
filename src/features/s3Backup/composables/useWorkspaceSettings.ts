@@ -50,6 +50,7 @@ export function useWorkspaceSettings(deps: WorkspaceSettingsDeps) {
   const s3SubPrefix = ref(DEFAULT_BACKUP_DIR)
   const backupModeLocal = reactive<BackupMode>({ ...DEFAULT_BACKUP_MODE })
   const autoBackupEnabled = ref(false)
+  const autoCheckNativeSync = ref(false)
   const backupFrequency = ref<BackupFrequency>("daily")
   const backupTime = ref("03:00")
   const keepBackupCount = ref(7)
@@ -122,6 +123,7 @@ export function useWorkspaceSettings(deps: WorkspaceSettingsDeps) {
       s3SubPrefix: s3SubPrefix.value,
       backupMode: { ...backupModeLocal },
       autoBackupEnabled: autoBackupEnabled.value,
+      autoCheckNativeSync: autoCheckNativeSync.value,
       backupFrequency: backupFrequency.value,
       backupTime: backupTime.value,
       keepBackupCount: keepBackupCount.value,
@@ -135,6 +137,7 @@ export function useWorkspaceSettings(deps: WorkspaceSettingsDeps) {
     lastBackupTime.value = data.lastBackupTime
     useDateFolder.value = data.useDateFolder
     autoBackupEnabled.value = data.autoBackupEnabled
+    autoCheckNativeSync.value = Boolean(data.autoCheckNativeSync)
     backupFrequency.value = FREQUENCIES.includes(data.backupFrequency) ? data.backupFrequency : "daily"
     backupTime.value = data.backupTime
     // 保留份数下限 1：0 会让保留清理把刚生成的备份立即删掉（旧数据/手改存储可能为 0）
@@ -183,6 +186,7 @@ export function useWorkspaceSettings(deps: WorkspaceSettingsDeps) {
       backupTime: backupTime.value,
       keepBackupCount: keepBackupCount.value,
       backupMode: { ...backupModeLocal },
+      autoCheckNativeSync: autoCheckNativeSync.value,
       // 备份时间戳以插件实例为运行时单一事实源（markBackupCompleted 先更新实例再落盘）
       lastBackupTimestamp: getS3BackupInstance()?.getLastBackupTimestamp() ?? 0,
       localBackupDir: localBackupDir.value,
@@ -226,6 +230,7 @@ export function useWorkspaceSettings(deps: WorkspaceSettingsDeps) {
     s3SubPrefix,
     backupModeLocal,
     autoBackupEnabled,
+    autoCheckNativeSync,
     backupFrequency,
     backupTime,
     keepBackupCount,

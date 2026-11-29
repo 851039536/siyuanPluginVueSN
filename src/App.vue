@@ -85,17 +85,19 @@ import {
   hideImageCreation,
   hidePasswordVault,
   hideSkillsManager,
-  showPromptsModal,
-  showImageCreation,
-  showWebsiteNavigation,
   htmlViewerVisible,
   imageCreationVisible,
   openPasswordVaultWithText,
+  openS3BackupNativeSyncCheck,
   passwordVaultVisible,
+  showImageCreation,
+  showPromptsModal,
+  showWebsiteNavigation,
   skillsManagerVisible,
   toggleFlashcardDialog,
   toggleToolCollection,
 } from "@/features"
+import SkillsManagerDialog from "@/features/aiContentGenerator/skills/components/SkillsManagerDialog.vue"
 import DecryptDialog from "@/features/encryption/components/DecryptDialog.vue"
 import { getEncryptionInstance } from "@/features/encryption/index"
 import EverythingSearchDialog from "@/features/everythingSearch/index.vue"
@@ -106,7 +108,6 @@ import {
 import HtmlViewerDialog from "@/features/htmlViewer/index.vue"
 import ImageCreationDialog from "@/features/imageCreation/index.vue"
 import PasswordVaultDialog from "@/features/passwordVault/index.vue"
-import SkillsManagerDialog from "@/features/aiContentGenerator/skills/components/SkillsManagerDialog.vue"
 import VideoManager from "@/features/video/index.vue"
 import { usePlugin } from "@/main"
 import { CUSTOM_EVENTS } from "@/utils/eventBus"
@@ -153,7 +154,10 @@ const windowListeners: Array<{ type: string, listener: EventListener }> = []
 /** 注册 window 监听器并登记到注册表 */
 const addWindowListener = (type: string, listener: EventListener) => {
   window.addEventListener(type, listener)
-  windowListeners.push({ type, listener })
+  windowListeners.push({
+    type,
+    listener,
+  })
 }
 
 onMounted(() => {
@@ -253,6 +257,11 @@ onMounted(() => {
     void showPromptsModal(plugin)
   })
 
+  // 监听浮框「检查同步」事件：打开 S3 备份面板并执行思源同步 S3 只读检查
+  addWindowListener(CUSTOM_EVENTS.OPEN_S3_BACKUP_NATIVE_SYNC_CHECK, () => {
+    openS3BackupNativeSyncCheck()
+  })
+
   // 监听工具合集面板切换事件
   addWindowListener("toggleToolCollection", () => {
     toggleToolCollection()
@@ -272,7 +281,10 @@ onMounted(() => {
 
 // 卸载时移除全部 window 监听器（插件重载不残留）
 onUnmounted(() => {
-  for (const { type, listener } of windowListeners) {
+  for (const {
+    type,
+    listener,
+  } of windowListeners) {
     window.removeEventListener(type, listener)
   }
   windowListeners.length = 0

@@ -4,8 +4,16 @@
 import type { FeatureId } from "./config"
 
 export { registerAIContentGenerator } from "./aiContentGenerator"
+export {
+  hideSkillsManager,
+  skillsManagerVisible,
+} from "./aiContentGenerator/skills"
 export { registerApiDebugger } from "./apiDebugger"
 export { registerBookmarkMarker } from "./bookmarkMarker"
+export {
+  registerComponentPreview,
+  showComponentPreview,
+} from "./componentPreview"
 export { registerDataSnapshot } from "./dataSnapshot"
 export { registerDiskBrowser } from "./diskBrowser"
 export { registerDocAnalysis } from "./docAnalysis"
@@ -27,25 +35,24 @@ export { registerFormatAssistant } from "./formatAssistant"
 export { registerGeneralSettings } from "./generalSettings"
 export { registerGitPush } from "./gitPush"
 export { registerGlobalRelations } from "./globalRelations"
-export {
-  registerIdeaGenerator,
-  showIdeaGenerator,
-} from "./ideaGenerator"
 export { registerHtmlViewer } from "./htmlViewer"
 export {
   htmlViewerVisible,
 } from "./htmlViewer/state"
+export {
+  registerIdeaGenerator,
+  showIdeaGenerator,
+} from "./ideaGenerator"
 export {
   hideImageCreation,
   imageCreationVisible,
   registerImageCreation,
   showImageCreation,
 } from "./imageCreation"
-export { registerMinimalBrowser, showMinimalBrowser } from "./minimalBrowser"
 export {
-  registerComponentPreview,
-  showComponentPreview,
-} from "./componentPreview"
+  registerMinimalBrowser,
+  showMinimalBrowser,
+} from "./minimalBrowser"
 /**
  * 功能模块统一导出
  *
@@ -64,22 +71,21 @@ export {
   pendingEntryData,
   registerPasswordVault,
 } from "./passwordVault"
+export { showPromptsModal } from "./prompts"
 export { registerQuickNote } from "./quickNote"
 export { registerResourceManager } from "./resourceManager"
 export { registerRssReader } from "./rssReader"
-export { registerScriptLauncher } from "./scriptLauncher"
-export { registerS3Backup } from "./s3Backup"
+export {
+  openS3BackupNativeSyncCheck,
+  registerS3Backup,
+} from "./s3Backup"
 export { registerS3FileManager } from "./s3FileManager"
+export { registerScriptLauncher } from "./scriptLauncher"
 // shortcut 已迁移至 toolCollection/tools/shortcut/
 export { registerSkillLearning } from "./skillLearning"
-export {
-  hideSkillsManager,
-  skillsManagerVisible,
-} from "./aiContentGenerator/skills"
-export { showPromptsModal } from "./prompts"
 export { registerStatistics } from "./statistics"
-export { registerStorageManager } from "./storageManager"
 export { registerStatusBar } from "./statusBar"
+export { registerStorageManager } from "./storageManager"
 export { registerSuperPanel } from "./superPanel"
 export { registerTableOfContents } from "./tableOfContents"
 export {
@@ -96,7 +102,10 @@ export {
 // unitConverter 已迁移至 toolCollection/tools/unitConverter/
 // wordQuery 已迁移至 toolCollection/tools/wordQuery/
 export { registerVideo } from "./video"
-export { registerWebsiteNavigation, showWebsiteNavigation } from "./websiteNavigation"
+export {
+  registerWebsiteNavigation,
+  showWebsiteNavigation,
+} from "./websiteNavigation"
 
 /**
  * 白名单：仅用于 UI 配置展示、不需要 register 函数的功能

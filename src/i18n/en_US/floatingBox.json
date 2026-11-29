@@ -6,6 +6,7 @@
     "enableDesc": "Display floating toolbox on the right side with quick access to Super Panel, Timestamp, and other tools",
     "superPanel": "Super Panel",
     "refresh": "Refresh",
+    "nativeSyncCheck": "Sync Check",
     "textDiff": "Text Diff",
     "prompts": "Prompts",
     "passwordVault": "Password Vault",

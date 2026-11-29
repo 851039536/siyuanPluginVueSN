@@ -45,6 +45,10 @@ export class S3Backup {
   /** 防重执行状态（实例字段，重启定时器时不会被闭包重置丢失） */
   private lastExecutedHour = -1
   private lastExecutedDateStr = ""
+  /** 浮框「检查同步」排队标记：面板未挂载时先记录，挂载后消费 */
+  private nativeSyncCheckPending = false
+  /** 面板注册的检查执行器（面板常驻，关闭仅隐藏） */
+  private nativeSyncCheckHandler: (() => void) | null = null
   /** 设置保存串行链：面板多个 @update 连发时防止 load-merge-save 交错覆盖 */
   private saveChain: Promise<void> = Promise.resolve()
 
@@ -78,6 +82,31 @@ export class S3Backup {
 
   open(): void {
     this.modal.open()
+  }
+
+  /** 打开面板并请求执行一次思源同步 S3 检查（供跨功能事件调度） */
+  openNativeSyncCheck(): void {
+    this.nativeSyncCheckPending = true
+    this.modal.open()
+    // 面板已挂载（常驻实例）时直接执行，避免排队标记滞留
+    if (this.nativeSyncCheckHandler) {
+      this.nativeSyncCheckPending = false
+      this.nativeSyncCheckHandler()
+    }
+  }
+
+  /** 面板注册检查执行器；面板卸载时传 null */
+  setNativeSyncCheckHandler(handler: (() => void) | null): void {
+    this.nativeSyncCheckHandler = handler
+  }
+
+  /** 消费一次待执行的检查请求（面板初始化后调用） */
+  consumeNativeSyncCheckRequest(): boolean {
+    if (!this.nativeSyncCheckPending) {
+      return false
+    }
+    this.nativeSyncCheckPending = false
+    return true
   }
 
   close = (): void => {
@@ -269,6 +298,8 @@ export class S3Backup {
 
   destroy(): void {
     this.stopAutoBackupTimer()
+    this.nativeSyncCheckHandler = null
+    this.nativeSyncCheckPending = false
     // 注册表全量兜底清理，防止未来新增定时器后遗漏单独 stop 逻辑
     this.timers.clearAll()
     if (this._openHandler) {
@@ -279,6 +310,13 @@ export class S3Backup {
     // 释放模块级单例引用，避免卸载后 Vue 面板拿到失效实例
     setS3BackupInstance(null)
   }
+}
+
+/**
+ * 打开 S3 备份面板并执行一次思源同步 S3 检查（App.vue 跨功能调度入口）
+ */
+export function openS3BackupNativeSyncCheck(): void {
+  getS3BackupInstance()?.openNativeSyncCheck()
 }
 
 /**

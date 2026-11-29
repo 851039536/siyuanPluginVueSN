@@ -85,6 +85,7 @@ import ChecksumsTab from "./components/ChecksumsTab.vue"
 import ConfigTab from "./components/ConfigTab.vue"
 import LogTab from "./components/LogTab.vue"
 import { useBackupOrchestrator } from "./composables/useBackupOrchestrator"
+import { getS3BackupInstance } from "./instance"
 import { AUTO_BACKUP_TRIGGER_EVENT } from "./types"
 
 // ========== Props ==========
@@ -154,12 +155,22 @@ onMounted(async () => {
   // 配置/设置/记录水合与列表初始化统一由编排层完成
   await orch.init()
 
+  // 浮框「检查同步」：面板常驻时直接执行；初始化期间排队的请求在此消费
+  const instance = getS3BackupInstance()
+  instance?.setNativeSyncCheckHandler(() => {
+    void orch.checkNativeSync()
+  })
+  if (instance?.consumeNativeSyncCheckRequest()) {
+    void orch.checkNativeSync()
+  }
+
   // 注册自动备份事件监听（定时器在插件实例侧派发）
   window.addEventListener(AUTO_BACKUP_TRIGGER_EVENT, orch.handleAutoBackupTrigger)
 })
 
 onUnmounted(() => {
   window.removeEventListener(AUTO_BACKUP_TRIGGER_EVENT, orch.handleAutoBackupTrigger)
+  getS3BackupInstance()?.setNativeSyncCheckHandler(null)
   // 卸载时清除状态栏任务，避免残留条目
   orch.statusTask.clear()
 })

@@ -4,9 +4,10 @@
  */
 
 import type { Plugin } from "siyuan"
-import type { PluginSettings } from "@/config/settings"
 import type { FloatingTool } from "../types"
+import type { PluginSettings } from "@/config/settings"
 import { createFlashcardReadingTool } from "./flashcardReading"
+import { createNativeSyncCheckTool } from "./nativeSyncCheck"
 import { createPasswordVaultTool } from "./passwordVault"
 import { createPromptsTool } from "./prompts"
 import { createRefreshTool } from "./refresh"
@@ -43,6 +44,13 @@ export const toolRegistry: ToolDefinition[] = [
     factory: createRefreshTool,
     platforms: ["desktop", "mobile"],
     order: 20,
+  },
+  {
+    id: "nativeSyncCheck",
+    factory: createNativeSyncCheckTool,
+    platforms: ["desktop"],
+    condition: (plugin) => (plugin as PluginWithSettings).settings?.enableS3Backup !== false,
+    order: 25,
   },
   {
     id: "textDiff",

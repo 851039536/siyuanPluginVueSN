@@ -6,6 +6,7 @@
     "enableDesc": "在屏幕右侧显示悬浮工具箱，包含超级面板、时间戳等快捷工具",
     "superPanel": "超级面板",
     "refresh": "刷新",
+    "nativeSyncCheck": "检查同步",
     "textDiff": "文本对比",
     "prompts": "提示词库",
     "passwordVault": "密码箱",

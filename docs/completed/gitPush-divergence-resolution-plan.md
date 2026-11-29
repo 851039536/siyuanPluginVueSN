@@ -1,6 +1,7 @@
 # gitPush 分叉处置能力扩展计划
 
-> 状态：活跃计划（完成后归档至 `docs/completed/`）｜创建 2026-11-28
+> 状态：**已完成并归档**（2026-11-29）｜创建 2026-11-28
+> 结果：批次 1–3（树等价合并 / 预检分类 / 推后逐端校验）与 4a（索引日志、行数统计模块回移植）已落地；4b（项目配置导入）决定不做；E4（分叉处置对话框）保留为可选。
 > 范围：仅扩展 `src/features/gitPush/` 内部能力，不新增 feature、不改 `FEATURE_CONFIG` / 设置项 / 图标（无需走 AGENTS.md 的 8 步入册流程）。
 > 同步目标：桌面版 `E:\demo\desktop\git-desk`（同源实现）与插件版保持一致。
 
@@ -20,12 +21,12 @@ git diff b0416a8 85f92a4 --stat   → 空
 
 | 能力 | 实现 | 局限（本案例） |
 |---|---|---|
-| 推送前预检 | [RemoteOps.preflightPush](../src/features/gitPush/managers/RemoteOps.ts#L686-L751)：`ls-remote` 比对远程 sha 与本地跟踪 ref，得出 `moved` | 只区分「动了/没动」，不分「落后 / 分叉」 |
-| 预检命中后的动作 | [index.vue handlePushToAll](../src/features/gitPush/index.vue#L1983-L2015)：确认框 → `pullThenPush` → 普通 `pull` | 分叉时普通 pull 必然 non-fast-forward 失败，流程死在这里 |
-| 判断拉取 | [SmartPullOps](../src/features/gitPush/managers/SmartPullOps.ts#L150-L167)：`rev-list --cherry-pick --right-only --count ref...HEAD` 按 patch-id 判「独有提交」 | 多提交压成一条时 patch-id 互不相等 → 判为 3 个独有提交 → 中止，不动仓库 |
-| 失败诊断 | [pipelineDiagnosis](../src/features/gitPush/utils/pipelineDiagnosis.ts#L77-L82)：`nonFastForward` 规则 | 只有文案提示，没有可执行动作 |
-| 强制推送 | [RemoteOps.tryRemoteOp](../src/features/gitPush/managers/RemoteOps.ts#L200-L208)：`push --force-with-lease` | 已是安全实现，但入口与「安全处置」并列呈现，用户难判断何时该用 |
-| 一致性分析 | [useConsistencyAudit](../src/features/gitPush/composables/useConsistencyAudit.ts)：批量比对本地/远程分支的领先、落后、分叉 | 只读分析，处置仍需手工 |
+| 推送前预检 | [RemoteOps.preflightPush](../../src/features/gitPush/managers/RemoteOps.ts#L686-L751)：`ls-remote` 比对远程 sha 与本地跟踪 ref，得出 `moved` | 只区分「动了/没动」，不分「落后 / 分叉」 |
+| 预检命中后的动作 | [index.vue handlePushToAll](../../src/features/gitPush/index.vue#L1983-L2015)：确认框 → `pullThenPush` → 普通 `pull` | 分叉时普通 pull 必然 non-fast-forward 失败，流程死在这里 |
+| 判断拉取 | [SmartPullOps](../../src/features/gitPush/managers/SmartPullOps.ts#L150-L167)：`rev-list --cherry-pick --right-only --count ref...HEAD` 按 patch-id 判「独有提交」 | 多提交压成一条时 patch-id 互不相等 → 判为 3 个独有提交 → 中止，不动仓库 |
+| 失败诊断 | [pipelineDiagnosis](../../src/features/gitPush/utils/pipelineDiagnosis.ts#L77-L82)：`nonFastForward` 规则 | 只有文案提示，没有可执行动作 |
+| 强制推送 | [RemoteOps.tryRemoteOp](../../src/features/gitPush/managers/RemoteOps.ts#L200-L208)：`push --force-with-lease` | 已是安全实现，但入口与「安全处置」并列呈现，用户难判断何时该用 |
+| 一致性分析 | [useConsistencyAudit](../../src/features/gitPush/composables/useConsistencyAudit.ts)：批量比对本地/远程分支的领先、落后、分叉 | 只读分析，处置仍需手工 |
 
 结论：**检测到分叉的能力有，判定「分叉是否安全」和「安全地一键处置」的能力没有。**
 
@@ -46,13 +47,13 @@ git diff b0416a8 85f92a4 --stat   → 空
 **非目标**
 - 不做交互式冲突解决（三方合并编辑器、逐 hunk 取舍）。
 - 不改默认推送策略（`--all` / `HEAD` 行为保持不变）。
-- 不覆盖 rebase / cherry-pick 历史重写的通用规划（已有 [HistoryRewriter](../src/features/gitPush/managers/HistoryRewriter.ts) 负责）。
+- 不覆盖 rebase / cherry-pick 历史重写的通用规划（已有 [HistoryRewriter](../../src/features/gitPush/managers/HistoryRewriter.ts) 负责）。
 
 ## 5. 方案
 
 ### E1 树等价判据（核心，风险最低）
 
-**判据**：在 [SmartPullOps](../src/features/gitPush/managers/SmartPullOps.ts) 第 4 步（ahead/behind 已判定、`ahead > 0 && behind > 0`）之后、第 5 步 patch-id 之前，追加：
+**判据**：在 [SmartPullOps](../../src/features/gitPush/managers/SmartPullOps.ts) 第 4 步（ahead/behind 已判定、`ahead > 0 && behind > 0`）之后、第 5 步 patch-id 之前，追加：
 
 ```
 git rev-parse <ref>^{tree}
@@ -71,7 +72,7 @@ git rev-parse HEAD^{tree}
 
 **UI**：确认框仍是单按钮（`ConfirmDialog` 仅支持确认/取消），文案改为「内容一致则合并 / 仅旧副本才对齐 / 有独有提交则不动」；进度流水线新增 `mergeRemote` 阶段（「合并远端」），不再借用「对齐远端」标签；把「合并 / 对齐」二选一的交互并入 E4 对话框。
 
-**测试**（已落地，[smartPull.git.spec.ts](../src/features/gitPush/managers/smartPull.git.spec.ts)）：新增「远端把多条提交压成一条 → 识别树等价并合并」与「旧副本 + 远端新提交 → patch-id 兜底对齐」两条真实仓库用例；原「远端只改写根提交」用例改为断言无共同祖先时仍走对齐。
+**测试**（已落地，[smartPull.git.spec.ts](../../src/features/gitPush/managers/smartPull.git.spec.ts)）：新增「远端把多条提交压成一条 → 识别树等价并合并」与「旧副本 + 远端新提交 → patch-id 兜底对齐」两条真实仓库用例；原「远端只改写根提交」用例改为断言无共同祖先时仍走对齐。
 
 ### E2 预检分叉分类 + 可执行处置
 
@@ -90,7 +91,7 @@ git rev-parse HEAD^{tree}
 
 **多平台收敛**：`preflightInFlight` 的并发抑制保持；提示只弹一次，文案汇总所有 `moved`（且非 `localAhead`）的远端名。
 
-**测试（已落地）**：新增 [pushPreflight.classify.git.spec.ts](../src/features/gitPush/managers/pushPreflight.classify.git.spec.ts)（真实仓库，5 例：behind / 等价分叉 / 非等价分叉 / localAhead / 对象缺失），并在原 [pushPreflight.git.spec.ts](../src/features/gitPush/managers/pushPreflight.git.spec.ts) 补充 `relation` 断言。
+**测试（已落地）**：新增 [pushPreflight.classify.git.spec.ts](../../src/features/gitPush/managers/pushPreflight.classify.git.spec.ts)（真实仓库，5 例：behind / 等价分叉 / 非等价分叉 / localAhead / 对象缺失），并在原 [pushPreflight.git.spec.ts](../../src/features/gitPush/managers/pushPreflight.git.spec.ts) 补充 `relation` 断言。
 
 ### E3 推送后逐端校验
 
@@ -103,7 +104,7 @@ git rev-parse HEAD^{tree}
 
 **约束**：校验失败（网络）不得把整次推送标成失败。
 
-**测试（已落地）**：新增 [verifyRemoteHeads.git.spec.ts](../src/features/gitPush/managers/verifyRemoteHeads.git.spec.ts)（4 例：synced / mismatch 带远端 sha / 单端不可读不影响其它端 / 项目不存在）。
+**测试（已落地）**：新增 [verifyRemoteHeads.git.spec.ts](../../src/features/gitPush/managers/verifyRemoteHeads.git.spec.ts)（4 例：synced / mismatch 带远端 sha / 单端不可读不影响其它端 / 项目不存在）。
 
 ## 6. 双端同步约束（插件版 ↔ 桌面版）
 
@@ -153,6 +154,14 @@ git rev-parse HEAD^{tree}
 - 验证：桌面 `verifyRemoteHeads` 4/4 + `typecheck:web` 通过；插件三组用例 15/15 通过、`typecheck` 通过、`i18n:merge` + `i18n:verify` 通过（5700 leaf keys）。
 - 偏差：校验结论不进操作流水线 lane 终态（原计划写入 pipeline），改落在输出条目字段与面板行，理由见 §5 E3。
 
+## 6.4 批次 4a 实施记录（2026-11-29）
+
+- 新增（两端同源，哈希一致）：`managers/IndexedCommitLogOps.ts`、`managers/LineStatsScanOps.ts`、`utils/commitLogTime.ts`。
+- 插件 `GitPushManager`：`getIndexedCommitLog` / `scanProjectLineStats` 由内联实现改为委托（与桌面版同形），删除私有 `logIndexCall` / `sliceByDays`，清理 7 项失效导入（`buildRootHash` / `rootHashGitDir` / `canSkipScan` / `isIndexComplete` / `nextCoveredDays` / `resolveRepoIdentity` / `scanProjectFileLines` / `sumScannedLines` / `ProjectStatsRecord` / `resolveValidPath`）。
+- 回移植测试：`discardFiles.git.spec.ts` 4/4 通过；`GitPushManager.removeProject.spec.ts` **未回移植**——该用例经 `GitPushManager` 拉入运行时 `siyuan`，在插件 vitest 条件下无法解析（`exports` 字段限制），属宿主差异而非功能差异。
+- 验证：插件 `typecheck` 通过；`lineScan` 20 + `CommitIndex` 18 + `indexCoverage` 16 = 54 条用例通过。
+- 4b 未实施：`ProjectTransferOps` 的**导入**能力需要 `ProjectStore.importProjects` 写路径与导入对话框，属功能开发而非等价搬迁，等你确认范围后再做（插件现状是「只导出、供桌面端导入」）。
+
 ## 7. 实施顺序
 
 | 批次 | 内容 | 状态 / 交付判据 |
@@ -160,7 +169,8 @@ git rev-parse HEAD^{tree}
 | 1 | E1：树等价判据 + 默认合并 + 用例（次选对齐入口并入 E4） | ✅ 2026-11-29 已完成：两端 11 条真实仓库用例通过，`typecheck` 通过，`i18n:verify` 通过 |
 | 2 | E2：预检分类 + 按分类的确认与执行器 | ✅ 2026-11-29 已完成：分类 5 类、三路确认、`localAhead` 免打扰；两端 11/11 用例、typecheck、i18n 通过 |
 | 3 | E3：推后逐端校验 + 只重推失败端 | ✅ 2026-11-29 已完成：`synced` / `mismatch` / `unconfirmed` 三态回填输出条目，输出面板提供「只重推未追平的端」；两端 4 例真实仓库用例通过 |
-| 4 | 桌面版领先模块回移植（`IndexedCommitLogOps` / `LineStatsScanOps` / `ProjectTransferOps` + 4 个 `.git.spec.ts`） | 待开始：两端「功能一致」口径达成，哈希比对通过 |
+| 4a | 回移植 `IndexedCommitLogOps` / `LineStatsScanOps` / `commitLogTime` + `discardFiles.git.spec.ts` | ✅ 2026-11-29 已完成：三个模块与两端哈希一致，门面改为委托；插件 `typecheck` + 54 条相关用例通过，`discardFiles` 4/4 |
+| 4b | 回移植 `ProjectTransferOps`（项目配置**导入**能力：`types/projectTransfer` + 754 行纯函数 + `ProjectStore.importProjects` 写 API + 导入对话框与文案） | ❌ 2026-11-29 决定不做：约 1600+ 行且新增项目写路径，风险高于收益；插件维持「只导出、供桌面端导入」的现状 |
 | 可选 | E4：独立「分叉处置」对话框（含「合并 / 对齐」二选一） | 待定：展示 merge base、双方提交列表、将要执行的命令 |
 
 ## 8. 验证清单
@@ -192,5 +202,6 @@ pnpm lint          # 由你本地执行
 1. 「版本一致」= 与 `E:\demo\desktop\git-desk` **功能一致**，不以产品版本号相同为验收（2026-11-28 确认）。
 2. 树等价分叉**默认合并**（保留双方提交记录），对齐为次选需二次确认（2026-11-28 确认）。
 3. 桌面版领先的 3 个实现文件纳入回移植范围，作为批次 4 单独执行（由第 1 条推得）。
+4. 4a（`IndexedCommitLogOps` / `LineStatsScanOps` / `commitLogTime`）已完成；**4b（项目配置导入）不做**——风险高（新增项目写路径、1600+ 行、UI 与文案），插件保持「只导出、供桌面端导入」（2026-11-29 确认）。
 
-剩余待定：E4（分叉处置对话框）是否立项，待 E1–E3 落地后按实际使用反馈决定。
+剩余待定：E4（分叉处置对话框）是否立项，待 E1–E3 与 4a 的实际使用反馈决定。

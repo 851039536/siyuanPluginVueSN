@@ -61,6 +61,7 @@ src/features/gitPush/
 │   ├── diffText.ts                  # diff 着色行解析（行号/hunk 作用域/未变行折叠条）、token 级词级高亮、AI 上下文预算采样
 │   ├── diffLayout.ts                # diff 视图布局：并排视图 del/add 行配对、仅改动过滤、改动行判定
 │   ├── gitOutput.ts                 # git 输出解析：porcelain / 提交日志 / 提交文件 / stash / 分支
+│   ├── commitLogTime.ts             # 提交日志时间过滤（索引路径与 git log 路径共用同一口径）
 │   ├── analysis.ts                  # 提交分析：类型前缀、日期聚合、热力等级、计数排行、项目提交序列
 │   ├── format.ts                    # 展示格式化：相对与绝对时间、年份选项、分析状态、日志标签
 │   ├── metrics.ts                   # 百分比与条形宽度、净增语义 class、行数排行预计算
@@ -78,6 +79,8 @@ src/features/gitPush/
 │   ├── indexCoverage.ts             # 索引覆盖范围决策纯函数（能否跳过扫描 / 截断项目不重扫全历史）
 │   ├── indexIo.ts                   # 索引磁盘 IO 抽象（FsIndexIO 生产实现 / 接口注入使纯逻辑可单测）
 │   ├── indexDir.ts                  # 索引目录解析（resolvePluginDataDir() → <petal>/git-push-index）
+│   ├── IndexedCommitLogOps.ts       # 提交日志读取：索引命中/增量补齐/异常降级 git（与桌面版同源）
+│   ├── LineStatsScanOps.ts          # 行数统计扫描：缓存快路径/增量/全量三态（与桌面版同源）
 │   ├── RemoteOps.ts                 # push/pull/fetch 全平台与单平台、推送状态检查
 │   ├── SmartPullOps.ts              # 判断拉取：先比树 SHA（一致则合并保留提交），再 patch-id 判独有提交，安全时对齐远程
 │   ├── WorktreeOps.ts               # 工作区状态/差异/暂存/提交/stash/分支/提交日志（含历史提交消息重写）

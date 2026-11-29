@@ -1,10 +1,7 @@
 // Git 推送任务管理门面：组合各领域协作者（managers/），对外暴露统一 API
 import type { Plugin } from "siyuan"
 import type { App } from "vue"
-import type {
-  LineStatsStore,
-  ProjectStatsRecord,
-} from "./managers/LineStatsStore"
+import type { LineStatsStore } from "./managers/LineStatsStore"
 import type { AllPlatformResult, PushPreflightResult, PushVerifyResult, RemoteOpResult } from "./managers/RemoteOps"
 import type { RepoCleanStep, RepoScanStage } from "./managers/RepoCleanOps"
 import type { FileDiffResult } from "./types/diff"
@@ -57,25 +54,15 @@ import { createVueDockApp } from "@/utils/vueAppHelper"
 import { clearMarkdownScanCacheFor } from "./composables/useMarkdownFiles"
 import GitPushPanel from "./index.vue"
 import { BfgOps } from "./managers/BfgOps"
-import {
-  buildRootHash,
-  CommitIndex,
-  rootHashGitDir,
-} from "./managers/CommitIndex"
+import { CommitIndex } from "./managers/CommitIndex"
 import { CommitMsgGenerator } from "./managers/CommitMsgGenerator"
 import type { CommitMsgResult } from "./managers/CommitMsgGenerator"
 import { GitExecutor } from "./managers/GitExecutor"
-import {
-  canSkipScan,
-  isIndexComplete,
-  nextCoveredDays,
-} from "./managers/indexCoverage"
+import { loadIndexedCommitLog, logIndexCall } from "./managers/IndexedCommitLogOps"
+import type { IndexedCommitLogResult } from "./managers/IndexedCommitLogOps"
 import { createIndexIo } from "./managers/indexDir"
-import {
-  resolveRepoIdentity,
-  scanProjectFileLines,
-  sumScannedLines,
-} from "./managers/lineScan"
+import { scanProjectLineStats as runLineStatsScan } from "./managers/LineStatsScanOps"
+import type { LineStatsScanResult } from "./managers/LineStatsScanOps"
 import {
   openLineStatsStore,
 } from "./managers/LineStatsStore"
@@ -105,7 +92,6 @@ import {
   DEFAULT_LOG_LIMIT,
   getCurrentDeviceName,
   poolProcess,
-  resolveValidPath,
 } from "./utils"
 import type { ProjectTransferPayload } from "./utils/projectTransferExport"
 
@@ -418,146 +404,11 @@ export class GitPushManager {
     project: GitProject,
     shouldInclude: (path: string) => boolean,
     forceRescan = false,
-  ): Promise<{
-    totalLines: number
-    fileCount: number
-    firstCommit: string
-    lastCommit: string
-    fileLines: Map<string, number | null>
-    source: "cache" | "incremental" | "full"
-  }> {
-    const projectPath = resolveValidPath(project)
-    const store = await this.getLineStatsStore()
-    // 2 次 git 调用拿齐生命周期（原 3 次）
-    const lifecycle = await this.reportOps.getRepoLifecycle(projectPath)
-    const nowIso = new Date().toISOString()
-
-    // 空仓库（无 HEAD）：无文件、无提交，直接给出空结果（不必读写缓存）
-    if (!lifecycle.head) {
-      return {
-        totalLines: 0,
-        fileCount: 0,
-        firstCommit: "",
-        lastCommit: "",
-        fileLines: new Map<string, number | null>(),
-        source: "cache",
-      }
-    }
-
-    const cached: ProjectStatsRecord | null = store ? store.getProjectStats(project.id) : null
-    // 仓库身份（零 git 调用，仅 fs 探测 .git 路径）。
-    // 必须参与判定：clone / 模板复制出的两个仓库初始 HEAD 完全相同，
-    // 只比 headOid 会让「项目路径改指向另一份克隆」命中缓存、返回旧仓库行数。
-    const repoId = resolveRepoIdentity(projectPath)
-    const identityMatch = !!cached
-      && cached.headOid === lifecycle.head
-      && !!repoId
-      && cached.repoId === repoId
-
-    // ── 快路径 1：HEAD 未变 → 直接复用（零 ls-files、零 statSync、零读盘）──
-    if (identityMatch && !forceRescan) {
-      const files = store!.getFileLines(project.id)
-      let totalLines = 0
-      let fileCount = 0
-      for (const [p, rec] of files) {
-        if (rec.lines === null || !shouldInclude(p)) continue
-        totalLines += rec.lines
-        fileCount++
-      }
-      // 历史根时间：**本次探测值优先，缓存值仅作探测失败时的兜底**。
-      //
-      // 为什么不能反过来（先用缓存）：旧实现用 `git log --reverse -1` 取「首个提交」，
-      // 而 `--reverse` 作用于**已按条数截断的输出**（`-n 1` 先截成 1 条 = HEAD，
-      // `--reverse` 再反转这一条），故该命令恒返回 **HEAD 的时间**。
-      // 那个错误值一旦写进缓存，就会被「有值就复用」的逻辑永久固化，
-      // 表现为「新建日期」与「最后修改」永远相同。
-      //
-      // 现在 `rootDate` 由 `getRepoLifecycle` **每次都并发探测**（与 HEAD 一次调用打包，
-      // 零额外进程开销），故直接采信新鲜值 —— 旧缓存里的错值会被自动纠正。
-      // 探测失败（git 抖动 / shallow 未就绪）时 rootDate 为空，才回退缓存兜底。
-      const firstCommit = lifecycle.rootDate || cached.firstCommit
-      const lastCommit = lifecycle.lastDate
-      // 纠正后落库（rootDate 为空时保留旧值，不把正确数据冲掉）
-      if (firstCommit !== cached.firstCommit || lastCommit !== cached.lastCommit) {
-        try {
-          await store!.updateCommitTimes(project.id, firstCommit, lastCommit, cached.analyzedAt)
-        } catch {
-          // 补写失败不影响返回（下次仍会尝试）
-        }
-      }
-      const fileLines = new Map<string, number | null>()
-      for (const [p, rec] of files) fileLines.set(p, rec.lines)
-      return {
-        totalLines,
-        fileCount,
-        firstCommit,
-        lastCommit,
-        fileLines,
-        source: "cache",
-      }
-    }
-
-    // ── 路径 2/3：增量扫描（store 可用）或全量扫描（store 不可用）──
-    // 这 1 次 ls-files 只在 HEAD 变化时发生
-    const trackedFiles = await this.reportOps.getTrackedFiles(projectPath)
-    const cachedFiles = store ? store.getFileLines(project.id) : new Map()
-    // 判据选择：**这里刻意不用 git status 变更集，一律逐文件 statSync**。
-    //
-    // 本函数走到这里的前提是「HEAD 已经变了」。而 git status 描述的是
-    // 「工作区相对 index 的差异」——它**看不见 index 自身的变化**：
-    //   ① 切分支（git checkout/worktree switch）：文件内容变了，index 同步更新，
-    //      于是 git status 报「干净」，变更集为空 → 全部文件沿用旧行数 → **行数错误**；
-    //   ② 外部执行 git add / git reset --hard / stash：同理。
-    // 这类场景在实际使用中非常常见（切分支是日常操作），而它们正好全部落在
-    // 「HEAD 变了」这条路径上，因此 git status 变更集在这里不但省不了多少，
-    // 还会引入静默的数据错误。
-    //
-    // statSync 本身就能发现内容变化（按 mtime+size 比对），故这里是正确解；
-    // 大仓库的 stat 成本（约 93µs/文件）已由「只对变化文件读内容」抵消，
-    // 且 git status 自身也要付出一次 220ms 级进程启动，收益本就有限。
-    const scan = scanProjectFileLines(projectPath, trackedFiles, cachedFiles)
-    const totalLines = sumScannedLines(scan.files, shouldInclude)
-    let fileCount = 0
-    const fileLines = new Map<string, number | null>()
-    for (const f of scan.files) {
-      fileLines.set(f.path, f.lines)
-      if (f.lines !== null && shouldInclude(f.path)) fileCount++
-    }
-
-    // 历史根时间：与快路径同口径 —— **本次探测值优先**，缓存仅在探测失败时兜底。
-    // （旧实现是「缓存有值就复用」，会把旧版 `git log --reverse -1` 写错的
-    //   HEAD 时间永久固化，使「新建日期」恒等于「最后修改」。）
-    const firstCommit = lifecycle.rootDate || cached?.firstCommit || ""
-    const lastCommit = lifecycle.lastDate
-
-    if (store) {
-      try {
-        await store.saveProjectStats({
-          projectId: project.id,
-          name: project.name,
-          totalLines,
-          fileCount,
-          firstCommit,
-          lastCommit,
-          headOid: lifecycle.head,
-          // 仓库身份（.git 规范化路径）：使「改指向另一份 clone」正确失效
-          repoId,
-          analyzedAt: nowIso,
-        }, scan.files)
-      } catch (e) {
-        // 落盘失败不影响本次结果：下次分析只是又走一遍增量扫描
-        console.warn(`[gitPush] 行数统计落盘失败（项目 ${project.name}）`, e)
-      }
-    }
-
-    return {
-      totalLines,
-      fileCount,
-      firstCommit,
-      lastCommit,
-      fileLines,
-      source: store ? "incremental" : "full",
-    }
+  ): Promise<LineStatsScanResult> {
+    return runLineStatsScan(project, shouldInclude, forceRescan, {
+      getLineStatsStore: () => this.getLineStatsStore(),
+      reportOps: this.reportOps,
+    })
   }
 
   /** 清理已删除项目的行数统计数据（项目列表变化后调用，防数据无界增长） */
@@ -1686,139 +1537,13 @@ export class GitPushManager {
   async getIndexedCommitLog(
     project: GitProject,
     opts?: { maxCount?: number, sinceDays?: number, forceRebuild?: boolean },
-  ): Promise<{ commits: NumstatCommit[], source: "index" | "incremental" | "git", complete: boolean }> {
-    const startedAt = Date.now()
-    const maxCount = opts?.maxCount ?? 0
-    const sinceDays = opts?.sinceDays ?? 0
-    const projectPath = resolveValidPath(project)
-    const index = await this.getIndex()
-    if (!index) {
-      const commits = await this.reportOps.getCommitStatsLog(projectPath, maxCount || undefined)
-      this.logIndexCall(project, "git", startedAt, commits.length, 0, 0)
-      return {
-        commits: this.sliceByDays(commits, sinceDays),
-        source: "git",
-        complete: true,
-      }
-    }
-
-    const projectId = project.id
-    // 相对天数 → 绝对毫秒下界（与索引侧同口径；0 = 不过滤）
-    const sinceMs = sinceDays > 0 ? Date.now() - sinceDays * 24 * 60 * 60 * 1000 : 0
-    try {
-      const snapshot = await this.reportOps.getHeadSnapshot(projectPath)
-      // 空仓库（无 HEAD）：索引无意义，直接返回空
-      if (!snapshot.head) {
-        this.logIndexCall(project, "index", startedAt, 0, 0, 0)
-        return {
-          commits: [],
-          source: "index",
-          complete: true,
-        }
-      }
-      const rootHash = buildRootHash(snapshot.head, snapshot.gitDir)
-
-      if (opts?.forceRebuild) await index.invalidate(projectId)
-      await index.ensureLoaded(projectId)
-
-      // 覆盖判定：rootHash 一致（HEAD 与仓库身份都没变）且索引深度满足本范围要求
-      const meta = index.getProjectMeta(projectId)
-      if (!opts?.forceRebuild && canSkipScan({
-        rootHash,
-        meta,
-        sinceDays,
-      })) {
-        const hits = index.getLog(projectId, {
-          maxCount,
-          sinceMs,
-        })
-        this.logIndexCall(project, "index", startedAt, hits.length, 0, index.getCommitCount(projectId))
-        return {
-          commits: hits,
-          source: "index",
-          complete: true,
-        }
-      }
-
-      // 增量补抓：knownHashes 仅在「仓库身份一致」时可用，否则必须全量重扫
-      // （换机器/换仓库指向同一路径时 gitdir 不同，复用他仓库的 hash 集会导致漏抓）
-      const sameRepo = !!meta && rootHashGitDir(meta.rootHash) === snapshot.gitDir
-      const knownHashes = sameRepo && index.getCommitCount(projectId) > 0 ? index.getKnownHashes(projectId) : null
-      const indexedBefore = index.getCommitCount(projectId)
-
-      const scan = await this.reportOps.fetchIncremental(projectPath, knownHashes)
-      const maxCommits = await this.getIndexMaxCommits()
-      const coverageInput = {
-        scanComplete: scan.complete,
-        scannedCommits: scan.commits.length,
-        indexedBefore,
-        maxCommits,
-        notIncremental: knownHashes === null,
-      }
-      const complete = isIndexComplete(coverageInput)
-
-      await index.append(projectId, scan.commits, {
-        rootHash,
-        analyzedAt: new Date().toISOString(),
-        complete,
-        lastCommit: `${snapshot.lastAuthor}|${snapshot.lastDate}`,
-        // 截断项目沿用既有覆盖范围，避免每次刷新都从历史根重扫（详见 indexCoverage.ts）
-        sinceCoveredDays: nextCoveredDays(coverageInput, sameRepo, meta?.sinceCoveredDays),
-      })
-      await this.persistIndexMeta()
-      const result = index.getLog(projectId, {
-        maxCount,
-        sinceMs,
-      })
-      this.logIndexCall(project, "incremental", startedAt, result.length, scan.commits.length, index.getCommitCount(projectId))
-      return {
-        commits: result,
-        source: "incremental",
-        complete,
-      }
-    } catch (e) {
-      // 索引任何环节失败都不得影响功能：降级直接跑 git
-      console.warn("[gitPush] 索引路径失败，本次回退直接扫描 git", e)
-      const commits = await this.reportOps.getCommitStatsLog(projectPath, maxCount || undefined)
-      const sliced = this.sliceByDays(commits, sinceDays)
-      this.logIndexCall(project, "git(fallback)", startedAt, sliced.length, 0, 0)
-      return {
-        commits: sliced,
-        source: "git",
-        complete: true,
-      }
-    }
-  }
-
-  /**
-   * 打印一次索引调用的来源与耗时。
-   *
-   * `source=index` 且 `新扫描=0` 即表示「完全复用了本地索引、没有跑 git log」——
-   * 这是确认索引生效最直接的证据。耗时含 HEAD 快照（rev-parse）与索引读盘，
-   * 与改造前「全量 git log --numstat」的耗时对比即收益。
-   *
-   * 用 console.warn 而非 console.info：仓库 lint 规则只允许 warn/error（no-console）。
-   */
-  private logIndexCall(
-    project: GitProject,
-    source: string,
-    startedAt: number,
-    returned: number,
-    scanned: number,
-    indexedTotal: number,
-  ): void {
-    console.warn(
-      `[gitPush][索引] ${project.name} source=${source} 耗时=${Date.now() - startedAt}ms 返回=${returned} 条 新扫描=${scanned} 条 索引总量=${indexedTotal} 条`,
-    )
-  }
-
-  /** 按「相对天数」过滤提交（与索引侧口径一致；0 = 不过滤） */
-  private sliceByDays(commits: NumstatCommit[], sinceDays: number): NumstatCommit[] {
-    if (sinceDays <= 0) return commits
-    const cutoff = Date.now() - sinceDays * 24 * 60 * 60 * 1000
-    return commits.filter((c) => {
-      const t = Date.parse(c.date)
-      return Number.isNaN(t) ? true : t >= cutoff
+  ): Promise<IndexedCommitLogResult> {
+    return loadIndexedCommitLog(project, opts, {
+      getIndex: () => this.getIndex(),
+      reportOps: this.reportOps,
+      getIndexMaxCommits: () => this.getIndexMaxCommits(),
+      persistIndexMeta: () => this.persistIndexMeta(),
+      logIndexCall,
     })
   }
 

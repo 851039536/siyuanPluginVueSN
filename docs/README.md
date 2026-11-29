@@ -12,7 +12,7 @@
 > `AGENTS_BUILD.md` / `AGENTS_I18N.md` 是**长期规则**，不适用本索引的归档规则，原地维护。
 > 功能模块的 `src/features/*/README.md` 同样原地维护，不迁入 docs。
 
-**当前 `docs/` 根下的活跃文档**：[gitPush-divergence-resolution-plan.md](gitPush-divergence-resolution-plan.md)（gitPush 分叉处置能力扩展 E1–E3 与双端同步约定，2026-11-28 创建）。
+**当前 `docs/` 根下的活跃文档**：暂无。
 
 ## 一、参考文档（`docs/参考/`，10 份）
 
@@ -59,6 +59,7 @@
 | [scss-refactor-log.md](completed/scss-refactor-log.md) | SCSS 三轮改动记录（逐批五段式：改了什么/为什么/风险/验证/回滚）+ 遗留清单 + 视觉回归清单 | 无源码引用；工具用法见 `AGENTS_BUILD.md` § 样式审计（2026-11-28 归档） |
 | [elevation-assistant-code-review.md](completed/elevation-assistant-code-review.md) | 提权助手代码审查（P0/P1/P2、内存、重复类型、死代码）与“自动扫描程序”设计；Phase A–F 已落地（含程序扫描） | 无源码引用；行为约定落在 `src/features/elevationAssistant/README.md`（2026-11-28 归档） |
 | [doc-analysis-review.md](completed/doc-analysis-review.md) | 文档分析 UI 重构建与三轮代码优化记录（清理冗余 / A1–A5 布局 / 结构拆分 / i18n 全量、共享控件、日志与异常对齐） | 无源码引用；布局与存储约定落在 `src/features/docAnalysis/README.md`（2026-11-28 归档） |
+| [gitPush-divergence-resolution-plan.md](completed/gitPush-divergence-resolution-plan.md) | gitPush 分叉处置能力扩展：树等价合并、预检分类、推后逐端校验、双端模块回移植（4b 不做）与实施记录 | 行为约定落在 `src/features/gitPush/README.md` 的 `smartPullSingle` / `preflightPush` / `verifyRemoteHeads` 条目（2026-11-29 归档） |
 
 **源码注释里的旧路径**：`src/features/gitPush/*.ts|vue`（6 处）、`src/features/superPanel/*.vue`（4 处）等
 仍写着 `docs/xxx-review.md`。这些是纯文本引用（不是可点链接），**本轮未改源码**；

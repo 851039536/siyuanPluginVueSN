@@ -31,6 +31,7 @@ export const PIPELINE_STAGE_LABEL_KEY: Record<PipelineStageKey, string> = {
   fetch: "opStageFetch",
   inspect: "opStageInspect",
   compare: "opStageCompare",
+  mergeRemote: "opStageMergeRemote",
   align: "opStageAlign",
   commitWrite: "opStageCommitWrite",
   switchExec: "opStageSwitchExec",
@@ -67,9 +68,9 @@ export const PULL_STAGE_PLAN: readonly PipelineStageKey[] = [
   "prepare", "enumerating", "counting", "compressing", "receiving", "unpacking", "resolving", "updating",
 ]
 
-/** 判断拉取：应用层真实步骤 */
+/** 判断拉取：应用层真实步骤（mergeRemote 与 align 互斥，未执行的一方终态记为 skipped） */
 export const SMART_PULL_STAGE_PLAN: readonly PipelineStageKey[] = [
-  "prepare", "status", "fetch", "inspect", "compare", "align",
+  "prepare", "status", "fetch", "inspect", "compare", "mergeRemote", "align",
 ]
 
 /** 手动 FETCH：应用层真实步骤（调度器不逐阶段回调，这里只展示两段） */

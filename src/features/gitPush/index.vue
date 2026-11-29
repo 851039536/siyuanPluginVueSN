@@ -587,7 +587,7 @@ function confirmPullSingle(id: string, key: PlatformKey) {
     props.i18n.pullConfirm,
   )
 }
-/** 判断拉取二次确认：说明「无独有提交才覆盖，有则不改动」，正文 {0} 填充平台名 */
+/** 判断拉取二次确认：说明「内容一致则合并、仅旧副本才覆盖、有独有提交则不动」，正文 {0} 填充平台名 */
 function confirmSmartPull(id: string, key: PlatformKey) {
   const label = PLATFORM_META.find((pm) => pm.key === key)?.label ?? key
   showConfirm(

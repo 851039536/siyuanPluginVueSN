@@ -123,7 +123,7 @@ describe("判断拉取（真实 git）", { timeout: 120_000 }, () => {
     try { rmSync(root, { recursive: true, force: true }) } catch { /* 清理失败不掩盖断言 */ }
   })
 
-  it("远端只改写提交信息：直接对齐远端（旧副本不算独有提交，不建备份分支）", async () => {
+  it("远端只改写根提交（无共同祖先）：不算历史分叉，按旧副本对齐远端", async () => {
     git(peer, ["commit", "-q", "--amend", "-m", "c1 rewritten"])
     git(peer, ["push", "-q", "--force", "origin", "main"])
     const oldHead = git(local, ["rev-parse", "HEAD"])
@@ -132,10 +132,56 @@ describe("判断拉取（真实 git）", { timeout: 120_000 }, () => {
     const r = await ops.smartPullSingle("p1", "gitee")
 
     expect(r.ok).toBe(true)
+    // 无共同祖先时不能合并（git 拒绝 unrelated histories），patch-id 判为旧副本后直接对齐
     expect(git(local, ["rev-parse", "HEAD"])).toBe(remoteTip)
     expect(git(local, ["rev-parse", "HEAD"])).not.toBe(oldHead)
     expect(r.stdout).toContain("未创建备份分支")
     expect(git(local, ["branch", "--list", "backup/*"])).toBe("")
+  })
+
+  it("远端把多条提交压成一条（内容相同）：识别树等价并合并，不丢弃本地提交记录", async () => {
+    // 本地：c1 之后再拆成 c2、c3 两条提交（不推送）
+    write(local, "b.txt", "2")
+    commitAll(local, "c2")
+    write(local, "c.txt", "3")
+    commitAll(local, "c3")
+    const localTip = git(local, ["rev-parse", "HEAD"])
+
+    // 远端：把 b.txt / c.txt 的改动压成一条提交（树相同，patch 与本地逐条都不相等，
+    // 正是 patch-id 判据覆盖不到的分叉形态）
+    write(peer, "b.txt", "2")
+    write(peer, "c.txt", "3")
+    commitAll(peer, "squashed c2-c3")
+    git(peer, ["push", "-q", "--force", "origin", "main"])
+    const remoteTip = git(origin, ["rev-parse", "main"])
+
+    const r = await ops.smartPullSingle("p1", "gitee")
+
+    expect(r.ok).toBe(true)
+    const head = git(local, ["rev-parse", "HEAD"])
+    expect(git(local, ["rev-list", "--parents", "-n", "1", "HEAD"]).split(" ")).toEqual([
+      head, localTip, remoteTip,
+    ])
+    // 本地 3 条业务提交全部保留（c1/c2/c3 + 远端压缩提交 + 合并提交 = 5），代码与远端零差异
+    expect(git(local, ["rev-list", "--count", "HEAD"])).toBe("5")
+    expect(git(local, ["merge-base", "--is-ancestor", localTip, "HEAD"])).toBe("")
+    expect(git(local, ["diff", "--stat", remoteTip, "HEAD"])).toBe("")
+    expect(r.stdout).toContain("完全一致")
+  })
+
+  it("本地提交均为远端旧副本且远端另有新提交：对齐远端（patch-id 兜底判据）", async () => {
+    // 远端改写 c1（同一 patch）后再加一条新提交：树不同，patch-id 判据才生效
+    git(peer, ["commit", "-q", "--amend", "-m", "c1 rewritten"])
+    write(peer, "remote.txt", "r")
+    commitAll(peer, "remote work")
+    git(peer, ["push", "-q", "--force", "origin", "main"])
+    const remoteTip = git(origin, ["rev-parse", "main"])
+
+    const r = await ops.smartPullSingle("p1", "gitee")
+
+    expect(r.ok).toBe(true)
+    expect(git(local, ["rev-parse", "HEAD"])).toBe(remoteTip)
+    expect(r.stdout).toContain("未创建备份分支")
   })
 
   it("本地有真实独有提交：中止且 HEAD 与工作区保持不变", async () => {

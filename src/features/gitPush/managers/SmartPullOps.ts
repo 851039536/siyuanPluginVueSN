@@ -1,4 +1,5 @@
-// 判断拉取：fetch 后按 patch-id 判断本地独有提交；确认全是远端改写后的旧副本时，
+// 判断拉取：fetch 后先比两棵树的 SHA（内容完全一致即「仅历史分叉」，默认合并并保留双方提交），
+// 再按 patch-id 判断本地独有提交；确认全是远端改写后的旧副本时，
 // 直接 reset --hard 对齐远端；有真实独有提交则不做任何修改。
 import type { PlatformKey } from "../types/meta"
 import type { GitExecutor } from "./GitExecutor"
@@ -29,9 +30,13 @@ export class SmartPullOps {
    *
    * 判据（缺一不可）：
    *   1. 工作区无已跟踪文件的未提交改动；
-   *   2. 本地领先提交按 patch-id 比较后，均为远程已包含的旧副本（提交信息/SHA 重写不会产生独有提交）；
+   *   2. 本地领先提交满足其一：
+   *      a. 两侧树的 SHA 相等 —— 内容零差异、仅提交历史分叉（远端压缩/拆分提交），
+   *         此时**合并**（`merge --no-ff`）并保留双方提交记录，不做任何覆盖；
+   *      b. 按 patch-id 比较后均为远程已包含的旧副本（提交信息/SHA 重写不会产生独有提交）；
    *   3. 未跟踪文件不会与远端新树冲突（reset --hard 只删除「挡路」的未跟踪文件）。
-   * 满足时直接强制对齐远端（不建备份分支，旧提交仅能通过 reflog 找回）；任一不满足则不改动仓库。
+   * 满足 a 时合并；满足 b 时强制对齐远端（不建备份分支，旧提交仅能通过 reflog 找回）；
+   * 任一不满足则不改动仓库。
    */
   async smartPullSingle(
     id: string,
@@ -147,7 +152,33 @@ export class SmartPullOps {
             return done(`判断拉取完成：本地无独有提交，已快进到 ${ref}。`)
           }
 
-          // 5. 关键判据：patch-id 忽略提交信息与 SHA，只有真正独有的改动才计入
+          // 5. 树等价判据：多提交压成一条（或反向拆分）时 patch-id 互不相等，但两侧最终内容可能完全相同。
+          //    fetch 已完成，两棵树的 SHA 在本地即可比较；相等即「仅历史分叉」，合并保留双方提交记录，
+          //    不做任何覆盖（与 reset --hard 相反，零风险）。
+          emitStage("compare")
+          const treeShas = await this.executor.execGit(
+            cwd, ["rev-parse", "HEAD^{tree}", `${ref}^{tree}`], signal,
+          )
+          const [headTree, remoteTree] = treeShas.split("\n").map((line) => line.trim())
+          if (headTree && remoteTree && headTree === remoteTree) {
+            // 无共同祖先（仓库被重新 init、根提交被改写）不算「历史分叉」：merge 会拒绝
+            // unrelated histories，这种情况交给下方 patch-id 兜底（旧副本则对齐远端）。
+            const hasCommonBase = await this.executor
+              .execGit(cwd, ["merge-base", "HEAD", ref], signal)
+              .then((raw) => raw.trim().length > 0)
+              .catch(() => false)
+            if (hasCommonBase) {
+              emitStage("mergeRemote")
+              await this.executor.execGit(cwd, ["merge", "--no-ff", "--no-edit", ref], signal)
+              return done(
+                `判断拉取完成：远端内容与本地完全一致（仅提交历史分叉），已合并 ${ref} 并保留双方提交记录。\n`
+                + `如需直线历史，可在该仓库执行 git reset --hard ${ref}`
+                + `（会丢弃本地 ${stat.ahead} 个提交记录，代码无变化）。`,
+              )
+            }
+          }
+
+          // 6. 兜底判据：patch-id 忽略提交信息与 SHA，只有真正独有的改动才计入
           emitStage("compare")
           const uniqueRaw = await this.executor.execGit(cwd, [
             "rev-list", "--cherry-pick", "--right-only", "--count", `${ref}...HEAD`,
@@ -166,7 +197,7 @@ export class SmartPullOps {
             ].filter(Boolean).join("\n"))
           }
 
-          // 6. 未跟踪文件只在会与远端新树冲突时阻塞（reset --hard 会删除挡路项）
+          // 7. 未跟踪文件只在会与远端新树冲突时阻塞（reset --hard 会删除挡路项）
           const untracked = status.files.filter((f) => f.status === "untracked").map((f) => f.path)
           if (untracked.length > 0) {
             const treeRaw = await this.executor.execGit(
@@ -185,7 +216,7 @@ export class SmartPullOps {
             }
           }
 
-          // 7. 强制对齐（调用方已二次确认，不建备份分支）
+          // 8. 强制对齐（调用方已二次确认，不建备份分支）
           emitStage("align")
           await this.executor.execGit(cwd, ["reset", "--hard", ref], signal)
 

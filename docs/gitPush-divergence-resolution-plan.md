@@ -61,15 +61,17 @@ git rev-parse HEAD^{tree}
 
 两者相等 ⇒ 判定为「内容等价、仅历史分叉」。fetch 已完成，对象本地齐全，无需额外网络。
 
+**共同祖先前置判定**（实施时补充）：树相等后再执行 `git merge-base HEAD <ref>`；无共同祖先（仓库被重新 init、根提交被改写）不算「历史分叉」——`git merge` 会拒绝 unrelated histories，这类情形继续交给 patch-id 兜底（旧副本则对齐远端）。该分支由回归用例锁定。
+
 **处置**（两种，均不产生冲突；**默认合并**，已确认）：
-- `A 合并`（默认）：`git merge --no-ff --no-edit <ref>`，结果 tree 与双方相同，保留双方提交记录（本次 sn-player 用的就是这条）。
-- `B 对齐`（次选，二次确认）：`git reset --hard <ref>`，与现有「判断拉取」终态一致，丢弃本地提交记录但代码零变化。
+- `A 合并`（默认，已落地）：`git merge --no-ff --no-edit <ref>`，结果 tree 与双方相同，保留双方提交记录（本次 sn-player 用的就是这条）。
+- `B 对齐`（次选，**入口随 E4 落地**）：`git reset --hard <ref>`，丢弃本地提交记录但代码零变化。现状：合并成功的输出会直接给出 `git reset --hard <ref>` 命令；patch-id 兜底路径仍按原逻辑自动对齐。
 
-**接口变更**：`RemoteOpResult` 增加可选标记（名称待定，建议 `equivalence?: "tree" | "patch"`），供 UI 文案区分「远端已包含旧副本」与「内容完全一致」。
+**接口**：未新增 `RemoteOpResult` 字段——UI 只展示输出文案，标记字段等到 E2 真正消费时再加，避免无用抽象。
 
-**UI**：`index.vue` 的判断拉取确认框改为按结论分支：树等价 → 二选一（合并 / 对齐）；patch-id 等价 → 维持现有「对齐（不可找回提交记录）」二次确认。
+**UI**：确认框仍是单按钮（`ConfirmDialog` 仅支持确认/取消），文案改为「内容一致则合并 / 仅旧副本才对齐 / 有独有提交则不动」；进度流水线新增 `mergeRemote` 阶段（「合并远端」），不再借用「对齐远端」标签；把「合并 / 对齐」二选一的交互并入 E4 对话框。
 
-**测试**：在 [smartPull.git.spec.ts](../src/features/gitPush/managers/smartPull.git.spec.ts) 追加真实仓库用例——远端把 3 条提交压成 1 条（`git merge --squash` 或 filter 重写），断言识别为树等价且合并/对齐后 `git diff` 为空。
+**测试**（已落地，[smartPull.git.spec.ts](../src/features/gitPush/managers/smartPull.git.spec.ts)）：新增「远端把多条提交压成一条 → 识别树等价并合并」与「旧副本 + 远端新提交 → patch-id 兜底对齐」两条真实仓库用例；原「远端只改写根提交」用例改为断言无共同祖先时仍走对齐。
 
 ### E2 预检分叉分类 + 可执行处置
 
@@ -106,26 +108,35 @@ git rev-parse HEAD^{tree}
 **同步规则（写入实施约定）**
 1. 一致性口径（已确认）：**与 `E:\demo\desktop\git-desk` 功能一致**，不以产品版本号相同为验收（插件 `3.0.0` 与桌面 `0.1.0` 各自演进）。
 2. E1–E3 的改动**先落桌面版**，通过测试后按文件原样复制到插件版，只允许改两类差异：`@/` 路径别名、`siyuan` 相关 import。
-3. 每批改动完成后用哈希比对确认两端一致：
+3. 每批改动完成后用哈希比对确认两端一致（`GitPushManager.ts` 本就分叉——插件缺 `ProjectTransfer` 等能力，不在哈希验收范围，只核对新增方法的注释与签名）：
    ```powershell
-   $files = "SmartPullOps.ts","RemoteOps.ts","GitPushManager.ts","pipelineDiagnosis.ts"
+   $files = "managers\SmartPullOps.ts","managers\RemoteOps.ts","types\cardServices.ts"
    foreach ($f in $files) {
-     Get-FileHash "E:\demo\desktop\git-desk\src\renderer\src\features\gitPush\managers\$f"
-     Get-FileHash "e:\demo\plugin\siyuanPluginVueSN\src\features\gitPush\managers\$f"
+     Get-FileHash "E:\demo\desktop\git-desk\src\renderer\src\features\gitPush\$f"
+     Get-FileHash "e:\demo\plugin\siyuanPluginVueSN\src\features\gitPush\$f"
    }
    ```
 4. 桌面版领先的 3 个实现文件（`IndexedCommitLogOps.ts`、`LineStatsScanOps.ts`、`ProjectTransferOps.ts`）按「功能一致」口径**纳入回移植范围**，但排在 E1–E3 之后单独成批，不与分叉处置混做。
 5. 插件侧发布版本号维持现状：`package.json` / `plugin.json` / `dist/plugin.json` 三处同步（当前均 `3.0.0`），与本次能力扩展解耦。
 
+## 6.1 批次 1 实施记录（2026-11-29）
+
+- 改动文件（两端）：`managers/SmartPullOps.ts`（判据 + 合并 + merge-base 守卫）、`managers/smartPull.git.spec.ts`（用例）、`types/pipeline.ts` + `utils/opPipeline.ts` + `utils/stageDocs.ts`（新增 `mergeRemote` 阶段）、`GitPushManager.ts` / `types/cardServices.ts` / `index.vue`（注释）、插件 i18n 分片 `zh_CN/en_US/gitPush.json`、插件 `features/gitPush/README.md`、桌面 `i18n/zh_CN.json`。
+- 新增 git 命令：`rev-parse HEAD^{tree} <ref>^{tree}`、`merge-base HEAD <ref>`、`merge --no-ff --no-edit <ref>`，均经 `GitExecutor` 并带 `signal`。
+- 新增流水线阶段 `mergeRemote`（文案「合并远端」）：与 `align` 互斥，未执行的一方终态自动记 `skipped`（`opPipeline` 既有收尾逻辑），避免合并在时间线上显示成「对齐远端」。
+- 哈希核对：`SmartPullOps.ts`、`smartPull.git.spec.ts`、`RemoteOps.ts`、`types/cardServices.ts`、`types/pipeline.ts`、`utils/opPipeline.ts`、`utils/stageDocs.ts` 两端 `SAME`；`GitPushManager.ts` 为历史分叉（495/148），仅注释同步。
+- 验证：桌面 `vitest run opPipeline.spec / stageDocs.spec / smartPull.git.spec` 27/27 通过、`typecheck:web` 通过；插件同名用例 31/31 通过、`typecheck` 通过、`i18n:merge` + `i18n:verify` 通过。
+- 偏差：未新增「对齐」入口（取消 E1 的二选一 UI），原因见 §5 E1「UI」；对齐能力并入 E4 对话框。
+
 ## 7. 实施顺序
 
-| 批次 | 内容 | 交付判据 |
+| 批次 | 内容 | 状态 / 交付判据 |
 |---|---|---|
-| 1 | E1：树等价判据 + 默认合并 / 次选对齐 + 用例 | sn-player 这类仓库在插件里一次操作即可合并或对齐 |
-| 2 | E2：预检分类 + 三分支动作 | 推送前即给出正确处置建议，不再依赖失败诊断 |
-| 3 | E3：推后逐端校验 + 只重推失败端 | 四端推送后能确认每端 sha 是否追平 |
-| 4 | 桌面版领先模块回移植（`IndexedCommitLogOps` / `LineStatsScanOps` / `ProjectTransferOps` + 4 个 `.git.spec.ts`） | 两端「功能一致」口径达成，哈希比对通过 |
-| 可选 | E4：独立「分叉处置」对话框 | 展示 merge base、双方提交列表、将要执行的命令 |
+| 1 | E1：树等价判据 + 默认合并 + 用例（次选对齐入口并入 E4） | ✅ 2026-11-29 已完成：两端 11 条真实仓库用例通过，`typecheck` 通过，`i18n:verify` 通过 |
+| 2 | E2：预检分类 + 三分支动作 | 待开始：推送前即给出正确处置建议，不再依赖失败诊断 |
+| 3 | E3：推后逐端校验 + 只重推失败端 | 待开始：四端推送后能确认每端 sha 是否追平 |
+| 4 | 桌面版领先模块回移植（`IndexedCommitLogOps` / `LineStatsScanOps` / `ProjectTransferOps` + 4 个 `.git.spec.ts`） | 待开始：两端「功能一致」口径达成，哈希比对通过 |
+| 可选 | E4：独立「分叉处置」对话框（含「合并 / 对齐」二选一） | 待定：展示 merge base、双方提交列表、将要执行的命令 |
 
 ## 8. 验证清单
 
@@ -138,7 +149,7 @@ pnpm lint          # 由你本地执行
 ```
 桌面版：`pnpm test`、`pnpm typecheck`。
 
-手工回归（两端各一遍）：用 `sn-player` 的分叉形态（复制一份仓库，本地 3 条 / 远端 1 条，内容相同）验证三条路径：合并、对齐、强制推送（with-lease）。
+手工回归（两端各一遍）：用 `sn-player` 的分叉形态（复制一份仓库，本地 3 条 / 远端 1 条，内容相同）验证——判断拉取应生成合并提交且 `git diff` 为空；「对齐」目前需按输出提示手动执行 `git reset --hard`，E4 落地后改为界面入口。
 
 ## 9. 风险与回滚
 

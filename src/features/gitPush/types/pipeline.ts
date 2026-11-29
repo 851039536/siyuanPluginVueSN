@@ -21,6 +21,7 @@ export type PipelineStageKey =
   | "fetch"
   | "inspect"
   | "compare"
+  | "mergeRemote"
   | "align"
   | "commitWrite"
   | "switchExec"

@@ -1112,7 +1112,7 @@ export class GitPushManager {
     return this.remoteOps.pullSingle(id, target, opts)
   }
 
-  /** 判断拉取：确认本地提交均为远端旧副本时，备份分支并强制对齐远程 */
+  /** 判断拉取：内容与远端完全一致时合并（保留双方提交）；确认本地提交均为远端旧副本时，强制对齐远程（不建备份分支） */
   async smartPullSingle(
     id: string,
     target: PlatformKey,

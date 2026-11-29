@@ -25,6 +25,7 @@ export const STAGE_DOC_KEYS: Record<PipelineStageKey, StageDocKeys> = {
   fetch: { what: "opStageDocFetch", cmd: "opStageCmdFetch", pitfall: "opStagePitfallFetch" },
   inspect: { what: "opStageDocInspect", cmd: "opStageCmdInspect", pitfall: "opStagePitfallInspect" },
   compare: { what: "opStageDocCompare", cmd: "opStageCmdCompare", pitfall: "opStagePitfallCompare" },
+  mergeRemote: { what: "opStageDocMergeRemote", cmd: "opStageCmdMergeRemote", pitfall: "opStagePitfallMergeRemote" },
   align: { what: "opStageDocAlign", cmd: "opStageCmdAlign", pitfall: "opStagePitfallAlign" },
   commitWrite: { what: "opStageDocCommitWrite", cmd: "opStageCmdCommitWrite", pitfall: "opStagePitfallCommitWrite" },
   switchExec: { what: "opStageDocSwitchExec", cmd: "opStageCmdSwitchExec", pitfall: "opStagePitfallSwitchExec" },

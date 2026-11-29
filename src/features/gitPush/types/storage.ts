@@ -416,6 +416,9 @@ export interface ConflictFile {
 /** 操作类型 */
 export type GitOpAction = "push" | "pull" | "commit"
 
+/** 推送后逐端校验结论：追平 / 未追平 / 无法确认（网络失败，不影响推送结论） */
+export type PushVerifyState = "synced" | "mismatch" | "unconfirmed"
+
 /** 推送/拉取单平台结构化输出（useRemoteProgress 产出，卡片 OutputPanel 消费） */
 export interface PushOutputEntry {
   platform: PlatformKey
@@ -428,6 +431,8 @@ export interface PushOutputEntry {
   summary: string
   fullStdout: string
   fullStderr: string
+  /** 推送成功后逐端校验结论（仅本次真正推送成功的条目会被回填） */
+  verify?: PushVerifyState
 }
 
 // ── 提交信息模板 ──

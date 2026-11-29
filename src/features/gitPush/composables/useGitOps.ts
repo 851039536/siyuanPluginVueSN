@@ -344,6 +344,7 @@ export function useGitOps(manager: GitPushManager, projects: Ref<GitProject[]>, 
     pushSingle: remote.pushSingle,
     pullSingle: remote.pullSingle,
     smartPullSingle: remote.smartPullSingle,
+    retryStaleRemotes: remote.retryStaleRemotes,
     cancelPush: remote.cancelPush,
     clearRemoteOutput: remote.clearOutput,
     // 操作流水线（卡片内阶段动画）

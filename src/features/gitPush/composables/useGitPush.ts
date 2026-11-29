@@ -92,6 +92,7 @@ export function useGitPush(manager: GitPushManager, i18n: Record<string, any>) {
     pushSingle: gitOps.pushSingle,
     pullSingle: gitOps.pullSingle,
     smartPullSingle: gitOps.smartPullSingle,
+    retryStaleRemotes: gitOps.retryStaleRemotes,
     cancelPush: gitOps.cancelPush,
     clearRemoteOutput: gitOps.clearRemoteOutput,
     doStashSave: gitOps.doStashSave,

@@ -94,11 +94,16 @@ git rev-parse HEAD^{tree}
 
 ### E3 推送后逐端校验
 
-**行为**：`pushToAll` 成功后，对每个已配置远端 `ls-remote --heads <remote> refs/heads/<branch>`，比对是否等于本地 HEAD。
-- 未追平的端单独列出，提供「只重推失败端」（复用 `tryRemoteOp` 单端路径）。
-- 结果写入操作流水线（[pipelineGraph](../src/features/gitPush/utils/pipelineGraph.ts)），后续复用一致性分析的数据形态。
+**行为（已落地）**：`pushToAll` 完成后自动调用 `verifyRemoteHeads`（`ls-remote --heads <remote> refs/heads/<branch>`，默认 5s 超时，不写 refs、不拉包），把每端结论回填到输出条目：
+- `synced`：远端 head == 本地 HEAD；
+- `mismatch`：远端 head ≠ 本地 HEAD（并发推送、智能跳过判断失误、钩子改写），输出面板出现「只重推未追平的端」按钮，点击只对该平台执行单端推送并重新校验；
+- `unconfirmed`：读取失败/超时/分支不存在，只标注「未确认」，**不参与推送成败判定**。
+- 只标注本次真正推送成功的条目（失败/跳过条目不叠加校验结论，避免噪音）。
+- 未并入操作流水线（lane 状态仍只表达推送本身）：校验结论落在 `PushOutputEntry.verify` 字段与输出面板行，避免为了附加信息改写流水线终态语义。
 
-**约束**：校验失败（网络）不得把整次推送标成失败，只标注「未确认」。
+**约束**：校验失败（网络）不得把整次推送标成失败。
+
+**测试（已落地）**：新增 [verifyRemoteHeads.git.spec.ts](../src/features/gitPush/managers/verifyRemoteHeads.git.spec.ts)（4 例：synced / mismatch 带远端 sha / 单端不可读不影响其它端 / 项目不存在）。
 
 ## 6. 双端同步约束（插件版 ↔ 桌面版）
 
@@ -140,13 +145,21 @@ git rev-parse HEAD^{tree}
 - 验证：桌面 `pushPreflight.*` 11/11 + 全量 `typecheck:web` 通过；插件同用例 22/22（含 smartPull 11）通过、`typecheck` 通过、`i18n:merge` + `i18n:verify` 通过（5695 leaf keys）。
 - 偏差：预检确认仍为两键弹窗（按分类换文案与执行器），三键合一的「合并 / 对齐 / 强推」对话框随 E4 落地；强制推送维持卡片原有独立入口。
 
+## 6.3 批次 3 实施记录（2026-11-29）
+
+- 改动文件（两端）：`managers/RemoteOps.ts`（`verifyRemoteHeads` + `PushVerifyRemote/Result` 类型）、新增 `managers/verifyRemoteHeads.git.spec.ts`、`types/storage.ts`（`PushVerifyState` + `PushOutputEntry.verify`）、`composables/useRemoteProgress.ts`（`annotatePushVerification` / `retryStaleRemotes`）、`composables/useGitOps.ts` + `composables/useGitPush.ts`（暴露）、`types/cardServices.ts`、`components/ListView/OutputPanel.vue`（校验行 + 只重推按钮）、`components/ListView/ProjectCard.vue`（事件接线）、`index.vue`（ops 注入）、插件 i18n 分片 `zh_CN/en_US/gitPush.json`（5 个新键）、桌面 `i18n/zh_CN.json`。
+- 时序：推送结果先落面板（不阻塞），校验在后台 `void` 执行后回填 `verify`，失败只写 `unconfirmed`。
+- 哈希核对：`RemoteOps.ts`、`verifyRemoteHeads.git.spec.ts`、`types/cardServices.ts` 两端 `SAME`；其余为两端结构差异文件（手工同步同一段代码）。
+- 验证：桌面 `verifyRemoteHeads` 4/4 + `typecheck:web` 通过；插件三组用例 15/15 通过、`typecheck` 通过、`i18n:merge` + `i18n:verify` 通过（5700 leaf keys）。
+- 偏差：校验结论不进操作流水线 lane 终态（原计划写入 pipeline），改落在输出条目字段与面板行，理由见 §5 E3。
+
 ## 7. 实施顺序
 
 | 批次 | 内容 | 状态 / 交付判据 |
 |---|---|---|
 | 1 | E1：树等价判据 + 默认合并 + 用例（次选对齐入口并入 E4） | ✅ 2026-11-29 已完成：两端 11 条真实仓库用例通过，`typecheck` 通过，`i18n:verify` 通过 |
 | 2 | E2：预检分类 + 按分类的确认与执行器 | ✅ 2026-11-29 已完成：分类 5 类、三路确认、`localAhead` 免打扰；两端 11/11 用例、typecheck、i18n 通过 |
-| 3 | E3：推后逐端校验 + 只重推失败端 | 待开始：四端推送后能确认每端 sha 是否追平 |
+| 3 | E3：推后逐端校验 + 只重推失败端 | ✅ 2026-11-29 已完成：`synced` / `mismatch` / `unconfirmed` 三态回填输出条目，输出面板提供「只重推未追平的端」；两端 4 例真实仓库用例通过 |
 | 4 | 桌面版领先模块回移植（`IndexedCommitLogOps` / `LineStatsScanOps` / `ProjectTransferOps` + 4 个 `.git.spec.ts`） | 待开始：两端「功能一致」口径达成，哈希比对通过 |
 | 可选 | E4：独立「分叉处置」对话框（含「合并 / 对齐」二选一） | 待定：展示 merge base、双方提交列表、将要执行的命令 |
 

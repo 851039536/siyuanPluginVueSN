@@ -72,13 +72,26 @@
         :class="`gp-console-line--${line.type}`"
       >{{ line.text }}</div>
     </div>
-    <!-- 存在失败条目时显示 AI 分析按钮 -->
+    <!-- 存在失败条目时显示 AI 分析按钮；推送后校验发现未追平的端时给出只重推入口 -->
     <div
-      v-if="hasFailed"
+      v-if="hasFailed || staleKeys.length > 0"
       class="gp-output-ai"
     >
+      <Button
+        v-if="staleKeys.length > 0"
+        class="gp-output-ai-btn"
+        variant="ghost"
+        size="xsmall"
+        dense
+        icon="refresh"
+        :title="i18n.retryStaleHint"
+        @click="emit('retryStale', staleKeys)"
+      >
+        {{ i18n.retryStale }}
+      </Button>
       <!-- "AI 分析"（tooltip：分析失败原因与解决方案） -->
       <Button
+        v-if="hasFailed"
         class="gp-output-ai-btn"
         variant="ghost"
         size="xsmall"
@@ -105,6 +118,7 @@
 <script setup lang="ts">
 import type { PushOutputEntry } from "../../composables/useGitOps"
 import type { OpPipelineLane } from "../../types/pipeline"
+import type { PlatformKey } from "../../types/meta"
 import { Icon } from "@iconify/vue"
 import { computed, onMounted, onUnmounted, ref, watch } from "vue"
 import { TimerRegistry } from "@/utils/timerRegistry"
@@ -140,7 +154,16 @@ const props = defineProps<{
 const emit = defineEmits<{
   /** 关闭当前结果面板（清除该操作的输出记录，避免成功结果长期占据卡片高度） */
   clear: []
+  /** 只重推未追平的端（推送后逐端校验判为 mismatch 的平台） */
+  retryStale: [keys: PlatformKey[]]
 }>()
+
+/** 推送后校验未追平的平台（仅本次推送成功但远端 head 与本地不一致的条目） */
+const staleKeys = computed<PlatformKey[]>(() =>
+  (props.entries ?? [])
+    .filter((e) => e.ok && !e.skipped && e.verify === "mismatch")
+    .map((e) => e.platform),
+)
 
 /** 是否存在失败条目（非跳过、非取消且失败，控制 AI 分析按钮显隐） */
 const hasFailed = computed(() =>
@@ -249,6 +272,18 @@ function entryToLines(entry: PushOutputEntry): ConsoleLine[] {
     hasDetail ? "" : entry.summary,
   ].filter(Boolean).join(" · ")
   const result: ConsoleLine[] = [{ text: head, type }]
+  // 推送后逐端校验结论：独立一行，避免与 git 原始输出混读
+  if (entry.verify) {
+    const verifyText = entry.verify === "synced"
+      ? props.i18n.verifySynced
+      : entry.verify === "mismatch"
+        ? props.i18n.verifyMismatch
+        : props.i18n.verifyUnconfirmed
+    result.push({
+      text: String(verifyText ?? ""),
+      type: entry.verify === "synced" ? "ok" : entry.verify === "mismatch" ? "fail" : "out",
+    })
+  }
   if (entry.fullStdout) {
     for (const text of truncate(entry.fullStdout).trimEnd().split("\n")) {
       result.push({ text, type: "out" })

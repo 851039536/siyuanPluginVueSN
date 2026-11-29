@@ -2,6 +2,7 @@
 import type {
   GitProject,
   PushStatusInfo,
+  PushVerifyState,
   RemotePushStatus,
 } from "../types/storage"
 import type { GitPushStorage } from "../types/storage"
@@ -70,6 +71,24 @@ export interface PushPreflightResult {
   /** 至少一个远程有更新，需要用户先决策；false 时调用方可直接推送 */
   needsDecision: boolean
   remotes: PushPreflightRemote[]
+}
+
+/** 推送后逐端校验的单个远程结论 */
+export interface PushVerifyRemote {
+  key: PlatformKey
+  remoteName: string
+  state: PushVerifyState
+  /** 远端该分支的 head sha（读取失败或分支不存在时为空串） */
+  remoteSha: string
+  message?: string
+}
+
+/** 推送后逐端校验结果 */
+export interface PushVerifyResult {
+  branch: string
+  /** 本地 HEAD sha（校验基准） */
+  headSha: string
+  remotes: PushVerifyRemote[]
 }
 
 /** ls-remote 单行输出（`<sha>\t<ref>`）→ sha；空输出表示远程没有该分支 */
@@ -813,6 +832,58 @@ export class RemoteOps {
       relation: "diverged",
       equivalent: Boolean(localTree) && localTree === remoteTree,
     }
+  }
+
+  /**
+   * 推送后逐端校验：各远程分支 head 是否已等于本地 HEAD。
+   *
+   * 只读网络探测（`ls-remote --heads`，不写 refs、不拉包）。任一远程读取失败/超时只记
+   * `unconfirmed`——校验是附加信息，绝不能把已经成功的推送改判成失败。
+   * 远端分支不存在（被删/从未推送成功）记 `mismatch` 且 `remoteSha` 为空串。
+   */
+  async verifyRemoteHeads(id: string, opts?: { timeoutMs?: number }): Promise<PushVerifyResult> {
+    const empty: PushVerifyResult = { branch: "", headSha: "", remotes: [] }
+    const project = await this.store.getProjectById(id)
+    if (!project) return empty
+    const cwd = resolveValidPathWithSource(project).path
+    const branch = await this.executor.getCurrentBranch(cwd).catch(() => "")
+    const headSha = await this.executor
+      .execGit(cwd, ["rev-parse", "HEAD"])
+      .then((raw) => raw.trim())
+      .catch(() => "")
+    if (!branch || !headSha) return empty
+
+    const timeoutMs = opts?.timeoutMs ?? 5000
+    const remotes = getProjectRemoteNames(project)
+    if (remotes.length === 0) return { branch, headSha, remotes: [] }
+
+    const results = await Promise.all(remotes.map(async ({ key, name }): Promise<PushVerifyRemote> => {
+      try {
+        const raw = await this.executor.execGit(
+          cwd,
+          ["ls-remote", "--heads", name, `refs/heads/${branch}`],
+          undefined,
+          timeoutMs,
+        )
+        const remoteSha = parseLsRemoteSha(raw)
+        return {
+          key,
+          remoteName: name,
+          state: remoteSha === headSha ? "synced" : "mismatch",
+          remoteSha,
+        }
+      } catch (e: unknown) {
+        return {
+          key,
+          remoteName: name,
+          state: "unconfirmed",
+          remoteSha: "",
+          message: getErrorMessage(e) || String(e),
+        }
+      }
+    }))
+
+    return { branch, headSha, remotes: results }
   }
 
   /**

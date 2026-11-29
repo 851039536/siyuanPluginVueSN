@@ -100,6 +100,39 @@ export function useRemoteProgress(
 
   // ── 通用推送/拉取实现 ──
 
+  /**
+   * 回填「推送后逐端校验」结论到已完成的输出条目。
+   *
+   * 只标注本次真正推送成功的平台：失败/跳过的条目自身状态已说明问题，再叠加校验结论只会制造噪音。
+   * 校验本身是附加信息（网络失败只写 `unconfirmed`），不参与推送成败判定。
+   */
+  async function annotatePushVerification(id: string, outputsRef: OutputsRef): Promise<void> {
+    const verify = await manager.verifyRemoteHeads(id).catch(() => null)
+    if (!verify || verify.remotes.length === 0) return
+    const current = outputsRef.value[id]
+    if (!current) return
+    const states = new Map(verify.remotes.map((r) => [r.key, r.state]))
+    outputsRef.value = {
+      ...outputsRef.value,
+      [id]: current.map((entry) => (
+        entry.ok && !entry.skipped && states.has(entry.platform)
+          ? { ...entry, verify: states.get(entry.platform) }
+          : entry
+      )),
+    }
+  }
+
+  /** 只重推未追平的端：逐个单端推送（复用进度/输出/取消通道），结束后重新校验回填 */
+  async function retryStaleRemotes(id: string, keys: PlatformKey[]): Promise<void> {
+    for (const key of keys) {
+      await remoteOpSingle(
+        "push", pushProgress, pushOutputs, manager.pushSingle.bind(manager), id, key,
+        PUSH_STAGE_PLAN, "push", pullProgress,
+      )
+    }
+    await annotatePushVerification(id, pushOutputs)
+  }
+
   /** 每项目操作序号（3s 清理时校验，防止清理定时器误删后续操作的进度） */
   const opSeq: Record<string, number> = {}
 
@@ -247,6 +280,8 @@ export function useRemoteProgress(
       for (const key of Object.keys(initProg)) { sharedDurations[key] = totalDuration }
       outputsRef.value[id] = buildOutputEntries(result, action, sharedDurations, getUsedPath(id))
       pruneRecordCache(outputsRef.value)
+      // 推送成功后逐端校验是否追平（附加信息：网络失败只标「未确认」，不改判推送结果）
+      if (action === "push") void annotatePushVerification(id, outputsRef)
       opts.loadPushStatus(id).catch((e: any) => console.warn(`[gitPush] 刷新${action === "push" ? "推送" : "拉取"}状态失败:`, e?.message || e))
       return result
     } catch (e) {
@@ -497,6 +532,7 @@ export function useRemoteProgress(
     pushSingle,
     pullSingle,
     smartPullSingle,
+    retryStaleRemotes,
     cancelPush,
     cancelPull,
     clearOutput,

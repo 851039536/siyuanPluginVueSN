@@ -75,19 +75,22 @@ git rev-parse HEAD^{tree}
 
 ### E2 预检分叉分类 + 可执行处置
 
-**分类**：`PushPreflightRemote` 增加 `relation: "behind" | "diverged" | "moved" | "unknown"`。
-- 远程 sha 已在本地对象库 → 用 `git rev-list --count` 判早晚关系（本地池，无网络）。
-- 对象不在本地（远程刚被推进）→ 保持 `moved`，按现状降级为「先拉取」。
-- 分叉且本地对象可判时，顺带复用 E1 的树比较，标记 `equivalent: true`。
+**分类（已落地）**：`PushPreflightRemote` 增加 `relation: "upToDate" | "localAhead" | "behind" | "diverged" | "unknown"`，并在分叉时给出 `equivalent?: boolean`。
+- 只在 `moved`（跟踪引用 ≠ 远端 head）时才分类，避免常规推送白白多花本地进程。
+- 对象已在本地：`cat-file -e` 判存在性 → `rev-list --left-right --count HEAD...<sha>` 判早晚 → 仅分叉时再 `rev-parse` 比两棵树。
+- 对象不在本地（远端刚被推进）→ `unknown`，绝不为了分类在预检里拉包。
+- `needsDecision` 口径保持不变（仍由 `moved` 决定），避免改变既有语义与既有用例。
 
-**动作**：`index.vue` 的预检确认框从「先拉取再推送」单按钮，改为三分支：
-1. 合并远端后推送（`merge --no-ff` → push）。
-2. 判断拉取 / 对齐后推送（树等价时标注「内容无损，丢弃本地提交记录」）。
-3. 强制推送（`--force-with-lease`，二次确认）；树等价时降级为次选并附「会改写远端历史」。
+**动作（已落地，受确认弹窗能力约束）**：`ConfirmDialog` 只有「确认/取消」两键，因此改为**按分类选用不同确认文案与执行器**，而不是三键对话框：
+1. 全部 `diverged` 且 `equivalent` → `preflightEquivalentBody`（合并并推送）→ `smartPullThenPush`（E1 的 `merge --no-ff`）→ push。
+2. 存在 `diverged` 或 `unknown` → `preflightDivergedBody`（判断拉取并推送）→ `smartPullThenPush`（旧副本才对对齐、有独有提交即中止）→ push。
+3. 仅 `behind` → 保持原路径「先拉取再推送」（`pullThenPush`）。
+4. 全部 `localAhead`（远端被回退）→ 直接推送，不再打扰用户。
+- 「强制推送」保持卡片上已有的独立入口（自带二次确认），不并入预检；三键合一的对话框随 E4 落地。
 
-**多平台收敛**：`preflightInFlight` 的并发抑制保持；提示只弹一次，文案汇总所有 `moved / diverged` 的远端名（现状已汇总，保留）。
+**多平台收敛**：`preflightInFlight` 的并发抑制保持；提示只弹一次，文案汇总所有 `moved`（且非 `localAhead`）的远端名。
 
-**测试**：新增 `pushPreflight.diverged.git.spec.ts`（真实仓库），覆盖 behind / diverged / 树等价 diverged / 远程对象缺失四类分类结果。
+**测试（已落地）**：新增 [pushPreflight.classify.git.spec.ts](../src/features/gitPush/managers/pushPreflight.classify.git.spec.ts)（真实仓库，5 例：behind / 等价分叉 / 非等价分叉 / localAhead / 对象缺失），并在原 [pushPreflight.git.spec.ts](../src/features/gitPush/managers/pushPreflight.git.spec.ts) 补充 `relation` 断言。
 
 ### E3 推送后逐端校验
 
@@ -128,12 +131,21 @@ git rev-parse HEAD^{tree}
 - 验证：桌面 `vitest run opPipeline.spec / stageDocs.spec / smartPull.git.spec` 27/27 通过、`typecheck:web` 通过；插件同名用例 31/31 通过、`typecheck` 通过、`i18n:merge` + `i18n:verify` 通过。
 - 偏差：未新增「对齐」入口（取消 E1 的二选一 UI），原因见 §5 E1「UI」；对齐能力并入 E4 对话框。
 
+## 6.2 批次 2 实施记录（2026-11-29）
+
+- 改动文件（两端）：`managers/RemoteOps.ts`（`relation` / `equivalent` 分类 + `classifyRemoteRelation`）、`managers/pushPreflight.git.spec.ts`（补 `relation` 断言）、新增 `managers/pushPreflight.classify.git.spec.ts`、`index.vue`（三路确认分支 + `smartPullThenPush`）、插件 i18n 分片 `zh_CN/en_US/gitPush.json`（6 个新键）、桌面 `i18n/zh_CN.json`。
+- 分类成本：每条 `moved` 远程最多 3 次本地进程（`cat-file -e` / `rev-list --left-right --count` / 分叉时 `rev-parse`）；`moved=false` 与 `localAhead` 不做分类，常规推送零额外开销。
+- 行为变化：原先「远端被推进 → 先拉取」在分叉时必然 non-fast-forward 死路，现在改为判断拉取（E1 逻辑）后推送；`localAhead` 不再弹确认。
+- 哈希核对：`RemoteOps.ts`、两个 preflight spec、`SmartPullOps.ts` 两端 `SAME`。
+- 验证：桌面 `pushPreflight.*` 11/11 + 全量 `typecheck:web` 通过；插件同用例 22/22（含 smartPull 11）通过、`typecheck` 通过、`i18n:merge` + `i18n:verify` 通过（5695 leaf keys）。
+- 偏差：预检确认仍为两键弹窗（按分类换文案与执行器），三键合一的「合并 / 对齐 / 强推」对话框随 E4 落地；强制推送维持卡片原有独立入口。
+
 ## 7. 实施顺序
 
 | 批次 | 内容 | 状态 / 交付判据 |
 |---|---|---|
 | 1 | E1：树等价判据 + 默认合并 + 用例（次选对齐入口并入 E4） | ✅ 2026-11-29 已完成：两端 11 条真实仓库用例通过，`typecheck` 通过，`i18n:verify` 通过 |
-| 2 | E2：预检分类 + 三分支动作 | 待开始：推送前即给出正确处置建议，不再依赖失败诊断 |
+| 2 | E2：预检分类 + 按分类的确认与执行器 | ✅ 2026-11-29 已完成：分类 5 类、三路确认、`localAhead` 免打扰；两端 11/11 用例、typecheck、i18n 通过 |
 | 3 | E3：推后逐端校验 + 只重推失败端 | 待开始：四端推送后能确认每端 sha 是否追平 |
 | 4 | 桌面版领先模块回移植（`IndexedCommitLogOps` / `LineStatsScanOps` / `ProjectTransferOps` + 4 个 `.git.spec.ts`） | 待开始：两端「功能一致」口径达成，哈希比对通过 |
 | 可选 | E4：独立「分叉处置」对话框（含「合并 / 对齐」二选一） | 待定：展示 merge base、双方提交列表、将要执行的命令 |

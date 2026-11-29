@@ -1977,8 +1977,12 @@ async function handleBatchPush() {
 const preflightInFlight = new Set<string>()
 
 /**
- * 推送全部（带预检）：先只读探测远程 head，发现远程已被其他客户端推过时改为「先拉取再推送」，
- * 避免直接推送吃 non-fast-forward。预检自身失败（网络/超时）不阻塞，按原路径直接推送。
+ * 推送全部（带预检）：先只读探测远程 head 并分类（落后 / 分叉 / 无法判定），按分类给出对应处置，
+ * 避免直接推送吃 non-fast-forward 后无路可走：
+ *   - 仅历史分叉且内容一致 → 合并远端后推送（保留双方提交记录）；
+ *   - 分叉或远端有本地没有的提交 → 判断拉取（旧副本才对齐，有独有提交则中止）后推送；
+ *   - 仅落后 → 先拉取再推送（原路径）。
+ * 预检自身失败（网络/超时）不阻塞，按原路径直接推送。
  */
 async function handlePushToAll(id: string): Promise<Record<string, any>> {
   if (!findProject(projects, id)) return {}
@@ -1986,14 +1990,35 @@ async function handlePushToAll(id: string): Promise<Record<string, any>> {
   preflightInFlight.add(id)
   try {
     const pre = await preflightPush(id)
-    if (pre.needsDecision) {
-      const moved = pre.remotes.filter((r) => r.moved)
-      showConfirm(
-        tf("preflightTitle"),
-        tf("preflightBody", moved.map((r) => r.remoteName).join(" / ")),
-        () => { void pullThenPush(id, moved) },
-        tf("preflightPullFirst"),
-      )
+    // 本地领先（远端被回退）时推送即快进，没有决策必要
+    const moved = pre.remotes.filter((r) => r.moved && r.relation !== "localAhead")
+    if (moved.length > 0) {
+      const names = moved.map((r) => r.remoteName).join(" / ")
+      const diverged = moved.filter((r) => r.relation === "diverged")
+      const allEquivalent = diverged.length === moved.length && diverged.every((r) => r.equivalent)
+      const unknown = moved.some((r) => r.relation === "unknown")
+      if (allEquivalent) {
+        showConfirm(
+          tf("preflightEquivalentTitle"),
+          tf("preflightEquivalentBody", names),
+          () => { void smartPullThenPush(id, moved) },
+          tf("preflightEquivalentAction"),
+        )
+      } else if (diverged.length > 0 || unknown) {
+        showConfirm(
+          tf("preflightDivergedTitle"),
+          tf("preflightDivergedBody", names),
+          () => { void smartPullThenPush(id, moved) },
+          tf("preflightDivergedAction"),
+        )
+      } else {
+        showConfirm(
+          tf("preflightTitle"),
+          tf("preflightBody", names),
+          () => { void pullThenPush(id, moved) },
+          tf("preflightPullFirst"),
+        )
+      }
       // 等待用户决策，本次不推送
       return {}
     }
@@ -2009,6 +2034,15 @@ async function handlePushToAll(id: string): Promise<Record<string, any>> {
 async function pullThenPush(id: string, targets: { key: PlatformKey, remoteName: string }[]) {
   for (const t of targets) {
     const result = await pullSingle(id, t.key)
+    if (!result.ok) return
+  }
+  await pushToAll(id)
+}
+
+/** 分叉处置收尾：逐个判断拉取（内容一致则合并、旧副本才对对齐、有独有提交即中止），全部通过后推送 */
+async function smartPullThenPush(id: string, targets: { key: PlatformKey, remoteName: string }[]) {
+  for (const t of targets) {
+    const result = await smartPullSingle(id, t.key)
     if (!result.ok) return
   }
   await pushToAll(id)

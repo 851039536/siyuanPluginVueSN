@@ -105,6 +105,8 @@ describe("推送前预检（真实 git + 真实 ls-remote）", () => {
     const origin = pre.remotes.find((r) => r.remoteName === "origin")
     expect(origin?.moved).toBe(true)
     expect(origin?.unknown).toBe(false)
+    // 远端对象未拉入本地：分类降级为 unknown，交由「先拉取」路径处理
+    expect(origin?.relation).toBe("unknown")
     expect(pre.needsDecision).toBe(true)
   }, 60000)
 
@@ -112,6 +114,7 @@ describe("推送前预检（真实 git + 真实 ls-remote）", () => {
     git(local, ["fetch", "-q", "origin"])
     const pre = await ops.preflightPush("main", { timeoutMs: 30000 })
     expect(pre.remotes.find((r) => r.remoteName === "origin")?.moved).toBe(false)
+    expect(pre.remotes.find((r) => r.remoteName === "origin")?.relation).toBe("upToDate")
     expect(pre.needsDecision).toBe(false)
   }, 60000)
 

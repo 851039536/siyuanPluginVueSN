@@ -40,6 +40,9 @@ export type AllPlatformResult = {
   allSkipped: boolean
 } & Record<PlatformKey, RemoteOpResult>
 
+/** 远端 head 相对本地 HEAD 的关系（预检分类；对象不在本地时为 unknown） */
+export type PushPreflightRelation = "upToDate" | "localAhead" | "behind" | "diverged" | "unknown"
+
 /** 单个远程的推送前预检结论 */
 export interface PushPreflightRemote {
   key: PlatformKey
@@ -48,6 +51,17 @@ export interface PushPreflightRemote {
   moved: boolean
   /** 无法判定（网络失败 / 本地无跟踪引用），调用方应降级直推而非阻塞 */
   unknown: boolean
+  /**
+   * 远程 head 与本地 HEAD 的关系（仅用本地对象判定，预检不拉包）：
+   * - `upToDate`：无需决策（含首次推送、跟踪引用已同步）
+   * - `localAhead`：本地领先，推送即快进，无需决策
+   * - `behind`：远端领先，拉取即可
+   * - `diverged`：双方各有提交，需合并或判断拉取
+   * - `unknown`：远端对象不在本地，无法判定（降级为「先拉取」）
+   */
+  relation: PushPreflightRelation
+  /** `diverged` 且两侧树 SHA 相同：内容零差异，仅提交历史分叉 */
+  equivalent?: boolean
   message?: string
 }
 
@@ -730,10 +744,16 @@ export class RemoteOps {
      */
     const localShas = await this.readRemoteTrackingShas(cwd)
 
-    const results = probes.map(({ key, name, remoteSha, error }): PushPreflightRemote => {
-      if (error) return { key, remoteName: name, moved: false, unknown: true, message: error }
+    // 分类需要 HEAD 的 sha；读不到（空仓库等）时不阻塞，全部按 unknown 处理
+    const headSha = await this.executor
+      .execGit(cwd, ["rev-parse", "HEAD"])
+      .then((raw) => raw.trim())
+      .catch(() => "")
+
+    const results = await Promise.all(probes.map(async ({ key, name, remoteSha, error }): Promise<PushPreflightRemote> => {
+      if (error) return { key, remoteName: name, moved: false, unknown: true, relation: "unknown", message: error }
       // 远程无该分支（首次推送）：不存在被拒风险
-      if (!remoteSha) return { key, remoteName: name, moved: false, unknown: false }
+      if (!remoteSha) return { key, remoteName: name, moved: false, unknown: false, relation: "upToDate" }
       const localSha = localShas.get(`refs/remotes/${name}/${branch}`) ?? ""
       if (!localSha) {
         return {
@@ -741,13 +761,58 @@ export class RemoteOps {
           remoteName: name,
           moved: false,
           unknown: true,
+          relation: "unknown",
           message: "本地无该分支的远程跟踪引用",
         }
       }
-      return { key, remoteName: name, moved: localSha !== remoteSha, unknown: false }
-    })
+      // 跟踪引用与远端一致：上次 fetch 后没人推进过，无需再花本地进程分类
+      if (localSha === remoteSha) {
+        return { key, remoteName: name, moved: false, unknown: false, relation: "upToDate" }
+      }
+      const classified = await this.classifyRemoteRelation(cwd, headSha, remoteSha)
+      return { key, remoteName: name, moved: true, unknown: false, ...classified }
+    }))
 
     return { needsDecision: results.some((r) => r.moved), remotes: results }
+  }
+
+  /**
+   * 判定远端 head 与本地 HEAD 的关系（纯本地对象比较，预检不拉包）。
+   *
+   * 进程预算：`cat-file -e`（对象存在性）+ `rev-list --left-right --count`（早晚关系）；
+   * 只有确认分叉时再多一次 `rev-parse` 取两棵树比较等价性。对象不在本地 → `unknown`，
+   * 由调用方降级为「先拉取」，绝不为了分类在预检里下载对象。
+   */
+  private async classifyRemoteRelation(
+    cwd: string,
+    headSha: string,
+    remoteSha: string,
+  ): Promise<Pick<PushPreflightRemote, "relation" | "equivalent">> {
+    if (!headSha) return { relation: "unknown" }
+    if (headSha === remoteSha) return { relation: "upToDate" }
+    const exists = await this.executor
+      .execGit(cwd, ["cat-file", "-e", `${remoteSha}^{commit}`])
+      .then(() => true)
+      .catch(() => false)
+    if (!exists) return { relation: "unknown" }
+
+    const countsRaw = await this.executor
+      .execGit(cwd, ["rev-list", "--left-right", "--count", `HEAD...${remoteSha}`])
+      .catch(() => null)
+    if (countsRaw === null) return { relation: "unknown" }
+    const [ahead = 0, behind = 0] = countsRaw
+      .trim().split(/\s+/).map((n) => Number.parseInt(n, 10) || 0)
+    if (behind === 0) return { relation: ahead > 0 ? "localAhead" : "upToDate" }
+    if (ahead === 0) return { relation: "behind" }
+
+    const treesRaw = await this.executor
+      .execGit(cwd, ["rev-parse", `${headSha}^{tree}`, `${remoteSha}^{tree}`])
+      .catch(() => "")
+    const [localTree = "", remoteTree = ""] = treesRaw.split("\n").map((line) => line.trim())
+    return {
+      relation: "diverged",
+      equivalent: Boolean(localTree) && localTree === remoteTree,
+    }
   }
 
   /**

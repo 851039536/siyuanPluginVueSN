@@ -299,6 +299,7 @@ GitPushManager (facade)
 | `pullToAll(id)` | 从全部已配置远程拉取（--ff-only） |
 | `pullSingle(id, target)` | 从指定远程拉取 |
 | `smartPullSingle(id, target)` | 判断拉取：fetch 后先比两侧树的 SHA——完全一致（仅提交历史分叉，如远端把多条提交压成一条）时 `merge --no-ff` 并保留双方提交记录；随后用 patch-id 判断本地提交是否均为远端改写后的旧副本，确认无独有提交时直接 `reset --hard` 对齐远程（不建备份分支，旧提交仅能经 reflog 找回），有独有提交则不做任何修改 |
+| `preflightPush(id, opts?)` | 推送前预检：`ls-remote` 探测各远程 head（不写 refs、不拉包），给出 `relation`（`upToDate` / `localAhead` / `behind` / `diverged` / `unknown`）与分叉时的 `equivalent`（两侧树 SHA 相同）；`needsDecision` 仍由 `moved` 决定。对象不在本地时降级为 `unknown`，绝不为此拉包 |
 | `checkPushStatus(id, opts?)` | 检查 ahead/behind/noUpstream（纯本地比对跟踪 ref，不发起网络请求） |
 | `getWorkingTreeStatus(path, opts?)` | 解析 `git status --porcelain` |
 | `getFileDiff(path, file, staged)` | 获取单个文件 diff（未跟踪/新增文件常规 diff 为空时回退 `--no-index` 展示完整内容；失败返回空串，文案由视图层 i18n 呈现） |

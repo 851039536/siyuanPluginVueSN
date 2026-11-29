@@ -116,47 +116,32 @@
           />
         </div>
 
-        <!-- 仓库链接区块（手动输入的平台 URL；修改后立即持久化） -->
+        <!-- 仓库链接与 Git 远程（合并区块：每行一个平台，手填链接与实测远程成对呈现；
+             两块各自即时持久化，克隆日志随链接位置一起出现） -->
         <div class="gp-form-group">
-          <!-- 标签："仓库链接（手动输入，用于跨设备持久化）" -->
-          <label class="gp-label">{{ i18n.repoLinkLabel }} <span class="gp-label-hint">{{ i18n.repoLinkHint }}{{ i18n.immediateSaveHint }}</span></label>
-          <EditableRemoteList
-            :rows="repoLinkRows"
-            :add-options="linkAddOptions"
-            :empty-text="i18n.noRepoLinks"
-            :url-placeholder="i18n.repoUrlPlaceholder"
-            :error="repoLinkError"
+          <!-- 标签："仓库链接与 Git 远程（修改后立即生效）" -->
+          <label class="gp-label">{{ i18n.remoteLinksLabel }} <span class="gp-label-hint">{{ i18n.remoteLinksHint }}</span></label>
+          <RemoteLinkList
+            :link-rows="repoLinkRows"
+            :remote-rows="remoteRows"
+            :link-add-options="linkAddOptions"
+            :remote-add-options="remoteOptions"
+            :link-error="repoLinkError"
+            :remote-error="remoteError"
+            :cloning="cloning"
             :i18n="i18n"
-            @add="upsertRepoLink"
-            @saveEdit="upsertRepoLink"
-            @remove="removeRepoLink"
-            @copy="copyRepoLink"
-            @download="downloadRepoLink"
-          />
-          <!-- 克隆日志面板：下载时实时显示 git clone 进度输出 -->
-          <CloneLogPanel
-            :lines="cloneLog.lines.value"
-            :running="cloneLog.running.value"
-            :i18n="i18n"
-            @clear="cloneLog.clear"
-          />
-        </div>
-
-        <!-- Git 远程仓库区块（从 .git/config 自动检测，可编辑/增删；修改后立即生效） -->
-        <div class="gp-form-group">
-          <!-- 标签："Git 远程仓库（编辑/增删）" -->
-          <label class="gp-label">{{ i18n.gitRemoteLabel }} <span class="gp-label-hint">{{ i18n.immediateSaveHint }}</span></label>
-          <EditableRemoteList
-            :rows="remoteRows"
-            :add-options="remoteOptions"
-            :empty-text="i18n.noRemotes"
-            :url-placeholder="i18n.remoteUrlPlaceholder"
-            :error="remoteError"
-            :i18n="i18n"
-            @add="addRemote"
-            @saveEdit="updateRemoteUrl"
-            @remove="removeRemote"
-            @copy="copyRemoteUrl"
+            :clone-log-lines="cloneLog.lines.value"
+            :clone-log-running="cloneLog.running.value"
+            :on-link-add="upsertRepoLink"
+            :on-link-save="upsertRepoLink"
+            :on-link-remove="removeRepoLink"
+            :on-link-copy="copyRepoLink"
+            :on-download="downloadRepoLink"
+            :on-remote-add="addRemote"
+            :on-remote-save="updateRemoteUrl"
+            :on-remote-remove="removeRemote"
+            :on-remote-copy="copyRemoteUrl"
+            :on-clone-log-clear="cloneLog.clear"
           />
         </div>
       </div>
@@ -204,10 +189,9 @@ import {
   parseProjectTags,
   resolveValidPathFromPaths,
 } from "../../utils"
-import CloneLogPanel from "./CloneLogPanel.vue"
-import EditableRemoteList from "./EditableRemoteList.vue"
 import HelpPopover from "./HelpPopover.vue"
 import PathRowsEditor from "./PathRowsEditor.vue"
+import RemoteLinkList from "./RemoteLinkList.vue"
 
 const props = defineProps<{
   projectId: string

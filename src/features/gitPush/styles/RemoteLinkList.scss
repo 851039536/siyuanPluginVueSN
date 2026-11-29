@@ -1,0 +1,153 @@
+@use "@/variables.scss" as *;
+@use "./mixins" as *;
+
+// ── 仓库链接 + Git 远程合并区块（EditProjectDialog）──
+// 一行 = 一个平台；行内并列「手填链接」与「实测远程」两个位置。
+// 两个数据源（项目记录 / .git/config）仍是两套持久化，这里只做视图配对，不改语义。
+
+.gp-rl-list {
+  border: 1px solid var(--b3-border-color);
+  border-radius: $r-sm;
+  max-height: 260px; // 远程较多时内部滚动，避免把弹窗撑高
+  overflow-y: auto;
+}
+
+.gp-rl-row {
+  padding: $s-1 $s-px6;
+  @include row-divider;
+}
+
+// 行头：平台图标 + 平台名（extra 行显示真实远程名）
+.gp-rl-head {
+  display: flex;
+  align-items: center;
+  gap: $s-px6;
+  font-size: $t-xs;
+  line-height: $lh-normal;
+}
+
+.gp-rl-name {
+  font-family: $ff-mono;
+  font-weight: $fw-semibold;
+}
+
+// 两个位置并排：窄窗口下也不换行成两段，靠 ellipsis 兜住长 URL
+.gp-rl-cells {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: $s-3;
+  row-gap: $s-px2;
+  margin-top: $s-px2;
+}
+
+.gp-rl-cell {
+  display: flex;
+  align-items: center;
+  gap: $s-px6;
+  min-width: 0;
+}
+
+// 位置标签（链接 / 远程）：弱化，避免抢 URL 的视觉权重
+.gp-rl-cell-label {
+  flex-shrink: 0;
+  font-size: $t-2xs;
+  opacity: 0.4;
+}
+
+.gp-rl-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: $ff-mono;
+  font-size: $t-2xs;
+  opacity: 0.6;
+}
+
+// 远程名可能与平台名不同（如 origin），单独标出以免和平台名混淆
+.gp-rl-remote-name {
+  flex-shrink: 0;
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: $ff-mono;
+  font-size: $t-2xs;
+  font-weight: $fw-semibold;
+  opacity: 0.7;
+}
+
+// 位置空态（未配置 / 非平台远程的破折号）
+.gp-rl-none {
+  flex: 1;
+  min-width: 0;
+  font-size: $t-2xs;
+  opacity: 0.3;
+}
+
+.gp-rl-none--na {
+  font-family: $ff-mono;
+}
+
+.gp-rl-actions {
+  display: flex;
+  align-items: center;
+  gap: $s-px2;
+  flex-shrink: 0;
+}
+
+// 行内编辑输入：占满位置剩余宽度
+.gp-rl-input {
+  flex: 1;
+  min-width: 0;
+}
+
+// 远程名输入（仅新增远程时出现）：固定窄列
+.gp-rl-name-input {
+  flex-shrink: 0;
+  width: 108px;
+}
+
+.gp-rl-empty {
+  padding: $s-3;
+  text-align: center;
+  font-size: $t-xs;
+  opacity: 0.4;
+}
+
+// 添加行：模式切换 + 平台下拉 + （远程名）+ URL + 添加
+.gp-rl-add {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  margin-top: $s-1;
+
+  // 该模式已无可添加平台时置灰（仍保留按钮以便看出「已配齐」）
+  .gp-toggle-chip:disabled {
+    cursor: not-allowed;
+    opacity: 0.3;
+
+    &:hover { opacity: 0.3; }
+  }
+}
+
+.gp-rl-add-mode {
+  display: flex;
+  gap: $s-px2;
+  flex-shrink: 0;
+}
+
+.gp-rl-add-platform {
+  flex-shrink: 0;
+  width: 130px;
+}
+
+.gp-rl-add-name {
+  flex-shrink: 0;
+  width: 108px;
+}
+
+.gp-rl-error {
+  margin-top: $s-1;
+}

@@ -1,0 +1,107 @@
+// 仓库链接 + Git 远程的合并行模型（编辑弹窗「仓库链接与 Git 远程」区块）
+//
+// 两个 composable 各产出一套行（手填链接 / 实测远程），数据源与持久化语义不同不能硬并；
+// 这里只在视图层把它们配对成「一行一个平台」，让用户在同一行看到同一平台的两个位置。
+import type { RemoteRowItem } from "../components/common/EditableRemoteList.vue"
+import type { PlatformKey } from "../types/meta"
+import { PLATFORM_META } from "../types/meta"
+
+/** 合并行里的单个位置（手填链接 / 实测远程） */
+export interface RemoteLinkSlot {
+  /** 展示的 URL（空串 = 该位置未配置） */
+  url: string
+  /** Git 远程名（仅远程位置有意义；链接位置回填平台 key） */
+  name: string
+}
+
+/** 合并区块的单行：一个平台，或一条未归属任何平台的远程 */
+export interface RemoteLinkRowView {
+  /** 行标识：平台 key；未归属平台的远程用自己的远程名 */
+  key: string
+  /** platform = 平台行（两个位置都可能存在）；extra = 仅远程的兜底行 */
+  kind: "platform" | "extra"
+  /** 平台 key（extra 行为空串，此时没有手填链接位置） */
+  platform: PlatformKey | ""
+  /** 展示名（平台行用平台 label，extra 行用远程名） */
+  name: string
+  icon?: string
+  /** 手填链接位置（extra 行恒为 null：链接本身是平台概念） */
+  link: RemoteLinkSlot | null
+  /** 实测远程位置（null = 尚未检测到 / 尚未添加） */
+  remote: RemoteLinkSlot | null
+}
+
+/**
+ * 远程行归属哪个平台。
+ *
+ * 为什么按 label + icon 比对：useProjectRemotes 已把检测到的平台标志投影成统一 label/icon
+ * （见 utils/platform.ts 的 resolveRemotePlatform），行对象上不再保留 isGithub 等标志；
+ * 两处同时相等才算命中，避免「远程名恰好叫 GitHub」这类自建远程被误判成平台。
+ */
+export function resolveRemoteRowPlatform(row: RemoteRowItem): typeof PLATFORM_META[number] | undefined {
+  return PLATFORM_META.find((pl) => pl.label === row.name && pl.icon === row.icon)
+}
+
+/** 远程行是否属于指定平台（优先按平台投影，未识别时回退远程名等于平台 key） */
+function isRemoteOfPlatform(row: RemoteRowItem, key: PlatformKey): boolean {
+  const matched = resolveRemoteRowPlatform(row)
+  return matched ? matched.key === key : row.key === key
+}
+
+/**
+ * 把两套行合并成按平台成对的行视图。
+ *
+ * 配对规则：
+ * - 平台顺序以 PLATFORM_META 为准，只在「链接或远程至少有一个」时出行（空平台走添加行，不占位）；
+ * - 同一平台有多条远程时，第一条进平台行，其余降级为 extra 行（用远程名展示），保证没有一条远程被吞掉；
+ * - 未归属平台的远程（origin / upstream 等）按检测顺序追加为 extra 行。
+ *
+ * @param linkRows useRepoLinks.rows —— 已配置的手填链接
+ * @param remoteRows useProjectRemotes.rows —— .git/config 实测远程
+ * @returns 按展示顺序排列的合并行；两侧都为空时返回空数组（由调用方渲染空态）
+ */
+export function buildRemoteLinkRows(
+  linkRows: RemoteRowItem[],
+  remoteRows: RemoteRowItem[],
+): RemoteLinkRowView[] {
+  const rows: RemoteLinkRowView[] = []
+  const paired = new Set<string>()
+
+  for (const pl of PLATFORM_META) {
+    const link = linkRows.find((r) => r.key === pl.key)
+    const remote = remoteRows.find((r) => !paired.has(r.key) && isRemoteOfPlatform(r, pl.key))
+    if (!link && !remote) {
+      continue
+    }
+    if (remote) {
+      paired.add(remote.key)
+    }
+    rows.push({
+      key: pl.key,
+      kind: "platform",
+      platform: pl.key,
+      name: pl.label,
+      icon: pl.icon,
+      link: link ? { url: link.url, name: pl.key } : null,
+      remote: remote ? { url: remote.url, name: remote.key } : null,
+    })
+  }
+
+  // 兜底行：没被平台行认领的远程（自定义远程名 / 同平台的第二条远程）仍然逐条可见、可删可复制
+  for (const r of remoteRows) {
+    if (paired.has(r.key)) {
+      continue
+    }
+    rows.push({
+      key: r.key,
+      kind: "extra",
+      platform: "",
+      name: r.key,
+      icon: r.icon,
+      link: null,
+      remote: { url: r.url, name: r.key },
+    })
+  }
+
+  return rows
+}

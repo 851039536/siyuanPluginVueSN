@@ -231,10 +231,6 @@ export interface NativeSyncConfig {
 export interface NativeSyncCloudSnapshot {
   id: string
   created: number
-  memo: string
-  count: number
-  size: number
-  hSize: string
   systemName: string
   systemOS: string
 }

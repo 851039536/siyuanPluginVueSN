@@ -124,10 +124,6 @@ export function useNativeSyncCheck(deps: NativeSyncCheckDeps) {
       const cloud: NativeSyncCloudSnapshot = {
         id: latest.id,
         created: latest.created ?? 0,
-        memo: latest.memo || "",
-        count: latest.count ?? 0,
-        size: latest.size ?? 0,
-        hSize: latest.hSize || "",
         systemName: latest.systemName || "",
         systemOS: latest.systemOS || "",
       }

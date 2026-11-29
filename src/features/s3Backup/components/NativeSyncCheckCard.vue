@@ -11,25 +11,59 @@
       </Tag>
     </div>
 
-    <!-- 同步配置（不含密钥） -->
-    <div class="native-sync-meta">
-      <div class="native-sync-meta-row">
-        <span class="native-sync-label">{{ i18n.nativeSyncEndpoint }}</span>
-        <span class="native-sync-value">{{ config.endpoint || i18n.notSet }}</span>
+    <!-- 结论：大号彩色高亮，放在最显眼位置 -->
+    <div
+      v-if="result"
+      class="native-sync-conclusion"
+      :class="`is-${result.status}`"
+    >
+      <div class="native-sync-conclusion-text">
+        {{ resultText }}
       </div>
-      <div class="native-sync-meta-row">
-        <span class="native-sync-label">{{ i18n.nativeSyncBucket }}</span>
-        <span class="native-sync-value">{{ config.bucket || i18n.notSet }}</span>
-      </div>
-      <div class="native-sync-meta-row">
-        <span class="native-sync-label">{{ i18n.nativeSyncLastSync }}</span>
-        <span class="native-sync-value">{{ lastSyncText }}</span>
+      <div
+        v-if="resultHint"
+        class="native-sync-conclusion-hint"
+      >
+        {{ resultHint }}
       </div>
     </div>
 
+    <!-- 关键时间：只保留时间与设备，细节降级 -->
+    <template v-if="result && result.status !== 'failed'">
+      <div
+        v-if="result.workspace?.latest"
+        class="native-sync-result-row"
+      >
+        <span class="native-sync-label">{{ i18n.workspaceData }}</span>
+        <span
+          class="native-sync-value"
+          :title="workspaceTitle"
+        >{{ workspaceText }}</span>
+      </div>
+      <div
+        v-if="result.cloud"
+        class="native-sync-result-row"
+      >
+        <span class="native-sync-label">{{ i18n.nativeSyncCloudSnapshot }}</span>
+        <span class="native-sync-value">{{ cloudSnapshotText }}</span>
+      </div>
+      <p
+        v-if="compareSkippedText"
+        class="native-sync-warning"
+      >
+        {{ compareSkippedText }}
+      </p>
+    </template>
+    <p
+      v-else-if="result?.status === 'failed'"
+      class="native-sync-error"
+    >
+      {{ result.error }}
+    </p>
+
     <div class="backup-actions-row">
       <Button
-        variant="ghost"
+        variant="primary"
         size="xsmall"
         :disabled="isChecking"
         :loading="isChecking"
@@ -39,69 +73,32 @@
       </Button>
     </div>
 
+    <!-- 同步配置（不含密钥，降为次要信息） -->
+    <div class="native-sync-meta">
+      <div class="native-sync-meta-row">
+        <span class="native-sync-label">{{ i18n.nativeSyncEndpoint }}</span>
+        <span
+          class="native-sync-value"
+          :title="config.endpoint"
+        >{{ config.endpoint || i18n.notSet }}</span>
+      </div>
+      <div class="native-sync-meta-row">
+        <span class="native-sync-label">{{ i18n.nativeSyncBucket }}</span>
+        <span
+          class="native-sync-value"
+          :title="config.bucket"
+        >{{ config.bucket || i18n.notSet }}</span>
+      </div>
+      <div class="native-sync-meta-row">
+        <span class="native-sync-label">{{ i18n.nativeSyncLastSync }}</span>
+        <span class="native-sync-value">{{ lastSyncText }}</span>
+      </div>
+    </div>
+
     <!-- 只读边界说明 -->
     <p class="native-sync-readonly">
       {{ i18n.nativeSyncReadOnlyHint }}
     </p>
-
-    <!-- 检查结果 -->
-    <div
-      v-if="result"
-      class="native-sync-result"
-      :class="`is-${result.status}`"
-    >
-      <div class="native-sync-result-header">
-        <span>{{ i18n.nativeSyncResultTitle }}</span>
-        <Tag
-          :variant="resultTagVariant"
-          size="xsmall"
-        >
-          {{ resultTagText }}
-        </Tag>
-      </div>
-
-      <template v-if="result.status !== 'failed'">
-        <div
-          v-if="result.workspace"
-          class="native-sync-result-row"
-        >
-          <span class="native-sync-label">{{ i18n.workspaceData }}</span>
-          <span class="native-sync-value">{{ workspaceText }}</span>
-        </div>
-        <div
-          v-if="result.cloud"
-          class="native-sync-result-row"
-        >
-          <span class="native-sync-label">{{ i18n.nativeSyncCloudSnapshot }}</span>
-          <span class="native-sync-value">{{ cloudSnapshotText }}</span>
-        </div>
-        <div
-          v-if="result.cloud?.memo"
-          class="native-sync-memo"
-        >
-          {{ result.cloud.memo }}
-        </div>
-        <p
-          v-if="compareSkippedText"
-          class="native-sync-warning"
-        >
-          {{ compareSkippedText }}
-        </p>
-      </template>
-
-      <p
-        v-if="result.status === 'failed'"
-        class="native-sync-error"
-      >
-        {{ result.error }}
-      </p>
-      <p
-        v-else
-        class="native-sync-hint"
-      >
-        {{ resultHint }}
-      </p>
-    </div>
   </section>
 </template>
 
@@ -113,10 +110,7 @@ import type {
 import { computed } from "vue"
 import Button from "@/components/Button.vue"
 import Tag from "@/components/Tag.vue"
-import {
-  formatFileSize,
-  formatTime,
-} from "@/utils/format"
+import { formatTime } from "@/utils/format"
 import { SYNC_PROVIDER_S3 } from "../types"
 
 const props = defineProps<{
@@ -169,34 +163,15 @@ const lastSyncText = computed(() => {
   return time
 })
 
-/** 检查结论徽章配色 */
-const resultTagVariant = computed<SyncTagVariant>(() => {
+/** 结论主文案：直接用一句话说明哪一边更新 */
+const resultText = computed(() => {
   switch (props.result?.status) {
     case "workspaceNewer":
-      return "danger"
+      return props.i18n.nativeSyncWorkspaceNewer
     case "cloudUpToDate":
-      return "success"
+      return props.i18n.nativeSyncCloudUpToDate
     case "emptyWorkspace":
-    case "notConfigured":
-      return "warning"
-    case "noCloudSnapshot":
-      return "info"
-    case "notS3":
-      return "default"
-    default:
-      return "danger"
-  }
-})
-
-/** 检查结论徽章文案 */
-const resultTagText = computed(() => {
-  switch (props.result?.status) {
-    case "workspaceNewer":
-      return props.i18n.compareWorkspaceNewer
-    case "cloudUpToDate":
-      return props.i18n.compareCloudUpToDate
-    case "emptyWorkspace":
-      return props.i18n.compareEmptyWorkspace
+      return props.i18n.nativeSyncEmptyWorkspace
     case "noCloudSnapshot":
       return props.i18n.nativeSyncNoSnapshot
     case "notS3":
@@ -204,37 +179,31 @@ const resultTagText = computed(() => {
     case "notConfigured":
       return props.i18n.nativeSyncNotConfigured
     default:
-      return props.i18n.compareFailed
+      return props.i18n.nativeSyncFailed
   }
 })
 
-/** 工作区最新修改展示 */
+/** 工作区最新修改时间（文件名放 title，不占版面） */
 const workspaceText = computed(() => {
   const latest = props.result?.workspace?.latest
-  if (!latest) {
-    return props.i18n.compareWorkspaceEmpty
-  }
-  return props.i18n.compareWorkspaceValue
-    .replace("{file}", latest.relativePath)
-    .replace("{time}", formatTime(latest.mtime))
-    .replace("{count}", String(props.result?.workspace?.fileCount ?? 0))
+  return latest ? formatTime(latest.mtime) : props.i18n.nativeSyncEmptyWorkspace
 })
 
-/** 云端最新快照展示 */
+const workspaceTitle = computed(() => props.result?.workspace?.latest?.relativePath || "")
+
+/** 云端最新快照时间与设备 */
 const cloudSnapshotText = computed(() => {
   const cloud = props.result?.cloud
   if (!cloud) {
     return ""
   }
   const device = cloud.systemName || cloud.systemOS || props.i18n.notSet
-  const size = cloud.hSize || formatFileSize(cloud.size)
   return props.i18n.nativeSyncCloudSnapshotValue
     .replace("{time}", formatTime(cloud.created))
     .replace("{device}", device)
-    .replace("{size}", size)
 })
 
-/** 结论说明 */
+/** 结论下方的一行短提示 */
 const resultHint = computed(() => {
   switch (props.result?.status) {
     case "workspaceNewer":
@@ -242,7 +211,7 @@ const resultHint = computed(() => {
     case "cloudUpToDate":
       return props.i18n.nativeSyncCloudUpToDateHint
     case "emptyWorkspace":
-      return props.i18n.compareEmptyWorkspaceHint
+      return props.i18n.nativeSyncEmptyWorkspaceHint
     case "noCloudSnapshot":
       return props.i18n.nativeSyncNoSnapshotHint
     case "notS3":

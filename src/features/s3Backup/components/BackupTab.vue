@@ -46,21 +46,35 @@
       class="card-section latest-compare-result"
       :class="`is-${orch.latestCompareResult.status}`"
     >
-      <div class="latest-compare-header">
-        <span class="latest-compare-title">{{ i18n.latestCompareTitle }}</span>
-        <Tag
-          :variant="compareTagVariant"
-          size="xsmall"
-        >
+      <div class="section-header">
+        <h4>{{ i18n.latestCompareTitle }}</h4>
+      </div>
+      <div
+        class="latest-compare-conclusion"
+        :class="`is-${orch.latestCompareResult.status}`"
+      >
+        <div class="latest-compare-conclusion-text">
           {{ compareTagText }}
-        </Tag>
+        </div>
+        <div
+          v-if="compareHintText"
+          class="latest-compare-conclusion-hint"
+        >
+          {{ compareHintText }}
+        </div>
       </div>
       <template v-if="orch.latestCompareResult.status !== 'failed'">
-        <div class="latest-compare-row">
+        <div
+          v-if="orch.latestCompareResult.workspace?.latest"
+          class="latest-compare-row"
+        >
           <span class="latest-compare-label">{{ i18n.workspaceData }}</span>
           <span class="latest-compare-value">{{ compareWorkspaceText }}</span>
         </div>
-        <div class="latest-compare-row">
+        <div
+          v-if="orch.latestCompareResult.cloud"
+          class="latest-compare-row"
+        >
           <span class="latest-compare-label">{{ i18n.cloudLatestBackup }}</span>
           <span class="latest-compare-value">{{ compareCloudText }}</span>
         </div>
@@ -70,9 +84,6 @@
           class="latest-compare-warning"
         >
           {{ compareSkippedText }}
-        </p>
-        <p class="latest-compare-hint">
-          {{ compareHintText }}
         </p>
       </template>
       <p
@@ -193,7 +204,6 @@ import type { BackupOrchestrator } from "../composables/useBackupOrchestrator"
 import { computed } from "vue"
 import Button from "@/components/Button.vue"
 import ProgressBar from "@/components/ProgressBar.vue"
-import Tag from "@/components/Tag.vue"
 import { openFolderInExplorer } from "@/utils/electronDialog"
 import {
   formatFileSize,
@@ -212,26 +222,7 @@ const props = defineProps<{
   i18n: Record<string, string>
 }>()
 
-/** 对比结论徽章配色（成功/危险/警告/信息四档） */
-type CompareTagVariant = "danger" | "success" | "warning" | "info"
-
-/** 对比结论 → 徽章配色 */
-const compareTagVariant = computed<CompareTagVariant>(() => {
-  switch (props.orch.latestCompareResult?.status) {
-    case "workspaceNewer":
-      return "danger"
-    case "cloudUpToDate":
-      return "success"
-    case "emptyWorkspace":
-      return "warning"
-    case "noCloudBackup":
-      return "info"
-    default:
-      return "danger"
-  }
-})
-
-/** 对比结论 → 徽章文案 */
+/** 对比结论 → 主文案 */
 const compareTagText = computed(() => {
   switch (props.orch.latestCompareResult?.status) {
     case "workspaceNewer":
@@ -254,9 +245,8 @@ const compareWorkspaceText = computed(() => {
     return props.i18n.compareWorkspaceEmpty
   }
   return props.i18n.compareWorkspaceValue
-    .replace("{file}", latest.relativePath)
     .replace("{time}", formatTime(latest.mtime))
-    .replace("{count}", String(props.orch.latestCompareResult?.workspace?.fileCount ?? 0))
+    .replace("{file}", latest.relativePath)
 })
 
 /** 云端最新备份展示（文件名无法解析时标注按上传时间） */
@@ -305,5 +295,6 @@ function openDownloadFolder(localPath: string): void {
 
 <style scoped lang="scss">
 @use "../styles/layout.scss";
+@use "../styles/cards.scss";
 @use "../styles/backup.scss";
 </style>

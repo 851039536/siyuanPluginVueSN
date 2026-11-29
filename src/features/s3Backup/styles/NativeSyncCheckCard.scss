@@ -2,10 +2,55 @@
 @use '@/variables.scss' as *;
 
 .native-sync-card {
+  // 结论高亮：大号彩色文字 + 浅色底 + 左侧色条
+  .native-sync-conclusion {
+    margin: $s-2 0 $s-3;
+    padding: $s-2 $s-3;
+    border-left: 3px solid currentColor;
+    border-radius: $r-base;
+    background: var(--b3-theme-surface-lighter);
+
+    &.is-workspaceNewer,
+    &.is-failed {
+      color: $c-danger;
+      background: rgba($c-danger, 0.1);
+    }
+
+    &.is-cloudUpToDate {
+      color: $c-success;
+      background: rgba($c-success, 0.1);
+    }
+
+    &.is-emptyWorkspace,
+    &.is-notConfigured {
+      color: $c-warning;
+      background: rgba($c-warning, 0.1);
+    }
+
+    &.is-noCloudSnapshot,
+    &.is-notS3 {
+      color: $c-info;
+      background: rgba($c-info, 0.1);
+    }
+  }
+
+  .native-sync-conclusion-text {
+    font-size: $t-lg;
+    font-weight: $fw-bold;
+    line-height: $lh-tight;
+  }
+
+  .native-sync-conclusion-hint {
+    margin-top: $s-1;
+    font-size: $t-xs;
+    color: var(--b3-theme-on-surface-light);
+  }
+
   .native-sync-meta {
     display: flex;
     flex-direction: column;
     gap: $s-1;
+    margin-top: $s-2;
   }
 
   .native-sync-meta-row,
@@ -28,48 +73,23 @@
     word-break: break-all;
   }
 
+  // 配置项只占一行，超长省略，完整值走 title
+  .native-sync-meta .native-sync-value {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .native-sync-readonly {
     margin: $s-2 0 0;
     font-size: $t-2xs;
     color: var(--b3-theme-on-surface-light);
   }
 
-  .native-sync-result {
-    margin-top: $s-3;
-    padding-top: $s-2;
-    border-top: 1px dashed var(--b3-theme-surface-lighter);
-  }
-
-  .native-sync-result-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: $s-2;
-    margin-bottom: $s-2;
-    font-size: $t-sm;
-    font-weight: $fw-semibold;
-  }
-
-  .native-sync-result-row {
-    margin-top: $s-1;
-  }
-
-  .native-sync-memo {
-    margin-top: $s-1;
-    font-size: $t-2xs;
-    color: var(--b3-theme-on-surface-light);
-    word-break: break-all;
-  }
-
-  .native-sync-hint,
   .native-sync-warning,
   .native-sync-error {
     margin: $s-2 0 0;
     font-size: $t-2xs;
-  }
-
-  .native-sync-hint {
-    color: var(--b3-theme-on-surface-light);
   }
 
   .native-sync-warning {

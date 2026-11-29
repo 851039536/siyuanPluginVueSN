@@ -69,8 +69,9 @@
 // ========== 工作区 vs 云端最新备份对比（BackupTab） ==========
 
 .latest-compare-result {
-  &.is-workspaceNewer {
-    border-color: $c-warning;
+  &.is-workspaceNewer,
+  &.is-failed {
+    border-color: $c-danger;
   }
 
   &.is-cloudUpToDate {
@@ -85,21 +86,45 @@
     border-color: $c-info;
   }
 
-  &.is-failed {
-    border-color: $c-danger;
+  .latest-compare-conclusion {
+    margin-bottom: $s-3;
+    padding: $s-2 $s-3;
+    border-left: 3px solid currentColor;
+    border-radius: $r-base;
+    background: var(--b3-theme-surface-lighter);
+
+    &.is-workspaceNewer,
+    &.is-failed {
+      color: $c-danger;
+      background: rgba($c-danger, 0.1);
+    }
+
+    &.is-cloudUpToDate {
+      color: $c-success;
+      background: rgba($c-success, 0.1);
+    }
+
+    &.is-emptyWorkspace {
+      color: $c-warning;
+      background: rgba($c-warning, 0.1);
+    }
+
+    &.is-noCloudBackup {
+      color: $c-info;
+      background: rgba($c-info, 0.1);
+    }
   }
 
-  .latest-compare-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: $s-2;
-    margin-bottom: $s-2;
+  .latest-compare-conclusion-text {
+    font-size: $t-lg;
+    font-weight: $fw-bold;
+    line-height: $lh-tight;
   }
 
-  .latest-compare-title {
-    font-size: $t-sm;
-    font-weight: $fw-semibold;
+  .latest-compare-conclusion-hint {
+    margin-top: $s-1;
+    font-size: $t-xs;
+    color: var(--b3-theme-on-surface-light);
   }
 
   .latest-compare-row {
@@ -121,15 +146,10 @@
     word-break: break-all;
   }
 
-  .latest-compare-hint,
   .latest-compare-warning,
   .latest-compare-error {
     margin: $s-2 0 0;
     font-size: $t-2xs;
-  }
-
-  .latest-compare-hint {
-    color: var(--b3-theme-on-surface-light);
   }
 
   .latest-compare-warning {

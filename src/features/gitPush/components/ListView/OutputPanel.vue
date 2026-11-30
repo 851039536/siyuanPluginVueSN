@@ -166,6 +166,7 @@ import type { OpPipelineLane } from "../../types/pipeline"
 import type { PlatformKey } from "../../types/meta"
 import { Icon } from "@iconify/vue"
 import { computed, onMounted, onUnmounted, ref, watch } from "vue"
+import type { TimerHandle } from "@/utils/timerRegistry"
 import { TimerRegistry } from "@/utils/timerRegistry"
 import Button from "@/components/Button.vue"
 import { formatDuration } from "../../utils/pipelineGraph"
@@ -368,4 +369,38 @@ function entryToRow(entry: PushOutputEntry): ResultRow {
 
 /** 全部结果 → 结果行列表 */
 const rows = computed<ResultRow[]>(() => (props.entries ?? []).map(entryToRow))
+
+// ── 推送成功后自动关闭结果 ──
+
+/** 成功结果停留时长：到点自动关闭，避免「推送完成」长期占据卡片高度 */
+const PUSH_SUCCESS_AUTO_CLOSE_MS = 20_000
+
+/**
+ * 自动关闭条件：仅推送、已结束、整体成功，且不存在需要用户处理的状态。
+ * 未追平（可重推）与未确认（无法读取远端）都必须保留面板，否则用户来不及看到处理入口。
+ */
+const autoCloseEligible = computed(() =>
+  props.action === "push"
+  && !isRunning.value
+  && rows.value.length > 0
+  && outcome.value.type === "ok"
+  && staleKeys.value.length === 0
+  && !(props.entries ?? []).some((e) => e.verify === "unconfirmed"),
+)
+
+/** 自动关闭定时器（随组件卸载清理；条件失效时立即撤销） */
+const autoCloseTimer = new TimerRegistry()
+let autoCloseHandle: TimerHandle | null = null
+
+watch(autoCloseEligible, (eligible) => {
+  autoCloseTimer.clear(autoCloseHandle)
+  autoCloseHandle = null
+  if (!eligible) return
+  autoCloseHandle = autoCloseTimer.setTimeout(() => {
+    autoCloseHandle = null
+    emit("clear")
+  }, PUSH_SUCCESS_AUTO_CLOSE_MS)
+}, { immediate: true })
+
+onUnmounted(() => autoCloseTimer.clearAll())
 </script>

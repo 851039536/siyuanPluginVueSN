@@ -76,7 +76,7 @@ export function renderAuthors(report: CodeReportData, i18n: Record<string, any>)
 
   const head = `<tr>
 <th class="num">${escapeHtml(t(i18n, "reportRankCol"))}</th>
-<th>${escapeHtml(t(i18n, "reportTopAuthor"))}</th>
+<th>${escapeHtml(t(i18n, "reportAuthorCol"))}</th>
 <th class="num">${escapeHtml(t(i18n, "reportCommitsCol"))}</th>
 <th class="num">${escapeHtml(t(i18n, "reportAddedLinesCol"))}</th>
 <th class="num">${escapeHtml(t(i18n, "reportDeletedLinesCol"))}</th>
@@ -193,7 +193,7 @@ ${tdNum(String(i + 1))}
 <td><span class="rp-chip" style="background:${meta.color}">${escapeHtml(t(i18n, meta.labelKey))} ${escapeHtml(String(h.heat))}</span></td>
 ${tdNum(num(h.modCount))}
 ${tdNum(num(h.authorCount))}
-${tdNum(num(h.added))}
+${tdNum(h.loc === null ? "—" : num(h.loc))}
 ${td(h.lastModified || "—")}
 </tr>`
   }).join("")

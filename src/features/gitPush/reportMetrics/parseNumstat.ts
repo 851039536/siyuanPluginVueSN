@@ -2,7 +2,12 @@
 // 子模块间直连 import（不走 barrel 防环）；Node 单测可加载（禁 import "../utils" / "../types" 桶）。
 import type { NumstatCommit } from "./types"
 
-/** 去除 git 路径的 C 风格引号（与 WorktreeOps 同策略：仅剥首尾引号，极端字符有限支持） */
+/**
+ * 去除 git 路径的首尾引号（与 WorktreeOps 同策略）。
+ * 只剥引号、不解 C 风格转义：路径含换行/制表符/双引号，或非 ASCII 而被 core.quotePath 八进制转义时，
+ * 得到的是带反斜杠的字面量，与磁盘真实文件名失配——这类文件匹配不到存量索引，LOC 显示 "-"。
+ * 完整还原需改用 `-z` 或多行格式，故此处不做猜测性解码。
+ */
 export function unquotePath(s: string): string {
   const t = s.trim()
   return t.startsWith('"') && t.endsWith('"') ? t.slice(1, -1) : t

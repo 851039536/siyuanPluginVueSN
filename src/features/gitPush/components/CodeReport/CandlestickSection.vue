@@ -210,8 +210,11 @@ const { canScrollLeft, canScrollRight, handleScrollLeft, handleScrollRight } = u
  */
 const minChartWidth = computed(() => Math.min(stats.value.length * MIN_WIDTH_PER_DAY, MAX_CHART_WIDTH))
 
-/** chart.js 数据集（浮动条实体 + 7 日均线折线；构建细节见 reportChart 模块） */
-const barData = computed(() => buildCandleChartData(stats.value))
+/**
+ * chart.js 数据集（浮动条实体 + 7 日均线折线；构建细节见 reportChart 模块）。
+ * 均线取 candles.ma（未分桶的日窗口 + 桶首日对齐）：分桶后直接算窗口会跨 bucketDays 天。
+ */
+const barData = computed(() => buildCandleChartData(stats.value, candles.value.ma))
 
 /** chart.js 配置（左轴 0~24 时刻 + 右轴提交数量纲；构建细节见 reportChart 模块） */
 const chartOptions = computed(() =>

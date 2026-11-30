@@ -6,6 +6,7 @@
 //
 // ⚠️ 本 barrel 的导出面是对外契约（消费方：useCodeReport / htmlReport / ReportOps / CommitIndex /
 // CodeReport 组件群 / LineStats / useCommitAnalysis / GitPushManager 及各自 spec），增删导出即破坏契约。
+// 例外：rhythm 不在此导出，其消费方（assemble / rhythm.spec / CommitAnalysis/HeatmapSection）直连 ./rhythm。
 // 子模块间 import 一律直连（如 assemble → ./scoring），不走本 barrel 防环。
 // 本目录及其子模块禁 import "../utils" / "../types" 桶（桶含 GitPushManager 运行时模块，
 // 会破坏 Node 单测环境可加载性），只允许直连 ../types/report、../types/storage、../utils/analysis、../utils/project 叶子。

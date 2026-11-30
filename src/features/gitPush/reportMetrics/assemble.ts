@@ -28,6 +28,14 @@ import { countFileLines, createRepoFileIndex, isCodeFile } from "./fileLines"
 const HOTSPOT_LIMIT = 12
 
 /**
+ * 债务表 LOC 预读上限（行数）。
+ * 导出 HTML 的债务表带「代码行数」列，若只给热点读 LOC，该列会整列显示「—」；
+ * 但债务行数无上限（modCount ≥ DEBT_MIN_MOD_COUNT 的文件在大仓库可达数千），全量 fs 读会拖慢报告。
+ * 故按表内顺序（严重度 → 风险分）预读前 N 行，其余保持 null：导出显示「—」，页面展开详情时仍走懒读。
+ */
+const DEBT_LOC_PREREAD_LIMIT = 60
+
+/**
  * 由解析结果组装完整报告。
  * @param project 项目（用于读取当前存在性/代码行数）
  * @param commits 解析后的提交块（空数组 = 无提交或 git 失败）
@@ -113,6 +121,25 @@ export function buildReportData(
   // 避免在 forEach 阶段按 modCount 排序预读导致 LOC 白费（热度重排后条目可能不在 Top N 中）
   for (let i = 0; i < Math.min(HOTSPOT_LIMIT, hotspotRows.length); i++) {
     hotspotRows[i].loc = countFileLines(project, hotspotRows[i].path)
+  }
+
+  // 债务行 LOC 预读（上限见 DEBT_LOC_PREREAD_LIMIT）：热点已读过的文件直接复用，避免同一文件读两次盘。
+  // 债务表与热点榜是两个独立数组（各自持有 base 的副本），此处只填债务行，不影响热点的 loc。
+  const hotspotLoc = new Map<string, number>()
+  for (let i = 0; i < Math.min(HOTSPOT_LIMIT, hotspotRows.length); i++) {
+    const loc = hotspotRows[i].loc
+    if (loc !== null) hotspotLoc.set(hotspotRows[i].path, loc)
+  }
+  let debtLocReads = 0
+  for (const row of debtRows) {
+    if (debtLocReads >= DEBT_LOC_PREREAD_LIMIT) break
+    const cached = hotspotLoc.get(row.path)
+    if (cached !== undefined) {
+      row.loc = cached
+      continue
+    }
+    row.loc = countFileLines(project, row.path)
+    debtLocReads++
   }
 
   // 四类热度汇总（文件数 + 占比）

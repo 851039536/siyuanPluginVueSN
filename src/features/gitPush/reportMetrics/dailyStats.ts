@@ -80,17 +80,24 @@ export const MAX_CANDLES = 180
  * 合成规则：count 求和；open 取桶首日 open、close 取桶末日 close（保留活跃时间跨度的起止语义）；
  * high 取桶内 max、low 取桶内 min（影线覆盖桶内全部活跃范围）；date 取桶首日（tooltip 与 x 轴标签基准）。
  *
+ * 均线口径（ma 字段）：**必须**在未分桶的日粒度序列上算 7 日窗口，再按「桶首日」对齐取值。
+ * 分桶后一根 K 线代表 bucketDays 天，若直接对合成后的 count 取 7 点窗口，窗口实际跨 7×bucketDays 天
+ * （活跃日 >180 触发分桶后均线退化为 count/7，失去平滑意义）。
+ * 分桶态（bucketDays>1）的 ma 已折算为「桶合计」量纲（日粒度窗口均值 × bucketDays），因此与
+ * list[k].count 同轴可比；未分桶时 bucketDays=1，折算等价于不折算。ma 与 list 等长。
+ *
  * @param daily 按日期升序的每日统计
  * @param maxCandles 根数上限（默认 MAX_CANDLES；≤0 时不压缩）
- * @returns list 压缩后的统计（未超阈值时返回原数组引用）；bucketDays 每根 K 线代表的天数（1 表示未聚合）
+ * @returns list 压缩后的统计（未超阈值时返回原数组引用）；bucketDays 每根 K 线代表的天数（1 表示未聚合）；
+ *          ma 与 list 等长的 7 日均线（分桶态为桶合计量纲）
  */
 export function collapseDailyStats(
   daily: DailyCommitStat[],
   maxCandles: number = MAX_CANDLES,
-): { list: DailyCommitStat[], bucketDays: number } {
+): { list: DailyCommitStat[], bucketDays: number, ma: number[] } {
   // 空数组/阈值非法：直接原样返回，bucketDays 取 1 表示「每根 = 1 天」
   if (daily.length === 0 || maxCandles <= 0 || daily.length <= maxCandles) {
-    return { list: daily, bucketDays: 1 }
+    return { list: daily, bucketDays: 1, ma: calcMovingAverage7(daily) }
   }
   const bucketDays = Math.ceil(daily.length / maxCandles)
   const list: DailyCommitStat[] = []
@@ -108,7 +115,11 @@ export function collapseDailyStats(
     }
     list.push({ date: first.date, open: first.open, close: last.close, high, low, count })
   }
-  return { list, bucketDays }
+  // 日粒度均线按桶首日对齐：bucket k 的首日就是 daily 中的下标 k×bucketDays。
+  // 再 ×bucketDays 把「日均提交数」折算成「桶合计提交数」：list[k].count 是桶内求和，
+  // 两条序列画在同一个 yCount 轴，不折算会差 bucketDays 倍（均线永远压在蜡烛一半高度）。
+  const dailyMa = calcMovingAverage7(daily)
+  return { list, bucketDays, ma: list.map((_, k) => dailyMa[k * bucketDays] * bucketDays) }
 }
 
 export { aggregateDailyStats }

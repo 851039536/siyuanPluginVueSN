@@ -25,7 +25,7 @@ export function countFileLines(project: GitProject, filePath: string): number | 
   }
 }
 
-/** 从绝对路径读取行数（供 countFileLines 与 GhostFileIndex 复用；异常由调用方兜底） */
+/** 从绝对路径读取行数（仅 countFileLines 使用；异常在本函数内兜底返回 null） */
 function readLineCountAt(fs: typeof import("node:fs"), abs: string): number | null {
   try {
     const stat = fs.statSync(abs)

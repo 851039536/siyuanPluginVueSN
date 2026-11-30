@@ -1,9 +1,14 @@
 // gitPush 代码统计报告：类型定义 + 元数据常量（labelKey 驱动 i18n，颜色驱动徽章/条形着色）
 
-/** 统计时间范围（value 与下拉框绑定，since 为 git log --since 参数，all 为空=全量） */
+/** 统计时间范围（value 与下拉框绑定；取数判据是按天数过滤，见 REPORT_RANGE_DAYS） */
 export type ReportRange = "all" | "3m" | "6m" | "1y"
 
-/** 时间范围选项（单一数据源：下拉框 + git 命令参数共用） */
+/**
+ * 时间范围选项（下拉框 value 的单一数据源）。
+ * since 已成死字段：报告取数改由 REPORT_RANGE_DAYS 的天数下界在内存索引上过滤
+ * （getNumstatLog 的 since 参数没有任何调用方传入）。仅保留为历史值，
+ * 勿再据此拼 git 参数，判据以 REPORT_RANGE_DAYS 为准。
+ */
 export const REPORT_RANGES: ReadonlyArray<{ value: ReportRange, since: string }> = [
   { value: "all", since: "" },
   { value: "3m", since: "3 months ago" },
@@ -58,7 +63,7 @@ export interface AuthorReportRow {
   firstCommitAt: string
   /** 最近提交时间（ISO，活跃时间范围终点；无有效日期时为空串） */
   lastCommitAt: string
-  /** 代码流失率（删除行/新增行，0~1 小数；无新增时为 0） */
+  /** 删除行/新增行（改动比，不是 0~1 的占比：删除多于新增时 >1；无新增时为 0） */
   churnRate: number
   /** 修改最多的文件 Top3 [路径, 修改次数]，按次数降序 */
   topFiles: Array<{ path: string, count: number }>
@@ -90,7 +95,11 @@ export interface FileStatRow {
   authorCount: number
   /** 最后修改时间（ISO，无记录时为空串） */
   lastModified: string
-  /** 代码行数（fs 直接读取，null=暂无数据，与参考报告一致） */
+  /**
+   * 代码行数（fs 读取）。只有热点榜最终 Top N 由 assemble 预读，
+   * 债务行与 fileDetailsMap 里的行恒为 null（详情弹窗另按需现读）。
+   * null = 暂无数据：超 2MB、二进制、读取失败或工作区已删除。
+   */
   loc: number | null
   /** 新增代码行数（numstat 汇总，分析范围内该文件被新增的总行数） */
   added: number
@@ -248,7 +257,7 @@ export interface CodeReportData {
     memberCount: number
     /** 总提交数 */
     totalCommits: number
-    /** 总代码量（全部新增行合计） */
+    /** 新增行数合计（作者 linesAdded 求和，与 UI 文案 reportTotalLines 一致；含 .md，与热点/债务的现存文件口径不同源） */
     totalLines: number
     /** 最活跃贡献者（提交次数最多的作者） */
     topAuthor: string
@@ -269,9 +278,12 @@ export interface CodeReportData {
   dailyStats: DailyCommitStat[]
   /** 提交节奏聚合（星期分布/时段分布/最长连续提交；与 dailyStats 同源，git 失败时为零值结构） */
   rhythm: CommitRhythmStats
-  /** 分析涉及的文件数（numstat 去重后） */
+  /** 分析涉及的文件数（numstat 去重后，再剔除 .md 与工作区已不存在的文件，即现存文件数；热点占比分母同此） */
   analyzedFiles: number
-  /** 作者 Top 修改文件详情查找表（路径 → 完整统计行，含预读 LOC；供文件详情弹窗随机访问） */
+  /**
+   * 作者各自 Top3 修改文件的详情查找表（路径 → 统计行，供文件详情弹窗随机访问）。
+   * 仅收每个作者的 Top3，且未套用 .md/幽灵文件过滤；loc 恒为 null（不做预读）。
+   */
   fileDetailsMap: Record<string, FileStatRow>
 }
 

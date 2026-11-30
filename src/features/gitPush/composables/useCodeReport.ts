@@ -88,9 +88,19 @@ export function useCodeReport(manager: GitPushManager, projects: Ref<GitProject[
   /** 索引数据变更计数（提交/历史重写等写操作后自增，使已校验键失效） */
   const indexVersion = ref(0)
 
-  /** 当前校验键（项目 + 范围 + 索引版本；不含自我指涉的 generatedAt） */
-  function verifyKey(): string {
-    return `${currentProject.value?.id ?? ""}|${range.value}|${indexVersion.value}`
+  /**
+   * 校验键（项目 + 范围 + 索引版本；不含自我指涉的 generatedAt）。
+   * 默认参数取「调用时的实时状态」，供 ensureReport 的早退判断使用；
+   * **写入口径必须显式传入本轮请求开始时捕获的值**（见 runReport 的 reqProjectId / reqRange / reqIndexVersion）。
+   * 若写入时现取当前值：扫描期间 markStale() 递增的版本会被编进键，等于把「写操作之前抓到的旧数据」
+   * 登记为「新版本已校验」，本轮不再重跑，恰好破坏 markStale 的失效意图。
+   */
+  function verifyKey(
+    projectId = currentProject.value?.id ?? "",
+    keyRange = range.value,
+    version = indexVersion.value,
+  ): string {
+    return `${projectId}|${keyRange}|${version}`
   }
 
   /**
@@ -193,6 +203,9 @@ export function useCodeReport(manager: GitPushManager, projects: Ref<GitProject[
     // 本轮请求的键在 await 之前捕获：期间用户可能切换项目/范围，落缓存必须用「算这份数据时」的键
     const reqProjectId = project.id
     const reqRange = range.value
+    // 索引版本同样在 await 之前捕获：扫描期间若发生写操作（markStale 递增版本），本轮数据仍属旧版本，
+    // 不能让这份旧数据占用「新版本已校验」的键位，否则本轮不会重跑（详见 verifyKey 的注释）
+    const reqIndexVersion = indexVersion.value
     if (running.value || refreshing.value) {
       // 已有在途请求：不能静默丢弃本次请求（否则 setRange/setProject 改了状态却不出新数据，
       // 头部范围与图表内容长期不一致）。标记待重跑，等当前请求结束后补一次。
@@ -239,7 +252,8 @@ export function useCodeReport(manager: GitPushManager, projects: Ref<GitProject[
         reportData.value = buildReportData(project, commits, rangeLabelFor(commits))
         generated.value = true
         await saveReportCache(reportData.value, reqProjectId, reqRange)
-        verifiedKeys.add(verifyKey())
+        // 用本轮捕获的三个值登记（不能用实时状态，理由见 verifyKey 的注释）
+        verifiedKeys.add(verifyKey(reqProjectId, reqRange, reqIndexVersion))
       }
       await savePrefs()
       return "ran"

@@ -1,6 +1,6 @@
 // gitPush 单文件 HTML 导出 — 内联 SVG 图表（K 线 / 柱状 / 排行条 / 甜甜圈，无 JS 依赖）
 import type { DailyCommitStat } from "../types/report"
-import { calcMovingAverage7, collapseDailyStats } from "../reportMetrics"
+import { collapseDailyStats } from "../reportMetrics"
 import { REPORT_CHART_COLORS } from "../types/report"
 import { isDayKeyInBucket, localDayKey } from "../utils/analysis"
 import { escapeHtml, fmt, num, pct, t } from "./format"
@@ -21,17 +21,23 @@ export function svgCandlestick(list: DailyCommitStat[], i18n: Record<string, any
   const W = Math.max(560, Math.min(rows.length * 26, 2400))
   const H = 260
   const padL = 44
-  const padR = 16
+  // 右侧留出数量轴刻度宽度（时刻轴在左，数量轴在右，两套量纲不共用刻度）
+  const padR = 30
   const padT = 16
   const padB = 30
   const plotW = W - padL - padR
   const plotH = H - padT - padB
   const step = plotW / rows.length
   const bodyW = Math.max(3, Math.min(step * 0.6, 18))
-  const ma = calcMovingAverage7(rows)
+  // 均线口径与页面 chart.js 一致：在未分桶的日序列上算窗口、按桶首日对齐（见 collapseDailyStats 的 ma）
+  const ma = collapsed.ma
 
   // 时刻轴固定 0~24（数据层已把 open/close 归一到小时小数）
   const yOf = (hour: number): number => padT + (hour / 24) * plotH
+  // 数量轴（右）与页面 chart.js 的 yCount 同口径：0 ~ 本图最大日提交数。
+  // 均线量纲是「提交数」，不能套用上面的时刻轴——曾按 (24-ma)/24 映射，导出的均线是一串无意义的点
+  const maxCount = Math.max(...rows.map((r) => r.count), 1)
+  const yOfCount = (count: number): number => padT + plotH - (Math.max(0, Math.min(count, maxCount)) / maxCount) * plotH
 
   const parts: string[] = []
   // 坐标网格：每 6 小时一条
@@ -42,6 +48,11 @@ export function svgCandlestick(list: DailyCommitStat[], i18n: Record<string, any
   }
   // 工作时间区（08:00-18:00）底色
   parts.push(`<rect x="${padL}" y="${yOf(8).toFixed(1)}" width="${plotW}" height="${(yOf(18) - yOf(8)).toFixed(1)}" fill="${REPORT_CHART_COLORS.workBg}" />`)
+  // 右侧数量轴刻度（0 / 中值 / 最大值，去重）：标注均线所在的「提交数」量纲
+  const countTicks = [0, Math.ceil(maxCount / 2), maxCount].filter((v, idx, arr) => arr.indexOf(v) === idx)
+  for (const v of countTicks) {
+    parts.push(`<text x="${W - padR + 4}" y="${(yOfCount(v) + 3).toFixed(1)}" font-size="9" text-anchor="start" fill="${REPORT_CHART_COLORS.axis}">${num(v)}</text>`)
+  }
 
   // 今日标记虚线（与页面 chart.js 插件语义一致：未聚合精确匹配；聚合时校验末桶日期跨度，防旧数据误标）
   const todayKey = localDayKey()
@@ -77,9 +88,9 @@ export function svgCandlestick(list: DailyCommitStat[], i18n: Record<string, any
     const y1 = yOf(Math.min(r.open, r.close))
     const y2 = yOf(Math.max(r.open, r.close))
     parts.push(`<rect x="${(cx - bodyW / 2).toFixed(1)}" y="${y1.toFixed(1)}" width="${bodyW.toFixed(1)}" height="${Math.max(1.5, y2 - y1).toFixed(1)}" fill="${color}" />`)
-    // 日均线点
+    // 7 日均线点（数量轴，与页面 chart.js 的 yCount 同口径）
     if (Number.isFinite(ma[i])) {
-      parts.push(`<circle cx="${cx.toFixed(1)}" cy="${(padT + ((24 - Math.min(ma[i], 24)) / 24) * plotH).toFixed(1)}" r="1.8" fill="${REPORT_CHART_COLORS.ma}" />`)
+      parts.push(`<circle cx="${cx.toFixed(1)}" cy="${yOfCount(ma[i]).toFixed(1)}" r="1.8" fill="${REPORT_CHART_COLORS.ma}" />`)
     }
     // 日期刻度：过密时按步长抽稀，避免文字重叠
     const labelEvery = Math.ceil(rows.length / 14)

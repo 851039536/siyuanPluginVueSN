@@ -7,7 +7,7 @@
 import type { Chart, ChartData, ChartOptions, Plugin } from "chart.js"
 import type { DailyCommitStat } from "./types/report"
 import { REPORT_CHART_COLORS } from "./types/report"
-import { MAX_CANDLES, calcMovingAverage7 } from "./reportMetrics"
+import { MAX_CANDLES } from "./reportMetrics"
 import { isDayKeyInBucket, localDayKey } from "./utils/analysis"
 
 // K 线配色（canvas 上下文无法解析 CSS 自定义属性，只能在此集中定义；
@@ -41,7 +41,11 @@ export const MAX_CHART_WIDTH = MAX_CANDLES * MIN_WIDTH_PER_DAY
 /** 日提交数标注字号（canvas 字体不受 CSS Token 约束，取与 10px 标签接近的小字号） */
 const LABEL_FONT = "500 9px ui-monospace, SFMono-Regular, Menlo, monospace"
 
-/** 当日相对前一活跃日的提交量涨跌（首日视为持平） */
+/**
+ * 当前蜡烛相对前一根蜡烛的提交量涨跌（首根视为持平）。
+ * 注意：分桶压缩后「前一根」是前一个桶，不再是前一日；i18n 文案 reportCandlestickUp/Down
+ * 写的是「较前日」，与本实现（较前一活跃日 / 前一桶）不严格一致，属下一轮文案项，此处不改文案。
+ */
 function trendOf(list: DailyCommitStat[], i: number): "up" | "down" | "flat" {
   if (i === 0) return "flat"
   const prev = list[i - 1].count
@@ -79,8 +83,13 @@ export function formatHour(h: number): string {
  * 构建 chart.js 数据集：浮动条（实体）+ 7 日均线折线。
  * 均线量纲（提交数）挂到右侧独立 yCount 轴，避免与左轴的时刻刻度（0~24h）互相干扰。
  * 影线所需的原始统计经数据集的自定义 candlestick 字段透传给插件（避免插件闭包持有快照）。
+ *
+ * @param list 图表实际消费的 K 线序列（可能已分桶）
+ * @param ma 与 list 等长的均线值。**必须由调用方按未分桶的日粒度窗口给出**
+ *           （见 collapseDailyStats 的 ma）：分桶后直接对合成 count 取 7 点窗口会跨 7×bucketDays 天。
+ *           分桶态的 ma 已折算为桶合计量纲，故可直接与 list[k].count 共用 yCount 轴比较
  */
-export function buildCandleChartData(list: DailyCommitStat[]): ChartData<"bar"> {
+export function buildCandleChartData(list: DailyCommitStat[], ma: number[]): ChartData<"bar"> {
   const barDataset = {
     data: list.map((s) => bodyRange(s)),
     backgroundColor: list.map((_, i) => colorOf(list, i)),
@@ -91,7 +100,7 @@ export function buildCandleChartData(list: DailyCommitStat[]): ChartData<"bar"> 
   } as ChartData<"bar">["datasets"][number] & { candlestick: DailyCommitStat[] }
   const maDataset = {
     type: "line" as const,
-    data: calcMovingAverage7(list),
+    data: ma,
     yAxisID: "yCount",
     borderColor: MA_COLOR,
     borderWidth: 1.5,

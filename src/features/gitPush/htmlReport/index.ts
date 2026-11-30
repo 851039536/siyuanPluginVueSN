@@ -9,12 +9,13 @@
  * 否则仓库中的恶意路径（如 `<img onerror=...>`）会在浏览器打开报告时执行。
  *
  * 域划分：format 转义与格式化 / style 自带样式 / svgCharts 内联 SVG 图表 / sections 分区渲染。
- * 导出面契约（消费方 useReportExport / htmlReport.spec）：buildHtmlReport / reportFileName /
+ * 导出面契约（消费方 useReportExport）：buildHtmlReport / reportFileName /
  * escapeHtml / HtmlReportContext。子模块间 import 直连不走本 barrel 防环。
+ * 单测按子模块分文件放在本目录（format/sections/svgCharts 各自 *.spec.ts），没有整包 htmlReport.spec。
  */
 // 直连 types/report（纯类型与常量）而非 "../types" 桶：桶含 GitPushManager 等运行时模块，
 // 会把运行时 siyuan 依赖拉进模块图，使本纯函数模块无法在 Node 单测环境加载
-// （htmlReport.spec.ts 曾因此整体失败）。types/index.ts 仍是唯一的公共导出面。
+// （曾因此使本模块的单测整体加载失败）。types/index.ts 仍是唯一的公共导出面。
 import type { CodeReportData } from "../types/report"
 import { escapeHtml, fmt, t } from "./format"
 import { REPORT_STYLE } from "./style"

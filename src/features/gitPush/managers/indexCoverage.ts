@@ -36,6 +36,11 @@ export function canSkipScan(input: Pick<CoverageInput, "rootHash" | "meta" | "si
   // 仓库身份 + HEAD 都必须一致
   if (meta.rootHash !== rootHash) return false
   // 索引必须是完整的，且深度满足本次范围要求
+  // TODO(decision): 当前写入路径下，下一行的 sinceDays 判据恒不触发——complete 由 isIndexComplete 得出，
+  // 而 complete 成立时 nextCoveredDays 必写 Number.MAX_SAFE_INTEGER（见下方 :69），
+  // 于是 meta.sinceCoveredDays >= sinceDays 永远为真，只有 sinceDays === 0 在起作用。
+  // 旧版本缓存可能留下 complete=true 且 sinceCoveredDays 较小的组合，此时该判据才会拦下扫描。
+  // 「不完整但覆盖范围足够也可跳过」的意图因此失效（截断仓库每次都重扫）；改判定属行为变更，待产品拍板。
   if (!meta.complete) return false
   return sinceDays === 0 || meta.sinceCoveredDays >= sinceDays
 }

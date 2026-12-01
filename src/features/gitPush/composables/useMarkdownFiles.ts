@@ -101,11 +101,6 @@ export function scanMarkdownFiles(dir: string): MdFileEntry[] {
   }
 }
 
-/** 清空扫描缓存（项目删除/卸载时调用；缓存本身按目录 mtime 自失效） */
-export function clearMarkdownScanCache(): void {
-  scanCache.clear()
-}
-
 /** 删除单个目录的缓存（项目删除/路径变更后调用，避免已删项目条目常驻） */
 export function clearMarkdownScanCacheFor(dir: string): void {
   scanCache.delete(dir)

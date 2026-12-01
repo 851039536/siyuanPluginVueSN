@@ -148,6 +148,33 @@ function createRemoteProgressSink(
   }
 }
 
+/** 路径回退告警文案：全部已知路径都不存在、只能退回项目主路径时使用（多处 remote 操作共用一份，避免文案漂移） */
+const PATH_FALLBACK_WARNING = "⚠ 所有已知路径均不存在，已回退主路径，请检查项目路径配置"
+
+/**
+ * 解析项目工作目录，并生成统一的路径回退告警上下文。
+ *
+ * 为什么统一：多处 remote 操作都要「解析 cwd + 判断是否回退 + 只在失败时前置告警」，
+ * 各自手写时文案与判定条件容易漂移（成功说明回退路径实际可用、取消则本就没执行，都不该告警）。
+ *
+ * @returns cwd（解析后的工作目录）、warning（空串 = 未回退）、wrap（把告警前置到失败结果的 stderr）
+ */
+function createPathWarningContext(project: GitProject): {
+  cwd: string
+  warning: string
+  wrap: (result: RemoteOpResult) => RemoteOpResult
+} {
+  const resolved = resolveValidPathWithSource(project)
+  const warning = resolved.source === "fallback" ? PATH_FALLBACK_WARNING : ""
+  return {
+    cwd: resolved.path,
+    warning,
+    wrap: (result) => (warning && !result.skipped && !result.canceled && !result.ok
+      ? { ...result, stderr: warning + (result.stderr ? `\n${result.stderr}` : "") }
+      : result),
+  }
+}
+
 export class RemoteOps {
   private executor: GitExecutor
   private store: ProjectStore
@@ -364,18 +391,10 @@ export class RemoteOps {
     const project = await this.store.getProjectById(id)
     if (!project) return this.notFoundResult
 
-    const resolved = resolveValidPathWithSource(project)
-    const cwd = resolved.path
     // 全部已知路径均不存在时 resolveValidPath 降级返回主路径（可能不存在），
-    // 告警呈现到各平台输出而非伪装成底层 git 报错（ENOENT 等）
-    const pathWarning = resolved.source === "fallback"
-      ? "⚠ 所有已知路径均不存在，已回退主路径，请检查项目路径配置"
-      : ""
-    /** 仅对实际执行且失败的结果前置路径告警（成功说明回退路径可用，取消则本就没执行；与单平台路径一致） */
-    const withPathWarning = (r: RemoteOpResult): RemoteOpResult =>
-      pathWarning && !r.skipped && !r.canceled && !r.ok
-        ? { ...r, stderr: pathWarning + (r.stderr ? `\n${r.stderr}` : "") }
-        : r
+    // 告警呈现到各平台输出而非伪装成底层 git 报错（ENOENT 等）；
+    // wrap 只对「实际执行且失败」的结果前置告警（与单平台路径一致）
+    const { cwd, wrap } = createPathWarningContext(project)
 
     // 写锁：push/pull 主体与本地写操作（commit/stash/discard 等）按项目路径互斥。
     // ⚠️ AbortController 必须在**锁外**注册：ProjectWriteLock 是纯 Promise 链、没有中断能力，
@@ -462,7 +481,7 @@ export class RemoteOps {
 
         // 按平台元数据统一投影，避免新增平台时此处漏改
         const byPlatform = {} as Record<PlatformKey, RemoteOpResult>
-        for (const pm of PLATFORM_META) byPlatform[pm.key] = withPathWarning(build(pm.key))
+        for (const pm of PLATFORM_META) byPlatform[pm.key] = wrap(build(pm.key))
 
         // push 成功后失效智能跳过缓存，保证下次 shouldSkip 走真实状态检查（commit 路径已失效，但 push 本身也需收尾）
         if (action === "push") { this.invalidatePushStatusCache(id) }
@@ -520,12 +539,8 @@ export class RemoteOps {
       return { ok: false, stdout: "", stderr: "项目未找到" }
     }
 
-    const resolved = resolveValidPathWithSource(project)
-    const cwd = resolved.path
     // 路径回退告警只在失败时前置（成功说明回退路径实际可用，无需打扰）
-    const pathWarning = resolved.source === "fallback"
-      ? "⚠ 所有已知路径均不存在，已回退主路径，请检查项目路径配置"
-      : ""
+    const { cwd, warning } = createPathWarningContext(project)
     const remoteName = getProjectRemoteName(project, target)
     // 纵深防御：未配置该平台远程时直接返回，避免对不存在的远程执行 git 命令
     if (!remoteName) {
@@ -551,11 +566,11 @@ export class RemoteOps {
         // push 成功后失效智能跳过缓存
         if (action === "push") { this.invalidatePushStatusCache(id) }
         // 取消不是失败：不前置路径告警（路径问题与用户主动中止无关）
-        const needsPathWarning = pathWarning && !result.ok && !result.canceled
+        const needsPathWarning = warning && !result.ok && !result.canceled
         return {
           ok: result.ok,
           stdout: result.stdout,
-          stderr: needsPathWarning ? `${pathWarning}\n${result.stderr}` : result.stderr,
+          stderr: needsPathWarning ? `${warning}\n${result.stderr}` : result.stderr,
           canceled: result.canceled,
           durationMs,
         }
@@ -596,8 +611,7 @@ export class RemoteOps {
     const project = await this.store.getProjectById(id)
     if (!project) return { moved: false, attempted: 0, failures: 0, unknown: 0 }
 
-    const resolved = resolveValidPathWithSource(project)
-    const cwd = resolved.path
+    const { cwd } = createPathWarningContext(project)
     const remotes = orderRemotesForPullCheck(project)
     if (remotes.length === 0) return { moved: false, attempted: 0, failures: 0, unknown: 0 }
 
@@ -674,12 +688,8 @@ export class RemoteOps {
     const project = await this.store.getProjectById(id)
     if (!project) return { fetched: [], errors: [] }
 
-    const resolved = resolveValidPathWithSource(project)
-    const cwd = resolved.path
     // 路径回退告警前置到错误列表（fetch 失败时用户先看到路径配置问题，而非底层 ENOENT）
-    const pathWarning = resolved.source === "fallback"
-      ? "⚠ 所有已知路径均不存在，已回退主路径，请检查项目路径配置"
-      : ""
+    const { cwd, warning } = createPathWarningContext(project)
     const remotesToFetch = getProjectRemoteNames(project).map((r) => r.name)
 
     if (remotesToFetch.length === 0) {
@@ -699,7 +709,7 @@ export class RemoteOps {
       else { errors.push(r.reason?.message || String(r.reason)) }
     }
 
-    if (pathWarning && errors.length > 0) { errors.unshift(pathWarning) }
+    if (warning && errors.length > 0) { errors.unshift(warning) }
     return { fetched, errors }
   }
 
@@ -923,11 +933,7 @@ export class RemoteOps {
       return emptyResult
     }
 
-    const resolved = resolveValidPathWithSource(project)
-    const cwd = resolved.path
-    const pathWarning = resolved.source === "fallback"
-      ? "⚠ 所有已知路径均不存在，已回退主路径，请检查项目路径配置"
-      : ""
+    const { cwd, warning } = createPathWarningContext(project)
 
     const status: PushStatusInfo = {
       branch: "",
@@ -939,9 +945,9 @@ export class RemoteOps {
     status.branch = opts?.branch ?? await this.executor.getCurrentBranch(cwd)
     if (!status.branch) {
       // 路径回退场景不再静默返回空结果（空态假象）：把告警挂到各已配置远程的 error 字段呈现
-      if (pathWarning) {
+      if (warning) {
         for (const { key } of getProjectRemoteNames(project)) {
-          status.remotes[key] = { ahead: 0, behind: 0, noUpstream: false, error: pathWarning }
+          status.remotes[key] = { ahead: 0, behind: 0, noUpstream: false, error: warning }
         }
       }
       // detached HEAD / 空仓库：缓存里的旧分支 ahead 已失效，必须清掉，

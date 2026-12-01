@@ -280,7 +280,7 @@ import type { GitProject, BfgCleanPlan, BfgCleanResult } from "../../types"
 import type { GitPushManager } from "../../GitPushManager"
 import type { StatCardItem } from "../common/StatCardGrid.vue"
 import { Icon } from "@iconify/vue"
-import { computed, onMounted, onUnmounted, ref } from "vue"
+import { computed, ref } from "vue"
 import { getErrorMessage } from "@/utils/stringUtils"
 import CloneLogPanel from "../common/CloneLogPanel.vue"
 import Button from "@/components/Button.vue"
@@ -289,6 +289,7 @@ import Select from "@/components/Select.vue"
 import StatCardGrid from "../common/StatCardGrid.vue"
 import { formatBytes } from "./format"
 import { useCloneLog } from "../../composables/useCloneLog"
+import { useDialogClose } from "../../composables/useDialogClose"
 
 /** 清理阶段标识 */
 type Phase = "plan" | "check" | "running" | "result"
@@ -401,19 +402,11 @@ const footerHint = computed(() => {
   return props.i18n.bfgHintBackup
 })
 
-function handleKeydown(e: KeyboardEvent) {
-  if (e.key === "Escape" && !running.value) emit("close")
-}
-
-function onMaskClick() {
-  if (!running.value) emit("close")
-}
-
-onMounted(() => {
-  window.addEventListener("keydown", handleKeydown)
-})
-onUnmounted(() => {
-  window.removeEventListener("keydown", handleKeydown)
+// Esc / 遮罩点击关闭统一走 useDialogClose（父层 v-if 控制挂载，挂载即可见；
+// 清理执行中由 running 守卫忽略关闭，与原先手写语义一致）
+const { onMaskClick } = useDialogClose({
+  onClose: () => emit("close"),
+  busy: running,
 })
 
 /** 进入检查阶段：并行拉取运行时 + 工作区状态 */

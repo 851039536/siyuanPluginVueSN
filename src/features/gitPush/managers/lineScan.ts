@@ -33,22 +33,6 @@ export interface ProjectScanResult {
 }
 
 /**
- * 走 `git status` 变更集判据的文件数阈值（方案 B 的盈亏平衡点）。
- *
- * ⚠️ **当前生产路径不使用变更集模式**（`GitPushManager` 一律走逐文件 statSync）：
- * 该模式在「HEAD 已变化」时不可靠——`git status` 只比较工作区与 index，
- * 看不见切分支 / git add / reset 造成的 index 自身变化，会漏报变更并沿用旧行数。
- * 详见 lineScan 的 `changedPaths` 参数说明。
- *
- * 此常量与变更集分支保留，供将来在「确认 index 未动」的场景复用（例如
- * 仅刷新某项目的详情弹窗时）。实测盈亏平衡：
- * - `git status --porcelain -uno` 固定成本 ≈ 220 ms（几乎全是进程启动）
- * - 逐文件 `statSync` 边际成本 ≈ 93 µs/文件
- * ⇒ 平衡点 ≈ 2400 文件，留余量取 2500。
- */
-export const GIT_STATUS_CHANGE_THRESHOLD = 2500
-
-/**
  * 计算仓库身份标识（零 git 调用，仅 fs 探测）。
  *
  * 为什么需要：缓存失效判据原先只有 `HEAD oid`。但 clone / 模板复制出的两个仓库
@@ -123,6 +107,11 @@ export function resolveRepoIdentity(projectPath: string): string {
  *   3. **文件类型变化**（符号链接 ↔ 普通文件）只被报为内容变化，缓存里的
  *      `lines: null`（链接/二进制）需要一次真实 stat 才能刷新。
  *      故调用方可对 `prev.lines === null` 的条目自行兜底 stat。
+ *
+ *   成本参考（实测）：`git status --porcelain -uno` 固定成本 ≈ 220 ms（几乎全是进程启动），
+ *   逐文件 `statSync` 边际成本 ≈ 93 µs/文件 ⇒ 盈亏平衡点 ≈ 2400 文件，留余量按 2500 文件判断。
+ *   生产路径目前不用变更集模式，该数字仅供将来在「确认 index 未动」的场景（例如只刷新
+ *   某项目的详情弹窗）评估是否值得改走变更集。
  * @note 扩展名过滤**不在本函数内生效**：被过滤掉的文件同样扫描并缓存，
  *   否则用户切换过滤条件时未缓存的文件必须重读一遍，过滤开关就成了性能陷阱。
  *   过滤只影响 {@link sumScannedLines} 的合计，不影响缓存内容。

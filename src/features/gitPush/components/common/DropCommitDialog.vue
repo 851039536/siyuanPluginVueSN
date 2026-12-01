@@ -288,7 +288,6 @@ import {
   computed,
   inject,
   onMounted,
-  onUnmounted,
   ref,
 } from "vue"
 import Loader from "@/components/Loader.vue"
@@ -296,6 +295,7 @@ import { copyToClipboard } from "@/utils/domUtils"
 import { getNodeFsPathOs } from "@/utils/nodeModules"
 import { getErrorMessage } from "@/utils/stringUtils"
 import { useCopyFeedback } from "../../composables/useCopyFeedback"
+import { useDialogClose } from "../../composables/useDialogClose"
 import { CARD_SERVICES_KEY } from "../../types"
 import {
   openLocalPath,
@@ -391,20 +391,15 @@ const blockedReason = computed(() => {
   return ""
 })
 
-function handleKeydown(e: KeyboardEvent) {
-  if (e.key === "Escape" && !busy.value) emit("close")
-}
-
-function onMaskClick() {
-  if (!busy.value) emit("close")
-}
+// Esc / 遮罩点击关闭统一走 useDialogClose（父层 v-if 控制挂载，挂载即可见；
+// 备份/删除/清理进行中由 busy 守卫忽略关闭，与原先手写语义一致）
+const { onMaskClick } = useDialogClose({
+  onClose: () => emit("close"),
+  busy,
+})
 
 onMounted(() => {
-  window.addEventListener("keydown", handleKeydown)
   void init()
-})
-onUnmounted(() => {
-  window.removeEventListener("keydown", handleKeydown)
 })
 
 async function init() {

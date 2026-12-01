@@ -148,8 +148,8 @@ import {
 import { callAISmart } from "@/utils/aiApi"
 import { copyToClipboard } from "@/utils/domUtils"
 import { parseMarkdown } from "@/utils/mdRenderer"
-import { TimerRegistry } from "@/utils/timerRegistry"
 import { CARD_SERVICES_KEY } from "../../types"
+import { useCopyFeedback } from "../../composables/useCopyFeedback"
 import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
 import Panel from "@/components/Panel.vue"
@@ -206,7 +206,8 @@ const actionLabel = computed(() =>
 const streaming = ref(false)
 const result = ref("")
 const error = ref("")
-const copied = ref(false)
+/** 复制成功反馈（2s 后自动还原；定时器清理由 composable 承担） */
+const { copied, notifyCopied } = useCopyFeedback()
 const errorsExpanded = ref(true)
 /** 组件卸载标记 + 流式请求 AbortController（卸载时中止，防止 onChunk 写入已卸载组件的 ref） */
 let disposed = false
@@ -270,18 +271,11 @@ const renderedHtml = computed(() => {
   }
 })
 
-/** 复制反馈定时器（统一入口 TimerRegistry，随组件卸载清理） */
-const feedbackTimers = new TimerRegistry()
-
 /** 复制分析结果（成功 2 秒反馈） */
 async function handleCopy() {
   if (!result.value) return
   const ok = await copyToClipboard(result.value)
-  if (ok) {
-    feedbackTimers.clearAll()
-    copied.value = true
-    feedbackTimers.setTimeout(() => { copied.value = false }, 2000)
-  }
+  if (ok) notifyCopied()
 }
 
 // 打开即自动分析（组件仅在弹窗打开时挂载）；Esc 关闭由共享 Dialog 内建处理
@@ -291,7 +285,6 @@ onMounted(() => {
 onUnmounted(() => {
   disposed = true
   abortController?.abort()
-  feedbackTimers.clearAll()
 })
 </script>
 

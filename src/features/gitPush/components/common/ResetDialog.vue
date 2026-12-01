@@ -175,7 +175,7 @@
 // 重置弹窗：模式选择 + hard 影响面提示（列出会被丢弃的已跟踪改动）
 import type { FileChange } from "../../types"
 import { Icon } from "@iconify/vue"
-import { computed, inject, onMounted, onUnmounted, ref } from "vue"
+import { computed, inject, onMounted, ref } from "vue"
 import Loader from "@/components/Loader.vue"
 import RadioButton from "@/components/RadioButton.vue"
 import { copyToClipboard } from "@/utils/domUtils"
@@ -183,6 +183,7 @@ import { getErrorMessage } from "@/utils/stringUtils"
 import { CARD_SERVICES_KEY } from "../../types"
 import type { ResetMode } from "../../types/undo"
 import { useCopyFeedback } from "../../composables/useCopyFeedback"
+import { useDialogClose } from "../../composables/useDialogClose"
 import { fmtTemplate } from "../../utils/i18nFormat"
 
 const props = defineProps<{
@@ -237,13 +238,11 @@ function onModeChange(value: ResetMode) {
   mode.value = value
 }
 
-function handleKeydown(e: KeyboardEvent) {
-  if (e.key === "Escape" && !busy.value) emit("close")
-}
-
-function onMaskClick() {
-  if (!busy.value) emit("close")
-}
+// Esc / 遮罩点击关闭统一走 useDialogClose（父层 v-if 控制挂载，挂载即可见；执行中由 busy 守卫忽略）
+const { onMaskClick } = useDialogClose({
+  onClose: () => emit("close"),
+  busy,
+})
 
 async function applyReset() {
   busy.value = true
@@ -261,7 +260,6 @@ async function applyReset() {
 }
 
 onMounted(async () => {
-  window.addEventListener("keydown", handleKeydown)
   try {
     const tree = await services.manager.getWorkingTreeStatus(props.projectPath)
     // 未跟踪文件不受 reset --hard 影响，不列入「会被丢弃」清单
@@ -271,10 +269,6 @@ onMounted(async () => {
   } finally {
     loading.value = false
   }
-})
-
-onUnmounted(() => {
-  window.removeEventListener("keydown", handleKeydown)
 })
 </script>
 

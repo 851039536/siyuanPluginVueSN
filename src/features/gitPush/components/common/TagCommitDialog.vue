@@ -108,14 +108,11 @@
 
 <script setup lang="ts">
 import { Icon } from "@iconify/vue"
-import {
-  onMounted,
-  onUnmounted,
-  ref,
-} from "vue"
+import { ref } from "vue"
 import Input from "@/components/Input.vue"
 import { copyToClipboard } from "@/utils/domUtils"
 import { useCopyFeedback } from "../../composables/useCopyFeedback"
+import { useDialogClose } from "../../composables/useDialogClose"
 
 const props = defineProps<{
   i18n: Record<string, any>
@@ -153,16 +150,8 @@ function create() {
   emit("create", name, tagMessage.value.trim() || undefined)
 }
 
-function handleKeydown(e: KeyboardEvent) {
-  if (e.key === "Escape") emit("close")
-}
-
-onMounted(() => {
-  window.addEventListener("keydown", handleKeydown)
-})
-onUnmounted(() => {
-  window.removeEventListener("keydown", handleKeydown)
-})
+// Esc 关闭统一走 useDialogClose（父层 v-if 控制挂载，挂载即可见；本弹窗无进行中操作，不加 busy 守卫）
+useDialogClose({ onClose: () => emit("close") })
 </script>
 
 <style lang="scss">

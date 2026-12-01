@@ -129,7 +129,6 @@ import type { GitProject } from "../../types"
 import {
   computed,
   onMounted,
-  onUnmounted,
   ref,
 } from "vue"
 import { Icon } from "@iconify/vue"
@@ -140,6 +139,7 @@ import {
   readMarkdownFile,
   scanMarkdownFiles,
 } from "../../composables/useMarkdownFiles"
+import { useCopyFeedback } from "../../composables/useCopyFeedback"
 import { resolveValidPath } from "../../utils"
 
 const props = defineProps<{
@@ -164,8 +164,8 @@ const rawContent = ref("")
 const loadError = ref("")
 /** 是否实际发生截断 */
 const truncated = ref(false)
-/** 复制成功反馈 */
-const copied = ref(false)
+/** 复制成功反馈（2s 后自动还原；定时器清理由 composable 承担） */
+const { copied, notifyCopied } = useCopyFeedback()
 
 // ── 计算：渲染 HTML ──
 const renderedHtml = computed(() => {
@@ -204,18 +204,10 @@ function loadFile(file: typeof currentFile.value) {
   }
 }
 
-/** 复制成功反馈定时器 */
-let copiedTimer: ReturnType<typeof setTimeout> | undefined
-
 async function handleCopy() {
   if (!rawContent.value) return
   const ok = await copyToClipboard(rawContent.value)
-  if (ok) {
-    // 先清旧定时器，避免连续点击时旧定时器提前掐灭新反馈
-    if (copiedTimer) clearTimeout(copiedTimer)
-    copied.value = true
-    copiedTimer = setTimeout(() => { copied.value = false }, 2000)
-  }
+  if (ok) notifyCopied()
 }
 
 // ── 初始化 ──
@@ -231,10 +223,6 @@ onMounted(() => {
     }
   }
   loadFile(currentFile.value)
-})
-
-onUnmounted(() => {
-  if (copiedTimer) clearTimeout(copiedTimer)
 })
 </script>
 

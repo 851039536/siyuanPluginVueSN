@@ -253,6 +253,7 @@ import {
   GIT_PRESET_KEYS,
   parseGitConfigText,
 } from "../../types/gitConfigDesc"
+import { useCopyFeedback } from "../../composables/useCopyFeedback"
 import { openLocalPath } from "../../utils"
 
 const props = defineProps<{
@@ -276,7 +277,8 @@ const newKey = ref("")
 const newValue = ref("")
 const busy = ref(false)
 const msg = ref("")
-const copied = ref(false)
+/** 复制成功反馈（2s 后自动还原；与上面 msg 的操作提示定时器互不相干） */
+const { copied, notifyCopied } = useCopyFeedback()
 
 /** 按作用域写入配置项 */
 async function setConfig(key: string, value: string) {
@@ -444,10 +446,7 @@ async function addEntry() {
 async function handleCopy() {
   if (!rawText.value) return
   const ok = await copyToClipboard(rawText.value)
-  if (ok) {
-    copied.value = true
-    setTimeout(() => { copied.value = false }, 2000)
-  }
+  if (ok) notifyCopied()
 }
 
 /** 打开系统默认编辑器编辑 Git 配置文件（复用 utils 的 openLocalPath 统一入口） */

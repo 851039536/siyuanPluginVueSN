@@ -24,17 +24,28 @@
   min-height: 24px;
 }
 
-// 危险操作分隔线：常规操作与删除之间的视觉分组
-.gp-actions-divider {
-  width: 1px;
-  height: 14px;
-  margin: 0 $s-px3;
-  background: var(--b3-border-color);
-  flex-shrink: 0;
-}
-
 .gp-ide-wrap {
   position: relative;
+}
+
+.gp-more-wrap {
+  position: relative;
+}
+
+.gp-more-popover {
+  @include popover-base;
+  top: 100%;
+  right: 0;
+  margin-top: $s-px6;
+  min-width: 180px;
+}
+
+.gp-more-item--danger {
+  color: var(--b3-theme-error);
+
+  &:hover {
+    background: color-mix(in srgb, var(--b3-theme-error) 10%, transparent);
+  }
 }
 
 // 平台链接下拉菜单（复用 IDE 弹出层同款 mixin）

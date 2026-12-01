@@ -870,6 +870,7 @@
     "exePathExample": "Executable path (e.g. D:/Tools/devenv.exe)",
     "save": "Save",
     "edit": "Edit",
+    "moreActions": "More actions",
     "delete": "Delete",
     "noCustomIde": "No custom IDEs, add below",
     "confirmShort": "Confirm?",

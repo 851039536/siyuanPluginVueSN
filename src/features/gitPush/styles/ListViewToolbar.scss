@@ -132,6 +132,8 @@
 .gp-tabs {
   display: flex;
   gap: $s-px2;
+  margin-bottom: $s-px6;
+  border-bottom: 1px solid var(--b3-border-color);
   overflow-x: auto;
   // ⚠️ min-width:0 是横向滚动生效的前提：.gp-tabs 是 .git-push-panel（flex column）的子项，
   // flex 子项默认 min-width:auto，会被内容撑到"所有 TAB 的总宽"，导致 clientWidth≈scrollWidth、

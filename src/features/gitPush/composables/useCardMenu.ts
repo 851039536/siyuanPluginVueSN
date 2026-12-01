@@ -2,8 +2,8 @@
 import type { InjectionKey, Ref } from "vue"
 import { inject, onBeforeUnmount, provide, ref, watch } from "vue"
 
-/** 卡片内联菜单名（拉取/推送/IDE/刷新/平台，同时只允许一个展开） */
-export type CardMenuName = "pull" | "push" | "ide" | "refresh" | "platform"
+/** 卡片内联菜单名（拉取/推送/IDE/刷新/平台/更多，同时只允许一个展开） */
+export type CardMenuName = "pull" | "push" | "ide" | "refresh" | "platform" | "more"
 
 /** 卡片菜单上下文（编排层 provide，CardHeader/CardActionBar inject） */
 export interface CardMenuContext {

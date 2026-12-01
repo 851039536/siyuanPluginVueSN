@@ -2597,6 +2597,7 @@
     "exePathExample": "可执行文件路径（如 D:/Tools/devenv.exe）",
     "save": "保存",
     "edit": "编辑",
+    "moreActions": "更多操作",
     "delete": "删除",
     "noCustomIde": "暂无自定义 IDE，在下方添加",
     "confirmShort": "确认?",

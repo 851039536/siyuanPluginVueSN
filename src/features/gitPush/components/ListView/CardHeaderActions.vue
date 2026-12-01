@@ -151,36 +151,70 @@
       :title="i18n.editProjectBtn"
       @click="ops.openEditDialog(project)"
     />
-    <!-- 悬停提示："查看项目 Git 配置" -->
-    <Button
-      variant="ghost"
-      size="xsmall"
-      dense
-      icon="fileOutline"
-      :title="i18n.viewProjectGitConfig"
-      @click="ops.openProjectGitConfig(project.id)"
-    />
-    <!-- 悬停提示："Reflog 浏览器"（找回 reset / 变基后丢失的提交） -->
-    <Button
-      variant="ghost"
-      size="xsmall"
-      dense
-      icon="history"
-      :title="i18n.reflogOpen"
-      @click="emit('openReflog')"
-    />
-    <!-- 危险操作分隔线：删除与常规操作分组 -->
-    <span class="gp-actions-divider" />
-    <!-- 悬停提示："删除"（移除项目；悬停变红由 .gp-btn-danger 提供） -->
-    <Button
-      class="gp-btn-danger"
-      variant="ghost"
-      size="xsmall"
-      dense
-      icon="deleteOutline"
-      :title="i18n.delete"
-      @click="ops.handleRemove(project)"
-    />
+    <!-- 更多操作：低频的 Git 配置 / Reflog / 删除收进菜单，避免常驻按钮挤压项目名 -->
+    <div class="gp-more-wrap gp-menu-wrap">
+      <Button
+        variant="ghost"
+        size="xsmall"
+        dense
+        :title="i18n.moreActions"
+        :aria-label="i18n.moreActions"
+        aria-haspopup="menu"
+        :aria-expanded="openMenu === 'more'"
+        @click.stop="toggleMenu('more')"
+      >
+        <Icon
+          icon="mdi:dots-horizontal"
+          height="12"
+        />
+      </Button>
+      <MenuPopover
+        v-if="openMenu === 'more'"
+        class="gp-more-popover"
+        :aria-label="i18n.moreActions"
+      >
+        <button
+          class="gp-ide-item"
+          role="menuitem"
+          :title="i18n.viewProjectGitConfig"
+          @click="ops.openProjectGitConfig(project.id); openMenu = null"
+        >
+          <Icon
+            icon="mdi:file-cog-outline"
+            height="12"
+          />
+          <span>{{ i18n.viewProjectGitConfig }}</span>
+        </button>
+        <button
+          class="gp-ide-item"
+          role="menuitem"
+          :title="i18n.reflogOpen"
+          @click="emit('openReflog'); openMenu = null"
+        >
+          <Icon
+            icon="mdi:history"
+            height="12"
+          />
+          <span>{{ i18n.reflogOpen }}</span>
+        </button>
+        <div
+          class="gp-ide-divider"
+          role="separator"
+        />
+        <button
+          class="gp-ide-item gp-more-item--danger"
+          role="menuitem"
+          :title="i18n.delete"
+          @click="ops.handleRemove(project); openMenu = null"
+        >
+          <Icon
+            icon="mdi:delete-outline"
+            height="12"
+          />
+          <span>{{ i18n.delete }}</span>
+        </button>
+      </MenuPopover>
+    </div>
   </div>
 </template>
 

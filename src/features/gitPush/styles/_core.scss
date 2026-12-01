@@ -116,10 +116,11 @@
 //      消除「矮卡旁边空一块」的参差；但高度仍由内容决定，不设统一高度 ——
 //      强行统一（min-height 或 grid-auto-rows）会让无变更的卡底部空出四成，得不偿失；
 //   ③ 唯一可伸缩的是 Tab 内容区，超出部分在面板内滚动，卡片本身不再被内容顶穿；
-//   ④ 列宽下限 390px：< 784px 时单列铺满，≥ 784px 双列，容器更宽时按 390px 下限自动增列。
+//   ④ 列宽下限 520px：保证顶栏操作区之外仍有足够的项目名/路径空间；
+//      auto-fit 让单卡或末尾不足一行的卡片利用整行宽度，而不是留下空轨道。
 .gp-list--detailed {
   display: grid !important;
-  grid-template-columns: repeat(auto-fill, minmax(390px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr));
   align-content: start;
   align-items: stretch;
 

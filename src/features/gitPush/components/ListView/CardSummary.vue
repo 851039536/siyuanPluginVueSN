@@ -59,6 +59,12 @@
       />
       <span class="gp-summary-branch-text">{{ branchLabel }}</span>
     </span>
+    <!-- 脚本运行角标：点击直达工作区脚本面板，不触发展开卡片 -->
+    <ScriptRunningBadge
+      :project-id="project.id"
+      :i18n="i18n"
+      @open="emit('openScripts')"
+    />
     <!-- 最近提交时间（只展示相对时间；提交消息会挤占项目名，完整时间见 tooltip） -->
     <span
       v-if="commitAge"
@@ -133,6 +139,11 @@ import { useCardServices } from "../../composables/useCardServices"
 import Button from "@/components/Button.vue"
 import Tag from "@/components/Tag.vue"
 import CardPushAllButton from "./CardPushAllButton.vue"
+import ScriptRunningBadge from "./ScriptRunningBadge.vue"
+
+const emit = defineEmits<{
+  openScripts: []
+}>()
 
 const props = defineProps<{
   project: GitProject

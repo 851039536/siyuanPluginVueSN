@@ -2158,6 +2158,8 @@
     "scriptGroupFiles": "脚本文件",
     "scriptRun": "运行",
     "scriptRunning": "运行中...",
+    "scriptRunningShort": "运行中 {0}",
+    "scriptRunningOpen": "点击查看运行中的项目脚本",
     "scriptStop": "停止",
     "scriptOutput": "运行输出",
     "scriptClearOutput": "清空输出",

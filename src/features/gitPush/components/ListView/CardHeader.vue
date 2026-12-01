@@ -50,6 +50,12 @@
           :content="i18n.archivedShort"
           :title="i18n.archivedTitle"
         />
+        <!-- 脚本运行角标：点击直达工作区脚本面板 -->
+        <ScriptRunningBadge
+          :project-id="project.id"
+          :i18n="i18n"
+          @open="emit('openScripts')"
+        />
       </div>
       <!-- 项目路径行：路径 + 多设备路径角标（"已配置 {0} 个设备路径"）+ 活跃度（悬停："长时间未活动，建议归档"） -->
       <div
@@ -249,6 +255,7 @@ import { Icon } from "@iconify/vue"
 import { computed, ref } from "vue"
 import { activityLevel, highlightSegments, relativeTime } from "../../utils"
 import { useCardServices } from "../../composables/useCardServices"
+import ScriptRunningBadge from "./ScriptRunningBadge.vue"
 import Button from "@/components/Button.vue"
 import Tag from "@/components/Tag.vue"
 import BranchManageDialog from "./BranchManageDialog.vue"
@@ -272,6 +279,8 @@ const emit = defineEmits<{
   toggleCollapse: []
   /** 打开 Reflog 浏览器（继续上抛给卡片编排层） */
   openReflog: []
+  /** 打开工作区并展开脚本面板（卡片运行角标） */
+  openScripts: []
 }>()
 
 const { services } = useCardServices(() => props.project)

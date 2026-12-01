@@ -2158,6 +2158,8 @@
     "scriptGroupFiles": "Script files",
     "scriptRun": "Run",
     "scriptRunning": "Running...",
+    "scriptRunningShort": "Running {0}",
+    "scriptRunningOpen": "Open running project scripts",
     "scriptStop": "Stop",
     "scriptOutput": "Output",
     "scriptClearOutput": "Clear output",

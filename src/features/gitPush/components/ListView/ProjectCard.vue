@@ -13,6 +13,7 @@
       :latest-commit-date="latestCommitDate"
       :stash-count="stashList.length"
       @expand="expand"
+      @open-scripts="openWorkspaceScripts"
     />
 
     <!-- 卡片顶栏：信息区 + 操作按钮区（手风琴模式下额外提供"收起"按钮） -->
@@ -26,6 +27,7 @@
       :collapsible="isAccordion"
       @toggle-collapse="toggle"
       @open-reflog="showReflog = true"
+      @open-scripts="openWorkspaceScripts"
     />
 
     <!-- 远程仓库状态（当前分支名统一由顶栏分支行展示，此处不再重复） -->
@@ -696,6 +698,7 @@ const {
   visible: showWorkspaceFiles,
   focus: explorerFocus,
   open: openWorkspaceFiles,
+  openScripts: openWorkspaceScripts,
   locate: handleOpenChanges,
 } = useWorkspaceExplorer({
   changes: () => workingTree.value?.files,

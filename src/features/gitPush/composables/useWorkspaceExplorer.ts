@@ -5,6 +5,10 @@
 import type { Ref } from "vue"
 import type { FileChange } from "../types"
 import { nextTick, ref } from "vue"
+import { safeLocalSet } from "@/utils/webStore"
+
+/** 工作区脚本面板展开态的 localStorage 键（卡片角标与弹窗共用） */
+export const WORKSPACE_SCRIPTS_OPEN_KEY = "gitpush-workspace-explorer-scripts-open"
 
 export interface WorkspaceExplorerOptions {
   /** 当前工作区变更文件（角标数据源 + 定位目标） */
@@ -17,6 +21,7 @@ export function useWorkspaceExplorer(opts: WorkspaceExplorerOptions): {
   visible: Ref<boolean>
   focus: Ref<{ file: FileChange, seq: number } | null>
   open: () => void
+  openScripts: () => void
   locate: (path: string) => void
 } {
   const visible = ref(false)
@@ -25,6 +30,12 @@ export function useWorkspaceExplorer(opts: WorkspaceExplorerOptions): {
 
   /** 打开文件浏览器（列表在弹窗内按需拉取，卡片挂载时不访问磁盘；底部脚本面板由用户就地展开） */
   function open() {
+    visible.value = true
+  }
+
+  /** 打开文件浏览器并展开底部脚本面板（卡片运行角标的直达入口） */
+  function openScripts() {
+    safeLocalSet(WORKSPACE_SCRIPTS_OPEN_KEY, "1")
     visible.value = true
   }
 
@@ -42,5 +53,5 @@ export function useWorkspaceExplorer(opts: WorkspaceExplorerOptions): {
     void nextTick(() => { focus.value = null })
   }
 
-  return { visible, focus, open, locate }
+  return { visible, focus, open, openScripts, locate }
 }

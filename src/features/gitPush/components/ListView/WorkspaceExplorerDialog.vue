@@ -180,6 +180,7 @@ import {
   resolveValidPath,
 } from "../../utils"
 import { useCardServices } from "../../composables/useCardServices"
+import { WORKSPACE_SCRIPTS_OPEN_KEY } from "../../composables/useWorkspaceExplorer"
 import { useWorkspaceFiles } from "../../composables/useWorkspaceFiles"
 import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
@@ -249,10 +250,9 @@ const selectedPath = ref("")
 const reloadKey = ref(0)
 
 // ── 底部项目脚本面板展开态（默认收起：打开本弹窗的主意图是看文件；展开后跨启动记住）──
-const SCRIPTS_OPEN_KEY = "gitpush-workspace-explorer-scripts-open"
-const scriptsOpen = ref(safeLocalGet(SCRIPTS_OPEN_KEY) === "1")
+const scriptsOpen = ref(safeLocalGet(WORKSPACE_SCRIPTS_OPEN_KEY) === "1")
 watch(scriptsOpen, (open) => {
-  safeLocalSet(SCRIPTS_OPEN_KEY, open ? "1" : "0")
+  safeLocalSet(WORKSPACE_SCRIPTS_OPEN_KEY, open ? "1" : "0")
 })
 
 /** 刷新文件列表 + 让预览重读磁盘（用户点「刷新」时两者的语义应当一致） */

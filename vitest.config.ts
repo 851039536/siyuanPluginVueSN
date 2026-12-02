@@ -16,10 +16,27 @@ import { defineConfig } from "vitest/config"
 
 export default defineConfig({
   resolve: {
-    alias: {
-      "@": resolve(import.meta.dirname, "src"),
-    },
+    alias: [
+      // `siyuan` 包只发布类型（exports 仅 types），Node 测试环境解析不到运行时入口；
+      // 而 GitPushManager 等处对它有值导入（openTab / openWindow / showMessage）。
+      // 指到测试专用空实现，让 manager 级用例能真跑；生产构建仍把 siyuan 当宿主外部依赖。
+      { find: /^siyuan$/, replacement: resolve(import.meta.dirname, "src/test/siyuanShim.ts") },
+      { find: "@", replacement: resolve(import.meta.dirname, "src") },
+    ],
   },
+  plugins: [
+    // 单测不加载 @vitejs/plugin-vue，但 GitPushManager 为 Dock 挂载值导入了 ./index.vue。
+    // 相对导入在 alias 阶段已变成绝对路径，故用 resolveId 钩子按后缀兜到空组件桩；
+    // 组件在单测里从不渲染，空对象足够。生产构建不走本配置，SFC 仍由真实 vue 插件编译。
+    {
+      name: "gitdesk-test-vue-stub",
+      enforce: "pre",
+      resolveId(id: string) {
+        if (id.endsWith(".vue")) return resolve(import.meta.dirname, "src/test/vueComponentStub.ts")
+        return null
+      },
+    },
+  ],
   test: {
     environment: "node",
     // 测试文件与被测源文件同目录（AGENTS_ARCH.md § 纯函数测试约定）

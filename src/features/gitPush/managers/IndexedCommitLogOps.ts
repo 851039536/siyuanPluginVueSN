@@ -8,7 +8,7 @@ import type { NumstatCommit } from "../reportMetrics"
 import type { GitProject } from "../types/storage"
 import type { CommitIndex } from "./CommitIndex"
 import type { ReportOps } from "./ReportOps"
-import { buildRootHash, rootHashGitDir } from "./CommitIndex"
+import { buildRootHash, rootHashGitDir, rootHashOid } from "./CommitIndex"
 import { canSkipScan, isIndexComplete, nextCoveredDays } from "./indexCoverage"
 import { resolveValidPath } from "../utils"
 import { sliceByDays } from "../utils/commitLogTime"
@@ -123,8 +123,25 @@ export async function loadIndexedCommitLog(
     // 增量补抓：knownHashes 仅在「仓库身份一致」时可用，否则必须全量重扫
     // （换机器/换仓库指向同一路径时 gitdir 不同，复用他仓库的 hash 集会导致漏抓）
     const sameRepo = !!meta && rootHashGitDir(meta.rootHash) === snapshot.gitDir
-    const knownHashes = sameRepo && index.getCommitCount(projectId) > 0 ? index.getKnownHashes(projectId) : null
-    const indexedBefore = index.getCommitCount(projectId)
+    let knownHashes = sameRepo && index.getCommitCount(projectId) > 0 ? index.getKnownHashes(projectId) : null
+    let indexedBefore = index.getCommitCount(projectId)
+
+    // 历史被改写后必须整段重建，否则「命中已知 hash 即停」会只追加新提交、
+    // 把已不属于当前分支的旧提交永久留在索引里（amend 一次 = 报告里同一改动算两遍）。
+    //
+    // 应用内改写（amend/drop/reset/BFG）由 GitPushManager 主动 invalidate；
+    // 这里兜的是**用户在终端里自己 rebase / reset / amend** 的情况：应用完全不知情，
+    // 没有别的失效信号。判据是「索引记录的那个 HEAD 是否仍是当前 HEAD 的祖先」，
+    // 一次 `git merge-base`（单进程启动为主，与仓库历史规模无关），只在需要补抓时执行。
+    if (knownHashes && sameRepo) {
+      const indexedHead = rootHashOid(meta?.rootHash ?? "")
+      if (indexedHead && !(await deps.reportOps.isAncestor(projectPath, indexedHead, snapshot.head))) {
+        await index.invalidate(projectId)
+        await index.ensureLoaded(projectId)
+        knownHashes = null
+        indexedBefore = 0
+      }
+    }
 
     const scan = await deps.reportOps.fetchIncremental(projectPath, knownHashes)
     const maxCommits = await deps.getIndexMaxCommits()

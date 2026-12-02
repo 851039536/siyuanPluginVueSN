@@ -1141,6 +1141,8 @@ export class GitPushManager {
       })
     }
     this.remoteOps.invalidatePushStatusCache(key)
+    // reset 会把分支指针移到别处：丢弃的提交必须从索引里清掉
+    await this.invalidateCommitIndexAfterRewrite(projectPath)
     return result
   }
 
@@ -1159,6 +1161,8 @@ export class GitPushManager {
       return { outcome, op: entry?.op ?? null }
     })
     this.remoteOps.invalidatePushStatusCache(key)
+    // 撤销会重写历史（reset/commit 回滚）：索引随之作废
+    await this.invalidateCommitIndexAfterRewrite(projectPath)
     return { op, ...outcome }
   }
 
@@ -1287,6 +1291,8 @@ export class GitPushManager {
       this.worktreeOps.rewriteCommitMessage(projectPath, hash, message, preserveDate, onProgress))
     // 改写后失效推送状态缓存（D6：与 commit 路径语义一致；调用方仅持有 path，按 path 反查项目 id）
     void this.invalidatePushStatusCacheByPath(projectPath)
+    // 历史已改写：旧提交不再属于当前分支，索引必须整段作废（否则报告多算一条）
+    await this.invalidateCommitIndexAfterRewrite(projectPath)
     return result
   }
 
@@ -1303,6 +1309,31 @@ export class GitPushManager {
   }
 
   /**
+   * 历史改写后失效提交索引（集中一处，避免每个改写入口各写一遍而漏掉）。
+   *
+   * 为什么必须：索引只追加、`getLog` 整段返回；「命中已知 hash 即停」的增量策略在
+   * amend / rebase / reset / drop / BFG 之后会把旧提交永久留在段里 —— amend 一次，
+   * 代码报告里同一改动就算两遍（违反 AGENTS 硬性约定 7）。
+   *
+   * 这里只是**主动**失效（省掉下一次全量重建）；外部终端的改写由增量扫描里的
+   * 「索引 HEAD 是否仍是当前 HEAD 祖先」兜底（见 IndexedCommitLogOps），两层互不替代。
+   */
+  private async invalidateCommitIndexAfterRewrite(projectPath: string): Promise<void> {
+    try {
+      const project = await this.store.findProjectByPath(projectPath)
+      if (!project) return
+      const index = await this.getIndex()
+      if (!index) return
+      await index.invalidate(project.id)
+      // CommitIndex 自己落的 meta.json 已更新，storage 槽位里的副本同步一份，
+      // 否则下次启动会按旧 meta 认为该项目仍有索引
+      await this.persistIndexMeta()
+    } catch (e) {
+      console.warn("[gitPush] 失效提交索引失败，下次扫描将按祖先判定自动重建", e)
+    }
+  }
+
+  /**
    * 删除指定历史提交（记录级删除、内容不变语义）：
    * 写锁串行 + 完成后失效推送状态缓存（与 rewriteCommitMessage 同模式）。
    */
@@ -1311,6 +1342,8 @@ export class GitPushManager {
       this.worktreeOps.dropCommit(projectPath, hash, onProgress))
     // 历史重写后失效推送状态缓存（与 rewriteCommitMessage 语义一致）
     void this.invalidatePushStatusCacheByPath(projectPath)
+    // 删除提交 = 历史改写：索引里的被删提交必须一起作废
+    await this.invalidateCommitIndexAfterRewrite(projectPath)
     return result
   }
 
@@ -1607,6 +1640,8 @@ export class GitPushManager {
       this.repoCleanOps.cleanRepo(projectPath, plan, callbacks))
     // 历史重写后失效推送状态缓存（D6：与 rewriteCommitMessage 语义一致）
     void this.invalidatePushStatusCacheByPath(projectPath)
+    // BFG 会重写整个历史：旧提交全部作废，索引必须重建
+    await this.invalidateCommitIndexAfterRewrite(projectPath)
     return result
   }
 

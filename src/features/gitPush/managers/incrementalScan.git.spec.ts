@@ -1,6 +1,8 @@
 import type { NumstatCommit } from "../reportMetrics"
 // 增量扫描正确性单测：对真实 git 仓库断言「增量结果」与「全新全量扫描」逐字段相等。
 // 这是整个本地索引方案的核心正确性断言——索引只是缓存，任何情况下都必须等价于直接跑 git log。
+// 扫描逻辑本身**必须**走生产实现（buildIncrementalScanArgs + parseIncrementalScanOutput），
+// 否则用例测的是副本，红线失保真。
 import { execFileSync } from "node:child_process"
 import {
   appendFileSync,
@@ -17,10 +19,8 @@ import {
   expect,
   it,
 } from "vitest"
-import {
-
-  parseNumstatBlocks,
-} from "../reportMetrics"
+import { parseNumstatBlocks } from "../reportMetrics"
+import { buildIncrementalScanArgs, parseIncrementalScanOutput } from "./incrementalScan"
 
 /**
  * 屏蔽开发者真实 git 配置的隔离环境。
@@ -59,63 +59,23 @@ function git(cwd: string, args: string[]): string {
   })
 }
 
-/** 与 ReportOps.fetchIncremental 完全一致的命令与「扫到已索引提交即停」策略 */
+/**
+ * 走**生产**的增量扫描逻辑：命令由 `buildIncrementalScanArgs()` 生成，输出交给
+ * `parseIncrementalScanOutput()` 解析。本文件此前手抄了一份同样逻辑，等于测副本——
+ * 生产侧改上限、改停止条件、改解析口径，用例照样绿（红线形同虚设）。
+ *
+ * 只补一件事：用例用 execFileSync 直接跑 git，绕过了 GitExecutor 的统一 `-c` 注入，
+ * 故这里手工补 `core.quotepath=false`（等价于 GitExecutor.applyDefaultConfig）。
+ */
 function incrementalScan(cwd: string, knownHashes: ReadonlySet<string> | null): { commits: NumstatCommit[], complete: boolean } {
-  const LIMIT = 20000
-  const raw = execFileSync("git", [
-    "-c",
-    "core.quotepath=false",
-    "log",
-    "--numstat",
-    "--no-renames",
-    "--pretty=format:%x1e%h%x1f%an%x1f%aI%x1f%s",
-    `-${LIMIT}`,
-  ], {
+  const raw = execFileSync("git", ["-c", "core.quotepath=false", ...buildIncrementalScanArgs()], {
     cwd,
     encoding: "utf8",
     windowsHide: true,
     maxBuffer: 10 * 1024 * 1024,
     env: ISOLATED_ENV,
   })
-  const chunks = raw.split("\x1E")
-  const total = chunks.length - 1
-  const commits: NumstatCommit[] = []
-  for (let i = 1; i < chunks.length; i++) {
-    const chunk = chunks[i]
-    const lines = chunk.split("\n")
-    const parts = (lines[0] || "").split("\x1F")
-    if (parts.length < 4) continue
-    const parsed: NumstatCommit = {
-      hash: parts[0].trim(),
-      author: parts[1].trim(),
-      date: parts[2].trim(),
-      message: parts.slice(3).join("\x1F").trim(),
-      files: [],
-    }
-    for (let j = 1; j < lines.length; j++) {
-      const line = lines[j]
-      if (!line) continue
-      const cols = line.split("\t")
-      if (cols.length < 3) continue
-      const added = Number.parseInt(cols[0], 10)
-      const deleted = Number.parseInt(cols[1], 10)
-      if (Number.isNaN(added) || Number.isNaN(deleted)) continue
-      const rawPath = cols.slice(2).join("\t").trim()
-      const path = rawPath.startsWith('"') && rawPath.endsWith('"') ? rawPath.slice(1, -1) : rawPath
-      parsed.files.push({
-        path,
-        added,
-        deleted,
-      })
-    }
-    if (knownHashes && parsed.hash && knownHashes.has(parsed.hash)) break
-    commits.push(parsed)
-  }
-  commits.reverse()
-  return {
-    commits,
-    complete: total < LIMIT,
-  }
+  return parseIncrementalScanOutput(raw, knownHashes)
 }
 
 /** 全量扫描（作为增量结果的比对基准） */

@@ -202,28 +202,54 @@ export class BfgOps {
 
   /**
    * 执行 bfg 进程（java -jar bfg.jar <args> <repo>）
+   *
+   * 强制 UTF-8 输出：中文 Windows 上 JVM 默认按系统代码页（GBK）写 stdout/stderr，
+   * 被按 UTF-8 解码后含中文的路径/文件名会显示成乱码；同时用 setEncoding 让流按
+   * 多字节边界解码（`String(Buffer)` 在 chunk 边界会把中文截成替换字符）。
+   *
    * @param cwd 工作目录（bfg 对 cwd 敏感度低，传仓库所在目录即可）
-   * @param onOutput 流式输出回调（bfg 进度日志走 stdout）
+   * @param onOutput 流式输出回调（bfg 进度日志走 stdout、SLF4J 错误走 stderr）
+   * @returns stdout 与 stderr 全文（stderr 供 `extractBfgWarnings` 判定是否出现内部错误）
    */
-  async runBfg(jarPath: string, javaPath: string, args: string[], cwd: string, onOutput?: (chunk: string) => void): Promise<string> {
+  async runBfg(
+    jarPath: string,
+    javaPath: string,
+    args: string[],
+    cwd: string,
+    onOutput?: (chunk: string) => void,
+  ): Promise<{ stdout: string, stderr: string }> {
     const cp = getNodeProcessModules()?.child_process
     if (!cp) throw new Error("Node 环境不可用")
     return new Promise((resolve, reject) => {
       const child = cp.execFile(
-        javaPath, ["-jar", jarPath, ...args],
+        javaPath,
+        [
+          // 必须在 -jar 之前：JVM 参数顺序敏感
+          "-Dfile.encoding=UTF-8",
+          "-Dsun.stdout.encoding=UTF-8",
+          "-Dsun.stderr.encoding=UTF-8",
+          // JDK 19+ 的等价新属性名（旧 JDK 忽略未知属性）
+          "-Dstdout.encoding=UTF-8",
+          "-Dstderr.encoding=UTF-8",
+          "-jar",
+          jarPath,
+          ...args,
+        ],
         { cwd, timeout: BFG_TIMEOUT_MS, windowsHide: true, maxBuffer: 10 * 1024 * 1024 },
         (error: (Error & { killed?: boolean }) | null, stdout: string, stderr: string) => {
           if (error) {
             const reason = error.killed ? "bfg 执行超时（已终止）" : "bfg 执行失败"
             reject(new Error(stderr ? `${reason}\n${stderr}` : `${reason}: ${error.message}`))
           } else {
-            resolve(stdout)
+            resolve({ stdout, stderr })
           }
         },
       )
       if (onOutput) {
-        child.stdout?.on("data", (d: Buffer | string) => onOutput(String(d)))
-        child.stderr?.on("data", (d: Buffer | string) => onOutput(String(d)))
+        child.stdout?.setEncoding("utf8")
+        child.stderr?.setEncoding("utf8")
+        child.stdout?.on("data", (d: string) => onOutput(d))
+        child.stderr?.on("data", (d: string) => onOutput(d))
       }
     })
   }

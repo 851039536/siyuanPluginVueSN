@@ -237,6 +237,16 @@
               <span>{{ fmt(i18n.bfgHeadResidueWarn, headResidue.count) }}</span>
             </div>
 
+            <!-- BFG 内部报错（对象写盘失败等）：BFG 退出码仍为 0，必须显式提示重跑 -->
+            <div
+              v-if="resultData?.warnings"
+              class="grcp-wizard-warning grcp-wizard-warning--danger"
+              :title="resultData.warnings.sample.join('\n')"
+            >
+              <Icon icon="mdi:alert-circle-outline" height="12" />
+              <span>{{ fmt(i18n.bfgOutputWarn, resultData.warnings.count) }}</span>
+            </div>
+
             <!-- 强推逐平台结果（替换原先「结果见上方提示」这句指向不存在内容的话） -->
             <div
               v-if="pushResults.length > 0"

@@ -5,6 +5,7 @@ import type { BfgOps } from "./BfgOps"
 import type { BackupOps } from "./BackupOps"
 import type { WorktreeOps } from "./WorktreeOps"
 import { getNodeFsPathOs } from "@/utils/nodeModules"
+import { extractBfgWarnings } from "../utils/bfgOutput"
 
 /** 体检扫描超时（大仓库对象遍历耗时较长） */
 const SCAN_TIMEOUT_MS = 120000
@@ -170,8 +171,7 @@ export class RepoCleanOps {
    * BFG 前置检查（向导检查页与 cleanRepo 共用，避免两处判定口径漂移）。
    * 只读：工作区状态 / rebase 残留 / Java / jar 就绪情况一次取齐。
    */
-  async preflight(projectPath: string): Promise<BfgPreflight> {
-    const [wt, rebaseStuck, java, jar] = await Promise.all([
+  async preflight(projectPath: string): Promise<BfgPreflight> {    const [wt, rebaseStuck, java, jar] = await Promise.all([
       this.worktreeOps.getWorkingTreeStatus(projectPath),
       this.worktreeOps.isInRebaseState(projectPath),
       this.bfgOps.detectJava(),
@@ -252,8 +252,7 @@ export class RepoCleanOps {
   }
 
   /** 依据清理计划组装 bfg 命令行参数（多 glob 合并为单值 {g1,g2} — BFG fileMatcher 单值语义） */
-  private buildBfgArgs(plan: BfgCleanPlan, replaceRulesFile?: string): string[] {
-    const args: string[] = []
+  private buildBfgArgs(plan: BfgCleanPlan, replaceRulesFile?: string): string[] {    const args: string[] = []
     if (plan.stripBiggerThanMb > 0) args.push("--strip-blobs-bigger-than", `${plan.stripBiggerThanMb}M`)
     if (plan.deleteFileGlobs.length > 0) args.push("--delete-files", `{${plan.deleteFileGlobs.join(",")}}`)
     if (plan.deleteFolderGlobs.length > 0) args.push("--delete-folders", `{${plan.deleteFolderGlobs.join(",")}}`)
@@ -323,7 +322,10 @@ export class RepoCleanOps {
       }
       const bfgArgs = this.buildBfgArgs(plan, replaceFile)
       if (bfgArgs.length === 0) throw new Error("清理计划为空：至少配置一项清理策略")
-      await this.bfgOps.runBfg(pre.jarPath, pre.javaPath, [...bfgArgs, mirrorPath], path.dirname(mirrorPath), callbacks.onOutput)
+      const bfg = await this.bfgOps.runBfg(pre.jarPath, pre.javaPath, [...bfgArgs, mirrorPath], path.dirname(mirrorPath), callbacks.onOutput)
+      // BFG 内部错误（典型：杀软占住临时对象导致 jgit 写盘 AccessDenied）不改变退出码，
+      // 这里显式提取后带回结果页，避免「日志里有 ERROR 但结果页显示成功」掩盖未完整重写。
+      const bfgWarnings = extractBfgWarnings(`${bfg.stdout}\n${bfg.stderr}`)
       stepEnd("bfg")
 
       // ── 步骤 4：镜像内 gc 压缩（reflog 过期 + 立即 prune，物理清除被替换 blob）──
@@ -378,6 +380,7 @@ export class RepoCleanOps {
         sizeAfter,
         backupPath,
         durations,
+        warnings: bfgWarnings,
       }
     } finally {
       try { fs.rmSync(tmpDir, { recursive: true, force: true }) } catch { /* 忽略清理失败 */ }

@@ -767,6 +767,14 @@ export interface BfgHeadResidue {
   sample: string[]
 }
 
+/** BFG 运行期错误汇总（退出码可能仍为 0：出现即代表可能有对象没写进 mirror，建议重跑） */
+export interface BfgOutputWarning {
+  /** 命中的错误行数（去重后） */
+  count: number
+  /** 错误样例（截断到前若干条，供 UI 悬停查看） */
+  sample: string[]
+}
+
 /** BFG 清理结果（前后体积 + 备份路径 + 各阶段耗时） */
 export interface BfgCleanResult {
   /** 清理前 .git 体积（字节） */
@@ -783,6 +791,14 @@ export interface BfgCleanResult {
   backupPath: string
   /** 各阶段耗时（ms，键为 backup/mirror/bfg/gc/sync） */
   durations: Record<string, number>
+  /**
+   * BFG 运行期错误（stdout/stderr 里的 ERROR 与异常行）。
+   *
+   * BFG 内部对象写盘失败（典型：Windows 杀软占住 %TEMP% 里的新对象）时**仍以退出码 0 结束**，
+   * 只看退出码会把「历史可能没重写完」当成成功；这里交给结果页显式提示「排除杀软后重跑」。
+   * null = 没有命中错误行。
+   */
+  warnings: BfgOutputWarning | null
 }
 
 /** BFG 运行时路径覆盖偏好（空串 = 自动探测/默认缓存路径，持久化到 git-push-bfg-prefs） */

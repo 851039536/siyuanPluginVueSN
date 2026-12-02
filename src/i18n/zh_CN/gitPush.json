@@ -1190,6 +1190,7 @@
     "bfgConfirmFinishAccept": "仍然关闭",
     "bfgOpenBackupDir": "打开所在文件夹",
     "bfgHeadResidueWarn": "目标文件仍在最新提交（{0} 处）：BFG 默认保护最新提交，需先提交一次删除再重跑清理",
+    "bfgOutputWarn": "BFG 运行中有 {0} 条错误：历史可能未完整重写（常见于杀软占用临时目录），建议将临时目录加入排除后重跑清理；悬停查看详情",
 
     "cardTabChanges": "变更",
     "cardTabLog": "日志",

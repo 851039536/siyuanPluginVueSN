@@ -1190,6 +1190,7 @@
     "bfgConfirmFinishAccept": "Close anyway",
     "bfgOpenBackupDir": "Open containing folder",
     "bfgHeadResidueWarn": "Target files are still in the latest commit ({0}): BFG protects the latest commit by default; commit their deletion and re-run cleanup",
+    "bfgOutputWarn": "BFG reported {0} error(s): history may not be fully rewritten (often antivirus locking the temp directory); exclude it and re-run cleanup; hover for details",
 
     "cardTabChanges": "CHANGES",
     "cardTabLog": "LOG",

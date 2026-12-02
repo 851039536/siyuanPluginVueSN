@@ -48,15 +48,6 @@ export async function getCurrentContext(): Promise<CurrentContext> {
 }
 
 /**
- * 获取当前文档 ID（优先使用光标所在文档，其次使用激活窗口）。
- * 如需同时获取 blockId，请使用 getCurrentContext() 以避免重复 DOM 查询。
- */
-export async function getCurrentDocId(): Promise<string | null> {
-  const { docId } = await getCurrentContext()
-  return docId
-}
-
-/**
  * 转义SQL字符串,防止SQL注入
  */
 export function escapeSqlString(str: string): string {

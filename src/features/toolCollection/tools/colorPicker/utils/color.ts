@@ -29,12 +29,6 @@ export function hexToRgb(hex: string): RGB | null {
   }
 }
 
-/** RGB → HEX */
-export function rgbToHex({ r, g, b }: RGB): string {
-  const toHex = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0")
-  return `#${toHex(r)}${toHex(g)}${toHex(b)}`
-}
-
 /** RGB → HSL */
 export function rgbToHsl({ r, g, b }: RGB): HSL {
   const rn = r / 255
@@ -58,31 +52,6 @@ export function rgbToHsl({ r, g, b }: RGB): HSL {
     h: Math.round(h * 360),
     s: Math.round(s * 100),
     l: Math.round(l * 100),
-  }
-}
-
-/** HSL → RGB */
-export function hslToRgb({ h, s, l }: HSL): RGB {
-  const sn = s / 100
-  const ln = l / 100
-  const c = (1 - Math.abs(2 * ln - 1)) * sn
-  const x = c * (1 - Math.abs(((h / 60) % 2) - 1))
-  const m = ln - c / 2
-  let rn = 0
-  let gn = 0
-  let bn = 0
-
-  if (h < 60) { rn = c; gn = x; bn = 0 }
-  else if (h < 120) { rn = x; gn = c; bn = 0 }
-  else if (h < 180) { rn = 0; gn = c; bn = x }
-  else if (h < 240) { rn = 0; gn = x; bn = c }
-  else if (h < 300) { rn = x; gn = 0; bn = c }
-  else { rn = c; gn = 0; bn = x }
-
-  return {
-    r: Math.round((rn + m) * 255),
-    g: Math.round((gn + m) * 255),
-    b: Math.round((bn + m) * 255),
   }
 }
 

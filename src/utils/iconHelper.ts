@@ -160,24 +160,3 @@ export function createIconElement(
   container.appendChild(svg)
   return container
 }
-
-/**
- * 批量替换多个顶部栏图标
- *
- * @param replacements 替换配置数组
- */
-export function replaceMultipleTopBarIcons(
-  replacements: Array<{
-    element: HTMLElement
-    iconName: string
-    color?: string
-  }>,
-): void {
-  replacements.forEach(({
-    element,
-    iconName,
-    color,
-  }) => {
-    replaceTopBarIcon(element, iconName, color)
-  })
-}

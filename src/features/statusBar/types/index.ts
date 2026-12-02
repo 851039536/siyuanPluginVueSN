@@ -30,13 +30,6 @@ export interface FeatureDrawerItem {
   toggleable?: boolean
 }
 
-/** 分类分配弹出菜单的菜单项（供既有下拉实现消费） */
-export interface StatusBarMenuOption {
-  /** 归属分类 id（null 表示「未分类」） */
-  value: string | null
-  label: string
-}
-
 /** 功能注册表条目：抽屉展示 + 状态栏快捷 + 点击动作 */
 export interface FeatureRegistryEntry extends FeatureDrawerItem {
   /** 状态栏快捷项，缺省则不在状态栏显示 */

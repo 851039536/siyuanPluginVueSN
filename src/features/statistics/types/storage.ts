@@ -25,20 +25,6 @@ export interface OhlcSample {
   low: number
 }
 
-/** 每日历史快照（statistics-history 键的存储结构） */
-export interface DailySnapshot {
-  date: string
-  dateLabel: string
-  totalNotes: number
-  totalWords: number
-  totalBlocks: number
-  todayCreated: number
-  todayModified: number
-  avgWordsPerDoc: number
-  /** 日内 OHLC 采样（旧数据无此字段 → 消费侧按日增量近似兜底） */
-  ohlc?: Partial<Record<KLineMetric, OhlcSample>>
-}
-
 /** 统计面板设置 */
 export interface StatisticsSettings {
   /** 是否开启定时自动刷新 */

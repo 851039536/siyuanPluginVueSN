@@ -27,11 +27,6 @@ export function hidePasswordVault() {
   pendingEntryData.value = null
 }
 
-/** 切换密码箱弹窗显示状态 */
-export function togglePasswordVault() {
-  passwordVaultVisible.value = !passwordVaultVisible.value
-}
-
 /**
  * 打开密码箱弹窗并自动解析文本预填各字段
  * 由浮动工具栏"存密码"按钮通过事件总线间接调用

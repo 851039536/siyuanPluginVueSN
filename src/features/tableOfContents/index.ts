@@ -18,10 +18,6 @@ import {
 // 模块级引用，避免 (plugin as any) 绕过类型系统
 let _manager: TableOfContentsManager | null = null
 
-export function getTableOfContentsManager(): TableOfContentsManager | null {
-  return _manager
-}
-
 /** 去除 .sy 后缀 */
 function stripSySuffix(str: string): string {
   return str.replace(/\.sy$/i, "")
@@ -262,4 +258,3 @@ export function registerTableOfContents(plugin: Plugin): TableOfContentsManager 
   _manager.init()
   return _manager
 }
-

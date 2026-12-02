@@ -164,22 +164,6 @@ import IconWrapper from "@/components/IconWrapper.vue"
 import Select from "@/components/Select.vue"
 
 /**
- * 工具栏按钮配置
- */
-export interface ToolbarButton {
-  /** 按钮标识 */
-  key: string
-  /** 按钮文本 */
-  label: string
-  /** 图标名称 */
-  icon: string
-  /** 是否禁用 */
-  disabled?: boolean
-  /** 按钮样式类型 */
-  variant?: "default" | "primary" | "encrypt" | "decrypt" | "ffmpeg"
-}
-
-/**
  * 组件 Props
  */
 export interface VideoToolbarProps {

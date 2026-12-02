@@ -33,9 +33,6 @@ export interface BookmarkMarkerOptions {
   updateInterval: number
 }
 
-/** Manager 变更动作（面板派发 / Manager 消费） */
-export type BookmarkMarkerAction = "toggle" | "rulesChanged" | "intervalChanged"
-
 /** Manager 变更载荷（判别联合，取代原先的 `data?: any`） */
 export type BookmarkMarkerActionPayload =
   | { action: "toggle", enabled: boolean, rules: BookmarkRule[], updateInterval: number }

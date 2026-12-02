@@ -132,11 +132,6 @@ export function formatCost(value: number): string {
     .replace(/\.$/, "")
 }
 
-/** 格式化 token 数（千分位） */
-export function formatTokens(value: number): string {
-  return Math.round(value).toLocaleString("en-US")
-}
-
 /** 格式化美元金额：保留 4 位，去掉无意义尾零 */
 export function formatUSD(value: number): string {
   if (!Number.isFinite(value)) return "0"

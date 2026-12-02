@@ -53,11 +53,6 @@ export interface MonthWordsRow {
   created?: number
 }
 
-/** 仅含日期的行 */
-export interface DateOnlyRow {
-  date: string
-}
-
 /** 笔记本文档数聚合行 */
 export interface NotebookDocCountRow {
   notebook_id: string

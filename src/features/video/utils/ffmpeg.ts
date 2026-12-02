@@ -473,18 +473,6 @@ export async function getVideoInfo(videoPath: string): Promise<{
 }
 
 /**
- * 检查文件是否存在
- */
-export function checkFileExists(filePath: string): boolean {
-  try {
-    const fs = (window as any).require("fs")
-    return fs.existsSync(filePath)
-  } catch (error) {
-    return false
-  }
-}
-
-/**
  * 构建完整路径（相对于工作区）
  */
 export async function buildVideoPath(fileName: string): Promise<string> {

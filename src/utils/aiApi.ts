@@ -439,7 +439,7 @@ interface BaseParams {
 
 /**
  * 解析基础调用参数：provider 校验 + apiKey 校验 + 默认值
- * 被 prepareRequest 与 callChatStream 共用，消除重复的前置逻辑
+ * 被 prepareRequest 共用，消除重复的前置逻辑
  */
 function resolveBaseParams(
   config: AiApiConfig,
@@ -657,75 +657,6 @@ export async function callAIStream(
   } finally {
     timeout.cleanup()
   }
-}
-
-/**
- * 多轮对话 AI API 调用（接收完整 messages 数组）
- * 适合智能体问答等需要传递对话历史的场景
- * 注：不走 prepareRequest，不支持 webSearch/systemPrompt（已由类型收窄排除）
- */
-async function callChatStream(
-  messages: Array<{ role: string, content: string }>,
-  config: AiApiConfig,
-  onChunk?: ((chunk: string) => void) | undefined,
-  options?: Omit<AiCallOptions, "onChunk" | "systemPrompt" | "webSearch" | "searchQuery" | "onSearchStart" | "onSearchResults" | "onSearchError">,
-): Promise<string> {
-  const {
-    apiUrl,
-    model,
-    temperature,
-    maxTokens,
-  } = resolveBaseParams(config, options)
-
-  const isStream = !!onChunk
-  const merged = mergeOptions(config, options)
-
-  const requestBody = buildRequestBody(
-    config.provider,
-    model,
-    messages,
-    temperature,
-    maxTokens,
-    isStream,
-    merged,
-  )
-
-  const headers = buildHeaders(config.apiKey, config.provider, isStream)
-
-  const response = await postJson(apiUrl, headers, requestBody, merged?.signal)
-
-  if (isStream) {
-    return parseStreamByProvider(
-      config.provider,
-      response,
-      onChunk!,
-      merged?.signal,
-      merged?.onReasoningChunk,
-    )
-  }
-
-  const data = await response.json()
-  return extractResponseText(data)
-}
-
-/**
- * 多轮对话 AI API 调用（接收完整 messages 数组）
- * 适合智能体问答等需要传递对话历史的场景
- * 注：systemPrompt 应直接作为 messages[0] 传入；webSearch 系列选项不适用（已由类型排除）
- */
-export async function callAIChat(
-  messages: Array<{ role: string, content: string }>,
-  config: AiApiConfig,
-  options?: Omit<AiCallOptions, "systemPrompt" | "webSearch" | "searchQuery" | "onSearchStart" | "onSearchResults" | "onSearchError">,
-): Promise<string> {
-  if (options?.onChunk) {
-    const {
-      onChunk,
-      ...rest
-    } = options
-    return callChatStream(messages, config, onChunk, rest)
-  }
-  return callChatStream(messages, config, undefined, options)
 }
 
 /**

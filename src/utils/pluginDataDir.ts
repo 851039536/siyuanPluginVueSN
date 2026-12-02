@@ -49,11 +49,3 @@ export async function resolvePluginDataDir(plugin: Plugin): Promise<string> {
   }
   return ""
 }
-
-/** 拼接插件数据目录下的相对路径；目录不可解析时返回空串 */
-export async function joinPluginDataPath(plugin: Plugin, relativePath: string): Promise<string> {
-  const dir = await resolvePluginDataDir(plugin)
-  if (!dir) return ""
-  const node = getNodeFsPathOs()
-  return node ? node.path.join(dir, relativePath) : ""
-}

@@ -15,34 +15,7 @@ export interface CoverGenerationConfig {
   styleId: string
 }
 
-// ============================================================
-// 代码图片生成类型
-// ============================================================
-
-export type ContentType = "code" | "text"
-
-export type CodeStyleId = "github" | "mac" | "cartoon" | "wave" | "glass" | "neon" | "3d"
-
-export type TextStyleId = "quote" | "poetry" | "note" | "poster" | "card" | "newspaper" | "gradient"
-
-export type ThemeType = "light" | "dark"
-
 export type TabType = "cover" | "codeImage"
-
-/** 装饰配置 */
-export interface DecorationConfig {
-  showDecorations: boolean
-  enableWatermark: boolean
-  watermarkText: string
-  enableAuthor: boolean
-  authorName: string
-  enableTimestamp: boolean
-  borderWidth: number
-  borderRadius: number
-  paddingSize: number
-  backgroundOpacity: number
-  shadowIntensity: number
-}
 
 /** 代码图片生成器默认值 */
 export const CODE_IMAGE_DEFAULTS = Object.freeze({

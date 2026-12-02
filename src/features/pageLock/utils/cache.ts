@@ -4,7 +4,6 @@ import { DEFAULT_OPTIONS } from "../types"
 
 export const CACHE_EXPIRE_TIME = DEFAULT_OPTIONS.cacheExpireTime
 export const MAX_CACHE_SIZE = DEFAULT_OPTIONS.maxCacheSize
-export const CACHE_CLEANUP_INTERVAL = DEFAULT_OPTIONS.cacheCleanupInterval
 
 interface CacheEntry<T> {
   value: T

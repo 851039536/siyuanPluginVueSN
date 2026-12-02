@@ -5,26 +5,6 @@ import { Plugin, showMessage } from "siyuan"
 import { emitCustomEvent } from "@/utils/eventBus"
 
 /**
- * 视频文件信息
- */
-export interface VideoInfo {
-  name: string
-  path: string
-  category: string
-  size: number
-  modTime: number
-}
-
-/**
- * 加密/解密结果
- */
-export interface EncryptResult {
-  success: number
-  failed: number
-  errors: string[]
-}
-
-/**
  * FFmpeg 处理结果
  */
 export interface FFmpegResult {

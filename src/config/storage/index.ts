@@ -44,11 +44,6 @@ export function getSlot(id: string): StorageSlot | undefined {
   return SLOT_BY_ID.get(id)
 }
 
-/** 取某功能名下的槽位（共享槽会出现在每个 owner 下） */
-export function getSlotsByOwner(owner: StorageOwner): StorageSlot[] {
-  return STORAGE_SLOTS.filter((slot) => slot.owners.includes(owner))
-}
-
 /**
  * 按主 owner 分组（共享槽只出现一次，挂在 owners[0] 下）。
  * 顺序：core 优先，其余按注册表出现顺序。
@@ -72,9 +67,4 @@ export function groupSlotsByOwner(): { owner: StorageOwner, slots: StorageSlot[]
       if (b.owner === "core") return 1
       return 0
     })
-}
-
-/** 敏感槽位（导出默认排除） */
-export function getSensitiveSlots(): StorageSlot[] {
-  return STORAGE_SLOTS.filter((slot) => slot.sensitive)
 }

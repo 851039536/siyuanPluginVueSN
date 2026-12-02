@@ -59,13 +59,6 @@ export interface PasswordCategory {
   color: string // 分类颜色
 }
 
-/**
- * 密码提示设置
- */
-export interface PasswordHint {
-  hint: string // 密码提示文本
-}
-
 // 导出存储管理
 export {
   PasswordVaultStorage,

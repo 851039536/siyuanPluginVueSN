@@ -52,30 +52,6 @@ export async function deriveKey(
 }
 
 /**
- * 加密密码文本
- * @param password 明文密码
- * @param key 加密密钥
- * @returns 包含加密数据和 IV 的对象
- */
-export async function encryptPassword(
-  password: string,
-  key: CryptoKey,
-): Promise<{ encryptedData: string, iv: string }> {
-  const {
-    iv,
-    ciphertext,
-  } = await aesGcmEncrypt(
-    new TextEncoder().encode(password),
-    key,
-  )
-
-  return {
-    encryptedData: arrayBufferToBase64(ciphertext),
-    iv: arrayBufferToBase64(iv),
-  }
-}
-
-/**
  * 解密密码文本
  * @param encryptedData 加密的数据 (Base64)
  * @param iv 初始化向量 (Base64)

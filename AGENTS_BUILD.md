@@ -14,6 +14,23 @@
 > - 样式改动的自查手段：`read_lints` + 只使用 `src/components/kit/variables.scss` 中已存在的 Token 名（写完对照该文件核对），不另起脚本编译。
 > - 确实需要**可复用**的检查能力时：**行为断言 → 写入 `src/**/*.spec.ts`**；静态扫描类 → 在 `scripts/` 下以正式名称落地并在本文档登记（参考 `verify-i18n.mjs` / `audit-token-shorthand.mjs` / `audit-scss.mjs`），而不是写成临时文件。
 
+### 验证分级：按改动面选范围，非必要不要全量
+
+`pnpm test` 全量在本机约 5–6 分钟（143 文件 / 1740 用例），默认并发（每文件一个 worker）会各自 spawn git，
+在机器有其它重进程时**必然**撞 `Test timed out in 60000ms` 假红。所以按改动面选范围：
+
+| 改动面 | 最少要跑 |
+| --- | --- |
+| 单个 `.ts` 纯函数 / 单个 `.vue` 组件内部 | `pnpm typecheck` + `npx vitest run <文件或目录>` |
+| `features/<某功能>/` 内部逻辑 | `pnpm typecheck` + `npx vitest run src/features/<该功能>` |
+| 公共层：`utils/`、`components/kit/`、`config/`、别名、`vitest.config.ts` | `pnpm typecheck` + `pnpm test` 全量 |
+| i18n 文案 / 分片 | `pnpm i18n:verify` + 相关 spec（改分片必须同时确认合并产物一致） |
+| `src/api.ts`、`src/index.ts`、插件入口、构建配置 | `pnpm typecheck` + `pnpm test` 全量（`build` / `lint` 仍交用户） |
+
+- **全量默认加 `--maxWorkers=4`**：`pnpm test --maxWorkers=4`。实测默认并发两遍各有 5 条 60s 超时，限并发后一次全绿。
+- **假红先复跑失败的那几个文件**（`npx vitest run <file>`），两次都在同一处复现才当真问题；不要一红就再跑两遍全量。
+- 只在合并前、跨模块改动、或要确认「到底是不是抖动」时才跑全量。纯只读审计不跑任何门禁。
+
 ### 样式审计：`pnpm audit:scss`
 
 `scripts/audit-scss.mjs` 是全项目 SCSS 静态审计入口，规则分三组，与三轮优化一一对应：

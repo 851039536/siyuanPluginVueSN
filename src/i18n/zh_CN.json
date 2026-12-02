@@ -2821,7 +2821,6 @@
     "repoCleanObjectCount": "对象总数",
     "repoCleanOversized": "超阈值大文件",
     "repoCleanOversizedBytes": "超阈值文件累计体积",
-    "repoCleanThresholdTitle": "扫描大于该体积的文件",
     "repoCleanTopBlobs": "大文件列表",
     "bfgOpenWizard": "历史清理（BFG）",
     "bfgTitle": "历史清理（BFG）",

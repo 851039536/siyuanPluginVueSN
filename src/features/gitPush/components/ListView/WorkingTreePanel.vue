@@ -622,7 +622,11 @@ const {
   paged: pagedFiles,
   hasMore: filesHasMore,
   loadMore: loadMoreFiles,
-} = usePagedList(sortedFiles, WT_FILES_PAGE_SIZE)
+} = usePagedList(sortedFiles, WT_FILES_PAGE_SIZE, {
+  // 暂存/取消暂存会让 sortedFiles 重排（新数组），重置回 200 行会让用户刚翻到的文件消失，
+  // 故保持原行为（不随数据源重置）
+  resetOnSourceChange: false,
+})
 
 function toggleStage(file: FileChange) {
   if (file.staged) {

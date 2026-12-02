@@ -699,8 +699,6 @@ export interface RepoBlobItem {
 export interface RepoScanResult {
   /** .git 打包体积（count-objects size-pack，字节） */
   packSize: number
-  /** 松散对象体积（count-objects size，字节） */
-  looseSize: number
   /** 全部对象总数（count-objects count + in-pack） */
   objectCount: number
   /** 最大 blob Top N（降序，默认 50） */
@@ -721,9 +719,13 @@ export interface RepoCleanPrefs {
   thresholdMb: number
 }
 
-/** BFG 运行时探测状态（Java + bfg.jar 就绪情况，供清理向导检查清单展示） */
-export interface BfgRuntimeState {
-  /** Java 可用 */
+/** BFG 前置检查结果（向导检查页展示 + cleanRepo 执行前判定共用同一份口径） */
+export interface BfgPreflight {
+  /** 仓库处于 rebase 中断状态（必须先把 rebase 处理完） */
+  rebaseStuck: boolean
+  /** 工作区有未提交变更（清理前必须先提交或 stash） */
+  dirty: boolean
+  /** Java 运行时可用 */
   javaOk: boolean
   /** Java 版本串（如 openjdk 17.0.2） */
   javaVersion: string
@@ -747,11 +749,35 @@ export interface BfgCleanPlan {
   replaceRules: string[]
 }
 
+/** BFG 强推覆盖不到的本地引用统计（结果页「未推送范围」提示用） */
+export interface BfgRefCoverage {
+  /** 当前分支名（空串 = detached） */
+  currentBranch: string
+  /** 除当前分支外的本地分支数（强推不会更新它们） */
+  otherBranches: number
+  /** 本地标签数（强推不推 tag） */
+  tags: number
+}
+
+/** 清理后「目标文件仍在 HEAD 最新提交」的复查结果 */
+export interface BfgHeadResidue {
+  /** 命中的文件数 */
+  count: number
+  /** 命中样例（最多若干条，供 UI 悬停查看） */
+  sample: string[]
+}
+
 /** BFG 清理结果（前后体积 + 备份路径 + 各阶段耗时） */
 export interface BfgCleanResult {
   /** 清理前 .git 体积（字节） */
   sizeBefore: number
-  /** 清理后 .git 体积（字节） */
+  /**
+   * 清理后 .git 体积（字节）。
+   *
+   * 语义是「用户最终看到的体积」：`cleanRepo` 在本地重写完成后**初测**，
+   * 强推收尾（fetch --prune + gc）后由向导调用 `measureRepoSize` 重测并回填 ——
+   * 因为收尾前 `refs/remotes` 仍指旧历史，此时测得的体积几乎不降。
+   */
   sizeAfter: number
   /** 备份 bundle 文件路径（git clone <bundle> 可恢复） */
   backupPath: string

@@ -202,7 +202,6 @@ import { Icon } from "@iconify/vue"
 import {
   computed,
   ref,
-  watch,
 } from "vue"
 import Button from "@/components/Button.vue"
 import Input from "@/components/Input.vue"
@@ -270,16 +269,11 @@ const {
   paged,
   hasMore,
   loadMore,
-  reset: resetPaging,
 } = usePagedList(filteredEntries, ALL_PAGE_SIZE)
 /** 实际渲染的行：数字模式沿用按所选条数全量渲染，仅「全部」走分页 */
 const renderedEntries = computed(() => (isAllMode.value ? paged.value : filteredEntries.value))
-// 换搜索词、换条数或底层日志换了新数组时回到首页，避免沿用旧的可见条数
-watch([
-  searchKeyword,
-  displayCount,
-  () => props.entries,
-], resetPaging)
+// 换搜索词、换条数或底层日志换了新数组时回到首页：filteredEntries 是 computed，
+// 上述三者任一变化都会产出新数组，页码回首页由 usePagedList 内置，无需手写 watch
 
 /** 短 hash（前 7 位）→ Tag 名数组。tagCommitMap 键与日志条目 hash 均为完整 hash（%H / %(objectname)），直接精确匹配 */
 const shortTagMap = computed(() => props.tagCommitMap ?? new Map<string, string[]>())

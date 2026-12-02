@@ -23,7 +23,7 @@
         <span
           v-if="preview"
           class="we-preview-size"
-        >{{ formatFileSize(preview.size) }}</span>
+        >{{ formatBytes(preview.size) }}</span>
         <!-- 复制相对路径（反馈态："已复制"） -->
         <Button
           variant="ghost"
@@ -120,7 +120,7 @@ import type { WorkspaceFilePreview } from "../../utils"
 import { Icon } from "@iconify/vue"
 import { computed, ref, watch } from "vue"
 import { copyToClipboard, openExternalUrl } from "@/utils/domUtils"
-import { formatFileSize } from "@/utils/format"
+import { formatBytes } from "@/utils/format"
 import { parseMarkdown } from "@/utils/mdRenderer"
 import {
   classifyWorkspaceFile,

@@ -14,7 +14,7 @@ export interface FileValidationOptions {
   incomingCount: number
   /** 数量上限，未传表示不限制 */
   fileLimit?: number
-  /** 可读大小格式化函数（由组件注入共享的 `formatFileSize`，此模块不重复实现） */
+  /** 可读大小格式化函数（由组件注入共享的 `formatBytes`，此模块不重复实现） */
   formatSize: (bytes: number) => string
   /** 三处文案模板（已由组件的 props 默认值兜底） */
   messages: {

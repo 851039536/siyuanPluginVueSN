@@ -184,7 +184,7 @@ import {
   ref,
   watch,
 } from "vue"
-import { formatFileSize } from "@/utils/format"
+import { formatBytes } from "@/utils/format"
 import Button from "./Button.vue"
 import IconWrapper from "./IconWrapper.vue"
 import ChooseArea from "./fileUpload/ChooseArea.vue"
@@ -359,7 +359,7 @@ const TIER_ICON_SIZE: Record<FileUploadSize, number> = {
 }
 
 const thumbIconSize = computed(() => TIER_ICON_SIZE[props.size])
-const formatSize = (bytes: number) => formatFileSize(bytes)
+const formatSize = (bytes: number) => formatBytes(bytes)
 
 /** 打开原生文件选择对话框 */
 const choose = () => {

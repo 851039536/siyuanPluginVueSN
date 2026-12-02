@@ -1,44 +1,47 @@
 // src/utils/format.spec.ts — 通用格式化工具单元测试（纯函数，无副作用）
 import { describe, expect, it } from "vitest"
 import {
+  formatBytes,
   formatFileSize,
   formatRelativeTime,
   formatTime,
 } from "./format"
 
-describe("formatFileSize", () => {
-  it("0 字节按约定返回 \"0 B\"（不进入对数分支）", () => {
-    expect(formatFileSize(0)).toBe("0 B")
+describe("formatBytes", () => {
+  it("0 字节返回 \"0 B\"；非有限值/负数返回 \"—\"", () => {
+    expect(formatBytes(0)).toBe("0 B")
+    expect(formatBytes(-1)).toBe("—")
+    expect(formatBytes(NaN)).toBe("—")
+    expect(formatBytes(Infinity)).toBe("—")
   })
 
-  it("1024 进制档位边界：1023 仍属 B 档，1024 进位到 KB", () => {
+  it("1KB 以下按小数位分两档：默认两位，清理面板传 1 位直出整数", () => {
+    expect(formatBytes(512)).toBe("512.00 B")
+    expect(formatBytes(512, 1)).toBe("512 B")
+    expect(formatBytes(0, 1)).toBe("0 B")
+  })
+
+  it("档位逐级折算，整数幂不因浮点误差少进一级", () => {
+    expect(formatBytes(1024 ** 2)).toBe("1.00 MB")
+    expect(formatBytes(1024 ** 3)).toBe("1.00 GB")
+    expect(formatBytes(1024 ** 5)).toBe("1024.00 TB")
+    expect(formatBytes(1024 ** 2, 1)).toBe("1.0 MB")
+  })
+})
+
+describe("formatFileSize", () => {
+  it("兼容别名：等价于 formatBytes(bytes)（两位小数）", () => {
+    expect(formatFileSize(0)).toBe("0 B")
     expect(formatFileSize(1023)).toBe("1023.00 B")
     expect(formatFileSize(1024)).toBe("1.00 KB")
-    expect(formatFileSize(512)).toBe("512.00 B")
-  })
-
-  it("各档位取值正确", () => {
-    expect(formatFileSize(1024 ** 1)).toBe("1.00 KB")
-    expect(formatFileSize(1024 ** 2)).toBe("1.00 MB")
-    expect(formatFileSize(1024 ** 3)).toBe("1.00 GB")
+    expect(formatFileSize(1536)).toBe("1.50 KB")
+    expect(formatFileSize(1024 * 1024 * 2.5)).toBe("2.50 MB")
     expect(formatFileSize(1024 ** 4)).toBe("1.00 TB")
   })
 
-  it("非整档位保留两位小数", () => {
-    expect(formatFileSize(1536)).toBe("1.50 KB")
-    expect(formatFileSize(1024 * 1024 * 2.5)).toBe("2.50 MB")
-  })
-
-  it("超出 TB 档：i 越界取 sizes[undefined]，单位塌为字符串 \"undefined\"", () => {
-    // 既有实现无档位上限守卫：1024**5 时 i=5，sizes[5] 为 undefined
-    // 这是真实存在的边界缺陷（登记于测试，不在此处修改源码行为）
-    expect(formatFileSize(1024 ** 5)).toBe("1.00 undefined")
-    expect(formatFileSize(1024 ** 6)).toBe("1.00 undefined")
-  })
-
-  it("负数输入因 Math.log 得 NaN 而产出 \"NaN B\"（边界缺陷，登记不改）", () => {
-    // Math.log(-1) = NaN → Math.floor(NaN) = NaN → sizes[NaN] 为 undefined
-    expect(formatFileSize(-1)).toBe("NaN undefined")
+  it("边界输入不再产出 \"undefined\"/\"NaN\"（旧实现缺陷已随合并修掉）", () => {
+    expect(formatFileSize(1024 ** 5)).toBe("1024.00 TB")
+    expect(formatFileSize(-1)).toBe("—")
   })
 })
 

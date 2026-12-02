@@ -139,7 +139,7 @@ import type { FileChange } from "../../types"
 import type { PathTreeRow } from "../../utils"
 import type { TieredMenuItem } from "@/components/TieredMenu.vue"
 import { Icon } from "@iconify/vue"
-import { computed, nextTick, ref, watch } from "vue"
+import { computed, nextTick, ref } from "vue"
 import { copyToClipboard } from "@/utils/domUtils"
 import Button from "@/components/Button.vue"
 import TieredMenu from "@/components/TieredMenu.vue"
@@ -182,17 +182,13 @@ const emit = defineEmits<{
   openChanges: [path: string]
 }>()
 
-/** 单页行数（300 行 ≈ 十余屏；展开目录后自动重置分页） */
+/** 单页行数（300 行 ≈ 十余屏；展开目录换新行数组后由 usePagedList 自动回到首屏，避免新增子行落在已分页区之外） */
 const TREE_PAGE_SIZE = 300
 const {
   paged: pagedRows,
   hasMore,
   loadMore,
-  reset,
 } = usePagedList(computed(() => props.rows), TREE_PAGE_SIZE)
-
-/** 展开/收起/筛选会重算行集合，此时回到首屏，避免新增子行落在已分页区之外 */
-watch(() => props.rows, reset)
 
 // ── 键盘导航（roving tabindex：整棵树只占一个 Tab 位，方向键在行间移动）──
 const treeEl = ref<HTMLElement | null>(null)

@@ -254,26 +254,10 @@
   }
 }
 
-// 警告条（普通 / 危险两态，与 .gp-fix-warning 同范式：图标 + 文案 + flex-wrap）
-.grcp-wizard-warning {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: $s-1;
-  margin-bottom: $s-2;
-  padding: $s-1 $s-2;
-  border: 1px solid var(--b3-border-color);
-  border-radius: $r-sm;
-  font-size: $t-2xs;
-  color: var(--b3-theme-on-surface-light, var(--b3-theme-on-surface));
-
-  &--danger {
-    border-color: var(--b3-theme-error, $c-danger);
-    color: var(--b3-theme-error, $c-danger);
-  }
-}
-
-// 中性信息条（如备份路径：属"已安全备份"的正面信息，不应套危险色边框让人误以为出错）
+// 提示条基类：警告与中性信息共用（两者声明原本逐字相同，只是语义不同）
+// - `.grcp-wizard-warning--danger`：危险（不可逆操作 / 远端未覆盖）
+// - `.grcp-wizard-note`：中性信息（如备份路径：属"已安全备份"的正面信息，不套危险色）
+.grcp-wizard-warning,
 .grcp-wizard-note {
   display: flex;
   align-items: center;
@@ -285,6 +269,11 @@
   border-radius: $r-sm;
   font-size: $t-2xs;
   color: var(--b3-theme-on-surface-light, var(--b3-theme-on-surface));
+}
+
+.grcp-wizard-warning--danger {
+  border-color: var(--b3-theme-error, $c-danger);
+  color: var(--b3-theme-error, $c-danger);
 }
 
 .grcp-backup-path {
@@ -322,7 +311,7 @@
   opacity: 0.7;
 }
 
-// 六步步骤条
+// 五步步骤条
 .grcp-steps {
   display: flex;
   flex-wrap: wrap;
@@ -358,4 +347,72 @@
   @include text-ellipsis;
   font-size: $t-2xs;
   color: var(--b3-theme-error, $c-danger);
+}
+
+// 本地/远端两态条（结果页核心状态：BFG 只重写本地，「远端是否覆盖」必须单独强推）
+.grcp-state-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $s-2;
+  margin-bottom: $s-2;
+  font-size: $t-2xs;
+}
+
+.grcp-state {
+  display: inline-flex;
+  align-items: center;
+  gap: $s-1;
+  padding: $s-1 $s-2;
+  border: 1px solid var(--b3-border-color);
+  border-radius: $r-sm;
+
+  &--ok {
+    border-color: var(--b3-theme-success, $c-success);
+    color: var(--b3-theme-success, $c-success);
+  }
+
+  &--warn {
+    border-color: var(--b3-theme-error, $c-danger);
+    color: var(--b3-theme-error, $c-danger);
+  }
+
+  // 纯本地仓库（没有配置任何远程）：两边都不是问题态，用中性色
+  &--muted {
+    color: var(--b3-theme-on-surface-light, var(--b3-theme-on-surface));
+  }
+}
+
+// 强推逐平台结果（原实现只有一句「结果见上方提示」，指向不存在的提示）
+.grcp-push-results {
+  margin-bottom: $s-2;
+  display: flex;
+  flex-direction: column;
+  gap: $s-px2;
+  font-size: $t-2xs;
+}
+
+.grcp-push-title {
+  color: var(--b3-theme-on-surface-light, var(--b3-theme-on-surface));
+}
+
+.grcp-push-row {
+  display: flex;
+  gap: $s-2;
+
+  &.is-failed {
+    color: var(--b3-theme-error, $c-danger);
+  }
+
+  &.is-skipped {
+    opacity: 0.7;
+  }
+}
+
+.grcp-push-platform {
+  min-width: 56px;
+}
+
+.grcp-push-status {
+  min-width: 0;
+  word-break: break-all;
 }

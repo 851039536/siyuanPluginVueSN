@@ -203,7 +203,6 @@ const {
   paged: pagedViolations,
   hasMore: pagedHasMore,
   loadMore: pagedLoadMore,
-  reset: pagedReset,
 } = usePagedList(pagedSource, 50)
 
 /** 分页行视图：行 key 随数据源变化各算一次，不在每次渲染重复计算 */
@@ -214,9 +213,8 @@ const pagedRows = computed<ViolationRow[]>(() =>
   })),
 )
 
-/** 数据源变化（重新分析/切换过滤项目）时重置分页并清空选择，防止旧结果集的页码/选中项残留 */
+/** 数据源变化（重新分析/切换过滤项目）时清空选择，防止旧结果集的选中项残留；页码回首页由 usePagedList 内置 */
 watch(pagedSource, () => {
-  pagedReset()
   selectedKeys.value = new Set()
 })
 </script>

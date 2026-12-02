@@ -241,16 +241,14 @@ const lines = computed(() => parseDiffLines(diffText.value, {
 }))
 
 // ── diff 正文本地分页：解析全量（供标题统计与截断计数）、只分页渲染（与 WorkingTreeDiffDialog 同口径），
-//    切换文件时 diff 文本变化 → watch 重置回首页
+//    切换文件时 lines 换新数组 → usePagedList 内置重置回首页
 /** diff 正文每页行数 */
 const DIFF_PAGE_SIZE = 1500
 const {
   paged: visibleLines,
   hasMore: hasMoreLines,
   loadMore: loadMoreLines,
-  reset: resetDiffPage,
 } = usePagedList(lines, DIFF_PAGE_SIZE)
-watch(diffText, resetDiffPage)
 
 /** 增/删行数统计（标题行展示；直接扫原文行首，不复用行数组） */
 const stats = computed(() => countRawDiffLines(diffText.value))

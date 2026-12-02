@@ -5,7 +5,7 @@ import { getWorkspaceDir } from "@/api"
 import type { Plugin } from "siyuan"
 
 /** BFG 版本（升级时同步更换下载 URL） */
-export const BFG_VERSION = "1.15.0"
+const BFG_VERSION = "1.15.0"
 /** Maven Central 主源 */
 const BFG_URL_PRIMARY = `https://repo1.maven.org/maven2/com/madgag/bfg/${BFG_VERSION}/bfg-${BFG_VERSION}.jar`
 /** GitHub Release 备源（主源失败时切换） */
@@ -88,7 +88,7 @@ export class BfgOps {
   }
 
   /** bfg.jar 缓存目录：<workspace>/data/storage/petal/<plugin.name>/bin/ */
-  async getJarDir(): Promise<string> {
+  private async getJarDir(): Promise<string> {
     const workspace = await getWorkspaceDir()
     if (!workspace) return ""
     const node = getNodeFsPathOs()

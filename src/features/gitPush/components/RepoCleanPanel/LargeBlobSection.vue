@@ -18,7 +18,7 @@
           <span
             class="grcp-item-size"
             :title="`${row.size} B`"
-          >{{ formatBytes(row.size) }}</span>
+          >{{ formatBytes(row.size, 1) }}</span>
           <!-- 占 .git 打包体积百分比（体积已由左侧数字承担，此处补充"占仓库多少"的口径） -->
           <span
             class="grcp-item-share"
@@ -61,9 +61,9 @@
 <script setup lang="ts">
 // gitPush 仓库清理大文件列表区块（本地分页 + 占比条形）
 import type { RepoBlobItem } from "../../types"
-import { computed, watch } from "vue"
+import { computed } from "vue"
 import LoadMoreButton from "../common/LoadMoreButton.vue"
-import { formatBytes } from "./format"
+import { formatBytes } from "@/utils/format"
 import { usePagedList } from "../../composables/usePagedList"
 
 /** 大文件行视图：预计算量级条形宽度与占打包体积比 */
@@ -93,13 +93,12 @@ const props = defineProps<{
 /** 列表分页数据源 */
 const pagedSource = computed(() => props.blobs)
 
-/** 本地分页（每页 20，与违规列表同 usePagedList 模式） */
+/** 本地分页（每页 20，与违规列表同 usePagedList 模式；重新扫描换新数组时自动回首页） */
 const {
   visibleCount: pagedVisibleCount,
   paged: pagedBlobs,
   hasMore: pagedHasMore,
   loadMore: pagedLoadMore,
-  reset: pagedReset,
 } = usePagedList(pagedSource, 20)
 
 /**
@@ -113,9 +112,8 @@ const {
  * shareText 仍报**占打包体积**的绝对口径 —— 条形与文字各承担一个维度，互不重复。
  */
 const pagedRows = computed<BlobRow[]>(() => {
-  const topSize = pagedBlobs.value.length > 0
-    ? Math.max(...pagedBlobs.value.map((b) => b.size))
-    : 0
+  // 扫描结果已按体积降序，榜首即 blobs[0]；分页切片从 0 开始，故与当前页最大值等价
+  const topSize = props.blobs[0]?.size ?? 0
   return pagedBlobs.value.map((b) => {
     const kind = anchorKindOf(b)
     const suffix = kind === "local" ? "Local" : kind === "remote" ? "Remote" : "Other"
@@ -142,9 +140,4 @@ function anchorKindOf(b: RepoBlobItem): "local" | "remote" | "other" {
   if (!b.anchor) return "local"
   return b.anchor === "remote" ? "remote" : "other"
 }
-
-/** 数据源变化（重新扫描）时重置分页 */
-watch(pagedSource, () => {
-  pagedReset()
-})
 </script>

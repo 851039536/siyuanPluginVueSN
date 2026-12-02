@@ -72,7 +72,7 @@
 // 文件列表子部件：只负责单行渲染与移除派发，队列由父组件 FileUpload 持有
 // （拆出理由：父组件模板含拖拽区 / 空态 / 进度 / 操作栏多段，列表段独立后两块都可读）
 import type { FileUploadSize } from "./types"
-import { formatFileSize } from "@/utils/format"
+import { formatBytes } from "@/utils/format"
 import Button from "../Button.vue"
 import IconWrapper from "../IconWrapper.vue"
 
@@ -99,7 +99,7 @@ const emit = defineEmits<{
 }>()
 
 /** 可读大小：复用全局格式化工具，避免在组件内重复实现（仓库内已有 6 处历史副本，不再新增） */
-const formatSize = (bytes: number) => formatFileSize(bytes)
+const formatSize = (bytes: number) => formatBytes(bytes)
 </script>
 
 <style scoped lang="scss">

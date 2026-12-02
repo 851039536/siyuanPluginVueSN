@@ -13,7 +13,9 @@ import type { NumstatCommit } from "./reportMetrics"
 import type {
   BfgCleanPlan,
   BfgCleanResult,
-  BfgRuntimeState,
+  BfgHeadResidue,
+  BfgPreflight,
+  BfgRefCoverage,
   PlatformKey,
   RepoScanResult,
 } from "./types/meta"
@@ -136,7 +138,7 @@ export class GitPushManager {
   private backupOps: BackupOps
   /** 撤销 / reset / reflog（F6） */
   private undoOps: UndoOps
-  /** 仓库清理编排（体检扫描 + BFG 六步工作流） */
+  /** 仓库清理编排（体检扫描 + BFG 五步工作流） */
   private repoCleanOps: RepoCleanOps
   /** 项目级写锁：git 写操作（本地写 + push/pull）按项目路径串行，防 index.lock 竞争 */
   private writeLock = new ProjectWriteLock()
@@ -1580,7 +1582,7 @@ export class GitPushManager {
     })
   }
 
-  // ── 仓库清理（RepoCleanOps：体检扫描 + BFG 六步工作流）──
+  // ── 仓库清理（RepoCleanOps：体检扫描 + BFG 五步工作流）──
 
   /** 仓库体检：.git 体积汇总 + 可达大文件 Top N（纯 git，只读；onStage 供操作流水线展示真实命令） */
   async scanRepoObjects(
@@ -1591,17 +1593,19 @@ export class GitPushManager {
     return this.repoCleanOps.scan(projectPath, thresholdMb, onStage)
   }
 
-  /** BFG 运行时探测（Java + jar 就绪状态，供清理向导检查清单） */
-  async getBfgRuntime(): Promise<BfgRuntimeState> {
-    const java = await this.bfgOps.detectJava()
-    const jar = await this.bfgOps.getJarState()
-    return {
-      javaOk: java.ok,
-      javaVersion: java.version,
-      javaPath: java.path,
-      jarOk: jar.jarOk,
-      jarPath: jar.jarPath,
-    }
+  /** BFG 强推覆盖不到的本地引用统计（其它分支 + 标签，结果页「未推送范围」提示用） */
+  async getBfgRefCoverage(projectPath: string): Promise<BfgRefCoverage> {
+    return this.repoCleanOps.countUnpushedRefs(projectPath)
+  }
+
+  /** 清理后复查「目标文件是否仍在 HEAD 最新提交里」（BFG 默认保护 HEAD，命中即本轮清不掉） */
+  async getBfgHeadResidue(projectPath: string, plan: BfgCleanPlan): Promise<BfgHeadResidue | null> {
+    return this.repoCleanOps.findPlanResidueInHead(projectPath, plan)
+  }
+
+  /** 测量仓库 .git 打包体积（强推收尾后刷新结果卡用） */
+  async measureRepoSize(projectPath: string): Promise<number> {
+    return this.repoCleanOps.measureRepoSize(projectPath)
   }
 
   /** 下载 bfg.jar 到插件数据目录（主源失败切备源；进度回调 0~100） */
@@ -1625,14 +1629,23 @@ export class GitPushManager {
   }
 
   /**
-   * BFG 清理执行（六步：备份→镜像→重写→压缩→回写）。
+   * BFG 前置检查（向导检查页与 cleanRepo 共用同一份判定，避免两处口径漂移）。
+   * 只读：工作区状态 / rebase 残留 / Java / jar 就绪情况。
+   */
+  async preflightBfg(projectPath: string): Promise<BfgPreflight> {
+    return this.repoCleanOps.preflight(projectPath)
+  }
+
+  /**
+   * BFG 清理执行（五步：备份→镜像→重写→压缩→回写）。
    * 写锁串行 + 完成后失效推送状态缓存（与 rewriteCommitMessage 同模式）。
    */
   async runBfgClean(
     projectPath: string,
     plan: BfgCleanPlan,
     callbacks: {
-      onStep?: (step: RepoCleanStep, current: number, total: number) => void
+      /** 只回传步骤标识：序号由 UI 的 STEPS 顺序推导 */
+      onStep?: (step: RepoCleanStep) => void
       onOutput?: (chunk: string) => void
     } = {},
   ): Promise<BfgCleanResult> {

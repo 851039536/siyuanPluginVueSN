@@ -16,7 +16,7 @@
         :project-id="projectId"
         :threshold-mb="thresholdMb"
         :scanning="scanning"
-        :scanned="scanned"
+        :scanned="hasRun"
         :scanned-at="result?.scannedAt || ''"
         @update-project="updateProject"
         @update-threshold="updateThreshold"
@@ -45,7 +45,7 @@
 
       <!-- 扫描中占位（首次扫描时） -->
       <div
-        v-if="scanning && !scanned"
+        v-if="scanning && !hasRun"
         class="gp-loading"
       >
         <Loader />
@@ -55,7 +55,7 @@
 
       <!-- 未扫描提示 -->
       <EmptyState
-        v-else-if="!scanned"
+        v-else-if="!hasRun"
         icon="mdi:broom"
         :text="i18n.repoCleanNotRun"
       />
@@ -103,15 +103,14 @@
       :manager="manager"
       :project="currentProject"
       :threshold-mb="thresholdMb"
-      @close="showWizard = false"
+      @close="onWizardClose"
     />
   </div>
 </template>
 
 <script setup lang="ts">
 // gitPush 仓库清理视图入口容器（体检扫描 + 大文件列表 + 清理向导入口）
-import type { GitProject } from "../../types"
-import type { RepoScanResult } from "../../types"
+import type { GitProject, RepoScanResult } from "../../types"
 import type { GitPushManager } from "../../GitPushManager"
 import type { StatCardItem } from "../common/StatCardGrid.vue"
 import { computed, ref } from "vue"
@@ -126,7 +125,7 @@ import Loader from "@/components/Loader.vue"
 import RepoCleanToolbar from "./RepoCleanToolbar.vue"
 import StatCardGrid from "../common/StatCardGrid.vue"
 import { Icon } from "@iconify/vue"
-import { formatBytes } from "./format"
+import { formatBytes } from "@/utils/format"
 import { getErrorMessage } from "@/utils/stringUtils"
 
 const props = defineProps<{
@@ -146,9 +145,10 @@ const pipelineLanes = computed(() =>
 /** 扫描结果（视图本地持有，切换视图保留组件状态即保留结果） */
 const result = ref<RepoScanResult | null>(null)
 const scanning = ref(false)
-const scanned = ref(false)
 /** 扫描失败原因（非空时展示错误条，替代原 alert —— Electron 下原生 alert 会阻塞渲染进程且与插件对话框体系脱节） */
 const scanError = ref("")
+/** 是否已跑过一次体检（成功或失败都算）。派生而非独立 ref：避免与 result/scanError 三态重复 */
+const hasRun = computed(() => !scanning.value && (!!result.value || !!scanError.value))
 /** 清理向导弹窗开关 */
 const showWizard = ref(false)
 
@@ -175,7 +175,7 @@ const overviewCards = computed<StatCardItem[]>(() => {
   if (!r) return []
   const hasOversized = r.oversizedCount > 0
   return [
-    { key: "packSize", value: formatBytes(r.packSize), label: props.i18n.repoCleanPackSize },
+    { key: "packSize", value: formatBytes(r.packSize, 1), label: props.i18n.repoCleanPackSize },
     { key: "objectCount", value: r.objectCount, label: props.i18n.repoCleanObjectCount },
     {
       key: "oversizedCount",
@@ -185,7 +185,7 @@ const overviewCards = computed<StatCardItem[]>(() => {
     },
     {
       key: "oversizedBytes",
-      value: formatBytes(r.oversizedBytes),
+      value: formatBytes(r.oversizedBytes, 1),
       label: props.i18n.repoCleanOversizedBytes,
       cls: hasOversized ? "gp-statgrid-card--danger" : "gp-statgrid-card--muted",
       // 占打包体积的比例：直观回答"清理能省多少"
@@ -221,7 +221,6 @@ async function persistPrefs() {
 
 function updateProject(id: string) {
   projectId.value = id
-  scanned.value = false
   result.value = null
   scanError.value = ""
   void persistPrefs()
@@ -232,12 +231,22 @@ function updateThreshold(mb: number) {
   void persistPrefs()
 }
 
+/**
+ * 关闭清理向导。
+ * 只有真正跑完过本地重写（cleaned=true）才重扫：此时体积/对象数/锚定状态都已变化，
+ * 不重扫会让用户继续看到清理前的旧数字；中途取消则保持原结果不动。
+ * 复用 runScan，当前项目与阈值沿用页面状态。
+ */
+function onWizardClose(cleaned: boolean) {
+  showWizard.value = false
+  if (cleaned) void runScan()
+}
+
 /** 执行体检扫描（纯 git 只读，无需写锁） */
 async function runScan() {
   const project = currentProject.value
   if (!project || scanning.value) return
   scanning.value = true
-  scanned.value = false
   scanError.value = ""
   try {
     await pipelineScope.run(
@@ -253,11 +262,9 @@ async function runScan() {
         )
       },
     )
-    scanned.value = true
   } catch (e: unknown) {
     // 与全站一致：错误经 getErrorMessage 归一后以错误条呈现（原为原生 alert，会阻塞渲染进程）
     scanError.value = getErrorMessage(e) || String(e)
-    scanned.value = true
   } finally {
     scanning.value = false
   }

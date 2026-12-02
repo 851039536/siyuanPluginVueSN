@@ -267,7 +267,11 @@ const {
   paged: pagedRows,
   hasMore,
   loadMore,
-} = usePagedList(rows, SIDEBAR_PAGE_SIZE)
+} = usePagedList(rows, SIDEBAR_PAGE_SIZE, {
+  // 展开/收起会换新行数组，但用户此刻是在树里定位某个文件：重置回 200 行会吞掉已翻过的行、
+  // 滚动位置也丢，故保持原行为（不随数据源重置）
+  resetOnSourceChange: false,
+})
 
 /** 是否展开（树行用展开语义表达，内部仍按折叠集合存储） */
 function isExpanded(key: string): boolean {

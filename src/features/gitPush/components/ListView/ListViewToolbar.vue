@@ -80,6 +80,20 @@
           v-if="batchPushRunning"
           class="gp-batch-progress"
         >{{ batchProgressText }}</span>
+        <!-- 刷新远程：fetch 所有项目的追踪分支并重算领先 / 落后，让「需推送」判断基于最新远端 -->
+        <Button
+          class="gp-batch-refresh-btn"
+          variant="ghost"
+          size="xsmall"
+          dense
+          icon="cloudRefreshOutline"
+          :loading="remoteRefreshing"
+          :disabled="remoteRefreshing || batchPushRunning || remoteRefreshTargets === 0"
+          :title="i18n.refreshRemotesAllHint"
+          @click="emit('refreshRemotes')"
+        >
+          {{ i18n.refreshRemotesAll }}
+        </Button>
         <Button
           v-if="!batchPushRunning"
           class="gp-batch-push-btn"
@@ -213,6 +227,10 @@ const props = defineProps<{
   batchPushTotal: number
   /** 当前列表内待推送项目数（按钮禁用判据与计数展示） */
   batchPushEligible: number
+  /** 批量刷新远程是否运行中（按钮 loading 与禁用判据） */
+  remoteRefreshing: boolean
+  /** 「刷新远程」目标项目数（0 = 没有可刷新的项目，按钮禁用） */
+  remoteRefreshTargets: number
 }>()
 
 const emit = defineEmits<{
@@ -220,6 +238,7 @@ const emit = defineEmits<{
   clearTagFilter: []
   batchPush: []
   cancelBatchPush: []
+  refreshRemotes: []
 }>()
 
 /** 批量推送进度文案（运行中替换 {0}/{1}） */

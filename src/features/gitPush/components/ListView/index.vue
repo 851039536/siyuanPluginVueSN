@@ -16,10 +16,13 @@
     :batch-push-done="batchPushDone"
     :batch-push-total="batchPushTotal"
     :batch-push-eligible="batchPushEligible"
+    :remote-refreshing="remoteRefreshing"
+    :remote-refresh-targets="remoteRefreshTargets"
     @toggle-tag="emit('toggleTag', $event)"
     @clear-tag-filter="emit('clearTagFilter')"
     @batch-push="emit('batchPush')"
     @cancel-batch-push="emit('cancelBatchPush')"
+    @refresh-remotes="emit('refreshRemotes')"
   />
 
   <!-- 全局搜索提示条：说明搜索已忽略当前视图/分类，并给出命中数与清除入口 -->
@@ -139,6 +142,10 @@ const props = defineProps<{
   batchPushDone: number
   batchPushTotal: number
   batchPushEligible: number
+  /** 批量刷新远程是否运行中（工具栏按钮 loading） */
+  remoteRefreshing: boolean
+  /** 「刷新远程」目标项目数（0 = 禁用按钮） */
+  remoteRefreshTargets: number
 }>()
 
 const emit = defineEmits<{
@@ -147,6 +154,7 @@ const emit = defineEmits<{
   clearSearch: []
   batchPush: []
   cancelBatchPush: []
+  refreshRemotes: []
   /** 手风琴展开的项目上报给根组件（跨视图「当前项目」，单项目视图据此默认定位） */
   focusProject: [projectId: string]
 }>()

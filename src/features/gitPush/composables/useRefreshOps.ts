@@ -64,6 +64,15 @@ function workingTreeChanged(
     || before.hasChanges !== after.hasChanges
 }
 
+/**
+ * 批量刷新远程时单项目 fetch 的超时（ms）。
+ *
+ * 默认网络超时是 240s：单项目手动 Fetch 等得起，但「刷新远程」一次会上全部项目，
+ * 只要有几台不可达远程各挂满 4 分钟，整批就变成十几分钟的假死。
+ * 30s 足够正常网络完成一次 fetch（需拉取视图的后台探测取 20s，比这里更保守）。
+ */
+const BATCH_REFRESH_TIMEOUT_MS = 30000
+
 export function useRefreshOps(deps: {
   projects: Ref<GitProject[]>
   runBatchWithProgress: RunBatch
@@ -213,14 +222,56 @@ export function useRefreshOps(deps: {
     }
   }
 
+  /** 批量刷新远程是否运行中（按钮 loading / 防连点；跨批排队由 runBatch 的串行链承担） */
+  const refreshingAllRemotes = ref(false)
+
+  /**
+   * 批量刷新远程状态（「刷新远程」按钮入口）。
+   *
+   * 为什么不只刷当前列表：需推送 / 需拉取的判据是 `refs/remotes/*`，只有 fetch 才会更新。
+   * 远端被回退时，一个本来不在「需推送」列表里的项目会变成领先；只刷列表就永远看不到它。
+   * 因此与「需拉取」视图的后台检查（startNeedsPullRemoteCheck）同口径：覆盖调用方给出的全量项目。
+   *
+   * 为什么不传 force：fetch 不会改 HEAD / 分支名，缓存的分支名仍然可信；
+   * 省掉的那次 rev-parse 在 N 个项目上是 N 次进程。单项目级「刷新远程状态」仍用 force
+   * （用户可能在终端切过分支，见 handleRefreshRemoteStatus）。
+   *
+   * @param targets 要刷新的项目（调用方传全量项目；空数组直接忽略）
+   * @returns 汇总（总数 / 失败数）；已有批次在跑或目标为空时返回 null
+   */
+  async function handleRefreshAllRemotes(
+    targets: GitProject[],
+  ): Promise<{ total: number, failed: number } | null> {
+    if (refreshingAllRemotes.value || targets.length === 0) return null
+    // 复制快照：批次运行期间增删项目不影响本轮遍历
+    const list = [...targets]
+    refreshingAllRemotes.value = true
+    let failed = 0
+    try {
+      await runBatchWithProgress(list, tf("refreshingLabel"), async (p) => {
+        try {
+          await scheduler.refreshRemote(p.id, { timeoutMs: BATCH_REFRESH_TIMEOUT_MS })
+        } catch {
+          // 单项目失败（路径失效等）只计数：整批不能被一个坏仓库打断
+          failed++
+        }
+      })
+    } finally {
+      refreshingAllRemotes.value = false
+    }
+    return { total: list.length, failed }
+  }
+
   return {
     refreshingIds,
     fetching,
     remoteStatusLoading,
     refreshingWorkingTree,
+    refreshingAllRemotes,
     handleRefresh,
     handleRefreshWorkingTree,
     handleRefreshRemoteStatus,
     handleFetchAll,
+    handleRefreshAllRemotes,
   }
 }

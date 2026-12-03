@@ -158,11 +158,14 @@
       :batch-push-done="batchPushDone"
       :batch-push-total="batchPushTotal"
       :batch-push-eligible="batchPushEligible"
+      :remote-refreshing="refreshingAllRemotes"
+      :remote-refresh-targets="remoteRefreshTargets.length"
       @toggle-tag="toggleTag"
       @clear-tag-filter="clearTags"
       @clear-search="clearSearch"
       @batch-push="handleBatchPush"
       @cancel-batch-push="cancelBatchPush"
+      @refresh-remotes="handleRefreshRemotes"
       @focus-project="activeProjectId = $event"
     />
     <!-- 列表视图结束 -->
@@ -751,6 +754,15 @@ const {
 /** 当前列表内待推送项目数（按钮计数与禁用判据；批次运行中按钮已切换为取消） */
 const batchPushEligible = computed(() => collectBatchPushTargets().length)
 
+/**
+ * 「刷新远程」的目标集合：全部项目，而不是当前列表。
+ *
+ * 需推送 / 需拉取的判据来自 `refs/remotes/*`，只有 fetch 才更新；
+ * 远端被回退时，原本不在「需推送」列表里的项目会变成领先，只刷列表就永远看不到它。
+ * 与「需拉取」视图的后台检查（startNeedsPullRemoteCheck）同一口径。
+ */
+const remoteRefreshTargets = computed(() => projects.value)
+
 /** 卡片布局偏好（详细 / 手风琴，持久化；工具栏切换即保存） */
 const { cardLayout, loadCardLayout } = useCardLayout(props.manager.storage.cardLayout)
 
@@ -1301,10 +1313,12 @@ const {
   fetching,
   remoteStatusLoading,
   refreshingWorkingTree,
+  refreshingAllRemotes,
   handleRefresh,
   handleRefreshWorkingTree,
   handleRefreshRemoteStatus,
   handleFetchAll,
+  handleRefreshAllRemotes,
 } = useRefreshOps({
   projects, runBatchWithProgress, tf,
   scheduler,
@@ -1985,6 +1999,23 @@ async function handleBatchPush() {
     ? tf("batchPushDoneCanceled", summary.ok, summary.failed)
     : tf("batchPushDone", summary.ok, summary.failed)
   showMessage(message, 5000, summary.failed > 0 ? "error" : "info")
+}
+
+/**
+ * 批量刷新远程状态（「刷新远程」按钮）。
+ *
+ * 覆盖全部项目：需推送的判断依赖 `refs/remotes/*`，只有 fetch 才会更新，
+ * 所以刷的是「所有项目的远端快照」，不是当前列表（详见 remoteRefreshTargets 注释）。
+ * 单项目失败不打断整批，结束后按成功 / 失败数给一条汇总提示。
+ */
+async function handleRefreshRemotes() {
+  const summary = await handleRefreshAllRemotes(remoteRefreshTargets.value)
+  if (!summary) return
+  const ok = summary.total - summary.failed
+  const message = summary.failed > 0
+    ? tf("refreshRemotesAllPartial", ok, summary.failed)
+    : tf("refreshRemotesAllDone", ok)
+  showMessage(message, 3000, summary.failed > 0 ? "error" : "info")
 }
 
 /** 预检去重：连点「推送全部」不叠加多次 ls-remote（预检只读，但没必要重复发网络请求） */

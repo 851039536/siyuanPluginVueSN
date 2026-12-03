@@ -47,6 +47,13 @@ export const PROVIDERS: ProviderMeta[] = [
     models: PROVIDER_MODELS.xiaomi,
   },
   {
+    id: "opencode",
+    i18nKey: "openCodeGo",
+    fallbackName: "OpenCode Go",
+    defaultModel: PROVIDER_MODELS.opencode.common[0]?.value ?? "",
+    models: PROVIDER_MODELS.opencode,
+  },
+  {
     id: "custom",
     i18nKey: "customApi",
     fallbackName: "自定义API",

@@ -55,10 +55,45 @@ const API_PROVIDERS: Record<AiProvider, ProviderConfig> = {
     url: "https://api.xiaomimimo.com/v1/chat/completions",
     defaultModel: "mimo-v2-flash",
   },
+  // OpenCode Go：OpenAI Chat Completions 兼容网关（官方文档 https://opencode.ai/docs/go/）
+  opencode: {
+    url: "https://opencode.ai/inference/go/openai/v1/chat/completions",
+    defaultModel: "deepseek-v4.1-flash",
+  },
   custom: {
     url: "",
     defaultModel: "default",
   },
+}
+
+/**
+ * OpenCode Go 会话 ID
+ * 官方 2026-09 起要求每个请求携带 x-opencode-session（值建议 UUID v4，会话内保持不变），
+ * 用于会话路由与 prompt cache 复用，缺失会被 400 拒绝；与鉴权无关。
+ * 插件运行期生成一次即等价于进程级会话。
+ *
+ * 注：官方另建议自定义 User-Agent，但浏览器 fetch 的 User-Agent 属禁止修改的请求头，
+ * 无法在此处设置，硬性要求仅 x-opencode-session 一项。
+ */
+const OPENCODE_SESSION_ID = createUuidV4()
+
+/** 生成 UUID v4（非安全上下文无 crypto.randomUUID 时退化为 getRandomValues 手工构造） */
+function createUuidV4(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID()
+  }
+  const bytes = new Uint8Array(16)
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    crypto.getRandomValues(bytes)
+  } else {
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256)
+    }
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
 
 // ============ 工具函数 ============
@@ -232,6 +267,11 @@ function buildHeaders(
   // 通义千问流式需要 SSE header
   if (stream && provider === "tongyi") {
     headers["X-DashScope-SSE"] = "enable"
+  }
+
+  // OpenCode Go 硬性要求：缺失会话头会被 400 拒绝（见 OPENCODE_SESSION_ID 注释）
+  if (provider === "opencode") {
+    headers["x-opencode-session"] = OPENCODE_SESSION_ID
   }
 
   return headers

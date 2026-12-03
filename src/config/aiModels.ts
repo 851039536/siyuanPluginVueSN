@@ -46,6 +46,29 @@ export const PROVIDER_MODELS: Record<string, ProviderModels> = {
       { value: "mimo-v2-pro", label: "MiMo-V2-Pro" },
     ],
   },
+  // OpenCode Go 模型清单（订阅制聚合网关，模型 ID 取自 https://opencode.ai/inference/go/v1/models）
+  opencode: {
+    common: [
+      { value: "deepseek-v4.1-flash", label: "DeepSeek V4.1 Flash (推荐)" },
+      { value: "glm-5.3", label: "GLM-5.3" },
+      { value: "kimi-k3", label: "Kimi K3" },
+    ],
+    all: [
+      { value: "deepseek-v4-pro", label: "DeepSeek V4 Pro" },
+      { value: "glm-5.3-flash", label: "GLM-5.3 Flash" },
+      { value: "kimi-k3.1-pro", label: "Kimi K3.1 Pro" },
+      { value: "mimo-v2.6-flash", label: "MiMo V2.6 Flash" },
+      { value: "mimo-v2.6-pro", label: "MiMo V2.6 Pro" },
+      { value: "minimax-m3.1-flash", label: "MiniMax M3.1 Flash" },
+      { value: "qwen3.8-max", label: "Qwen3.8 Max" },
+      { value: "claude-haiku-5-5", label: "Claude Haiku 5.5" },
+      { value: "gpt-5.6-luna", label: "GPT-5.6 Luna" },
+      { value: "grok-4.7", label: "Grok 4.7" },
+      { value: "step-5", label: "Step 5" },
+      { value: "hy4", label: "Hy4" },
+      { value: "longcat-2.5", label: "LongCat 2.5" },
+    ],
+  },
   custom: {
     common: [],
     all: [],

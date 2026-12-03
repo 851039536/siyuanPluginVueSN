@@ -9,7 +9,7 @@
 - **S3 上传**：上传 `data-backup/` 中的备份 ZIP 到 S3；与本地 ZIP 同时勾选时仅上传本次新生成的 ZIP。上传前按云端已有对象去重（全 key 精确匹配 + 文件名尾部匹配兜底）
 - **备份管理**：查看云端备份列表，支持下载、删除；本地列表含日期子文件夹内的备份，保留数清理只删除插件生成的 `data-*.zip`（用户手工放入的归档不受影响）。下载中按钮进入 loading 且文案切「下载中」，完成后在面板内常驻展示结果；本地/云端删除均写入操作日志
 - **只读对比**：扫描工作区 `data/` 最新修改时间并与云端最新备份时间比较，提示「工作区更新 / 云端已覆盖 / 云端无备份 / 工作区无数据」。只读取文件元信息与 `ListObjects`，不上传、不下载、不删除、不写持久化；云端列表读取失败与本地目录不可读会明确报错，不误报为「无备份」
-- **思源内置同步 S3 检查**：读取 `window.siyuan.config.sync` 的 provider/endpoint/bucket（不读密钥），调用内核只读接口 `/api/repo/getCloudRepoSnapshots` 取云端最新同步快照，与工作区 `data/` 最新修改时间比较。只读取配置与快照元数据，不触发思源同步、不改配置；云端快照读取失败会明确报错
+- **思源内置同步 S3 检查**：读取 `window.siyuan.config.sync` 的 provider/endpoint/bucket（不读密钥），调用内核只读接口 `/api/repo/getCloudRepoSnapshots` 取云端最新同步快照，与工作区 `data/` 最新修改时间比较。只读取配置与快照元数据，不触发思源同步、不改配置；云端快照读取失败会明确报错。检查默认走**增量**：`fs.watch` 递归监听 `data/`，只 stat 监听到的变更路径（O(变更数)）；会话首次检查做一次基线全扫，之后每 10 分钟对账一次，监听不可用或变更集合溢出时回退全量扫描
 - **连接测试**：保存配置前可测试 S3 连接是否正常
 
 ## 使用方式
@@ -58,5 +58,7 @@
 - **工作区路径**：每次初始化以思源 API 返回的当前工作区为准；持久化路径仅作 API 不可用时的兜底，且需通过 `data` 目录存在性校验，避免多机共用同一份插件存储时沿用旧机器路径
 - **日志约定**：本模块所有 `console.*` 输出统一以 `[S3备份]` 前缀开头，便于控制台过滤定位；写入操作日志统一使用 `BackupLogInput`（`id` / `time` / `hostname` 由 `useBackupLogs` 补齐）
 - **代码分层**：纯函数集中在 `utils.ts`（`withRetry` / `resolveBackupDir` / `localizeBackupError` / key 构建等），常量与类型在 `types/index.ts`，实例辅助（`persistS3BackupStorage`）在 `instance.ts`，同一规则全模块只有一处定义
+- **同步检查性能**：`DataChangeWatcher`（`modules/dataChangeWatcher.ts`，`fs.watch` recursive）收集变更路径，检查时只 `stat` 这些路径（O(变更数)，零变更时零 IO）；基线 / 对账 / 回退走全量扫描，`SCAN_CONCURRENCY`(8) 路并发 stat，并在命中云端快照时间后早退（`scanLatestData({ threshold })`）。路径安全判定与归一化集中在 `modules/watchPaths.ts`（拒绝 `..` / 盘符 / 绝对路径）
+- **增量检查的已知盲区**：`fs.watch` 只在插件运行期有效 —— 思源关闭期间或另一设备产生的改动看不到，靠「会话首次基线全扫」+「每 10 分钟对账」兜底；`ReadDirectoryChangesW` 缓冲区溢出 / inotify 句柄耗尽可能漏事件，同样靠对账收敛；网络盘可能完全不产生事件 → `start()` 返回 false，面板提示「文件监听不可用」，此后每次检查均为全量扫描
 - **面板结构**：`index.vue` 仅负责头部、Tab 壳与初始化编排；四个 Tab 各自为独立组件（`BackupTab` / `ConfigTab` / `LogTab` / `ChecksumsTab`），统一接收 `{ orch, i18n }`。操作日志、校验值与 S3 配置的持久化由编排层及其 `useBackupRecords` / `useS3ConfigStorage` 持有
 - **UI**：Vue 3 Modal，Codex 风格；标签栏复用共享组件 `Tabs` 五件套（`lazy` 保持「进入即挂载、离开即卸载」），徽章统一用 `Tag`（日志类型 5 种配色齐全、状态/比对结果走 success/danger），下拉用 `Select`，进度条用 `ProgressBar`（自带 `role="progressbar"` 无障碍语义）

@@ -1,5 +1,6 @@
 import type {
   DataFileEntry,
+  LatestDataFile,
   LatestDataScanResult,
   LocalBackupInfo,
 } from "../types"
@@ -7,11 +8,28 @@ import type {
  * 备份目录与数据目录扫描实现
  *
  * 从 BackupManager 拆出的纯扫描逻辑：本地备份归档扫描（scanBackupDir）
- * 与数据目录递归扫描（scanDirectory），以 fs/path 依赖注入方式供 BackupManager 委托调用。
+ * 与数据目录递归扫描（scanDirectory / scanLatestData），以 fs/path 依赖注入方式
+ * 供 BackupManager 委托调用。
  */
+import { runWithConcurrency } from "@/utils/s3/concurrency"
 import { getErrorMessage } from "@/utils/stringUtils"
 import { BackupError } from "../types"
 import { isArchiveFile } from "../utils"
+import { isSafeRelativePath } from "./watchPaths"
+
+/** 单目录内并发 stat 的路数（libuv 线程池默认 4 线程，取 8 让线程池始终有活） */
+export const SCAN_CONCURRENCY = 8
+
+/** 只读扫描 data/ 的选项 */
+export interface ScanLatestOptions {
+  /**
+   * 早退阈值（通常是云端快照 created）：发现比它更新的文件即停止遍历。
+   * 置位时 `latest` 只保证「比阈值新」，不保证是全局最新（结论仍正确）。
+   */
+  threshold?: number | null
+  /** 并发路数（默认 SCAN_CONCURRENCY） */
+  concurrency?: number
+}
 
 /**
  * 扫描时始终跳过的目录（思源临时目录/回收站/内核健康检查目录）
@@ -100,21 +118,39 @@ export async function scanBackupDir(deps: ScannerDeps, backupDir: string): Promi
  * 只读扫描数据目录，找出修改时间最新的文件（供工作区 vs 云端备份对比使用）。
  * 与 scanDirectory 共用跳过目录规则，但不收集全量文件列表，只保留最大 mtime 与计数；
  * 目录不可读时抛错（避免把「读取失败」误报成「没有更新」），单文件 stat 失败仅计数跳过。
+ *
+ * 性能：目录内文件以 `concurrency` 路并发 stat（串行 await 是原来的主要开销）；
+ * 传入 `threshold` 时一旦命中就停止遍历与递归，把「本地有更新」的代价压到命中处。
  */
 export async function scanLatestData(
   deps: ScannerDeps,
   dirPath: string,
   skipDirs: Set<string>,
+  options: ScanLatestOptions = {},
 ): Promise<LatestDataScanResult> {
   const {
     fs,
     path,
   } = deps
+  const threshold = options.threshold ?? null
+  const concurrency = Math.max(1, options.concurrency ?? SCAN_CONCURRENCY)
   let latest: LatestDataScanResult["latest"] = null
   let fileCount = 0
   let skippedCount = 0
+  /** 命中阈值后置位：停止深入子目录，并让排队中的 stat 任务直接返回 */
+  let hitThreshold = false
+
+  /** 记录候选文件（阈值命中与否都要保留，UI 需要展示「哪个文件比云端新」） */
+  const consider = (candidate: LatestDataFile): void => {
+    if (!latest || candidate.mtime > latest.mtime) {
+      latest = candidate
+    }
+  }
 
   async function walk(currentDir: string, relativeDir: string): Promise<void> {
+    if (hitThreshold) {
+      return
+    }
     let entries
     try {
       entries = await fs.readdir(currentDir, { withFileTypes: true })
@@ -122,30 +158,47 @@ export async function scanLatestData(
       throw new BackupError("scanDirFailed", `${currentDir} → ${getErrorMessage(err)}`)
     }
 
+    // 先分类再并发：stat 只针对文件，目录（含跳过目录）不进 stat 队列
+    const files: { fullPath: string; relativePath: string }[] = []
+    const subDirs: { fullPath: string; relativePath: string }[] = []
     for (const entry of entries) {
       const fullPath = path.join(currentDir, entry.name)
       const relativePath = relativeDir ? `${relativeDir}/${entry.name}` : entry.name
-
       if (entry.isDirectory()) {
         if (!skipDirs.has(entry.name)) {
-          await walk(fullPath, relativePath)
+          subDirs.push({ fullPath, relativePath })
         }
       } else if (entry.isFile()) {
-        fileCount++
-        try {
-          const stats = await fs.stat(fullPath)
-          const mtime = stats.mtime.getTime()
-          if (!latest || mtime > latest.mtime) {
-            latest = {
-              relativePath,
-              mtime,
-              size: stats.size,
-            }
-          }
-        } catch {
-          skippedCount++
-        }
+        files.push({ fullPath, relativePath })
       }
+    }
+
+    fileCount += files.length
+    await runWithConcurrency(files, concurrency, async (file) => {
+      if (hitThreshold) {
+        return
+      }
+      try {
+        const stats = await fs.stat(file.fullPath)
+        const mtime = stats.mtime.getTime()
+        consider({
+          relativePath: file.relativePath,
+          mtime,
+          size: stats.size,
+        })
+        if (threshold !== null && mtime > threshold) {
+          hitThreshold = true
+        }
+      } catch {
+        skippedCount++
+      }
+    })
+
+    for (const dir of subDirs) {
+      if (hitThreshold) {
+        return
+      }
+      await walk(dir.fullPath, dir.relativePath)
     }
   }
 
@@ -153,6 +206,57 @@ export async function scanLatestData(
   return {
     latest,
     fileCount,
+    skippedCount,
+  }
+}
+
+/**
+ * 只 stat 监听到的变更路径（增量检查的 O(变更数) 路径，不做目录遍历）。
+ * - 已删除 / 不可读的路径按 `changeAt` 计：删除本身也是「本地有未同步修改」，
+ *   用事件时刻兜底而不是把该变更丢掉（丢掉会误报「已同步」）。
+ * - 不安全路径（`..` / 绝对路径 / 盘符）直接丢弃，不计入结果。
+ */
+export async function statChangedPaths(
+  deps: ScannerDeps,
+  dirPath: string,
+  relativePaths: string[],
+  changeAt: number,
+): Promise<LatestDataScanResult> {
+  const {
+    fs,
+    path,
+  } = deps
+  let latest: LatestDataScanResult["latest"] = null
+  let skippedCount = 0
+  const candidates = relativePaths.filter(isSafeRelativePath)
+
+  const consider = (candidate: LatestDataFile): void => {
+    if (!latest || candidate.mtime > latest.mtime) {
+      latest = candidate
+    }
+  }
+
+  await runWithConcurrency(candidates, SCAN_CONCURRENCY, async (relativePath) => {
+    try {
+      const stats = await fs.stat(path.join(dirPath, relativePath))
+      consider({
+        relativePath,
+        mtime: stats.mtime.getTime(),
+        size: stats.size,
+      })
+    } catch {
+      skippedCount++
+      consider({
+        relativePath,
+        mtime: changeAt,
+        size: 0,
+      })
+    }
+  })
+
+  return {
+    latest,
+    fileCount: candidates.length,
     skippedCount,
   }
 }

@@ -4283,6 +4283,8 @@
   "nativeSyncEmptyWorkspaceHint": "未找到可读文件",
   "nativeSyncFailed": "检查失败",
   "nativeSyncReadOnlyHint": "只读检查，不会触发同步",
+  "nativeSyncIncrementalHint": "增量检查：本次核对 {count} 个变更文件",
+  "nativeSyncWatcherOff": "文件监听不可用，本次为全量扫描（每次检查都会遍历 data/）",
   "autoCheckNativeSync": "启动后自动检查",
   "filesCount": "{count} 个文件",
   "s3NotConfigured": "S3 未配置，请先完成 S3 连接配置",

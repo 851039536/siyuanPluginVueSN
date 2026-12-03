@@ -12,7 +12,7 @@ import type {
   LatestDataScanResult,
   LocalBackupInfo,
 } from "../types"
-import type { ScannerDeps } from "./backupScanner"
+import type { ScanLatestOptions, ScannerDeps } from "./backupScanner"
 import JSZip from "jszip"
 import {
   getNodeCrypto,
@@ -36,7 +36,9 @@ import {
   scanDirectory as scanDirectoryImpl,
   scanLatestData as scanLatestDataImpl,
   SKIP_DIRS,
+  statChangedPaths as statChangedPathsImpl,
 } from "./backupScanner"
+import { DataChangeWatcher } from "./dataChangeWatcher"
 
 // ========== 类型定义 ==========
 
@@ -187,10 +189,33 @@ export class BackupManager {
   /**
    * 只读扫描 data/ 最新修改文件（供工作区 vs 云端备份对比使用）。
    * 不读取文件内容、不写盘；data 目录不存在时抛 dirNotFound。
+   * `options.threshold` 传入时命中即早退（只保证「比阈值新」，不保证全局最新）。
    */
-  async scanLatestData(): Promise<LatestDataScanResult> {
+  async scanLatestData(options: ScanLatestOptions = {}): Promise<LatestDataScanResult> {
     await this.validatePath(this.dataPath)
-    return scanLatestDataImpl(this.scannerDeps(), this.dataPath, new Set(SKIP_DIRS))
+    return scanLatestDataImpl(this.scannerDeps(), this.dataPath, new Set(SKIP_DIRS), options)
+  }
+
+  /**
+   * 只 stat 监听到的变更路径（增量检查，不做目录遍历）。
+   * `changeAt` 为最近一次监听事件时刻，用于「文件已删除」时的兜底时间。
+   */
+  async statChangedPaths(relativePaths: string[], changeAt: number): Promise<LatestDataScanResult> {
+    await this.validatePath(this.dataPath)
+    return statChangedPathsImpl(this.scannerDeps(), this.dataPath, relativePaths, changeAt)
+  }
+
+  /**
+   * 创建 data/ 变更监听器（生命周期由调用方持有，退出时 stop）。
+   * 传原始 fs 模块而非 fs.promises —— `watch` 只在同步 API 上提供。
+   */
+  createDataChangeWatcher(): DataChangeWatcher {
+    return new DataChangeWatcher({
+      fs: this.fsRaw,
+      path: this.path,
+      root: this.dataPath,
+      skipDirs: new Set(SKIP_DIRS),
+    })
   }
 
   // ========== 本地 ZIP 模式：全量打包备份 ==========

@@ -190,7 +190,11 @@ export interface LatestDataFile {
 /** 工作区最新修改扫描结果 */
 export interface LatestDataScanResult {
   latest: LatestDataFile | null
-  /** 扫描到的文件总数（含无法读取元信息的文件） */
+  /**
+   * 扫描到的文件数。
+   * 阈值早退时为「已访问数」，增量检查（statChangedPaths）时为「变更文件数」，
+   * 两者都不是工作区文件总数 —— 只有完整全量扫描才是。
+   */
   fileCount: number
   /** 无法读取元信息的文件数（>0 时对比结果可能不完整） */
   skippedCount: number
@@ -248,12 +252,19 @@ export type NativeSyncCheckStatus =
   | "cloudUpToDate"
   | "failed"
 
+/** 本次结论的扫描方式：full=遍历 data/；incremental=只核对监听到的变更 */
+export type NativeSyncScanMode = "full" | "incremental"
+
 /** 思源内置同步 S3 的只读检查结果 */
 export interface NativeSyncCheckResult {
   status: NativeSyncCheckStatus
   config: NativeSyncConfig
   workspace: LatestDataScanResult | null
   cloud: NativeSyncCloudSnapshot | null
+  /** 结论来源：full=全量扫描（基线/对账/回退）；incremental=只看变更（O(变更数)） */
+  scan: NativeSyncScanMode
+  /** 目录监听是否可用；false 时每次检查都是全量扫描（卡片据此提示原因） */
+  watcherActive: boolean
   error?: string
 }
 

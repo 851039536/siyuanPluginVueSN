@@ -1,9 +1,13 @@
-// 思源内置同步 S3 的只读检查（配置读取 + 云端快照列举）
+// 思源内置同步 S3 的只读检查（配置读取 + 云端快照列举 + 增量比对）
 import type { BackupManager } from "../modules/BackupManager"
+import type { DataChangeWatcher } from "../modules/dataChangeWatcher"
 import type {
+  LatestDataScanResult,
   NativeSyncCheckResult,
+  NativeSyncCheckStatus,
   NativeSyncCloudSnapshot,
   NativeSyncConfig,
+  NativeSyncScanMode,
 } from "../types"
 /**
  * 思源内置同步 S3 的只读检查
@@ -11,15 +15,28 @@ import type {
  * 读取 window.siyuan.config.sync（不读密钥），调用内核
  * /api/repo/getCloudRepoSnapshots 获取云端同步快照，并与工作区 data/ 最新修改时间比较。
  * 仅执行配置读取、文件 stat 与云端快照列举，不触发同步上传/下载，不修改同步配置。
+ *
+ * 性能（O(变更数) 而非 O(文件数)）：
+ * 检查期间用 fs.watch(recursive) 收集被碰过的路径，之后只 stat 这些路径。
+ * 只有四种情况会走全量扫描 —— 会话首次检查（基线）、对账到期、路径集合溢出、监听不可用；
+ * 全量扫描本身也是并发 stat + 阈值早退。
+ * 监听期间到达的事件不会丢：本次已 take 的路径由扫描结果覆盖，扫描过程中新到的
+ * 事件留到下次检查再 stat（届时得到的是该文件的真实 mtime，结论依然准确）。
  */
 import type { SnapshotInfo } from "@/api"
-import { ref } from "vue"
+import { getCurrentScope, onScopeDispose, ref } from "vue"
 import { SYNC_PROVIDER_S3 } from "../types"
 import {
   compareLatestWithWorkspace,
   localizeBackupError,
   pickLatestByCreated,
 } from "../utils"
+
+/**
+ * 全量对账间隔：监听可能漏事件（ReadDirectoryChangesW 缓冲区溢出 / inotify 句柄耗尽 /
+ * 网络盘不产生事件），因此每隔这么久用一次全量扫描兜底，其余检查走增量。
+ */
+export const RECONCILE_INTERVAL_MS = 10 * 60 * 1000
 
 /** 依赖注入：本地扫描与云端快照列表均由编排层提供 */
 export interface NativeSyncCheckDeps {
@@ -61,9 +78,62 @@ export function useNativeSyncCheck(deps: NativeSyncCheckDeps) {
   const isCheckingNativeSync = ref(false)
   const nativeSyncCheckResult = ref<NativeSyncCheckResult | null>(null)
 
+  /** data/ 变更监听（面板常驻，关闭仅隐藏 ⇒ 监听在插件生命周期内持续有效） */
+  let watcher: DataChangeWatcher | null = null
+  /** 上次全量扫描完成时刻（0 表示本会话还没扫过，首次检查必然全量） */
+  let lastFullScanAt = 0
+  /** 上次全量扫描是否确实为空目录（增量零变更时判断 emptyWorkspace 的唯一依据） */
+  let lastFullScanEmpty = false
+  /** 上次尝试启动监听的时刻（启动失败时隔一个对账周期重试一次，不刷屏） */
+  let lastWatcherAttemptAt = 0
+
   /** 重新读取思源同步配置（配置可能在面板打开期间被修改） */
   function refreshNativeSyncConfig(): void {
     nativeSyncConfig.value = readNativeSyncConfig()
+  }
+
+  /**
+   * 懒创建监听器（dataPath 要等 BackupManager 就绪才拿得到）。
+   * 工作区切换时重建 —— 旧 watcher 监听的是旧 data/。
+   */
+  function ensureWatcher(manager: BackupManager): DataChangeWatcher {
+    if (watcher && watcher.root === manager.dataPath) {
+      // 上次启动失败（目录尚未创建 / inotify 句柄耗尽）时，隔一个对账周期重试一次
+      if (!watcher.active && Date.now() - lastWatcherAttemptAt >= RECONCILE_INTERVAL_MS) {
+        lastWatcherAttemptAt = Date.now()
+        watcher.start()
+      }
+      return watcher
+    }
+    watcher?.stop()
+    watcher = manager.createDataChangeWatcher()
+    lastWatcherAttemptAt = Date.now()
+    watcher.start()
+    return watcher
+  }
+
+  /** 停止监听并清空基线（面板卸载时调用，避免句柄泄漏） */
+  function disposeWatcher(): void {
+    watcher?.stop()
+    watcher = null
+    lastFullScanAt = 0
+    lastFullScanEmpty = false
+    lastWatcherAttemptAt = 0
+  }
+
+  /** 结论归一化：无云端时间视为「无快照」；增量零变更时用基线扫描的空目录结论 */
+  function resolveStatus(
+    workspace: LatestDataScanResult | null,
+    cloudTimestamp: number | null,
+  ): NativeSyncCheckStatus {
+    if (!workspace) {
+      return lastFullScanEmpty ? "emptyWorkspace" : "cloudUpToDate"
+    }
+    const compared = compareLatestWithWorkspace({
+      workspaceMtime: workspace.latest?.mtime ?? null,
+      cloudTimestamp,
+    })
+    return compared === "noCloudBackup" ? "noCloudSnapshot" : compared
   }
 
   /** 检查思源内置同步 S3 的云端最新快照与工作区最新修改 */
@@ -79,6 +149,8 @@ export function useNativeSyncCheck(deps: NativeSyncCheckDeps) {
         config,
         workspace: null,
         cloud: null,
+        scan: "full",
+        watcherActive: watcher?.active === true,
       }
       return
     }
@@ -88,6 +160,8 @@ export function useNativeSyncCheck(deps: NativeSyncCheckDeps) {
         config,
         workspace: null,
         cloud: null,
+        scan: "full",
+        watcherActive: watcher?.active === true,
       }
       return
     }
@@ -98,6 +172,8 @@ export function useNativeSyncCheck(deps: NativeSyncCheckDeps) {
         config,
         workspace: null,
         cloud: null,
+        scan: "full",
+        watcherActive: watcher?.active === true,
         error: deps.i18n.errManagerNotInitialized,
       }
       return
@@ -106,18 +182,19 @@ export function useNativeSyncCheck(deps: NativeSyncCheckDeps) {
     isCheckingNativeSync.value = true
     nativeSyncCheckResult.value = null
     try {
-      // 两侧并行读取：本地仅 stat，云端仅列举快照元数据
-      const [workspace, snapshots] = await Promise.all([
-        backupManager.scanLatestData(),
-        deps.fetchCloudSnapshots(),
-      ])
+      const tracker = ensureWatcher(backupManager)
+
+      // 云端快照先取：它的 created 既是比较基准，也是本地扫描的早退阈值
+      const snapshots = await deps.fetchCloudSnapshots()
       const latest = pickLatestByCreated(snapshots)
       if (!latest) {
         nativeSyncCheckResult.value = {
           status: "noCloudSnapshot",
           config,
-          workspace,
+          workspace: null,
           cloud: null,
+          scan: "full",
+          watcherActive: tracker.active,
         }
         return
       }
@@ -127,15 +204,37 @@ export function useNativeSyncCheck(deps: NativeSyncCheckDeps) {
         systemName: latest.systemName || "",
         systemOS: latest.systemOS || "",
       }
-      const compareStatus = compareLatestWithWorkspace({
-        workspaceMtime: workspace.latest?.mtime ?? null,
-        cloudTimestamp: cloud.created > 0 ? cloud.created : null,
-      })
+      const cloudTimestamp = cloud.created > 0 ? cloud.created : null
+
+      // 先取走本次要核对的变更路径，再决定走增量还是全量
+      const batch = tracker.takePending()
+      const needFullScan = !tracker.active
+        || batch.overflow
+        || lastFullScanAt === 0
+        || Date.now() - lastFullScanAt >= RECONCILE_INTERVAL_MS
+
+      let workspace: LatestDataScanResult | null = null
+      let scan: NativeSyncScanMode = "full"
+      if (needFullScan) {
+        workspace = await backupManager.scanLatestData({ threshold: cloudTimestamp })
+        lastFullScanAt = Date.now()
+        lastFullScanEmpty = !workspace.latest && workspace.fileCount === 0
+      } else if (batch.paths.length > 0) {
+        // 增量：只 stat 监听到的路径（通常个位数），不遍历目录
+        workspace = await backupManager.statChangedPaths(batch.paths, batch.lastEventAt)
+        scan = "incremental"
+      } else {
+        // 零变更：判定为已同步，无需任何文件系统操作
+        scan = "incremental"
+      }
+
       nativeSyncCheckResult.value = {
-        status: compareStatus === "noCloudBackup" ? "noCloudSnapshot" : compareStatus,
+        status: resolveStatus(workspace, cloudTimestamp),
         config,
         workspace,
         cloud,
+        scan,
+        watcherActive: tracker.active,
       }
     } catch (err: unknown) {
       nativeSyncCheckResult.value = {
@@ -143,12 +242,19 @@ export function useNativeSyncCheck(deps: NativeSyncCheckDeps) {
         config,
         workspace: null,
         cloud: null,
+        scan: "full",
+        watcherActive: watcher?.active === true,
         error: localizeBackupError(err, deps.i18n),
       }
       console.warn("[S3备份] 思源同步 S3 检查失败:", err)
     } finally {
       isCheckingNativeSync.value = false
     }
+  }
+
+  // 面板卸载即停止监听（无作用域时跳过：纯 Node 测试不创建 Vue 作用域）
+  if (getCurrentScope()) {
+    onScopeDispose(disposeWatcher)
   }
 
   return {

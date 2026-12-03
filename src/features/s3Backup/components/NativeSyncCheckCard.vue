@@ -53,6 +53,21 @@
       >
         {{ compareSkippedText }}
       </p>
+      <!-- 本次结论的扫描方式：监听失效时说明为何退回全量，正常时说明只核对了变更 -->
+      <template v-if="showsScanMode">
+        <p
+          v-if="result?.watcherActive === false"
+          class="native-sync-warning"
+        >
+          {{ i18n.nativeSyncWatcherOff }}
+        </p>
+        <p
+          v-else-if="result?.scan === 'incremental'"
+          class="native-sync-readonly"
+        >
+          {{ incrementalText }}
+        </p>
+      </template>
     </template>
     <p
       v-else-if="result?.status === 'failed'"
@@ -237,6 +252,25 @@ const resultHint = computed(() => {
 const compareSkippedText = computed(() => {
   const count = props.result?.workspace?.skippedCount ?? 0
   return count > 0 ? props.i18n.compareSkipped.replace("{count}", String(count)) : ""
+})
+
+/** 仅「真正做过本地比对」的结论才展示扫描方式（notS3 / notConfigured 没有扫描可言） */
+const showsScanMode = computed(() => {
+  switch (props.result?.status) {
+    case "workspaceNewer":
+    case "cloudUpToDate":
+    case "emptyWorkspace":
+    case "noCloudSnapshot":
+      return true
+    default:
+      return false
+  }
+})
+
+/** 增量结论：本次只核对了 N 个变更文件（N=0 表示监听到零变更，走的是零 IO 分支） */
+const incrementalText = computed(() => {
+  const count = props.result?.workspace?.fileCount ?? 0
+  return props.i18n.nativeSyncIncrementalHint.replace("{count}", String(count))
 })
 </script>
 

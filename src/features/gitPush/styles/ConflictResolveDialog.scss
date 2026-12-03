@@ -40,7 +40,7 @@
 
   svg {
     flex: none;
-    margin-top: -px1;
+    margin-top: $s-px1;
   }
 }
 
@@ -171,7 +171,7 @@
 
   svg {
     flex: none;
-    margin-top: -px1;
+    margin-top: $s-px1;
   }
 }
 
@@ -187,7 +187,7 @@
 
   svg {
     flex: none;
-    margin-top: -px1;
+    margin-top: $s-px1;
   }
 }
 
@@ -216,7 +216,7 @@
 .cfr-sides {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: -px1;
+  gap: $s-px1;
   background: var(--b3-border-color);
 }
 

@@ -4,6 +4,7 @@ import {
   expect,
   it,
 } from "vitest"
+import { getIconHTML } from "@/utils/iconHelper"
 import {
   DEFAULT_NATIVE_SYNC_REFRESH_MINUTES,
   NATIVE_SYNC_REFRESH_OPTIONS,
@@ -11,6 +12,7 @@ import {
 } from "./types"
 import {
   compareLatestWithWorkspace,
+  nativeSyncStatusIconName,
   nativeSyncStatusLabelKey,
   normalizeNativeSyncRefreshMinutes,
   parseBackupTimestamp,
@@ -183,8 +185,57 @@ describe("nativeSyncStatusLabelKey", () => {
   })
 })
 
-describe("normalizeNativeSyncRefreshMinutes", () => {
-  it("白名单档位原样保留（含 0 = 不自动刷新）", () => {
+describe("nativeSyncStatusIconName", () => {
+  it("每种结论都有专用图标（形状区分类别，不靠文字）", () => {
+    expect(nativeSyncStatusIconName("cloudUpToDate")).toBe("mdi:cloud-check")
+    expect(nativeSyncStatusIconName("workspaceNewer")).toBe("mdi:cloud-upload")
+    expect(nativeSyncStatusIconName("noCloudSnapshot")).toBe("mdi:cloud-question")
+    expect(nativeSyncStatusIconName("emptyWorkspace")).toBe("mdi:cloud-off-outline")
+    expect(nativeSyncStatusIconName("notS3")).toBe("mdi:cloud-off-outline")
+    expect(nativeSyncStatusIconName("notConfigured")).toBe("mdi:cloud-off-outline")
+    expect(nativeSyncStatusIconName("failed")).toBe("mdi:alert-circle")
+  })
+
+  it("未检查用空心云（与「无快照」的问号区分开）", () => {
+    expect(nativeSyncStatusIconName(null)).toBe("mdi:cloud-outline")
+  })
+
+  it("只返回 mdi 集合名（getIconHTML 仅支持离线 mdi）", () => {
+    const statuses = [
+      "cloudUpToDate",
+      "workspaceNewer",
+      "noCloudSnapshot",
+      "emptyWorkspace",
+      "notS3",
+      "notConfigured",
+      "failed",
+      null,
+    ] as const
+    for (const status of statuses) {
+      expect(nativeSyncStatusIconName(status).startsWith("mdi:")).toBe(true)
+    }
+  })
+
+  it("每个图标名都能在离线 mdi 集合里解析出 SVG（防图标名拼错导致状态栏空白）", () => {
+    const statuses = [
+      "cloudUpToDate",
+      "workspaceNewer",
+      "noCloudSnapshot",
+      "emptyWorkspace",
+      "notS3",
+      "notConfigured",
+      "failed",
+      null,
+    ] as const
+    for (const status of statuses) {
+      const html = getIconHTML(nativeSyncStatusIconName(status), 16)
+      expect(html.startsWith("<svg")).toBe(true)
+      expect(html).toContain("<path")
+    }
+  })
+})
+
+describe("normalizeNativeSyncRefreshMinutes", () => {  it("白名单档位原样保留（含 0 = 不自动刷新）", () => {
     for (const value of NATIVE_SYNC_REFRESH_OPTIONS) {
       expect(normalizeNativeSyncRefreshMinutes(value)).toBe(value)
     }

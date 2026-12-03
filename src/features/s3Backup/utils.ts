@@ -357,6 +357,31 @@ export function nativeSyncStatusLabelKey(status: NativeSyncCheckStatus | null): 
 }
 
 /**
+ * 检查结论 → 状态栏图标（离线 mdi 名）。
+ * 状态栏不显示文字，靠「图标形状 + 颜色」表达：云勾=已同步、云上传=待上传、
+ * 云问号=无快照、云断开=无数据/非 S3、警告=检查失败、空心云=未检查。
+ * 全部取自离线预加载的 mdi 集合（`getIconHTML` 只认 mdi），无网络请求。
+ */
+export function nativeSyncStatusIconName(status: NativeSyncCheckStatus | null): string {
+  switch (status) {
+    case "cloudUpToDate":
+      return "mdi:cloud-check"
+    case "workspaceNewer":
+      return "mdi:cloud-upload"
+    case "noCloudSnapshot":
+      return "mdi:cloud-question"
+    case "emptyWorkspace":
+    case "notS3":
+    case "notConfigured":
+      return "mdi:cloud-off-outline"
+    case "failed":
+      return "mdi:alert-circle"
+    default:
+      return "mdi:cloud-outline"
+  }
+}
+
+/**
  * 校验并归一化状态栏刷新间隔。
  * 只接受白名单档位：旧数据、手改存储、NaN 一律回退默认值
  * （非法值会让定时器跑在 0 或负数上，等于每秒一次检查）。

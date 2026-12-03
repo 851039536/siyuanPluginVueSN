@@ -18,6 +18,7 @@ import { Plugin } from "siyuan"
 import { injectStyle, removeStyle } from "@/utils/domUtils"
 import { emitCustomEvent } from "@/utils/eventBus"
 import { formatTime } from "@/utils/format"
+import { getIconHTML } from "@/utils/iconHelper"
 import {
 
   TimerRegistry,
@@ -33,7 +34,7 @@ import {
   DEFAULT_BACKUP_SETTINGS,
   S3BackupStorage,
 } from "./types"
-import { nativeSyncStatusLabelKey } from "./utils"
+import { nativeSyncStatusIconName, nativeSyncStatusLabelKey } from "./utils"
 
 /** 自动备份定时器的检查间隔（每分钟 tick 一次） */
 const AUTO_BACKUP_TICK_MS = 60 * 1000
@@ -44,55 +45,47 @@ const NATIVE_SYNC_STATUS_STYLE_ID = "s3-backup-native-sync-status-style"
 /** 状态栏条目根类名（CSS 与查询共用，避免字符串散落） */
 const NATIVE_SYNC_STATUS_CLASS = "s3-native-sync-status"
 
-/** 状态栏条目静态结构：色点 + 短文案，由 renderNativeSyncStatus 填充 */
-const NATIVE_SYNC_STATUS_HTML = `<span class="${NATIVE_SYNC_STATUS_CLASS}__dot"></span>`
-  + `<span class="${NATIVE_SYNC_STATUS_CLASS}__text"></span>`
+/** 状态栏条目静态结构：只有一枚图标（不含文字，文字全部走 tooltip / aria-label） */
+const NATIVE_SYNC_STATUS_HTML = `<span class="${NATIVE_SYNC_STATUS_CLASS}__icon"></span>`
 
 /**
- * 状态栏条目样式：色点按结论上色，文字走主题前景色。
+ * 状态栏条目样式：图标按结论上色（形状区分类别、颜色区分类别内状态）。
  * 用注入而非 SCSS 文件 —— 该节点挂在思源状态栏（不在 Vue 组件树内，scoped 样式覆盖不到）。
  */
 const NATIVE_SYNC_STATUS_CSS = `
 .${NATIVE_SYNC_STATUS_CLASS} {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  justify-content: center;
   height: 100%;
   min-height: 24px;
-  padding: 0 6px;
-  font-size: 12px;
+  min-width: 28px;
+  padding: 0 4px;
   color: var(--b3-theme-on-surface-light);
   cursor: pointer;
   user-select: none;
 }
 .${NATIVE_SYNC_STATUS_CLASS}:hover {
-  color: var(--b3-theme-on-surface);
   background: var(--b3-theme-surface-lighter);
 }
-.${NATIVE_SYNC_STATUS_CLASS}__dot {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: 0.35;
+.${NATIVE_SYNC_STATUS_CLASS}__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
-.${NATIVE_SYNC_STATUS_CLASS}[data-native-sync-status="cloudUpToDate"] .${NATIVE_SYNC_STATUS_CLASS}__dot {
-  background: var(--b3-theme-success);
-  opacity: 1;
+.${NATIVE_SYNC_STATUS_CLASS}__icon svg {
+  display: block;
 }
-.${NATIVE_SYNC_STATUS_CLASS}[data-native-sync-status="workspaceNewer"] {
+.${NATIVE_SYNC_STATUS_CLASS}[data-native-sync-status="cloudUpToDate"] {
+  color: var(--b3-theme-success);
+}
+.${NATIVE_SYNC_STATUS_CLASS}[data-native-sync-status="workspaceNewer"],
+.${NATIVE_SYNC_STATUS_CLASS}[data-native-sync-status="failed"] {
   color: var(--b3-theme-error);
 }
-.${NATIVE_SYNC_STATUS_CLASS}[data-native-sync-status="workspaceNewer"] .${NATIVE_SYNC_STATUS_CLASS}__dot,
-.${NATIVE_SYNC_STATUS_CLASS}[data-native-sync-status="failed"] .${NATIVE_SYNC_STATUS_CLASS}__dot {
-  background: var(--b3-theme-error);
-  opacity: 1;
-}
-.${NATIVE_SYNC_STATUS_CLASS}[data-native-sync-status="noCloudSnapshot"] .${NATIVE_SYNC_STATUS_CLASS}__dot,
-.${NATIVE_SYNC_STATUS_CLASS}[data-native-sync-status="emptyWorkspace"] .${NATIVE_SYNC_STATUS_CLASS}__dot {
-  background: var(--b3-card-warning-color, #d97706);
-  opacity: 1;
+.${NATIVE_SYNC_STATUS_CLASS}[data-native-sync-status="noCloudSnapshot"],
+.${NATIVE_SYNC_STATUS_CLASS}[data-native-sync-status="emptyWorkspace"] {
+  color: var(--b3-card-warning-color, #d97706);
 }
 `
 
@@ -446,7 +439,7 @@ export class S3Backup {
     this.nativeSyncStatusTimer = null
   }
 
-  /** 按最新结论重绘状态栏条目（文字 + 颜色 + tooltip）；条目不存在时无事发生 */
+  /** 按最新结论重绘状态栏条目（图标 + 颜色 + tooltip）；条目不存在时无事发生 */
   private renderNativeSyncStatus(): void {
     const handle = this.nativeSyncStatusElement
     if (!handle) {
@@ -464,10 +457,18 @@ export class S3Backup {
     const statusText = this.i18n[labelKey] || labelKey
 
     root.dataset.nativeSyncStatus = status ?? "unknown"
-    const textNode = root.querySelector(`.${NATIVE_SYNC_STATUS_CLASS}__text`)
-    if (textNode) {
-      textNode.textContent = statusText
+    // 条目本身不显示文字：形状 + 颜色表达状态，完整文案只进 tooltip / aria-label
+    const iconNode = root.querySelector(`.${NATIVE_SYNC_STATUS_CLASS}__icon`)
+    if (iconNode) {
+      const iconHTML = getIconHTML(nativeSyncStatusIconName(status), 16)
+      if (iconHTML) {
+        iconNode.innerHTML = iconHTML
+      } else {
+        // 图标数据缺失时退化为一个 ASCII 标记，绝不回落成中文文字
+        iconNode.textContent = "?"
+      }
     }
+    root.setAttribute("aria-label", statusText)
     root.title = this.buildNativeSyncStatusTooltip(statusText)
   }
 

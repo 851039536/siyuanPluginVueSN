@@ -2816,6 +2816,7 @@
     "repoCleanFailed": "Scan failed",
     "repoCleanOfPackSize": "of packed size",
     "repoCleanNotRun": "Not scanned yet. Click \"Scan\" to analyze repository size and large files",
+    "repoCleanGuide": "Pick a project → Scan → History cleanup: find oversized files first, then let BFG rewrite local history and force-push to overwrite the remote",
     "repoCleanNoData": "No reachable objects in repository (empty repo)",
     "repoCleanPackSize": "Pack Size",
     "repoCleanObjectCount": "Objects",

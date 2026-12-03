@@ -8,12 +8,23 @@
   @include panel-base;
 }
 
-// 顶部工具条（两行：第一行控件，第二行状态文案）
+// ── 吸附操作条：滚动大文件列表时项目 / 阈值 / 两个主操作始终可见 ──
+.grcp-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin-bottom: $s-2;
+  padding: $s-1 0 $s-2;
+  // 不透明背景：内容从下面滚过时不能透出来（按全站约定不用 backdrop-filter）
+  background: var(--b3-theme-background);
+  border-bottom: 1px solid var(--b3-border-color);
+}
+
+// 工具条两行：控件行 + 状态/概要行
 .grcp-toolbar {
   display: flex;
   flex-direction: column;
   gap: $s-1;
-  margin-bottom: $s-3;
 }
 
 .grcp-toolbar-row {
@@ -21,12 +32,21 @@
   align-items: center;
   flex-wrap: wrap;
   gap: $s-1;
+  min-width: 0;
+}
+
+// 主操作固定靠右：窗口变窄时整组换行，不从右侧溢出
+.grcp-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  margin-left: auto;
 }
 
 // 项目选择下拉（xsmall 紧凑；下拉面板放宽容纳长项目名）
 .grcp-project-select {
-  flex: 0 1 210px;
-  min-width: 0;
+  flex: 0 1 260px;
+  min-width: 120px;
 
   .si-select__dropdown {
     min-width: 260px;
@@ -42,12 +62,88 @@
   flex: 0 0 auto;
 }
 
-// 状态文案（满宽第二行，超长省略）
+// 状态文案（第二行左侧，超长省略）
 .grcp-status {
   min-width: 0;
   @include text-ellipsis;
   font-size: $t-xs;
   opacity: 0.6;
+}
+
+// 概要数字（第二行右侧：打包体积 / 超阈值数 / 累计体积）
+.grcp-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: $s-2;
+  margin-left: auto;
+  font-size: $t-2xs;
+}
+
+.grcp-metric {
+  display: inline-flex;
+  align-items: baseline;
+  gap: $s-px2;
+  white-space: nowrap;
+}
+
+.grcp-metric-label {
+  opacity: 0.55;
+}
+
+.grcp-metric-value {
+  font-family: $ff-mono;
+  font-variant-numeric: tabular-nums;
+  color: var(--b3-theme-on-surface);
+
+  &.is-danger {
+    color: var(--b3-theme-error, $c-danger);
+  }
+}
+
+// ── 主体：宽窗两栏（左上指标卡、左下大文件表、右侧概览），窄窗单列 ──
+// 用 grid-template-areas 而不是嵌套，是为了让「概览卡」在窄窗时能插到指标卡与列表之间，
+// 宽窗时又能整列贴右（DOM 顺序不变，只靠布局换位）。
+.grcp-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    "overview"
+    "aside"
+    "blobs";
+  gap: $s-2 $s-3;
+  align-items: start;
+}
+
+.grcp-overview {
+  grid-area: overview;
+  min-width: 0;
+
+  // 未扫描 / 空仓库时占位而不是被压缩成一条线
+  .gp-empty,
+  .gp-loading {
+    padding: $s-8 0;
+  }
+}
+
+.grcp-blobs {
+  grid-area: blobs;
+  min-width: 0;
+}
+
+.grcp-aside {
+  grid-area: aside;
+  min-width: 0;
+}
+
+// 宽窗（默认 1360 窗口）：左结果 + 右概览；<1080 保持单列，避免主区被挤窄
+@media (min-width: 1080px) {
+  .grcp-body {
+    grid-template-columns: minmax(0, 1fr) 300px;
+    grid-template-areas:
+      "overview aside"
+      "blobs aside";
+  }
 }
 
 // 总览卡片与向导结果对比卡：已收敛至共享 styles/StatCardGrid.scss
@@ -98,13 +194,29 @@
   border: 1px solid var(--b3-border-color);
   border-radius: $r-base;
   background: var(--b3-theme-surface);
+  transition: background-color 0.12s ease;
+
+  &:hover {
+    background: var(--b3-theme-primary-lightest);
+  }
 }
 
+// 四列网格：体积 / 占比 / 来源 / 路径。宽窗对齐成表更好扫读；
+// 窄窗（<720）回退成换行流，避免四列把路径挤没。
 .grcp-item-head {
-  display: flex;
-  align-items: baseline;
+  display: grid;
+  grid-template-columns: 72px 52px 84px minmax(0, 1fr);
+  align-items: center;
   gap: $s-2;
   min-width: 0;
+}
+
+@media (max-width: 719px) {
+  .grcp-item-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+  }
 }
 
 // 体积（mono 数值，不收缩）
@@ -165,10 +277,10 @@
   opacity: 0.8;
 }
 
-// 占比条形（细条，随 size/packSize 宽度变化）
+// 量级条形（2px 细条：行网格化后它只作量级提示，不再承担信息密度）
 .grcp-item-bar-wrap {
-  margin-top: $s-1;
-  height: 3px;
+  margin-top: $s-px2;
+  height: 2px;
   border-radius: $r-px2;
   background: var(--b3-theme-background-light, var(--b3-border-color));
   overflow: hidden;
@@ -181,238 +293,85 @@
   transition: width 0.12s ease;
 }
 
-// 历史清理入口行
-.grcp-actions {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: $s-2;
+// ── 右栏清理概览（可清理范围 + 风险提示；动作统一在吸附条，不放按钮）──
+.grcp-summary {
+  padding: $s-2;
+  border: 1px solid var(--b3-border-color);
+  border-radius: $r-base;
+  background: var(--b3-theme-surface);
+  font-size: $t-2xs;
 }
 
-// ── BFG 清理向导弹窗（复用 gp-mask / gp-dialog 基座；组合选择器提优先级：单类会被基础 .gp-dialog 的 420px 同优先级后置覆盖）──
-
-.gp-dialog.grcp-wizard {
-  width: 520px;
-  max-width: calc(100vw - #{$s-4 * 2});
-}
-
-// 项目信息行（向导顶部）
-.grcp-wizard-meta {
+.grcp-summary-title {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  margin-bottom: $s-3;
-  padding-bottom: $s-1;
-  border-bottom: 1px solid var(--b3-border-color);
-  color: var(--b3-theme-on-surface-light, var(--b3-theme-on-surface));
-}
-
-.grcp-wizard-project {
+  gap: $s-1;
+  margin-bottom: $s-2;
   font-size: $t-xs;
   font-weight: $fw-semibold;
   color: var(--b3-theme-on-surface);
 }
 
-// 表单区块
-.grcp-wizard-block {
-  margin-bottom: $s-3;
-}
-
-// 单个字段（标签 + 控件纵向排列）
-.grcp-wizard-field {
+.grcp-summary-rows {
   display: flex;
   flex-direction: column;
-  gap: $s-1;
-  margin-top: $s-2;
-}
-
-.grcp-wizard-field-label {
-  font-size: $t-2xs;
-  color: var(--b3-theme-on-surface-light, var(--b3-theme-on-surface));
-  opacity: 0.8;
-}
-
-.grcp-wizard-select {
-  width: 180px;
-}
-
-// 替换规则多行文本域
-.grcp-wizard-textarea {
-  width: 100%;
-  padding: $s-1;
-  border: 1px solid var(--b3-border-color);
-  border-radius: $r-sm;
-  background: var(--b3-theme-background);
-  color: var(--b3-theme-on-surface);
-  font-family: $ff-mono;
-  font-size: $t-2xs;
-  line-height: $lh-normal;
-  resize: vertical;
-
-  &:focus {
-    outline: none;
-    border-color: var(--b3-theme-primary);
-  }
-}
-
-// 提示条基类：警告与中性信息共用（两者声明原本逐字相同，只是语义不同）
-// - `.grcp-wizard-warning--danger`：危险（不可逆操作 / 远端未覆盖）
-// - `.grcp-wizard-note`：中性信息（如备份路径：属"已安全备份"的正面信息，不套危险色）
-.grcp-wizard-warning,
-.grcp-wizard-note {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
   gap: $s-1;
   margin-bottom: $s-2;
-  padding: $s-1 $s-2;
-  border: 1px solid var(--b3-border-color);
-  border-radius: $r-sm;
-  font-size: $t-2xs;
-  color: var(--b3-theme-on-surface-light, var(--b3-theme-on-surface));
 }
 
-.grcp-wizard-warning--danger {
-  border-color: var(--b3-theme-error, $c-danger);
-  color: var(--b3-theme-error, $c-danger);
+.grcp-summary-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: $s-2;
 }
 
-.grcp-backup-path {
+.grcp-summary-label {
   min-width: 0;
-  word-break: break-all;
+  opacity: 0.6;
 }
 
-// 前置检查清单
-.grcp-check-list {
-  display: flex;
-  flex-direction: column;
-  gap: $s-1;
-}
-
-.grcp-check-item {
-  display: flex;
-  align-items: center;
-  gap: $s-1;
-  font-size: $t-xs;
-  color: var(--b3-theme-on-surface);
-}
-
-.grcp-check-ok {
-  color: var(--b3-theme-primary);
-}
-
-.grcp-check-fail {
-  color: var(--b3-theme-error, $c-danger);
-}
-
-.grcp-check-progress {
+.grcp-summary-value {
+  flex: 0 0 auto;
   font-family: $ff-mono;
   font-variant-numeric: tabular-nums;
-  font-size: $t-2xs;
-  opacity: 0.7;
-}
+  color: var(--b3-theme-on-surface);
 
-// 五步步骤条
-.grcp-steps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: $s-1 $s-2;
-  margin-bottom: $s-2;
-}
-
-.grcp-step {
-  display: flex;
-  align-items: center;
-  gap: $s-px3;
-  font-size: $t-2xs;
-  color: var(--b3-theme-on-surface-light, var(--b3-theme-on-surface));
-  opacity: 0.6;
-
-  &.is-active {
-    opacity: 1;
-    color: var(--b3-theme-primary);
-    font-weight: $fw-semibold;
-  }
-
-  &.is-done {
-    opacity: 1;
-    color: var(--b3-theme-primary);
-  }
-}
-
-// 结果对比卡片：已收敛至共享 StatCardGrid（见上方说明）
-
-// 底部提示（耗时/错误/备份说明，超长省略）
-.grcp-wizard-hint {
-  min-width: 0;
-  @include text-ellipsis;
-  font-size: $t-2xs;
-  color: var(--b3-theme-error, $c-danger);
-}
-
-// 本地/远端两态条（结果页核心状态：BFG 只重写本地，「远端是否覆盖」必须单独强推）
-.grcp-state-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: $s-2;
-  margin-bottom: $s-2;
-  font-size: $t-2xs;
-}
-
-.grcp-state {
-  display: inline-flex;
-  align-items: center;
-  gap: $s-1;
-  padding: $s-1 $s-2;
-  border: 1px solid var(--b3-border-color);
-  border-radius: $r-sm;
-
-  &--ok {
-    border-color: var(--b3-theme-success, $c-success);
-    color: var(--b3-theme-success, $c-success);
-  }
-
-  &--warn {
-    border-color: var(--b3-theme-error, $c-danger);
+  &.is-danger {
     color: var(--b3-theme-error, $c-danger);
   }
-
-  // 纯本地仓库（没有配置任何远程）：两边都不是问题态，用中性色
-  &--muted {
-    color: var(--b3-theme-on-surface-light, var(--b3-theme-on-surface));
-  }
 }
 
-// 强推逐平台结果（原实现只有一句「结果见上方提示」，指向不存在的提示）
-.grcp-push-results {
-  margin-bottom: $s-2;
+.grcp-summary-empty {
+  margin: 0 0 $s-2;
+  line-height: $lh-normal;
+  opacity: 0.6;
+}
+
+.grcp-summary-risks {
   display: flex;
   flex-direction: column;
-  gap: $s-px2;
+  gap: $s-1;
+  margin: 0;
+  padding: $s-2 0 0;
+  border-top: 1px dashed var(--b3-border-color);
+  list-style: none;
+
+  li {
+    display: flex;
+    align-items: flex-start;
+    gap: $s-1;
+    line-height: $lh-normal;
+    opacity: 0.75;
+  }
+}
+
+// 未扫描引导文案（空状态内的流程说明）
+.grcp-guide {
+  max-width: 460px;
+  margin: $s-2 0 0;
   font-size: $t-2xs;
-}
-
-.grcp-push-title {
-  color: var(--b3-theme-on-surface-light, var(--b3-theme-on-surface));
-}
-
-.grcp-push-row {
-  display: flex;
-  gap: $s-2;
-
-  &.is-failed {
-    color: var(--b3-theme-error, $c-danger);
-  }
-
-  &.is-skipped {
-    opacity: 0.7;
-  }
-}
-
-.grcp-push-platform {
-  min-width: 56px;
-}
-
-.grcp-push-status {
-  min-width: 0;
-  word-break: break-all;
+  line-height: $lh-normal;
+  text-align: center;
+  opacity: 0.6;
 }

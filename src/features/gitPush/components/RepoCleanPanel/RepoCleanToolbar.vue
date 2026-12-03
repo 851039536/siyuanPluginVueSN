@@ -1,7 +1,7 @@
-<!-- gitPush 仓库清理顶部工具条（项目选择 + 大文件阈值 + 扫描按钮 + 状态文案） -->
+<!-- gitPush 仓库清理顶部操作条（项目上下文 + 阈值 + 体检/历史清理两个主操作 + 状态与概要） -->
 <template>
-  <!-- 顶部工具条：第一行项目 + 阈值 + 扫描按钮；第二行状态 -->
   <div class="grcp-toolbar">
+    <!-- 第一行：项目 / 阈值 / 主操作。项目是整屏数据的上下文，故固定在最左；主操作靠右固定。 -->
     <div class="grcp-toolbar-row">
       <!-- 项目选择下拉（单选；项目多时可输入搜索） -->
       <Select
@@ -24,28 +24,64 @@
         :title="i18n.repoCleanThresholdTitle"
         @change="onThresholdChange"
       />
-      <!-- 按钮文案："开始体检"/"重新体检"（扫描中走共享 Button 的 loading 态保宽；
-           图标用已注册的 magnify（体检=扫描分析），原 mdi:broom 未登记在 IconKey 中） -->
-      <Button
-        variant="ghost"
-        size="xsmall"
-        :icon="scanning ? 'loading' : 'magnify'"
-        :loading="scanning"
-        :disabled="scanning"
-        @click="emit('runScan')"
-      >{{ scanned ? i18n.auditRerun : i18n.repoCleanRun }}</Button>
+      <!-- 主操作：体检（次要）+ 历史清理（主色）。
+           原实现把清理入口放在页面最底部，滚动列表时就看不见；这里是全视图唯一 CTA。 -->
+      <div class="grcp-toolbar-actions">
+        <!-- 按钮文案："开始体检"/"重新体检"（扫描中走共享 Button 的 loading 态保宽；
+             图标用已注册的 magnify（体检=扫描分析），原 mdi:broom 未登记在 IconKey 中） -->
+        <Button
+          variant="ghost"
+          size="xsmall"
+          dense
+          :icon="scanning ? 'loading' : 'magnify'"
+          :loading="scanning"
+          :disabled="scanning"
+          @click="emit('runScan')"
+        >{{ scanned ? i18n.auditRerun : i18n.repoCleanRun }}</Button>
+        <Button
+          variant="primary"
+          size="xsmall"
+          dense
+          icon="databaseRemoveOutline"
+          @click="emit('openWizard')"
+        >{{ i18n.bfgOpenWizard }}</Button>
+      </div>
     </div>
-    <!-- 状态文案："扫描中…/上次扫描 xx/未扫描" -->
-    <span class="grcp-status">{{ statusText }}</span>
+
+    <!-- 第二行：状态文案 + 已体检时的关键数字（不必再滚到指标卡才能确认扫的是哪个仓库） -->
+    <div class="grcp-toolbar-row">
+      <span class="grcp-status">{{ statusText }}</span>
+      <span
+        v-if="result"
+        class="grcp-metrics"
+      >
+        <span class="grcp-metric">
+          <span class="grcp-metric-label">{{ i18n.repoCleanPackSize }}</span>
+          <span class="grcp-metric-value">{{ formatBytes(result.packSize, 1) }}</span>
+        </span>
+        <span class="grcp-metric">
+          <span class="grcp-metric-label">{{ i18n.repoCleanOversized }}</span>
+          <span
+            class="grcp-metric-value"
+            :class="{ 'is-danger': result.oversizedCount > 0 }"
+          >{{ result.oversizedCount }}</span>
+        </span>
+        <span class="grcp-metric">
+          <span class="grcp-metric-label">{{ i18n.repoCleanOversizedBytes }}</span>
+          <span class="grcp-metric-value">{{ formatBytes(result.oversizedBytes, 1) }}</span>
+        </span>
+      </span>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-// gitPush 仓库清理顶部工具条（项目选择 + 阈值 + 扫描按钮）
-import type { GitProject } from "../../types"
+// gitPush 仓库清理顶部操作条（项目选择 + 阈值 + 体检/清理主操作 + 状态与概要）
+import type { GitProject, RepoScanResult } from "../../types"
 import { computed } from "vue"
 import Button from "@/components/Button.vue"
 import Select from "@/components/Select.vue"
+import { formatBytes } from "@/utils/format"
 import { relativeTime } from "../../utils"
 
 const props = defineProps<{
@@ -57,15 +93,17 @@ const props = defineProps<{
   /** 大文件阈值（MB） */
   thresholdMb: number
   scanning: boolean
+  /** 是否已跑过一次体检（成功或失败都算） */
   scanned: boolean
-  /** 上次扫描完成时间（ISO，未扫描为空串） */
-  scannedAt: string
+  /** 体检结果（null = 未扫描或扫描失败；用于第二行概要数字） */
+  result: RepoScanResult | null
 }>()
 
 const emit = defineEmits<{
   runScan: []
   updateProject: [projectId: string]
   updateThreshold: [mb: number]
+  openWizard: []
 }>()
 
 /** 阈值档位（MB） */
@@ -81,12 +119,15 @@ const thresholdOptions = computed(() =>
   THRESHOLD_OPTIONS.map((mb) => ({ value: mb, label: `≥ ${mb} MB` })),
 )
 
-/** 状态文案（三态：扫描中 / 上次扫描相对时间 / 未扫描；相对时间走共享 relativeTime，与各工具条口径一致） */
+/**
+ * 状态文案（四态：扫描中 / 上次扫描相对时间 / 扫描失败 / 未扫描）。
+ * 失败态不再显示「未扫描」误导用户（具体原因在主栏顶部错误条里）。
+ */
 const statusText = computed(() => {
   if (props.scanning) return props.i18n.repoCleanScanning
-  if (props.scanned && props.scannedAt) {
-    return props.i18n.repoCleanLastScan.replace("{0}", relativeTime(props.scannedAt, props.i18n))
-  }
+  const scannedAt = props.result?.scannedAt ?? ""
+  if (scannedAt) return props.i18n.repoCleanLastScan.replace("{0}", relativeTime(scannedAt, props.i18n))
+  if (props.scanned) return props.i18n.repoCleanFailed
   return props.i18n.repoCleanNotRun
 })
 

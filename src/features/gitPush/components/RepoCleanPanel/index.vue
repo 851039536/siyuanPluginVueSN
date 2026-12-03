@@ -9,91 +9,111 @@
     />
 
     <template v-else>
-      <!-- 顶部工具条：项目选择 + 阈值 + 扫描按钮 + 状态 -->
-      <RepoCleanToolbar
-        :i18n="i18n"
-        :projects="projects"
-        :project-id="projectId"
-        :threshold-mb="thresholdMb"
-        :scanning="scanning"
-        :scanned="hasRun"
-        :scanned-at="result?.scannedAt || ''"
-        @update-project="updateProject"
-        @update-threshold="updateThreshold"
-        @run-scan="runScan"
-      />
-
-      <!-- 体检真实流水线：三条 git 命令依次推进；无大文件时锚定阶段标跳过 -->
-      <OpPipeline
-        v-if="pipelineLanes.length"
-        :lanes="pipelineLanes"
-        :i18n="i18n"
-        show-detail
-      />
-
-      <!-- 扫描失败提示（非空时展示；替代原 alert） -->
-      <div
-        v-if="scanError"
-        class="grcp-error"
-      >
-        <Icon
-          icon="mdi:alert-circle-outline"
-          height="12"
-        />
-        <span>{{ i18n.repoCleanFailed }}: {{ scanError }}</span>
-      </div>
-
-      <!-- 扫描中占位（首次扫描时） -->
-      <div
-        v-if="scanning && !hasRun"
-        class="gp-loading"
-      >
-        <Loader />
-        <!-- 加载中文案："扫描中…" -->
-        <span class="gp-loading-text">{{ i18n.repoCleanScanning }}</span>
-      </div>
-
-      <!-- 未扫描提示 -->
-      <EmptyState
-        v-else-if="!hasRun"
-        icon="mdi:broom"
-        :text="i18n.repoCleanNotRun"
-      />
-
-      <template v-else-if="result">
-        <!-- 空状态：无可达对象（空仓库） -->
-        <EmptyState
-          v-if="result.objectCount === 0"
-          icon="mdi:source-commit"
-          :text="i18n.repoCleanNoData"
+      <!-- 吸附操作条：项目 / 阈值 / 体检与清理两个主操作 + 状态与概要。
+           滚动大文件列表时保持可见——原实现把「历史清理」按钮放在页面最底部，主操作要滚到底才看得到。 -->
+      <div class="grcp-sticky">
+        <RepoCleanToolbar
+          :i18n="i18n"
+          :projects="projects"
+          :project-id="projectId"
+          :threshold-mb="thresholdMb"
+          :scanning="scanning"
+          :scanned="hasRun"
+          :result="result"
+          @update-project="updateProject"
+          @update-threshold="updateThreshold"
+          @run-scan="runScan"
+          @open-wizard="showWizard = true"
         />
 
-        <template v-else>
-          <!-- 总览卡片（共享 StatCardGrid：窄 Dock 下自动降列；4 张卡平级呈现各维度） -->
-          <StatCardGrid
-            :min-width="96"
-            :cards="overviewCards"
-          />
+        <!-- 体检真实流水线：三条 git 命令依次推进；无大文件时锚定阶段标跳过。
+             放在吸附区里紧凑展示，运行中不挤占结果区。 -->
+        <OpPipeline
+          v-if="pipelineLanes.length"
+          :lanes="pipelineLanes"
+          :i18n="i18n"
+          compact
+          show-detail
+        />
+      </div>
 
-          <!-- 大文件 Top 列表 -->
+      <!-- 主体：宽窗两栏（左上概览卡、左下大文件表、右侧概览卡），窄窗单列且概览排在指标卡之后、列表之前 -->
+      <div class="grcp-body">
+        <div class="grcp-overview">
+          <!-- 扫描失败提示（非空时展示；替代原 alert） -->
+          <div
+            v-if="scanError"
+            class="grcp-error"
+          >
+            <Icon
+              icon="mdi:alert-circle-outline"
+              height="12"
+            />
+            <span>{{ i18n.repoCleanFailed }}: {{ scanError }}</span>
+          </div>
+
+          <!-- 扫描中占位（首次扫描时） -->
+          <div
+            v-if="scanning && !hasRun"
+            class="gp-loading"
+          >
+            <Loader />
+            <!-- 加载中文案："扫描中…" -->
+            <span class="gp-loading-text">{{ i18n.repoCleanScanning }}</span>
+          </div>
+
+          <!-- 未扫描：引导态（一行流程说明，主操作在吸附条上） -->
+          <EmptyState
+            v-else-if="!hasRun"
+            icon="mdi:broom"
+            :text="i18n.repoCleanNotRun"
+          >
+            <template #action>
+              <p class="grcp-guide">{{ i18n.repoCleanGuide }}</p>
+            </template>
+          </EmptyState>
+
+          <template v-else-if="result">
+            <!-- 空状态：无可达对象（空仓库） -->
+            <EmptyState
+              v-if="result.objectCount === 0"
+              icon="mdi:source-commit"
+              :text="i18n.repoCleanNoData"
+            />
+
+            <!-- 总览卡片（共享 StatCardGrid：窄窗口自动降列；4 张卡平级呈现各维度） -->
+            <StatCardGrid
+              v-else
+              :min-width="96"
+              :cards="overviewCards"
+            />
+          </template>
+        </div>
+
+        <!-- 大文件 Top 列表（独立网格区：窄窗时排在概览卡之后，宽窗时在左栏第二行） -->
+        <div
+          v-if="result && result.objectCount > 0"
+          class="grcp-blobs"
+        >
           <LargeBlobSection
             :i18n="i18n"
             :blobs="result.topBlobs"
             :pack-size="result.packSize"
             :threshold-mb="thresholdMb"
           />
+        </div>
 
-          <!-- 历史清理入口 -->
-          <div class="grcp-actions">
-            <Button
-              variant="ghost"
-              size="xsmall"
-              icon="databaseRemoveOutline"
-              @click="showWizard = true"
-            >{{ i18n.bfgOpenWizard }}</Button>
-          </div>
-        </template>
-      </template>
+        <!-- 右栏概览：可清理范围与风险，与左栏结果同屏；窄窗落到指标卡之后、列表之前 -->
+        <aside
+          class="grcp-aside"
+          :aria-label="i18n.bfgTitle"
+        >
+          <RepoCleanSummaryCard
+            :i18n="i18n"
+            :result="result"
+          />
+        </aside>
+      </div>
     </template>
 
     <!-- BFG 清理向导弹窗（自包含：前置检查 + 执行 + 结果 + 强推入口） -->
@@ -113,15 +133,16 @@
 import type { GitProject, RepoScanResult } from "../../types"
 import type { GitPushManager } from "../../GitPushManager"
 import type { StatCardItem } from "../common/StatCardGrid.vue"
-import { computed, ref } from "vue"
-import Button from "@/components/Button.vue"
+import { computed, ref, watch } from "vue"
 import CleanWizardDialog from "./CleanWizardDialog.vue"
 import EmptyState from "../common/EmptyState.vue"
 import OpPipeline from "../ListView/OpPipeline.vue"
 import { usePipelineScope } from "../../composables/usePipelineScope"
 import { REPO_SCAN_STAGE_PLAN } from "../../utils/opPipeline"
+import { resolveRepoCleanProjectId } from "../../utils/repoCleanContext"
 import LargeBlobSection from "./LargeBlobSection.vue"
 import Loader from "@/components/Loader.vue"
+import RepoCleanSummaryCard from "./RepoCleanSummaryCard.vue"
 import RepoCleanToolbar from "./RepoCleanToolbar.vue"
 import StatCardGrid from "../common/StatCardGrid.vue"
 import { Icon } from "@iconify/vue"
@@ -133,6 +154,13 @@ const props = defineProps<{
   manager: GitPushManager
   /** 项目列表（供工具栏项目选择） */
   projects: GitProject[]
+  /** 跨视图「当前项目」：列表里展开的项目 / 从统计跳转的项目（空串 = 无上下文） */
+  contextProjectId?: string
+}>()
+
+const emit = defineEmits<{
+  /** 视图内切换项目时回写给根组件的跨视图「当前项目」 */
+  "update:projectId": [projectId: string]
 }>()
 
 /** 根组件提供的全局流水线作用域（未提供时 run 退化为直接执行） */
@@ -147,12 +175,13 @@ const result = ref<RepoScanResult | null>(null)
 const scanning = ref(false)
 /** 扫描失败原因（非空时展示错误条，替代原 alert —— Electron 下原生 alert 会阻塞渲染进程且与插件对话框体系脱节） */
 const scanError = ref("")
-/** 是否已跑过一次体检（成功或失败都算）。派生而非独立 ref：避免与 result/scanError 三态重复 */
-const hasRun = computed(() => !scanning.value && (!!result.value || !!scanError.value))
+/** 是否已跑过体检（成功或失败都算）。派生而非独立 ref：避免与 result/scanError 三态重复。
+ *  刻意不把 scanning 算进来：重扫期间保留上一轮结果，避免整块闪成 loading。 */
+const hasRun = computed(() => !!result.value || !!scanError.value)
 /** 清理向导弹窗开关 */
 const showWizard = ref(false)
 
-/** 当前选中的项目 ID（恢复上次偏好，空 = 第一个项目） */
+/** 当前选中的项目 ID（上下文 > 持久化偏好 > 首个项目，见 utils/repoCleanContext） */
 const projectId = ref("")
 /** 大文件阈值（MB） */
 const thresholdMb = ref(10)
@@ -196,20 +225,27 @@ const overviewCards = computed<StatCardItem[]>(() => {
   ]
 })
 
-/** 初始化：恢复持久化偏好（进视图一次） */
+/** 初始化：恢复持久化偏好（进视图一次；项目按「上下文 > 偏好 > 首个」解析） */
 let prefsLoaded = false
 async function ensurePrefs() {
   if (prefsLoaded) return
   prefsLoaded = true
   const prefs = await props.manager.storage.repoCleanPrefs.loadOrDefault()
-  if (prefs.projectId && props.projects.some((p) => p.id === prefs.projectId)) {
-    projectId.value = prefs.projectId
-  } else if (props.projects.length > 0) {
-    projectId.value = props.projects[0].id
-  }
+  projectId.value = resolveRepoCleanProjectId(props.projects, prefs.projectId, props.contextProjectId ?? "")
   thresholdMb.value = prefs.thresholdMb
 }
 ensurePrefs()
+
+// 项目列表变化（新增/删除/导入）时守住选中项：当前项目被删则按同一规则重新解析，避免把悬空 id 传给 git
+watch(
+  () => props.projects.map((p) => p.id).join("\n"),
+  () => {
+    if (props.projects.some((p) => p.id === projectId.value)) return
+    projectId.value = resolveRepoCleanProjectId(props.projects, "", props.contextProjectId ?? "")
+    result.value = null
+    scanError.value = ""
+  },
+)
 
 /** 持久化偏好（切换项目/阈值时） */
 async function persistPrefs() {
@@ -223,6 +259,8 @@ function updateProject(id: string) {
   projectId.value = id
   result.value = null
   scanError.value = ""
+  // 回写给根组件：本视图选中的项目即跨视图「当前项目」
+  emit("update:projectId", id)
   void persistPrefs()
 }
 

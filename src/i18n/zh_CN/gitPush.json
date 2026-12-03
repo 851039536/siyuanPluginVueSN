@@ -1089,6 +1089,7 @@
     "repoCleanFailed": "扫描失败",
     "repoCleanOfPackSize": "占打包体积",
     "repoCleanNotRun": "尚未扫描，点击「开始体检」分析仓库体积与大文件分布",
+    "repoCleanGuide": "选项目 → 开始体检 → 历史清理：先扫出超阈值的大文件，再由 BFG 重写本地历史、强推覆盖远端",
     "repoCleanNoData": "仓库无可达对象（空仓库）",
     "repoCleanPackSize": "打包体积",
     "repoCleanObjectCount": "对象总数",

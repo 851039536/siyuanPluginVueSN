@@ -11,6 +11,7 @@
 // Markdown 渲染排版（.gp-md-content）：Markdown 预览弹窗 / 工作区文件浏览器 / AI 分析弹窗共用
 @use "./MarkdownContent";
 @use "./RepoCleanPanel";
+@use "./RepoCleanWizard";
 @use "./CommitRuleCheckPanel";
 @use "./CommitAnalysisPanel";
 @use "./LineStatsPanel";

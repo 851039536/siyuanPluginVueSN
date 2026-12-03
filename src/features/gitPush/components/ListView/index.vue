@@ -147,6 +147,8 @@ const emit = defineEmits<{
   clearSearch: []
   batchPush: []
   cancelBatchPush: []
+  /** 手风琴展开的项目上报给根组件（跨视图「当前项目」，单项目视图据此默认定位） */
+  focusProject: [projectId: string]
 }>()
 
 const viewMode = defineModel<ViewMode>("viewMode", { required: true })
@@ -158,6 +160,15 @@ const cardCompact = defineModel<boolean>("cardCompact", { required: true })
 
 /** 手风琴上下文：一次只展开一张卡片（会话内恢复上次展开项） */
 const accordion = provideCardAccordion(() => cardLayout.value)
+
+// 展开即「当前项目」：immediate 让本次会话恢复的展开项也能在挂载时就上报
+watch(
+  () => accordion.expandedId.value,
+  (id) => {
+    if (id) emit("focusProject", id)
+  },
+  { immediate: true },
+)
 
 /** 「有变更」视图本轮是否已自动展开过（避免数据刷新反复重置用户的选择） */
 let autoExpandedUncommitted = false

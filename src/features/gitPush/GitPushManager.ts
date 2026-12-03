@@ -28,7 +28,10 @@ import type {
   CommitStat,
   CommitTemplate,
   ConflictFile,
+  ConflictDetails,
+  ConflictOpType,
   DiscardTarget,
+  DivergedCommitsInfo,
   GitProject,
   GitRemoteInfo,
   ProjectCategory,
@@ -970,6 +973,29 @@ export class GitPushManager {
     return this.remoteOps.pullSingle(id, target, opts)
   }
 
+  /**
+   * 「远程差异提交」明细：远程有本地没有 / 本地有远程没有的提交（只读，不联网）。
+   * 供卡片远程徽章点击后的弹窗展示，也是分叉时「合并远程提交」的决策依据。
+   */
+  async getDivergedCommits(
+    id: string,
+    target: PlatformKey,
+    limit?: number,
+  ): Promise<DivergedCommitsInfo> {
+    return this.remoteOps.getDivergedCommits(id, target, limit)
+  }
+
+  /**
+   * 分叉处置：把远程跟踪分支合并进当前分支（`merge --no-ff --no-edit`，保留双方历史）。
+   * 冲突不回退：MERGE_HEAD 已建立，交由卡片冲突区块处理（失败结果带 `conflicts: true`）。
+   */
+  async mergeRemoteIntoCurrent(
+    id: string,
+    target: PlatformKey,
+  ): Promise<RemoteOpResult & { conflicts?: boolean }> {
+    return this.remoteOps.mergeRemoteIntoCurrent(id, target)
+  }
+
   /** 判断拉取：内容与远端完全一致时合并（保留双方提交）；确认本地提交均为远端旧副本时，强制对齐远程（不建备份分支） */
   async smartPullSingle(
     id: string,
@@ -1382,6 +1408,34 @@ export class GitPushManager {
 
   async resolveConflictFile(projectPath: string, file: string, strategy: "theirs" | "ours"): Promise<void> {
     return this.writeLock.runExclusive(projectPath, () => this.repoOps.resolveConflictFile(projectPath, file, strategy))
+  }
+
+  /** 冲突详情：进行中的操作类型 + 全部冲突文件（弹窗数据源；只读） */
+  async getConflictDetails(projectPath: string): Promise<ConflictDetails> {
+    return this.repoOps.getConflictDetails(projectPath)
+  }
+
+  /** 读取冲突文件原文（含冲突标记；只读）。binary/tooLarge 为真时界面降级为整文件选边 */
+  async readConflictFile(
+    projectPath: string,
+    file: string,
+  ): Promise<{ content: string, binary: boolean, tooLarge: boolean }> {
+    return this.repoOps.readConflictFile(projectPath, file)
+  }
+
+  /** 写回按块解决后的内容并 `git add`（写锁内执行，路径越界会被拒绝） */
+  async resolveConflictWithContent(projectPath: string, file: string, content: string): Promise<void> {
+    return this.writeLock.runExclusive(projectPath, () => this.repoOps.writeConflictResolution(projectPath, file, content))
+  }
+
+  /** 删除型冲突（DU/UD/DD）按删除处理：`git rm -f` 后即视为已解决 */
+  async removeConflictFile(projectPath: string, file: string): Promise<void> {
+    return this.writeLock.runExclusive(projectPath, () => this.repoOps.removeConflictFile(projectPath, file))
+  }
+
+  /** 终止进行中的冲突操作（merge / rebase / cherry-pick / revert），返回被终止的类型 */
+  async abortConflictOperation(projectPath: string): Promise<ConflictOpType> {
+    return this.writeLock.runExclusive(projectPath, () => this.repoOps.abortConflictOperation(projectPath))
   }
 
   // remote/config 写操作写 .git/config，与本地写操作（commit/stash 等）包同一把项目写锁，消除并发写竞争窗口

@@ -5,6 +5,7 @@ import type {
   BranchInfo,
   CommitLogEntry,
   CommitStat,
+  ConflictFile,
   FileChange,
   FileChangeStatus,
   StashEntry,
@@ -31,6 +32,41 @@ export interface WorktreeStatusParse {
   unstagedCount: number
   untrackedCount: number
 }
+
+/**
+ * 解析 `git status --porcelain=v1 -z` 中的**未合并（冲突）**条目。
+ *
+ * 为什么单独解析 -z：冲突路径可能含空格、中文甚至控制字符，非 -z 输出会被加引号并转义，
+ * 直接切分得到的是转义串（把路径丢给 `git checkout` 会失败）。-z 模式下路径是原文，
+ * 条目以 NUL 分隔、`XY ` 前缀后直接跟路径。
+ *
+ * 只保留 7 种 unmerged 组合（DD/AU/UD/UA/DU/AA/UU）：`git status` 对冲突条目固定输出两位
+ * 均为 U（或 D/A 组合），逐位解读会误纳普通变更。
+ */
+export function parseUnmergedFiles(raw: string): ConflictFile[] {
+  const files: ConflictFile[] = []
+  for (const entry of raw.split("\0")) {
+    if (entry.length < 4) continue
+    const code = entry.slice(0, 2)
+    if (!UNMERGED_CODES.has(code)) continue
+    const path = entry.slice(3)
+    if (!path) continue
+    files.push({ path, code, status: conflictStatusFromCode(code) })
+  }
+  return files
+}
+
+/** porcelain 两位冲突码 → 冲突文件类型（仅用于徽章文案；命令层仍按完整码判断） */
+function conflictStatusFromCode(code: string): ConflictFile["status"] {
+  switch (code) {
+    case "DU": return "deleted-by-us"
+    case "UD": return "deleted-by-them"
+    case "AU": return "added-by-us"
+    case "UA": return "added-by-them"
+    default: return "both-modified"
+  }
+}
+
 
 /**
  * 解析 `git status --porcelain`（v1）输出。

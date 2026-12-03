@@ -1,5 +1,7 @@
 // 远程网络操作：push/pull/fetch 全平台与单平台执行、推送状态检查、智能跳过
 import type {
+  CommitLogEntry,
+  DivergedCommitsInfo,
   GitProject,
   PushStatusInfo,
   PushVerifyState,
@@ -17,7 +19,7 @@ import { redactUrlCredentials } from "../utils/redact"
 // 直连纯模块而非 "../utils" 桶：桶会转出依赖运行时 "siyuan" 的模块，
 // 使 RemoteOps 无法在 Node 单测环境加载（fetchBehind.git.spec.ts 需要真实实例）
 import { getProjectRemoteName, getProjectRemoteNames, hasUnpushedCommits, mayAttemptPush, orderRemotesForPullCheck } from "../utils/platform"
-import { parseAheadBehind } from "../utils/gitOutput"
+import { parseAheadBehind, parseCommitLog } from "../utils/gitOutput"
 import { resolveValidPathWithSource } from "../utils/project"
 import { getErrorMessage } from "@/utils/stringUtils"
 
@@ -152,6 +154,20 @@ function createRemoteProgressSink(
 const PATH_FALLBACK_WARNING = "⚠ 所有已知路径均不存在，已回退主路径，请检查项目路径配置"
 
 /**
+ * 提交日志格式：与 `parseCommitLog` 严格配套（固定 6 行一条，勿加 %b 等多行字段）。
+ * 与 WorktreeOps.getCommitLog 的格式串保持一致，改一处必须同步另一处。
+ */
+const COMMIT_LOG_FORMAT = "%H%n%s%n%an%n%ar%n%aI%n%P%x1f%D"
+
+/**
+ * 「远程差异提交」单侧明细上限。
+ *
+ * 大分叉（例如落后 3000 个提交）把整段 `git log` 灌进 UI 既慢又无法阅读；
+ * 总数由 rev-list 单独给出，明细只取最近 N 条，超出部分由弹窗提示。
+ */
+const DIVERGED_COMMITS_LIMIT = 100
+
+/**
  * 解析项目工作目录，并生成统一的路径回退告警上下文。
  *
  * 为什么统一：多处 remote 操作都要「解析 cwd + 判断是否回退 + 只在失败时前置告警」，
@@ -230,7 +246,10 @@ export class RemoteOps {
   private enhancePullError(action: "push" | "pull", msg: string): string {
     if (action !== "pull") return msg
     if (/fast-forward|non-fast-forward/i.test(msg)) {
-      return `拉取失败（本地与远程提交历史已分叉，无法快进合并）。\n请在终端使用 git pull --rebase 或手动 merge 解决。\n原始错误: ${msg}`
+      return `拉取失败（本地与远程提交历史已分叉，无法快进合并）。\n`
+        + `请在项目卡片「远程」行点击同步徽章（↑/↓），在「远程差异提交」中查看双方提交后选择「合并远程提交」；`
+        + `合并产生冲突时可在卡片冲突区块逐文件保留本地/远程版本。\n`
+        + `原始错误: ${msg}`
     }
     // 未能解析当前分支时退回裸 pull，非默认上游远程会报 "did not specify a branch"
     if (/did not specify a branch/i.test(msg)) {
@@ -576,6 +595,191 @@ export class RemoteOps {
         }
       }),
     )
+  }
+
+  /**
+   * 读取「远程专属 / 本地专属」两侧的提交明细（只读，不联网）。
+   *
+   * 为什么要它：卡片徽章只给 ↑N / ↓N，用户无从知道远程到底提交了什么、值不值得合并
+   * （用户原话：「远程：不知道提交了什么」）。弹窗据本结构展开明细，分叉时再提供合并入口。
+   *
+   * 计数用一次 `rev-list --left-right --count <ref>...HEAD`（左=远程独有，右=本地独有），
+   * 明细条数另由 limit 截断、总数仍取真实值（UI 据此提示「仅显示最近 N 条」）。
+   * 远程跟踪 ref 不存在（从未推送 / 从未 fetch）时退化为「本地独有 = 全部本地提交」，
+   * 与 `checkPushStatus` 的 noUpstream 口径一致。
+   *
+   * @param limit 单侧明细条数上限（默认 100）
+   */
+  async getDivergedCommits(
+    id: string,
+    target: PlatformKey,
+    limit = DIVERGED_COMMITS_LIMIT,
+  ): Promise<DivergedCommitsInfo> {
+    const empty: DivergedCommitsInfo = {
+      branch: "",
+      remoteName: "",
+      remoteRef: "",
+      remoteOnly: [],
+      localOnly: [],
+      remoteTotal: 0,
+      localTotal: 0,
+    }
+    const project = await this.store.getProjectById(id)
+    if (!project) return { ...empty, error: "项目未找到" }
+    const { cwd } = createPathWarningContext(project)
+    const remoteName = getProjectRemoteName(project, target)
+    if (!remoteName) return { ...empty, error: "该平台远程未配置" }
+
+    // detached HEAD 时 getCurrentBranch 返回空串：拼出的 remote/HEAD 会触发 ambiguous argument
+    const branch = await this.executor.getCurrentBranch(cwd).catch(() => "")
+    if (!branch) return { ...empty, remoteName, error: "当前处于 detached HEAD 或空仓库，无法比较远程分支" }
+
+    const headExists = await this.executor
+      .execGit(cwd, ["rev-parse", "--verify", "--quiet", "HEAD"])
+      .then((raw) => !!raw.trim())
+      .catch(() => false)
+    if (!headExists) return { ...empty, branch, remoteName, error: "当前分支还没有提交，无法比较远程差异" }
+
+    const ref = `${remoteName}/${branch}`
+    // 引用存在性单独判定：rev-list 失败既可能是「没有上游」，也可能是仓库真的坏了，
+    // 两者必须区分（前者是正常态，后者要报错），与 checkPushStatus 的 noUpstream 口径一致。
+    const refExists = await this.executor
+      .execGit(cwd, ["rev-parse", "--verify", "--quiet", `refs/remotes/${remoteName}/${branch}`])
+      .then((raw) => !!raw.trim())
+      .catch(() => false)
+
+    if (!refExists) {
+      const totalRaw = await this.executor.execGit(cwd, ["rev-list", "--count", "HEAD"]).catch(() => "0")
+      const localTotal = Number.parseInt(totalRaw.trim(), 10) || 0
+      return {
+        ...empty,
+        branch,
+        remoteName,
+        localOnly: await this.listCommitRange(cwd, "HEAD", "", limit),
+        localTotal,
+      }
+    }
+
+    try {
+      const countsRaw = await this.executor.execGit(cwd, ["rev-list", "--left-right", "--count", `${ref}...HEAD`])
+      const [remoteTotal = 0, localTotal = 0] = countsRaw
+        .trim().split(/\s+/).map((n) => Number.parseInt(n, 10) || 0)
+      return {
+        branch,
+        remoteName,
+        remoteRef: ref,
+        remoteOnly: remoteTotal > 0 ? await this.listCommitRange(cwd, ref, "HEAD", limit) : [],
+        localOnly: localTotal > 0 ? await this.listCommitRange(cwd, "HEAD", ref, limit) : [],
+        remoteTotal,
+        localTotal,
+      }
+    } catch (e: unknown) {
+      return {
+        ...empty,
+        branch,
+        remoteName,
+        remoteRef: ref,
+        error: `读取远程差异失败：${getErrorMessage(e) || String(e)}`,
+      }
+    }
+  }
+
+  /**
+   * 读取「include 有、exclude 没有」的提交（新 → 旧，至多 limit 条）。
+   * exclude 为空串表示不排除（noUpstream 场景下「本地独有」= 全部本地提交）。
+   */
+  private async listCommitRange(
+    cwd: string,
+    include: string,
+    exclude: string,
+    limit: number,
+  ): Promise<CommitLogEntry[]> {
+    const args = ["log", `-${limit}`, `--format=${COMMIT_LOG_FORMAT}`, include]
+    if (exclude) args.push(`^${exclude}`)
+    const raw = await this.executor.execGit(cwd, args).catch(() => "")
+    return raw ? parseCommitLog(raw) : []
+  }
+
+  /**
+   * 分叉处置：把远程跟踪分支合并进当前分支（`git merge --no-ff --no-edit`）。
+   *
+   * 为什么是 merge 而不是 rebase：
+   *   - merge 保留双方提交历史，可随时用 `git merge --abort` 原样回退，
+   *     与既有冲突区块（保留本地/远程版本 + 中止合并）完全对齐；
+   *   - rebase 会重写本地提交，且冲突后的 `rebase --continue / --abort` 在界面里没有落点，
+   *     放进界面等于把用户卡在半途。用户坚持要直线历史仍可用智能拉取/终端。
+   *
+   * 刻意**不先 fetch**：弹窗展示的就是本地跟踪 ref 的差异，合并的必须是用户看到的那批提交；
+   * 半路再拉一次会让「看到的」与「合进来的」不一致。远端在此期间又推进时，推送仍会被
+   * 正常拒绝，刷新远程状态后可再来一次。
+   *
+   * ⚠️ 冲突不是「命令失败」：git 以非零退出，但 MERGE_HEAD 已建立、冲突文件进入工作区，
+   * 由卡片冲突区块接管。故回 `conflicts: true` 让调用方刷新状态并提示，
+   * 不能当成错误弹窗，否则用户会以为合并根本没开始。
+   */
+  async mergeRemoteIntoCurrent(
+    id: string,
+    target: PlatformKey,
+  ): Promise<RemoteOpResult & { conflicts?: boolean }> {
+    const project = await this.store.getProjectById(id)
+    if (!project) return { ok: false, stdout: "", stderr: "项目未找到" }
+    const { cwd, warning } = createPathWarningContext(project)
+    const remoteName = getProjectRemoteName(project, target)
+    if (!remoteName) return { ok: false, stdout: "", stderr: "该平台远程未配置" }
+
+    return this.executor.withAbortController(id, "pull", (signal) =>
+      this.writeLock.runExclusive(cwd, async () => {
+        /** 失败时前置路径回退告警（与 push/pull 同一口径：成功说明回退路径可用，不打扰） */
+        const withWarning = <T extends RemoteOpResult>(result: T): T =>
+          warning && !result.ok && !result.canceled
+            ? { ...result, stderr: warning + (result.stderr ? `\n${result.stderr}` : "") }
+            : result
+
+        if (signal.aborted) return { ok: false, stdout: "", stderr: "操作已取消", canceled: true }
+
+        // 锁内重新解析分支：排队等锁期间用户可能已切分支
+        const branch = await this.executor.getCurrentBranch(cwd)
+        if (!branch) return withWarning({ ok: false, stdout: "", stderr: "当前处于 detached HEAD 或空仓库，无法合并远程分支" })
+
+        const ref = `${remoteName}/${branch}`
+        const refExists = await this.executor
+          .execGit(cwd, ["rev-parse", "--verify", "--quiet", `refs/remotes/${remoteName}/${branch}`])
+          .then((raw) => !!raw.trim())
+          .catch(() => false)
+        if (!refExists) {
+          return withWarning({
+            ok: false,
+            stdout: "",
+            stderr: `远程分支 ${ref} 不存在（可能已被删除）。请先点「刷新远程状态」后再试。`,
+          })
+        }
+
+        try {
+          const stdout = await this.executor.execGit(cwd, ["merge", "--no-ff", "--no-edit", ref], signal)
+          this.invalidatePushStatusCache(id)
+          return { ok: true, stdout: stdout || "", stderr: "" }
+        } catch (e: unknown) {
+          if (signal.aborted) return { ok: false, stdout: "", stderr: "操作已取消", canceled: true }
+          const msg = getErrorMessage(e) || String(e)
+          const conflicts = await this.countUnmergedFiles(cwd)
+          if (conflicts > 0) {
+            this.invalidatePushStatusCache(id)
+            return withWarning({ ok: false, stdout: "", stderr: msg, conflicts: true })
+          }
+          return withWarning({ ok: false, stdout: "", stderr: msg })
+        }
+      }),
+    )
+  }
+
+  /** 当前工作区未合并（冲突）文件数（供「合并是否真的产生了冲突」判定） */
+  private async countUnmergedFiles(cwd: string): Promise<number> {
+    try {
+      const raw = await this.executor.execGit(cwd, ["diff", "--name-only", "--diff-filter=U"])
+      return raw.trim() ? raw.trim().split("\n").filter(Boolean).length : 0
+    } catch {
+      return 0
+    }
   }
 
   /**

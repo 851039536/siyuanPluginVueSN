@@ -41,6 +41,18 @@
     opacity: 1;
     color: var(--b3-theme-primary);
   }
+
+  // 有同步徽章的行可点击查看「远程差异提交」：只给可点态加指针与悬停反馈，
+  // 已同步（无徽章）的行保持普通文本观感，避免整排远程行都像按钮
+  &--clickable {
+    cursor: pointer;
+    border-radius: $r-sm;
+
+    &:hover,
+    &:focus-visible {
+      background: var(--b3-theme-surface-lighter, $c-surface);
+    }
+  }
 }
 
 // 推送状态徽章：配色与内边距由共享 Tag 的 variant 承担，此处仅保留与远程名的间距

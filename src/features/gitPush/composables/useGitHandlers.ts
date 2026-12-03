@@ -273,16 +273,26 @@ export function useGitHandlers(deps: {
 
   // ── 冲突操作 ──
 
+  /**
+   * 冲突相关的写操作收尾：冲突列表变了，**工作区内容也变了**（覆盖文件 / 中止合并都会改文件），
+   * 只刷新 conflicts 会让工作区面板继续显示冲突中的文件与计数。force 是必须的：
+   * 写之前发起的在飞查询会被单飞复用，把旧快照写回缓存。
+   */
+  function refreshAfterConflictWrite(id: string) {
+    bumpCardRefresh(id, "conflicts")
+    void loadWorkingTree(id, { force: true }).catch(() => {})
+  }
+
   function handleAbortMerge(id: string) {
     showConfirm(tf("abortMergeTitle"), tf("abortMergeConfirm"), () => {
-      safeGitOp(tf("abortMergeFailed"), () => abortMergeOp(id).then(() => { bumpCardRefresh(id, "conflicts") }))
+      safeGitOp(tf("abortMergeFailed"), () => abortMergeOp(id).then(() => { refreshAfterConflictWrite(id) }))
     })
   }
 
   function handleResolveConflict(id: string, file: string, strategy: "theirs" | "ours") {
     // ours/theirs 直接覆盖冲突文件，另一侧未保留的改动不可恢复，必须先确认
     showConfirm(tf("resolveConflictTitle"), tf("resolveConflictConfirm", file, strategy), () => {
-      safeGitOp(tf("resolveConflictFailed"), () => resolveConflictOp(id, file, strategy).then(() => { bumpCardRefresh(id, "conflicts") }))
+      safeGitOp(tf("resolveConflictFailed"), () => resolveConflictOp(id, file, strategy).then(() => { refreshAfterConflictWrite(id) }))
     })
   }
 
@@ -311,8 +321,10 @@ export function useGitHandlers(deps: {
       const result = await doCommit(id, message)
       commitOutputs.value[id] = result || tf("commitSuccess")
       pruneRecordCache(commitOutputs.value)
-      // 提交日志已下沉卡片，提交后经信号通知重载
-      bumpCardRefresh(id, "log")
+      // 提交日志已下沉卡片，提交后经信号通知重载。
+      // 同时标脏 conflicts：提交可能正是「解决冲突后的合并提交」，不重查冲突列表
+      // 会让卡片上的冲突区块在提交成功后仍留在原地（界面状态与仓库真实状态相反）。
+      bumpCardRefresh(id, "log", "conflicts")
       offerCommitUndo(id)
     } catch (e: unknown) {
       reportFailure(id, tf("commitFailed", getErrorMessage(e)))
@@ -411,7 +423,8 @@ export function useGitHandlers(deps: {
           }
           commitOutputs.value[id] = output
           pruneRecordCache(commitOutputs.value)
-          bumpCardRefresh(id, "log")
+          // 同 handleCommit：提交也可能是「解决冲突后的合并提交」，冲突列表要一并重查
+          bumpCardRefresh(id, "log", "conflicts")
           offerCommitUndo(id)
         },
       )

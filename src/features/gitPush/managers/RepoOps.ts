@@ -1,11 +1,17 @@
-// 仓库元操作：Tag 管理、冲突检测、远程配置、Git 配置查看、仓库扫描
+// 仓库元操作：Tag 管理、冲突检测与处理、远程配置、Git 配置查看、仓库扫描
 import type {
+  ConflictDetails,
   ConflictFile,
+  ConflictOpType,
   ScannedGitRepo,
   TagInfo,
 } from "../types/storage"
 import { getNodeFsPathOs } from "@/utils/nodeModules"
 import type { GitExecutor } from "./GitExecutor"
+import { parseUnmergedFiles } from "../utils/gitOutput"
+
+/** 冲突文本读取上限（超过则要求外部处理，避免把几十 MB 文件读进渲染层） */
+const CONFLICT_FILE_SIZE_LIMIT = 2 * 1024 * 1024
 
 export class RepoOps {
   private executor: GitExecutor
@@ -78,15 +84,136 @@ export class RepoOps {
     return names
   }
 
-  // ── 冲突检测 ──
+  // ── 冲突检测与处理 ──
 
-  /** 列出合并冲突文件（`diff --diff-filter=U`）；命令失败抛出，与「无冲突」区分开（同 getTags） */
+  /**
+   * 列出未合并（冲突）文件；命令失败抛出，与「无冲突」区分开（同 getTags）。
+   *
+   * 用 `status --porcelain=v1 -z` 而不是 `diff --diff-filter=U`：
+   *   - 能同时拿到两位状态码（UU / AA / DU / UD …），冲突处理弹窗据此提示「谁删了谁改了」；
+   *   - -z 保证含空格/中文的路径原样输出，直接交给 `git checkout -- <path>` 不会因转义失败。
+   */
   async getConflictFiles(projectPath: string): Promise<ConflictFile[]> {
-    const raw = await this.executor.execGit(projectPath, ["diff", "--name-only", "--diff-filter=U"])
-    return raw.trim().split("\n").filter(Boolean).map((path) => ({
-      path: path.trim(),
-      status: "both-modified",
-    }))
+    const raw = await this.executor.execGit(projectPath, ["status", "--porcelain=v1", "-z"])
+    return parseUnmergedFiles(raw)
+  }
+
+  /** 冲突详情：进行中的操作类型（决定「终止」用哪条命令）+ 全部冲突文件 */
+  async getConflictDetails(projectPath: string): Promise<ConflictDetails> {
+    const [type, files] = await Promise.all([
+      this.getConflictOpType(projectPath),
+      this.getConflictFiles(projectPath),
+    ])
+    return { type, files }
+  }
+
+  /**
+   * 判断当前进行中的冲突操作类型。
+   *
+   * 用一次 `rev-parse --git-dir` 拿到仓库目录后查状态文件，而不是逐项 `rev-parse --git-path`：
+   * 后者每个标记一次进程（5 次 ~1.5s），而 --git-dir 对普通仓库与 worktree 都指向正确的
+   * 状态目录（merge/rebase 的状态文件就在里面），一次调用即可。
+   */
+  private async getConflictOpType(projectPath: string): Promise<ConflictOpType> {
+    const node = getNodeFsPathOs()
+    if (!node) return "none"
+    try {
+      const gitDirRaw = await this.executor.execGit(projectPath, ["rev-parse", "--git-dir"])
+      const gitDir = node.path.resolve(projectPath, gitDirRaw.trim())
+      const exists = (name: string) => node.fs.existsSync(node.path.join(gitDir, name))
+      if (exists("MERGE_HEAD")) return "merge"
+      if (exists("rebase-merge") || exists("rebase-apply")) return "rebase"
+      if (exists("CHERRY_PICK_HEAD")) return "cherry-pick"
+      if (exists("REVERT_HEAD")) return "revert"
+      return "none"
+    } catch {
+      return "none"
+    }
+  }
+
+  /**
+   * 读取冲突文件原文（含冲突标记），供弹窗按块解析。
+   *
+   * 只接受 UTF-8 文本：二进制或非 UTF-8 文件无法按块写回，交给 UI 降级为「整文件选边」。
+   * 超限同样降级（把大文件塞进渲染层只会让弹窗卡死）。
+   */
+  async readConflictFile(
+    projectPath: string,
+    file: string,
+  ): Promise<{ content: string, binary: boolean, tooLarge: boolean }> {
+    const node = getNodeFsPathOs()
+    if (!node) throw new Error("当前环境不支持文件读写")
+    const abs = this.resolveRepoFile(projectPath, file)
+    const buffer = await node.fs.promises.readFile(abs)
+    if (buffer.length > CONFLICT_FILE_SIZE_LIMIT) return { content: "", binary: false, tooLarge: true }
+    if (buffer.includes(0)) return { content: "", binary: true, tooLarge: false }
+    try {
+      const content = new TextDecoder("utf-8", { fatal: true }).decode(buffer)
+      return { content, binary: false, tooLarge: false }
+    } catch {
+      return { content: "", binary: true, tooLarge: false }
+    }
+  }
+
+  /**
+   * 写回按块解决后的文件内容并 `git add`（标记为已解决）。
+   *
+   * 路径来自 git status 的相对路径，仍需校验不越出仓库根：写文件是破坏性操作，
+   * 不能让构造出的 `../` 路径把仓库外的文件改掉。
+   */
+  async writeConflictResolution(projectPath: string, file: string, content: string): Promise<void> {
+    const node = getNodeFsPathOs()
+    if (!node) throw new Error("当前环境不支持文件读写")
+    const abs = this.resolveRepoFile(projectPath, file)
+    await node.fs.promises.writeFile(abs, content, "utf8")
+    await this.executor.execGit(projectPath, ["add", "--", file])
+  }
+
+  /**
+   * 解决「删除型冲突」：把该路径按删除处理（`git rm -f`），等价于「保留删除的那一侧」。
+   *
+   * 为什么单独一条：modify/delete（DU/UD）与 both-deleted（DD）冲突里，缺的那一侧
+   * 没有 stage 2/3 对象，`checkout --ours/--theirs` 会报 pathspec 不匹配，
+   * 用户既不能「用本地」也不能「用远程」，只能靠删除表达「我接受删除」。
+   */
+  async removeConflictFile(projectPath: string, file: string): Promise<void> {
+    await this.executor.execGit(projectPath, ["rm", "--force", "--quiet", "--", file])
+  }
+
+  /** 把 git status 的相对路径解析为绝对路径，并拒绝越出仓库根的路径 */
+  private resolveRepoFile(projectPath: string, file: string): string {
+    const node = getNodeFsPathOs()
+    if (!node) throw new Error("当前环境不支持文件读写")
+    const root = node.path.resolve(projectPath)
+    const abs = node.path.resolve(root, file)
+    const rel = node.path.relative(root, abs)
+    if (!rel || rel.startsWith("..") || node.path.isAbsolute(rel)) {
+      throw new Error(`路径不在仓库内，已拒绝：${file}`)
+    }
+    return abs
+  }
+
+  /**
+   * 终止进行中的冲突操作（merge / rebase / cherry-pick / revert 各自对应一条 abort）。
+   *
+   * 为什么不复用 abortMerge：它只认 MERGE_HEAD，遇到 rebase 冲突会报「当前无进行中的合并」，
+   * 而用户此时恰恰最需要「退出去」。stash 恢复产生的冲突没有进行中的操作，
+   * 这里给出明确说明（stash 条目未删除，数据不丢）。
+   */
+  async abortConflictOperation(projectPath: string): Promise<ConflictOpType> {
+    const type = await this.getConflictOpType(projectPath)
+    if (type === "none") {
+      throw new Error("当前没有进行中的合并/变基/拣选/回滚操作。若这是 stash 恢复产生的冲突：stash 条目并未删除，请解决冲突或参考终端操作恢复")
+    }
+    const args = type === "merge"
+      ? ["merge", "--abort"]
+      : type === "rebase"
+        ? ["rebase", "--abort"]
+        : type === "cherry-pick"
+          ? ["cherry-pick", "--abort"]
+          : ["revert", "--abort"]
+    await this.executor.execGit(projectPath, args)
+    return type
   }
 
   /**

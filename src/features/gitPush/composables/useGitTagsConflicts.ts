@@ -36,7 +36,9 @@ export function useGitTagsConflicts(manager: GitPushManager, projects: Ref<GitPr
   // ── 冲突操作（冲突文件列表已下沉卡片，此处仅保留写操作）──
   async function abortMergeOp(id: string) {
     const project = requireProject(projects, id)
-    await manager.abortMerge(resolveValidPath(project))
+    // 不再只认 merge：rebase / cherry-pick / revert 冲突同样需要「退出去」，
+    // 按 .git 里的状态文件分派到对应的 --abort（无进行中操作时由 manager 报明确原因）
+    await manager.abortConflictOperation(resolveValidPath(project))
   }
 
   async function resolveConflictOp(id: string, file: string, strategy: "theirs" | "ours") {

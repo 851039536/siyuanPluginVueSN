@@ -34,6 +34,7 @@
     <CardRemotes
       v-if="!collapsed"
       :project="project"
+      @open-commits="openRemoteCommits"
     />
 
     <!-- 冲突区（合并冲突的列表 + 解决操作）：阻断性信息，放在页签之前 -->
@@ -41,8 +42,10 @@
       v-if="!collapsed"
       :conflicts="conflicts"
       :i18n="i18n"
+      :conflict-type="conflictType"
       @resolve-conflict="(file: string, strategy: 'theirs' | 'ours') => ops.handleResolveConflict(project.id, file, strategy)"
       @abort-merge="ops.handleAbortMerge(project.id)"
+      @manage-conflicts="showConflictDialog = true"
     />
 
     <!-- 操作栏：拉取 / 推送（主操作上移到页签之前，避免长页签内容把它推到首屏之外） -->
@@ -248,6 +251,25 @@
       @restore="onReflogRestore"
     />
 
+    <!-- 冲突处理弹窗（冲突区「处理冲突」入口）：逐文件冲突块 + 按块选边 + 标记已解决 -->
+    <ConflictResolveDialog
+      v-if="showConflictDialog"
+      :i18n="i18n"
+      :project="project"
+      @close="showConflictDialog = false"
+      @changed="handleConflictsChanged"
+    />
+
+    <!-- 远程差异提交（「远程」行徽章入口）：查看双方独有提交，分叉时直接合并远程提交 -->
+    <RemoteCommitsDialog
+      v-if="remoteCommitsTarget"
+      :i18n="i18n"
+      :project="project"
+      :remote-key="remoteCommitsTarget"
+      @close="remoteCommitsTarget = null"
+      @merged="handleRemoteMerged"
+    />
+
     <!-- 在指定提交上打 Tag 弹窗（LOG Tab 行内入口） -->
     <TagCommitDialog
       v-if="taggingEntry"
@@ -275,8 +297,10 @@ import type {
   CommitFixTarget,
   CommitLogEntry,
   CommitTemplate,
+  ConflictOpType,
   DiscardTarget,
   GitProject,
+  PlatformKey,
   RefLogEntry,
 } from "../../types"
 import type { CardTabId } from "../../types/cardTab"
@@ -307,6 +331,8 @@ import { fmtTemplate } from "../../utils/i18nFormat"
 import CommitFixDialog from "../common/CommitFixDialog.vue"
 import DropCommitDialog from "../common/DropCommitDialog.vue"
 import ReflogDialog from "../common/ReflogDialog.vue"
+import ConflictResolveDialog from "../common/ConflictResolveDialog.vue"
+import RemoteCommitsDialog from "../common/RemoteCommitsDialog.vue"
 import ResetDialog from "../common/ResetDialog.vue"
 import TagCommitDialog from "../common/TagCommitDialog.vue"
 import BranchCommitList from "./BranchCommitList.vue"
@@ -548,6 +574,80 @@ const resetTarget = ref<{ hash: string, message: string } | null>(null)
 
 /** Reflog 浏览器开关 */
 const showReflog = ref(false)
+
+/** 冲突处理弹窗开关 */
+const showConflictDialog = ref(false)
+
+/**
+ * 进行中的冲突操作类型（merge / rebase / cherry-pick / revert）。
+ * 决定「保留本地 / 保留远程」的实际含义：rebase 的 `--ours` 是上游，与 merge 相反，
+ * 所以冲突区与弹窗都必须按类型换文案，否则用户会按反导致覆盖错一侧。
+ */
+const conflictType = ref<ConflictOpType>("none")
+
+watch(conflicts, (list) => {
+  if (!list || list.length === 0) {
+    conflictType.value = "none"
+    return
+  }
+  void services.manager.getConflictDetails(resolveValidPath(props.project))
+    .then((details) => {
+      conflictType.value = details.type
+    })
+    .catch(() => {
+      // 类型取不到时按 merge 文案兜底：操作本身仍可用，只是称呼不精确
+    })
+}, { immediate: true })
+
+/**
+ * 冲突处理（按块选边 / 整文件选边 / 标记已解决 / 终止操作）后的收尾。
+ *
+ * 冲突文件列表与工作区内容必然变了，必须 force 重查 —— 否则单飞会复用「写之前发起」的
+ * 旧查询，卡片继续显示已解决的冲突（或仍把已中止的合并当成进行中）。
+ * 这里不改 ahead/behind：冲突解决只动工作区与 index，HEAD 不变（终止合并也回到同一 HEAD）。
+ */
+function handleConflictsChanged() {
+  const id = props.project.id
+  const sched = services.scheduler
+  sched.markWrite(id)
+  sched.invalidate(id, "conflicts", "log", "branches")
+  void sched.loadWorkingTree(id, { force: true }).catch(() => {})
+}
+
+/** 「远程差异提交」弹窗的目标平台（null = 关闭；平台决定读哪个远程的跟踪分支） */
+const remoteCommitsTarget = ref<PlatformKey | null>(null)
+
+/** 「远程」行徽章点击：打开差异提交明细（只读；分叉时弹窗内可直接合并） */
+function openRemoteCommits(key: PlatformKey) {
+  remoteCommitsTarget.value = key
+}
+
+/**
+ * 合并远程提交后的收尾。
+ *
+ * 合并改写了 HEAD（可能还有工作区冲突文件），所以：
+ *   ① `markWrite` 把写前发起的查询隔开，避免旧快照回写覆盖合并结果；
+ *   ② 强制重查 pushStatus + workingTree（ahead/behind 与冲突文件都在这里）；
+ *   ③ 标脏卡内自持的 log/branches/conflicts 等域，卡片下次消费 epoch 时重载
+ *      —— 冲突时冲突区块能否出现，就取决于 "conflicts" 这一项。
+ */
+function handleRemoteMerged(payload: { conflicted: boolean }) {
+  remoteCommitsTarget.value = null
+  const id = props.project.id
+  const sched = services.scheduler
+  sched.markWrite(id)
+  sched.invalidate(id, "conflicts", "log", "branches", "stash", "graph", "branchCompare", "reflog")
+  void Promise.all([
+    sched.loadPushStatus(id, { force: true }),
+    sched.loadWorkingTree(id, { force: true }),
+  ]).catch(() => {})
+  showMessage(
+    payload.conflicted ? i18n.mergeRemoteConflicted : i18n.mergeRemoteDone,
+    payload.conflicted ? 8000 : 4000,
+    // 宿主适配：思源侧 showMessage 没有 "warning" 档（只有 info / error），冲突需要用醒目提示
+    payload.conflicted ? "error" : "info",
+  )
+}
 
 /** LOG Tab 点击重置：打开模式选择弹窗（不直接执行 git） */
 function openReset(entry: CommitLogEntry) {

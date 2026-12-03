@@ -1,0 +1,197 @@
+// 「远程差异提交」弹窗：提交明细列表 + 分叉时的合并入口
+@use "@/variables.scss" as *;
+@use "./mixins" as *;
+
+.gp-dialog.rcd-dialog {
+  width: 720px;
+  max-width: 94vw;
+}
+
+// 标题里的远程名（如 origin），与标题文案区分开
+.rcd-title-remote {
+  margin-left: $s-1;
+  font-family: $ff-mono;
+  font-size: $t-2xs;
+  font-weight: $fw-normal;
+  opacity: 0.65;
+}
+
+.rcd-hint {
+  margin: 0;
+  font-size: $t-2xs;
+  opacity: 0.7;
+}
+
+// 「远程分支尚不存在」等前置说明：不是错误，但需要用户知道下方列表口径
+.rcd-note {
+  margin: 0;
+  font-size: $t-2xs;
+  opacity: 0.75;
+}
+
+.rcd-section {
+  display: flex;
+  flex-direction: column;
+  gap: $s-1;
+  min-height: 0;
+}
+
+.rcd-section-title {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  font-size: $t-2xs;
+  font-weight: $fw-semibold;
+}
+
+.rcd-count {
+  font-family: $ff-mono;
+  font-size: $t-2xs;
+  opacity: 0.6;
+}
+
+.rcd-list {
+  max-height: 40vh;
+  overflow: auto;
+  border: 1px solid var(--b3-border-color, $c-border);
+  border-radius: $r-sm;
+}
+
+.rcd-row {
+  display: flex;
+  align-items: center;
+  gap: $s-2;
+  padding: $s-1 $s-2;
+  border-bottom: 1px solid var(--b3-border-color, $c-border);
+  font-size: $t-xs;
+  cursor: pointer;
+
+  &:last-child {
+    border-bottom: none;
+  }
+
+  &:hover,
+  &--open {
+    background: var(--b3-theme-surface-lighter, $c-surface);
+  }
+}
+
+.rcd-hash {
+  flex: none;
+  width: 62px;
+  font-family: $ff-mono;
+  opacity: 0.65;
+  cursor: pointer;
+
+  &:hover {
+    opacity: 1;
+  }
+}
+
+.rcd-subject {
+  flex: 1;
+  min-width: 0;
+  @include text-ellipsis;
+}
+
+.rcd-meta {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: $s-2;
+  max-width: 200px;
+  font-size: $t-2xs;
+  opacity: 0.6;
+}
+
+.rcd-author {
+  min-width: 0;
+  @include text-ellipsis;
+}
+
+.rcd-date {
+  flex: none;
+  white-space: nowrap;
+}
+
+// 展开的提交文件清单：作为该行的下挂面板，左侧缩进与 hash 列对齐
+.rcd-files {
+  padding: $s-2;
+  border-bottom: 1px solid var(--b3-border-color, $c-border);
+  background: var(--b3-theme-surface-lighter, $c-surface);
+}
+
+.rcd-more {
+  margin: 0;
+  font-size: $t-2xs;
+  opacity: 0.6;
+}
+
+.rcd-empty {
+  padding: $s-4;
+  text-align: center;
+  font-size: $t-xs;
+  opacity: 0.6;
+}
+
+.rcd-error {
+  display: flex;
+  align-items: flex-start;
+  gap: $s-1;
+  color: var(--b3-theme-error, $c-danger);
+  font-size: $t-2xs;
+  white-space: pre-wrap;
+
+  svg {
+    flex: none;
+    margin-top: -px1;
+  }
+}
+
+// 底部：说明与操作按钮左右分置（覆盖 gp-dialog-footer 的默认 end 对齐）
+.gp-dialog-footer.rcd-footer {
+  align-items: center;
+  justify-content: space-between;
+  gap: $s-3;
+}
+
+.rcd-merge-hint {
+  flex: 1;
+  margin: 0;
+  font-size: $t-2xs;
+  opacity: 0.7;
+}
+
+.rcd-merge-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: $s-2;
+}
+
+.rcd-merge-error {
+  max-width: 240px;
+  color: var(--b3-theme-error, $c-danger);
+  font-size: $t-2xs;
+  @include text-ellipsis;
+
+  // 错误内容可能是多行 git 输出，悬停看全文由 title 承担
+  white-space: nowrap;
+}
+
+// 思源 Dock 常只有 300~400px 宽：窄容器下隐藏作者/时间列，避免提交标题被挤没；
+// 合并说明独占一行，按钮换行不溢出。
+@media (max-width: $bp-mobile), (pointer: coarse) and (hover: none) {
+  .rcd-meta {
+    display: none;
+  }
+
+  .gp-dialog-footer.rcd-footer {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .rcd-merge-hint {
+    flex-basis: 100%;
+  }
+}

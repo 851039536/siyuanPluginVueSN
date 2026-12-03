@@ -115,6 +115,14 @@
   gap: $s-px6;
 }
 
+// 超过 5 个冲突时的「还有 N 个」提示（详细处理走「处理冲突」弹窗）
+.gp-conflict-more {
+  align-self: center;
+  font-size: $t-2xs;
+  font-style: italic;
+  opacity: 0.6;
+}
+
 // ── 搜索框 ──
 .gp-search-wrap {
   padding: $s-1 $s-px10 $s-1 0;

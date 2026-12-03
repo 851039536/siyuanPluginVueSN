@@ -1,0 +1,376 @@
+// 冲突处理弹窗：左侧冲突文件清单 + 右侧冲突块逐块选边
+@use "@/variables.scss" as *;
+@use "./mixins" as *;
+
+.gp-dialog.cfr-dialog {
+  width: 980px;
+  max-width: 96vw;
+  display: flex;
+  flex-direction: column;
+  max-height: 88vh;
+}
+
+// 标题里的操作类型（合并冲突 / 变基冲突 …）
+.cfr-type {
+  margin-left: $s-1;
+  font-size: $t-2xs;
+  font-weight: $fw-normal;
+  opacity: 0.65;
+}
+
+.cfr-loading {
+  padding: $s-5;
+}
+
+.cfr-error-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: $s-2;
+  padding: $s-4;
+}
+
+.cfr-error {
+  display: flex;
+  align-items: flex-start;
+  gap: $s-1;
+  color: var(--b3-theme-error, $c-danger);
+  font-size: $t-2xs;
+  white-space: pre-wrap;
+
+  svg {
+    flex: none;
+    margin-top: -px1;
+  }
+}
+
+.cfr-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: $s-1;
+  padding: $s-6;
+  font-size: $t-xs;
+
+  svg {
+    color: var(--b3-theme-success, $c-success);
+  }
+}
+
+.cfr-empty-hint {
+  font-size: $t-2xs;
+  opacity: 0.6;
+}
+
+// ── 主体：左右两栏 ──
+.cfr-body {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) 1fr;
+  min-height: 0;
+  flex: 1;
+}
+
+.cfr-files {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--b3-border-color);
+  overflow: auto;
+}
+
+.cfr-files-head {
+  padding: $s-2 $s-3;
+  font-size: $t-2xs;
+  opacity: 0.6;
+  border-bottom: 1px solid var(--b3-border-color);
+}
+
+.cfr-file {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  width: 100%;
+  padding: $s-2 $s-3;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: $t-2xs;
+  text-align: left;
+  cursor: pointer;
+  border-bottom: 1px solid color-mix(in srgb, var(--b3-border-color) 60%, transparent);
+
+  &:hover {
+    background: var(--b3-theme-surface-lighter, $c-surface);
+  }
+
+  &--active {
+    background: color-mix(in srgb, var(--b3-theme-primary) 12%, transparent);
+    color: var(--b3-theme-primary);
+  }
+}
+
+.cfr-file-path {
+  flex: 1;
+  min-width: 0;
+  @include text-ellipsis;
+}
+
+.cfr-file-code {
+  flex: none;
+  padding: 0 $s-1;
+  border-radius: $r-sm;
+  background: color-mix(in srgb, var(--b3-theme-error) 14%, transparent);
+  color: var(--b3-theme-error);
+  font-family: $ff-mono;
+  font-size: $t-2xs;
+}
+
+// ── 右侧：当前文件的冲突块 ──
+.cfr-main {
+  display: flex;
+  flex-direction: column;
+  gap: $s-2;
+  min-height: 0;
+  padding: $s-3;
+  overflow: auto;
+}
+
+.cfr-main-head {
+  display: flex;
+  align-items: center;
+  gap: $s-2;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-bottom: $s-2;
+  background: var(--b3-theme-background);
+  border-bottom: 1px solid var(--b3-border-color);
+}
+
+.cfr-main-path {
+  flex: 1;
+  min-width: 0;
+  font-family: $ff-mono;
+  font-size: $t-2xs;
+  @include text-ellipsis;
+}
+
+.cfr-main-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+}
+
+.cfr-note {
+  display: flex;
+  align-items: flex-start;
+  gap: $s-1;
+  font-size: $t-2xs;
+  opacity: 0.75;
+
+  svg {
+    flex: none;
+    margin-top: -px1;
+  }
+}
+
+.cfr-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: $s-1;
+  padding: $s-2;
+  border-radius: $r-sm;
+  background: color-mix(in srgb, var(--b3-theme-error) 8%, transparent);
+  color: var(--b3-theme-error);
+  font-size: $t-2xs;
+
+  svg {
+    flex: none;
+    margin-top: -px1;
+  }
+}
+
+.cfr-hunk {
+  border: 1px solid var(--b3-border-color);
+  border-radius: $r-sm;
+  overflow: hidden;
+}
+
+.cfr-hunk-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: $s-1 $s-2;
+  background: var(--b3-theme-surface-lighter, $c-surface);
+  font-size: $t-2xs;
+  font-weight: $fw-semibold;
+}
+
+.cfr-hunk-line {
+  font-family: $ff-mono;
+  font-weight: $fw-normal;
+  opacity: 0.55;
+}
+
+.cfr-sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: -px1;
+  background: var(--b3-border-color);
+}
+
+.cfr-side {
+  min-width: 0;
+  background: var(--b3-theme-background);
+}
+
+// 整块侧边按钮：点击即选中该侧（键盘可达，选中态用主色描边 + 浅底）
+.cfr-side-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: $s-1;
+  width: 100%;
+  padding: $s-2;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--b3-theme-surface-lighter, $c-surface);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--b3-theme-primary);
+    outline-offset: -2px;
+  }
+
+  &--chosen {
+    border-color: var(--b3-theme-primary);
+    background: color-mix(in srgb, var(--b3-theme-primary) 10%, transparent);
+  }
+}
+
+.cfr-side-label {
+  font-size: $t-2xs;
+  opacity: 0.75;
+
+  em {
+    font-style: normal;
+    font-family: $ff-mono;
+    opacity: 0.8;
+  }
+}
+
+.cfr-code {
+  margin: 0;
+  max-height: 220px;
+  overflow: auto;
+  padding: $s-1;
+  border-radius: $r-sm;
+  background: var(--b3-theme-surface-lighter, $c-surface);
+  font-family: $ff-mono;
+  font-size: $t-2xs;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.cfr-more {
+  font-size: $t-2xs;
+  opacity: 0.55;
+}
+
+.cfr-hunk-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: $s-1 $s-2;
+  border-top: 1px solid var(--b3-border-color);
+}
+
+.cfr-choice {
+  padding: 2px $s-2;
+  border: 1px solid var(--b3-border-color);
+  border-radius: $r-sm;
+  background: transparent;
+  color: inherit;
+  font-size: $t-2xs;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--b3-theme-surface-lighter, $c-surface);
+  }
+
+  &--chosen {
+    border-color: var(--b3-theme-primary);
+    background: color-mix(in srgb, var(--b3-theme-primary) 12%, transparent);
+    color: var(--b3-theme-primary);
+  }
+}
+
+.cfr-apply {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $s-2;
+  padding: $s-2 0;
+  background: var(--b3-theme-background);
+  border-top: 1px solid var(--b3-border-color);
+}
+
+.cfr-apply-hint {
+  font-size: $t-2xs;
+  opacity: 0.65;
+}
+
+// ── 底部 ──
+.gp-dialog-footer.cfr-footer {
+  align-items: center;
+  justify-content: space-between;
+  gap: $s-3;
+}
+
+.cfr-footer-info {
+  display: flex;
+  align-items: center;
+  gap: $s-2;
+  min-width: 0;
+  font-size: $t-2xs;
+  opacity: 0.75;
+}
+
+.cfr-footer-error {
+  max-width: 360px;
+  color: var(--b3-theme-error, $c-danger);
+  opacity: 1;
+  @include text-ellipsis;
+}
+
+// 思源 Dock 常只有 300~400px 宽（桌面端窗口通常更宽）：窄容器改为上下堆叠，
+// 否则「文件列表 + 右侧冲突块」与每块左右两列都会被压到不可读。
+// 断点沿用插件既有范式（宽断点 + 粗指针兜底），避免误伤触摸屏笔记本。
+@media (max-width: $bp-mobile), (pointer: coarse) and (hover: none) {
+  .cfr-body {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(96px, 30%) 1fr;
+  }
+
+  .cfr-files {
+    border-right: none;
+    border-bottom: 1px solid var(--b3-border-color, $c-border);
+  }
+
+  .cfr-main-head,
+  .cfr-main-actions {
+    flex-wrap: wrap;
+  }
+
+  .cfr-sides {
+    grid-template-columns: 1fr;
+  }
+}

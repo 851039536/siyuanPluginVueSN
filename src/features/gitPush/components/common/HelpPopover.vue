@@ -18,6 +18,7 @@
     <div
       v-if="showHelp"
       class="gp-help-popover"
+      :class="{ 'gp-help-popover--down': placement === 'down' }"
       @click.stop
     >
       <div class="gp-help-header">
@@ -25,8 +26,8 @@
           icon="mdi:information-outline"
           height="12"
         />
-        <!-- 弹层标题："帮助说明" -->
-        <span>{{ i18n.help }}</span>
+        <!-- 弹层标题（缺省："帮助说明"） -->
+        <span>{{ title || i18n.help }}</span>
         <button
           class="vp-btn vp-btn--ghost vp-btn--xs gp-help-close"
           @click="showHelp = false"
@@ -39,8 +40,8 @@
       </div>
       <div class="gp-help-body">
         <div
-          v-for="item in items"
-          :key="item.icon"
+          v-for="(item, i) in resolvedItems"
+          :key="i"
           class="gp-help-item"
         >
           <Icon
@@ -48,7 +49,7 @@
             height="12"
             class="gp-help-item-icon"
           />
-          <!-- 帮助条目正文（本地路径/仓库链接/Git 远程/数据持久化说明） -->
+          <!-- 帮助条目正文（默认四条表单说明；调用方可传 items 覆盖） -->
           <p>{{ item.text }}</p>
         </div>
       </div>
@@ -70,9 +71,23 @@
 import { Icon } from "@iconify/vue"
 import { computed, onUnmounted, ref, watch } from "vue"
 
-const props = defineProps<{
+/** 帮助条目（图标 + 正文，正文由调用方传入已渲染文案） */
+export interface HelpPopoverItem {
+  icon: string
+  text: string
+}
+
+const props = withDefaults(defineProps<{
   i18n: Record<string, any>
-}>()
+  /** 弹层标题（缺省取 i18n.help「帮助说明」） */
+  title?: string
+  /** 条目列表（缺省为编辑项目表单的四条说明；传入则覆盖） */
+  items?: HelpPopoverItem[]
+  /** 弹层展开方向：up = 向上（表单底部入口默认），down = 向下（列表顶部入口用） */
+  placement?: "up" | "down"
+}>(), {
+  placement: "up",
+})
 
 const showHelp = ref(false)
 const rootEl = ref<HTMLElement | null>(null)
@@ -96,7 +111,8 @@ onUnmounted(() => {
   document.removeEventListener("mousedown", onDocMouseDown, true)
 })
 
-const items = computed(() => [
+/** 默认条目（编辑项目表单）；调用方传 items 时用调用方的 */
+const resolvedItems = computed<HelpPopoverItem[]>(() => props.items ?? [
   { icon: "mdi:folder-outline", text: props.i18n.helpLocalPaths },
   { icon: "mdi:link-variant", text: props.i18n.helpRepoLinks },
   { icon: "mdi:source-repository", text: props.i18n.helpGitRemotes },

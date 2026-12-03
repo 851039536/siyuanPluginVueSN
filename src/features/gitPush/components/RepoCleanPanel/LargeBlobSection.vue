@@ -1,10 +1,16 @@
 <!-- gitPush 仓库清理大文件列表区块（Top N 表格 + 时间/HEAD 标记 + 体积占比条形 + 分页加载） -->
 <template>
   <div class="grcp-section">
-    <!-- 区块标题："大文件 Top 50" + 条数徽章 -->
+    <!-- 区块标题："大文件 Top 50" + 条数徽章 + 列口径说明（时间/来源/HEAD 释义） -->
     <div class="grcp-section-title">
       {{ i18n.repoCleanTopBlobs }}
       <span class="grcp-section-count">{{ blobs.length }}</span>
+      <HelpPopover
+        :i18n="i18n"
+        :title="i18n.repoCleanHelpTitle"
+        :items="helpItems"
+        placement="down"
+      />
     </div>
 
     <div
@@ -86,6 +92,7 @@
 // gitPush 仓库清理大文件列表区块（本地分页 + 占比条形 + 时间/HEAD 附加事实）
 import type { RepoBlobItem } from "../../types"
 import { computed } from "vue"
+import HelpPopover from "../common/HelpPopover.vue"
 import LoadMoreButton from "../common/LoadMoreButton.vue"
 import { formatBytes } from "@/utils/format"
 import { formatDate, formatDateTime } from "../../utils"
@@ -133,6 +140,13 @@ const {
  * 避免整列 "—" 占位造成视觉噪音。
  */
 const hasTime = computed(() => props.blobs.some((b) => !!b.lastChangedAt))
+
+/** 列口径说明（弹层条目）：时间列 / 来源列 / HEAD 标记；长文案放弹层，表格里只留数据 */
+const helpItems = computed(() => [
+  { icon: "mdi:clock-outline", text: String(props.i18n.repoCleanHelpTime ?? "") },
+  { icon: "mdi:source-branch", text: String(props.i18n.repoCleanHelpAnchor ?? "") },
+  { icon: "mdi:alert-circle-outline", text: String(props.i18n.repoCleanHelpHead ?? "") },
+])
 
 /** 时间列文案（YYYY-MM-DD；缺失显示 "—" 保持列对齐） */
 function timeText(row: BlobRow): string {

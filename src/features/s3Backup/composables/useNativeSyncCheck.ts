@@ -5,23 +5,26 @@ import type {
   LatestDataScanResult,
   NativeSyncCheckMode,
   NativeSyncCheckResult,
-  NativeSyncCheckStatus,
   NativeSyncCloudSnapshot,
   NativeSyncConfig,
+  NativeSyncLocalSnapshot,
   NativeSyncScanMode,
 } from "../types"
 /**
  * 思源内置同步 S3 的只读检查
  *
- * 读取 window.siyuan.config.sync（不读密钥），调用内核
- * /api/repo/getCloudRepoSnapshots 获取云端同步快照，并与工作区 data/ 最新修改时间比较。
- * 仅执行配置读取、文件 stat 与云端快照列举，不触发同步上传/下载，不修改同步配置。
+ * 读取 window.siyuan.config.sync（不读密钥），调用内核只读接口：
+ * - /api/repo/getCloudRepoSnapshots 取云端最新同步快照
+ * - /api/repo/getRepoSnapshots 取本地快照，并用 repo/refs/latest 锁定「当前数据对应的快照」
+ * - /api/repo/checkSnapshot（仅用户主动检查）判断本地是否还有未入库改动
+ * 三者交叉判定「已同步 / 本地待上传 / 云端待下载 / 两端都有修改」；快照接口不可用时
+ * 回退到工作区 data/ 最新修改时间比较。不触发同步上传/下载，不修改同步配置。
  *
  * 性能（O(变更数) 而非 O(文件数)）：
  * 检查期间用 fs.watch(recursive) 收集被碰过的路径，之后只 stat 这些路径。
  * 只有四种情况会走全量扫描 —— 会话首次检查（基线）、路径集合溢出、监听不可用、
  * 以及「用户主动检查」时对账到期（定时刷新不参与对账，否则刷新间隔 ≥ 对账间隔就退化成次次全扫）。
- * 全量扫描本身也是并发 stat + 阈值早退。
+ * 全量扫描本身也是并发 stat + 阈值早退。checkSnapshot 需要读文件哈希，只在主动检查时调用。
  * 监听期间到达的事件不会丢：本次已 take 的路径由扫描结果覆盖，扫描过程中新到的
  * 事件留到下次检查再 stat（届时得到的是该文件的真实 mtime，结论依然准确）。
  */
@@ -31,9 +34,9 @@ import { getS3BackupInstance } from "../instance"
 import { NATIVE_SYNC_PATH_FILTER } from "../modules/nativeSyncScope"
 import { SYNC_PROVIDER_S3 } from "../types"
 import {
-  compareLatestWithWorkspace,
   localizeBackupError,
   pickLatestByCreated,
+  resolveNativeSyncVerdict,
 } from "../utils"
 
 /**
@@ -42,11 +45,15 @@ import {
  */
 export const RECONCILE_INTERVAL_MS = 10 * 60 * 1000
 
-/** 依赖注入：本地扫描与云端快照列表均由编排层提供 */
+/** 依赖注入：本地扫描与云端/本地快照列表均由编排层提供 */
 export interface NativeSyncCheckDeps {
   getBackupManager: () => BackupManager | null
   /** 严格版云端快照列表（失败抛出，区分「无快照」与「读取失败」） */
   fetchCloudSnapshots: () => Promise<SnapshotInfo[]>
+  /** 本地快照列表（失败抛出；用于和云端快照 ID 对比，失败时回退修改时间） */
+  fetchLocalSnapshots: () => Promise<SnapshotInfo[]>
+  /** 只读检查本地是否存在未入库改动（失败抛出；仅在用户主动检查时调用） */
+  checkLocalChanged: () => Promise<boolean>
   i18n: Record<string, string>
 }
 
@@ -125,19 +132,54 @@ export function useNativeSyncCheck(deps: NativeSyncCheckDeps) {
     lastWatcherAttemptAt = 0
   }
 
-  /** 结论归一化：无云端时间视为「无快照」；增量零变更时用基线扫描的空目录结论 */
-  function resolveStatus(
-    workspace: LatestDataScanResult | null,
-    cloudTimestamp: number | null,
-  ): NativeSyncCheckStatus {
-    if (!workspace) {
-      return lastFullScanEmpty ? "emptyWorkspace" : "cloudUpToDate"
+  /** 本地最新快照（失败返回 null，不阻断检查：结论回退到修改时间） */
+  async function fetchLocalLatestSafe(manager: BackupManager): Promise<NativeSyncLocalSnapshot | null> {
+    const latestId = await manager.getLatestLocalSnapshotId()
+    try {
+      const list = await deps.fetchLocalSnapshots()
+      if (!latestId) {
+        const latest = pickLatestByCreated(list)
+        return latest
+          ? {
+              id: latest.id,
+              created: latest.created ?? 0,
+            }
+          : null
+      }
+      // 只有 refs/latest 指向的索引代表当前数据（快照列表可能含已下载但未签出的云端索引）；
+      // 它不一定出现在首页列表里（时钟回拨等），此时 created 记为 0，方向判断交由 checkSnapshot
+      const matched = list.find((item) => item.id === latestId)
+      return {
+        id: latestId,
+        created: matched?.created ?? 0,
+      }
+    } catch (err: unknown) {
+      console.warn("[S3备份] 读取本地快照列表失败，回退按修改时间判断:", err)
+      // 列表接口不可用但 refs/latest 可读：仍可用 ID 相等做「已同步」的强判定
+      return latestId
+        ? {
+            id: latestId,
+            created: 0,
+          }
+        : null
     }
-    const compared = compareLatestWithWorkspace({
-      workspaceMtime: workspace.latest?.mtime ?? null,
-      cloudTimestamp,
-    })
-    return compared === "noCloudBackup" ? "noCloudSnapshot" : compared
+  }
+
+  /**
+   * 本地是否有未入库改动（官方 checkSnapshot）。
+   * 仅用户主动检查时执行：它会读取文件内容做哈希，大工作区可能耗时数秒；
+   * 状态栏定时刷新走轻量的快照 ID + 修改时间路径。
+   */
+  async function checkLocalChangedSafe(mode: NativeSyncCheckMode): Promise<boolean | null> {
+    if (mode !== "manual") {
+      return null
+    }
+    try {
+      return await deps.checkLocalChanged()
+    } catch (err: unknown) {
+      console.warn("[S3备份] 检查本地快照差异失败，回退按修改时间判断:", err)
+      return null
+    }
   }
 
   /** 写回面板状态并同步到思源底部状态栏（结论存插件实例，面板重挂载不丢） */
@@ -159,6 +201,9 @@ export function useNativeSyncCheck(deps: NativeSyncCheckDeps) {
         config,
         workspace: null,
         cloud: null,
+        local: null,
+        localChanged: null,
+        basis: "mtime",
         scan: "full",
         watcherActive: watcher?.active === true,
       })
@@ -170,6 +215,9 @@ export function useNativeSyncCheck(deps: NativeSyncCheckDeps) {
         config,
         workspace: null,
         cloud: null,
+        local: null,
+        localChanged: null,
+        basis: "mtime",
         scan: "full",
         watcherActive: watcher?.active === true,
       })
@@ -182,6 +230,9 @@ export function useNativeSyncCheck(deps: NativeSyncCheckDeps) {
         config,
         workspace: null,
         cloud: null,
+        local: null,
+        localChanged: null,
+        basis: "mtime",
         scan: "full",
         watcherActive: watcher?.active === true,
         error: deps.i18n.errManagerNotInitialized,
@@ -203,6 +254,9 @@ export function useNativeSyncCheck(deps: NativeSyncCheckDeps) {
           config,
           workspace: null,
           cloud: null,
+          local: null,
+          localChanged: null,
+          basis: "mtime",
           scan: "full",
           watcherActive: tracker.active,
         })
@@ -215,6 +269,12 @@ export function useNativeSyncCheck(deps: NativeSyncCheckDeps) {
         systemOS: latest.systemOS || "",
       }
       const cloudTimestamp = cloud.created > 0 ? cloud.created : null
+
+      // 精确判定输入：本地最新快照 + 本地是否有未入库改动。
+      // checkSnapshot 会先落盘待保存输入，必须排在「取变更批次 / 扫描」之前，
+      // 这样它刷出的文件改动也能被本次扫描与监听批次覆盖。
+      const localLatest = await fetchLocalLatestSafe(backupManager)
+      const localChanged = await checkLocalChangedSafe(mode)
 
       // 先取走本次要核对的变更路径，再决定走增量还是全量
       const batch = tracker.takePending()
@@ -245,11 +305,27 @@ export function useNativeSyncCheck(deps: NativeSyncCheckDeps) {
         scan = "incremental"
       }
 
+      // 零变更（workspace=null）时用基线扫描的空目录结论；真实扫描到零文件则直接视为空
+      const emptyWorkspace = workspace === null
+        ? lastFullScanEmpty
+        : workspace.latest === null && workspace.fileCount === 0 && lastFullScanEmpty
+
+      const verdict = resolveNativeSyncVerdict({
+        localSnapshot: localLatest,
+        cloudSnapshot: cloud,
+        localChanged,
+        lastSyncedAt: config.synced > 0 ? config.synced : null,
+        workspaceMtime: workspace?.latest?.mtime ?? null,
+        emptyWorkspace,
+      })
       publishResult({
-        status: resolveStatus(workspace, cloudTimestamp),
+        status: verdict.status,
         config,
         workspace,
         cloud,
+        local: localLatest,
+        localChanged,
+        basis: verdict.basis,
         scan,
         watcherActive: tracker.active,
       })
@@ -259,6 +335,9 @@ export function useNativeSyncCheck(deps: NativeSyncCheckDeps) {
         config,
         workspace: null,
         cloud: null,
+        local: null,
+        localChanged: null,
+        basis: "mtime",
         scan: "full",
         watcherActive: watcher?.active === true,
         error: localizeBackupError(err, deps.i18n),

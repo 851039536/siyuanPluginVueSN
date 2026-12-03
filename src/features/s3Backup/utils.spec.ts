@@ -18,6 +18,7 @@ import {
   parseBackupTimestamp,
   pickLatestByCreated,
   pickLatestCloudBackup,
+  resolveNativeSyncVerdict,
 } from "./utils"
 
 /** 构造云端列表条目（只填对比逻辑用到的字段） */
@@ -165,9 +166,11 @@ describe("compareLatestWithWorkspace", () => {
 })
 
 describe("nativeSyncStatusLabelKey", () => {
-  it("七种结论各自映射到状态栏短文案键", () => {
+  it("九种结论各自映射到状态栏短文案键", () => {
     const cases: [Parameters<typeof nativeSyncStatusLabelKey>[0], string][] = [
       ["workspaceNewer", "nativeSyncStatusWorkspaceNewer"],
+      ["cloudNewer", "nativeSyncStatusCloudNewer"],
+      ["bothChanged", "nativeSyncStatusBothChanged"],
       ["cloudUpToDate", "nativeSyncStatusCloudUpToDate"],
       ["noCloudSnapshot", "nativeSyncStatusNoCloudSnapshot"],
       ["emptyWorkspace", "nativeSyncStatusEmptyWorkspace"],
@@ -189,6 +192,8 @@ describe("nativeSyncStatusIconName", () => {
   it("每种结论都有专用图标（形状区分类别，不靠文字）", () => {
     expect(nativeSyncStatusIconName("cloudUpToDate")).toBe("mdi:cloud-check")
     expect(nativeSyncStatusIconName("workspaceNewer")).toBe("mdi:cloud-upload")
+    expect(nativeSyncStatusIconName("cloudNewer")).toBe("mdi:cloud-download")
+    expect(nativeSyncStatusIconName("bothChanged")).toBe("mdi:cloud-sync")
     expect(nativeSyncStatusIconName("noCloudSnapshot")).toBe("mdi:cloud-question")
     expect(nativeSyncStatusIconName("emptyWorkspace")).toBe("mdi:cloud-off-outline")
     expect(nativeSyncStatusIconName("notS3")).toBe("mdi:cloud-off-outline")
@@ -204,6 +209,8 @@ describe("nativeSyncStatusIconName", () => {
     const statuses = [
       "cloudUpToDate",
       "workspaceNewer",
+      "cloudNewer",
+      "bothChanged",
       "noCloudSnapshot",
       "emptyWorkspace",
       "notS3",
@@ -220,6 +227,8 @@ describe("nativeSyncStatusIconName", () => {
     const statuses = [
       "cloudUpToDate",
       "workspaceNewer",
+      "cloudNewer",
+      "bothChanged",
       "noCloudSnapshot",
       "emptyWorkspace",
       "notS3",
@@ -232,6 +241,197 @@ describe("nativeSyncStatusIconName", () => {
       expect(html.startsWith("<svg")).toBe(true)
       expect(html).toContain("<path")
     }
+  })
+})
+
+describe("resolveNativeSyncVerdict", () => {
+  const local = {
+    id: "local-1",
+    created: 2000,
+  }
+  const cloud = {
+    id: "cloud-1",
+    created: 1000,
+  }
+
+  it("本地与云端快照 ID 相同 → 已同步（不看修改时间）", () => {
+    expect(resolveNativeSyncVerdict({
+      localSnapshot: local,
+      cloudSnapshot: local,
+      localChanged: false,
+      lastSyncedAt: 500,
+      // 即使 mtime 比快照新，快照 ID 一致也应以快照为准（时钟偏差场景）
+      workspaceMtime: 9000,
+      emptyWorkspace: false,
+    })).toEqual({
+      status: "cloudUpToDate",
+      basis: "snapshot",
+    })
+  })
+
+  it("快照 ID 相同但 checkSnapshot 发现未入库编辑 → 本地待上传", () => {
+    expect(resolveNativeSyncVerdict({
+      localSnapshot: local,
+      cloudSnapshot: local,
+      localChanged: true,
+      lastSyncedAt: 500,
+      workspaceMtime: 9000,
+      emptyWorkspace: false,
+    })).toEqual({
+      status: "workspaceNewer",
+      basis: "snapshot",
+    })
+  })
+
+  it("本地有改动且云端快照更新 → 两端都有修改", () => {
+    expect(resolveNativeSyncVerdict({
+      localSnapshot: local,
+      cloudSnapshot: {
+        id: "cloud-2",
+        created: 3000,
+      },
+      localChanged: true,
+      // 本机上次成功同步在 1500，云端快照 3000 晚于它 → 云端也产生了新内容
+      lastSyncedAt: 1500,
+      workspaceMtime: 9000,
+      emptyWorkspace: false,
+    })).toEqual({
+      status: "bothChanged",
+      basis: "snapshot",
+    })
+  })
+
+  it("本地有改动但云端不更新 → 本地待上传", () => {
+    expect(resolveNativeSyncVerdict({
+      localSnapshot: local,
+      cloudSnapshot: cloud,
+      localChanged: true,
+      // 上次同步（3000）晚于云端快照（1000）→ 云端没有新内容
+      lastSyncedAt: 3000,
+      workspaceMtime: 9000,
+      emptyWorkspace: false,
+    })).toEqual({
+      status: "workspaceNewer",
+      basis: "snapshot",
+    })
+  })
+
+  it("本地干净且云端快照更新 → 云端待下载", () => {
+    expect(resolveNativeSyncVerdict({
+      localSnapshot: cloud,
+      cloudSnapshot: local,
+      localChanged: false,
+      // 本地快照（1000）早于上次同步（1500）→ 已上传，云端（2000）更新
+      lastSyncedAt: 1500,
+      workspaceMtime: 1000,
+      emptyWorkspace: false,
+    })).toEqual({
+      status: "cloudNewer",
+      basis: "snapshot",
+    })
+  })
+
+  it("跨设备时钟偏差下，本地干净的结论不受快照时间大小影响", () => {
+    expect(resolveNativeSyncVerdict({
+      localSnapshot: {
+        id: "local-2",
+        created: 9000,
+      },
+      cloudSnapshot: {
+        id: "cloud-9",
+        created: 2000,
+      },
+      localChanged: false,
+      // 本机时钟领先导致本地快照时间更大，但它已在上次同步（10000）上传过
+      lastSyncedAt: 10000,
+      workspaceMtime: 1000,
+      emptyWorkspace: false,
+    })).toEqual({
+      status: "cloudNewer",
+      basis: "snapshot",
+    })
+  })
+
+  it("本地干净但本地快照比云端新（上次上传失败）→ 本地待上传", () => {
+    expect(resolveNativeSyncVerdict({
+      localSnapshot: local,
+      cloudSnapshot: cloud,
+      localChanged: false,
+      // 本地快照（2000）晚于上次同步（1500）→ 上次上传失败，本地待上传
+      lastSyncedAt: 1500,
+      workspaceMtime: 1000,
+      emptyWorkspace: false,
+    })).toEqual({
+      status: "workspaceNewer",
+      basis: "snapshot",
+    })
+  })
+
+  it("后台刷新未执行 checkSnapshot → 回退修改时间", () => {
+    expect(resolveNativeSyncVerdict({
+      localSnapshot: local,
+      cloudSnapshot: cloud,
+      localChanged: null,
+      lastSyncedAt: 1500,
+      workspaceMtime: 9000,
+      emptyWorkspace: false,
+    })).toEqual({
+      status: "workspaceNewer",
+      basis: "mtime",
+    })
+    expect(resolveNativeSyncVerdict({
+      localSnapshot: cloud,
+      cloudSnapshot: local,
+      localChanged: null,
+      lastSyncedAt: 1500,
+      workspaceMtime: 1000,
+      emptyWorkspace: false,
+    })).toEqual({
+      status: "cloudNewer",
+      basis: "mtime",
+    })
+  })
+
+  it("空工作区优先于快照结论", () => {
+    expect(resolveNativeSyncVerdict({
+      localSnapshot: null,
+      cloudSnapshot: cloud,
+      localChanged: false,
+      lastSyncedAt: 1500,
+      workspaceMtime: null,
+      emptyWorkspace: true,
+    })).toEqual({
+      status: "emptyWorkspace",
+      basis: "snapshot",
+    })
+  })
+
+  it("删除全部文件时工作区扫描为空，但仍有待同步删除 → 不能报「工作区无数据」", () => {
+    expect(resolveNativeSyncVerdict({
+      localSnapshot: local,
+      cloudSnapshot: cloud,
+      localChanged: true,
+      lastSyncedAt: 1500,
+      workspaceMtime: null,
+      emptyWorkspace: true,
+    })).toEqual({
+      status: "workspaceNewer",
+      basis: "snapshot",
+    })
+  })
+
+  it("云端无快照 → noCloudSnapshot", () => {
+    expect(resolveNativeSyncVerdict({
+      localSnapshot: local,
+      cloudSnapshot: null,
+      localChanged: false,
+      lastSyncedAt: 1500,
+      workspaceMtime: 9000,
+      emptyWorkspace: false,
+    })).toEqual({
+      status: "noCloudSnapshot",
+      basis: "snapshot",
+    })
   })
 })
 

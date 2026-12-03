@@ -1153,6 +1153,25 @@ export async function getCloudRepoSnapshotsStrict(page: number = 1): Promise<Sna
 }
 
 /**
+ * 获取本地快照列表（严格版：失败抛出，供同步检查区分「没有快照」与「读取失败」）
+ * 对应 /api/repo/getRepoSnapshots，返回按创建时间倒序的快照元数据。
+ * @param page 页码（从 1 开始）
+ */
+export async function getRepoSnapshotsStrict(page: number = 1): Promise<SnapshotInfo[]> {
+  const data = await requestOrThrow("/api/repo/getRepoSnapshots", { page })
+  return Array.isArray(data?.snapshots) ? data.snapshots : []
+}
+
+/**
+ * 只读检查本地数据相对本地最新快照是否有改动
+ * 对应官方「检查快照」/api/repo/checkSnapshot：不写仓库、不上传下载，仅返回 changed。
+ */
+export async function checkRepoSnapshot(): Promise<boolean> {
+  const data = await requestOrThrow("/api/repo/checkSnapshot", {})
+  return data?.changed === true
+}
+
+/**
  * 获取快照内容（文件列表或差异）
  * @param id 快照 ID
  */

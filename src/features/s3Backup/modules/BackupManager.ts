@@ -159,6 +159,25 @@ export class BackupManager {
     return this.path.join(this.workspaceRoot, "data")
   }
 
+  /** 本地数据仓库路径（思源快照仓库），即 {workspaceRoot}/repo */
+  get repoPath(): string {
+    return this.path.join(this.workspaceRoot, "repo")
+  }
+
+  /**
+   * 读取本地最新快照 ID（repo/refs/latest）。
+   * 快照列表接口会列出本地仓库里所有索引（含已下载但尚未签出的云端索引），
+   * 只有 refs/latest 代表当前数据真正对应的快照；仓库不存在/读取失败返回 null。
+   */
+  async getLatestLocalSnapshotId(): Promise<string | null> {
+    try {
+      const id = String(await this.fs.readFile(this.path.join(this.repoPath, "refs", "latest"), "utf8")).trim()
+      return id || null
+    } catch {
+      return null
+    }
+  }
+
   /** 更新工作区根目录 */
   updateWorkspacePaths(workspaceRoot: string): void {
     this.workspaceRoot = workspaceRoot

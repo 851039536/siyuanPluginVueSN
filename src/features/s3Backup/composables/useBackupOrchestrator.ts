@@ -15,7 +15,11 @@ import {
   ref,
   watch,
 } from "vue"
-import { getCloudRepoSnapshotsStrict } from "@/api"
+import {
+  checkRepoSnapshot,
+  getCloudRepoSnapshotsStrict,
+  getRepoSnapshotsStrict,
+} from "@/api"
 import { useStatusBarTask } from "@/features/statusBar/composables/useStatusBarTask"
 import { getErrorMessage } from "@/utils/stringUtils"
 import {
@@ -355,6 +359,8 @@ export function useBackupOrchestrator(deps: BackupOrchestratorDeps) {
   } = useNativeSyncCheck({
     getBackupManager: () => backupManager,
     fetchCloudSnapshots: getCloudRepoSnapshotsStrict,
+    fetchLocalSnapshots: getRepoSnapshotsStrict,
+    checkLocalChanged: checkRepoSnapshot,
     i18n,
   })
 

@@ -9,7 +9,10 @@ import type { Buffer } from "node:buffer"
 import type {
   LatestCloudBackup,
   LatestCompareStatus,
+  NativeSyncCheckBasis,
   NativeSyncCheckStatus,
+  NativeSyncCloudSnapshot,
+  NativeSyncLocalSnapshot,
   S3FileInfo,
 } from "./types"
 import {
@@ -329,6 +332,124 @@ export function compareLatestWithWorkspace(input: {
   return input.workspaceMtime > input.cloudTimestamp ? "workspaceNewer" : "cloudUpToDate"
 }
 
+// ========== 思源同步 S3：结论判定 ==========
+
+/** 思源同步结论及其依据 */
+export interface NativeSyncVerdict {
+  status: NativeSyncCheckStatus
+  basis: NativeSyncCheckBasis
+}
+
+/**
+ * 思源同步结论判定（纯函数，便于覆盖矩阵）
+ *
+ * 优先使用快照索引：
+ * 1. 本地最新快照 ID == 云端最新快照 ID ⇒ 没有未上传快照；再看 checkSnapshot 是否还有
+ *    尚未入库的编辑（文件已改但内核还没建新快照）。
+ * 2. ID 不同时，用 checkSnapshot 判断本地是否脏，方向比较统一以「本机上次成功同步时刻」
+ *    （config.sync.synced，同机时钟）为基准，避免直接比较两台设备的快照时间：
+ *    - 本地脏 + 云端快照晚于上次同步 ⇒ 两端都有改动（bothChanged）
+ *    - 本地脏 + 云端未变动 ⇒ 本地待上传（workspaceNewer）
+ *    - 本地干净 + 本地快照早于上次同步 ⇒ 云端待下载（cloudNewer）
+ *    - 本地干净 + 本地快照晚于上次同步 ⇒ 上次上传失败，本地待上传
+ * 3. checkSnapshot 未执行（后台刷新）或接口不可用时，回退到修改时间比较。
+ */
+export function resolveNativeSyncVerdict(input: {
+  localSnapshot: NativeSyncLocalSnapshot | null
+  cloudSnapshot: Pick<NativeSyncCloudSnapshot, "id" | "created"> | null
+  /** true/false = checkSnapshot 结果；null = 未执行或不可用 */
+  localChanged: boolean | null
+  /** 本机上次成功同步时间（config.sync.synced，0 表示从未同步）；用于同机时钟对比 */
+  lastSyncedAt: number | null
+  workspaceMtime: number | null
+  /** 全量扫描确认 data/ 下没有任何参与同步的文件 */
+  emptyWorkspace: boolean
+}): NativeSyncVerdict {
+  const {
+    localSnapshot,
+    cloudSnapshot,
+    localChanged,
+    lastSyncedAt,
+    workspaceMtime,
+    emptyWorkspace,
+  } = input
+  const fallbackBasis: NativeSyncCheckBasis = localChanged === null ? "mtime" : "snapshot"
+
+  if (emptyWorkspace && localChanged !== true) {
+    // 注意：本地把文件全部删除时工作区扫描为空，但 checkSnapshot 已确认有删除改动，
+    // 此时不能报「工作区无数据」，否则会掩盖待同步的删除
+    return {
+      status: "emptyWorkspace",
+      basis: fallbackBasis,
+    }
+  }
+  if (!cloudSnapshot) {
+    return {
+      status: "noCloudSnapshot",
+      basis: fallbackBasis,
+    }
+  }
+
+  const sameSnapshot = localSnapshot !== null && localSnapshot.id === cloudSnapshot.id
+  if (sameSnapshot) {
+    if (localChanged === true) {
+      // 快照一致但本地还有没入库的编辑
+      return {
+        status: "workspaceNewer",
+        basis: "snapshot",
+      }
+    }
+    if (localChanged === null && workspaceMtime !== null && workspaceMtime > cloudSnapshot.created) {
+      return {
+        status: "workspaceNewer",
+        basis: "mtime",
+      }
+    }
+    return {
+      status: "cloudUpToDate",
+      basis: fallbackBasis,
+    }
+  }
+
+  if (localChanged === true) {
+    // 云端快照创建时间晚于本机上次成功同步 → 云端在本地之外也产生了新内容。
+    // 两端比较都只用「本机成功同步时刻」这一同机时间基准，避免跨设备时钟偏差。
+    const cloudMovedSinceSync = lastSyncedAt !== null && cloudSnapshot.created > lastSyncedAt
+    return {
+      status: cloudMovedSinceSync ? "bothChanged" : "workspaceNewer",
+      basis: "snapshot",
+    }
+  }
+
+  if (localChanged === false && localSnapshot !== null) {
+    // 本地快照晚于本机上次成功同步 → 它还没被上传（上次同步失败 / 从未同步过）
+    const localSnapshotUnpublished = lastSyncedAt === null
+      || (localSnapshot.created > 0 && localSnapshot.created > lastSyncedAt)
+    return {
+      status: localSnapshotUnpublished ? "workspaceNewer" : "cloudNewer",
+      basis: "snapshot",
+    }
+  }
+
+  // 没有快照内容校验（或本地快照时间不可得）：回退到修改时间，再用快照时间区分下载方向
+  if (workspaceMtime !== null && workspaceMtime > cloudSnapshot.created) {
+    return {
+      status: "workspaceNewer",
+      basis: "mtime",
+    }
+  }
+  if (localSnapshot !== null && localSnapshot.created > 0 && cloudSnapshot.created > localSnapshot.created) {
+    return {
+      status: "cloudNewer",
+      basis: "mtime",
+    }
+  }
+  return {
+    status: "cloudUpToDate",
+    basis: "mtime",
+  }
+}
+
 // ========== 思源同步 S3：状态栏展示 ==========
 
 /**
@@ -339,6 +460,10 @@ export function nativeSyncStatusLabelKey(status: NativeSyncCheckStatus | null): 
   switch (status) {
     case "workspaceNewer":
       return "nativeSyncStatusWorkspaceNewer"
+    case "cloudNewer":
+      return "nativeSyncStatusCloudNewer"
+    case "bothChanged":
+      return "nativeSyncStatusBothChanged"
     case "cloudUpToDate":
       return "nativeSyncStatusCloudUpToDate"
     case "noCloudSnapshot":
@@ -368,6 +493,10 @@ export function nativeSyncStatusIconName(status: NativeSyncCheckStatus | null): 
       return "mdi:cloud-check"
     case "workspaceNewer":
       return "mdi:cloud-upload"
+    case "cloudNewer":
+      return "mdi:cloud-download"
+    case "bothChanged":
+      return "mdi:cloud-sync"
     case "noCloudSnapshot":
       return "mdi:cloud-question"
     case "emptyWorkspace":

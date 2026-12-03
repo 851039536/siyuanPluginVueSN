@@ -53,6 +53,12 @@
       >
         {{ compareSkippedText }}
       </p>
+      <p
+        v-if="snapshotFallbackText"
+        class="native-sync-warning"
+      >
+        {{ snapshotFallbackText }}
+      </p>
       <!-- 本次结论的扫描方式：监听失效时说明为何退回全量，正常时说明只核对了变更 -->
       <template v-if="showsScanMode">
         <p
@@ -239,6 +245,10 @@ const resultText = computed(() => {
   switch (props.result?.status) {
     case "workspaceNewer":
       return props.i18n.nativeSyncWorkspaceNewer
+    case "cloudNewer":
+      return props.i18n.nativeSyncCloudNewer
+    case "bothChanged":
+      return props.i18n.nativeSyncBothChanged
     case "cloudUpToDate":
       return props.i18n.nativeSyncCloudUpToDate
     case "emptyWorkspace":
@@ -279,6 +289,10 @@ const resultHint = computed(() => {
   switch (props.result?.status) {
     case "workspaceNewer":
       return props.i18n.nativeSyncWorkspaceNewerHint
+    case "cloudNewer":
+      return props.i18n.nativeSyncCloudNewerHint
+    case "bothChanged":
+      return props.i18n.nativeSyncBothChangedHint
     case "cloudUpToDate":
       return props.i18n.nativeSyncCloudUpToDateHint
     case "emptyWorkspace":
@@ -304,6 +318,8 @@ const compareSkippedText = computed(() => {
 const showsScanMode = computed(() => {
   switch (props.result?.status) {
     case "workspaceNewer":
+    case "cloudNewer":
+    case "bothChanged":
     case "cloudUpToDate":
     case "emptyWorkspace":
     case "noCloudSnapshot":
@@ -311,6 +327,17 @@ const showsScanMode = computed(() => {
     default:
       return false
   }
+})
+
+/**
+ * 快照接口不可用时的回退提示（两者都为 null 才说明本地快照完全没读到：
+ * 后台刷新不调用 checkSnapshot，但通常仍能读到本地快照，不应误报为接口不可用）。
+ */
+const snapshotFallbackText = computed(() => {
+  if (props.result?.basis !== "mtime" || props.result?.local || props.result?.localChanged !== null) {
+    return ""
+  }
+  return showsScanMode.value ? props.i18n.nativeSyncSnapshotFallback : ""
 })
 
 /** 增量结论：本次只核对了 N 个变更文件（N=0 表示监听到零变更，走的是零 IO 分支） */

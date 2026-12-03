@@ -259,6 +259,12 @@ export interface NativeSyncCloudSnapshot {
   systemOS: string
 }
 
+/** 本地最新快照（/api/repo/getRepoSnapshots 返回条目的展示投影） */
+export interface NativeSyncLocalSnapshot {
+  id: string
+  created: number
+}
+
 /** 思源内置同步 S3 的只读检查结论 */
 export type NativeSyncCheckStatus =
   | "notS3"
@@ -266,8 +272,17 @@ export type NativeSyncCheckStatus =
   | "noCloudSnapshot"
   | "emptyWorkspace"
   | "workspaceNewer"
+  | "cloudNewer"
+  | "bothChanged"
   | "cloudUpToDate"
   | "failed"
+
+/**
+ * 结论依据：
+ * - snapshot：本地 / 云端快照 ID + checkSnapshot，精确判定
+ * - mtime：快照接口不可用或后台刷新未做内容校验，回退到文件修改时间
+ */
+export type NativeSyncCheckBasis = "snapshot" | "mtime"
 
 /** 本次结论的扫描方式：full=遍历 data/；incremental=只核对监听到的变更 */
 export type NativeSyncScanMode = "full" | "incremental"
@@ -285,6 +300,15 @@ export interface NativeSyncCheckResult {
   config: NativeSyncConfig
   workspace: LatestDataScanResult | null
   cloud: NativeSyncCloudSnapshot | null
+  /** 本地最新快照；读取失败或仓库未初始化时为 null */
+  local: NativeSyncLocalSnapshot | null
+  /**
+   * 本地数据相对本地最新快照是否有改动。
+   * true/false 来自官方 /api/repo/checkSnapshot；null = 后台刷新未校验或接口不可用
+   */
+  localChanged: boolean | null
+  /** 本次结论依据（快照索引 / 修改时间回退） */
+  basis: NativeSyncCheckBasis
   /** 结论来源：full=全量扫描（基线/对账/回退）；incremental=只看变更（O(变更数)） */
   scan: NativeSyncScanMode
   /** 目录监听是否可用；false 时每次检查都是全量扫描（卡片据此提示原因） */

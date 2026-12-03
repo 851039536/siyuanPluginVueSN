@@ -45,6 +45,7 @@ export type PipelineStageKey =
   | "repoObjectScan"
   | "repoPathScan"
   | "repoAnchorScan"
+  | "repoTimeScan"
   | "tagPushExec"
 
 /** 流水线所属操作 */

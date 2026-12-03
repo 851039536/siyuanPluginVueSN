@@ -49,6 +49,7 @@ export const STAGE_DOC_KEYS: Record<PipelineStageKey, StageDocKeys> = {
   repoObjectScan: { what: "opStageDocRepoObjectScan", cmd: "opStageCmdRepoObjectScan", pitfall: "opStagePitfallRepoObjectScan" },
   repoPathScan: { what: "opStageDocRepoPathScan", cmd: "opStageCmdRepoPathScan", pitfall: "opStagePitfallRepoPathScan" },
   repoAnchorScan: { what: "opStageDocRepoAnchorScan", cmd: "opStageCmdRepoAnchorScan", pitfall: "opStagePitfallRepoAnchorScan" },
+  repoTimeScan: { what: "opStageDocRepoTimeScan", cmd: "opStageCmdRepoTimeScan", pitfall: "opStagePitfallRepoTimeScan" },
   tagPushExec: { what: "opStageDocTagPushExec", cmd: "opStageCmdTagPushExec", pitfall: "opStagePitfallTagPushExec" },
 }
 

@@ -693,6 +693,27 @@ export interface RepoBlobItem {
    * "other" = 被其他引用（stash 等）锚定
    */
   anchor?: "remote" | "other"
+  /**
+   * 首次引入时间（ISO）。该内容第一次被提交进历史的时间；
+   * 时间轴属附加信息，git log 超时/输出超限时会缺失（undefined）。
+   */
+  firstSeenAt?: string
+  /** 最后变更时间（ISO）：该内容最后一次被提交的时间（blob 无自身 mtime，以引入提交为准） */
+  lastChangedAt?: string
+  /** 引入过该内容的提交数（同一提交内多路径同内容只算一次） */
+  touchCount?: number
+  /** 是否仍在 HEAD 最新提交的树里（BFG 默认保护 HEAD：命中即本轮清不掉，需先提交删除） */
+  inHead?: boolean
+}
+
+/** blob 时间轴摘要（`git log --raw` 解析产物，epoch 秒） */
+export interface BlobTimeSummary {
+  /** 首次引入该内容的提交时间（epoch 秒） */
+  firstEpoch: number
+  /** 最后一次引入该内容的提交时间（epoch 秒） */
+  lastEpoch: number
+  /** 引入过该内容的提交数 */
+  count: number
 }
 
 /** 仓库体检扫描结果（体积汇总 + 可达大文件 Top N） */

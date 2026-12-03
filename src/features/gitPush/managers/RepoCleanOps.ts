@@ -1,11 +1,13 @@
 // 仓库清理编排：体检扫描（纯 git 可达大文件统计）+ BFG mirror 五步清理工作流
 import type { RepoBlobItem, RepoScanResult, BfgCleanPlan, BfgCleanResult, BfgPreflight, BfgRefCoverage, BfgHeadResidue } from "../types/meta"
+import type { BlobTimeSummary } from "../types/meta"
 import type { GitExecutor } from "./GitExecutor"
 import type { BfgOps } from "./BfgOps"
 import type { BackupOps } from "./BackupOps"
 import type { WorktreeOps } from "./WorktreeOps"
 import { getNodeFsPathOs } from "@/utils/nodeModules"
 import { extractBfgWarnings } from "../utils/bfgOutput"
+import { parseBlobTimes } from "../utils/blobTimes"
 
 /** 体检扫描超时（大仓库对象遍历耗时较长） */
 const SCAN_TIMEOUT_MS = 120000
@@ -16,7 +18,7 @@ const CLEAN_TIMEOUT_MS = 600000
 export type RepoCleanStep = "backup" | "mirror" | "bfg" | "gc" | "sync"
 
 /** 体检扫描的真实命令阶段（供操作流水线展示；无大文件时 anchor 不会触发） */
-export type RepoScanStage = "repoPackScan" | "repoObjectScan" | "repoPathScan" | "repoAnchorScan"
+export type RepoScanStage = "repoPackScan" | "repoObjectScan" | "repoPathScan" | "repoAnchorScan" | "repoTimeScan"
 
 /** "12.50 MiB" / "1.2 MB" 人类可读体积 → 字节（count-objects -vH 输出解析） */
 function parseHumanSizeToBytes(s: string): number {
@@ -154,15 +156,65 @@ export class RepoCleanOps {
       }
     }
 
+    // 6. 附加事实：Top N 的变更时间线与「是否仍在 HEAD」标记。
+    //    附加信息允许缺失（超大仓库 git log --raw 可能超时/超输出上限），失败只降级不阻断体检。
+    onStage?.("repoTimeScan")
+    const topBlobs = all.slice(0, topN)
+    await this.attachBlobFacts(projectPath, topBlobs)
+
     const oversized = all.filter((b) => b.size > thresholdBytes)
     return {
       packSize,
       objectCount,
-      topBlobs: all.slice(0, topN),
+      topBlobs,
       oversizedCount: oversized.length,
       oversizedBytes: oversized.reduce((acc, b) => acc + b.size, 0),
       scannedAt: new Date().toISOString(),
     }
+  }
+
+  /**
+   * 给 Top N blob 附加展示用事实：变更时间线（首次/最后/提交数）+ 是否仍在 HEAD。
+   * 两条 git 命令各自独立降级：任一失败只是对应字段缺失，不影响体检主结果。
+   */
+  private async attachBlobFacts(projectPath: string, blobs: RepoBlobItem[]): Promise<void> {
+    if (blobs.length === 0) return
+    const wanted = new Set(blobs.map((b) => b.hash))
+    const [times, headHashes] = await Promise.all([
+      this.readBlobTimes(projectPath, wanted).catch(() => null),
+      this.readHeadBlobHashes(projectPath).catch(() => null),
+    ])
+    for (const blob of blobs) {
+      const t = times?.get(blob.hash)
+      if (t) {
+        blob.firstSeenAt = new Date(t.firstEpoch * 1000).toISOString()
+        blob.lastChangedAt = new Date(t.lastEpoch * 1000).toISOString()
+        blob.touchCount = t.count
+      }
+      if (headHashes) blob.inHead = headHashes.has(blob.hash)
+    }
+  }
+
+  /** 读取 Top N blob 的变更时间线（`git log --raw` 单次扫描，见 utils/blobTimes） */
+  private async readBlobTimes(projectPath: string, wanted: ReadonlySet<string>): Promise<Map<string, BlobTimeSummary>> {
+    const raw = await this.executor.execGit(
+      projectPath,
+      ["log", "--all", "--raw", "--no-renames", "--no-abbrev", "--format=%ct"],
+      undefined, SCAN_TIMEOUT_MS,
+    )
+    return parseBlobTimes(raw, wanted)
+  }
+
+  /** 读取 HEAD 树内全部 blob hash（空仓库 / 无 HEAD 时命令失败，由调用方降级） */
+  private async readHeadBlobHashes(projectPath: string): Promise<Set<string>> {
+    const raw = await this.executor.execGit(projectPath, ["ls-tree", "-r", "HEAD"], undefined, SCAN_TIMEOUT_MS)
+    const hashes = new Set<string>()
+    for (const line of raw.split("\n")) {
+      // 格式：<mode> <type> <hash>\t<path>（path 可能含空格，故先按 tab 切掉）
+      const meta = (line.split("\t")[0] ?? "").trim().split(/\s+/)
+      if (meta.length >= 3 && meta[1] === "blob") hashes.add(meta[2])
+    }
+    return hashes
   }
 
   // ── BFG 五步清理工作流 ──

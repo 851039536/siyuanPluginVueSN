@@ -1,4 +1,4 @@
-<!-- gitPush 仓库清理大文件列表区块（Top N 表格 + 体积占比条形 + 分页加载） -->
+<!-- gitPush 仓库清理大文件列表区块（Top N 表格 + 时间/HEAD 标记 + 体积占比条形 + 分页加载） -->
 <template>
   <div class="grcp-section">
     <!-- 区块标题："大文件 Top 50" + 条数徽章 -->
@@ -7,7 +7,19 @@
       <span class="grcp-section-count">{{ blobs.length }}</span>
     </div>
 
-    <div class="grcp-list">
+    <div
+      class="grcp-list"
+      :class="{ 'grcp-list--no-time': !hasTime }"
+    >
+      <!-- 列标题：与数据行同一套网格对齐；窄窗退化为换行流时隐藏（见 SCSS） -->
+      <div class="grcp-list-head">
+        <span>{{ i18n.repoCleanColSize }}</span>
+        <span v-if="hasTime">{{ i18n.repoCleanColTime }}</span>
+        <span>{{ i18n.repoCleanColShare }}</span>
+        <span>{{ i18n.repoCleanAnchorCol }}</span>
+        <span>{{ i18n.repoCleanColPath }}</span>
+      </div>
+
       <div
         v-for="row in pagedRows"
         :key="row.hash"
@@ -19,19 +31,31 @@
             class="grcp-item-size"
             :title="`${row.size} B`"
           >{{ formatBytes(row.size, 1) }}</span>
+          <!-- 最后变更时间（悬停看完整时间 + 首次引入 + 提交数；时间轴缺失时显示 —） -->
+          <span
+            v-if="hasTime"
+            class="grcp-item-time"
+            :title="timeTooltip(row)"
+          >{{ timeText(row) }}</span>
           <!-- 占 .git 打包体积百分比（体积已由左侧数字承担，此处补充"占仓库多少"的口径） -->
           <span
             class="grcp-item-share"
             :title="`${i18n.repoCleanOfPackSize}`"
           >{{ row.shareText }}</span>
-          <!-- 来源徽章：三态全覆盖（本地可达 / 远程引用 / 其他引用）。
-               原实现仅在"非本地"时才渲染，导致最常见的"本地可达"反而无标注，
-               用户无法判断某个大文件是否已被本地分支锚定（决定能否清理的关键）。 -->
-          <span
-            class="grcp-item-anchor"
-            :class="`grcp-item-anchor--${row.anchorKind}`"
-            :title="row.anchorTip"
-          >{{ row.anchorLabel }}</span>
+          <!-- 来源徽章：三态全覆盖（本地可达 / 远程引用 / 其他引用）；
+               额外标出「仍在 HEAD」——BFG 默认保护最新提交，命中即本轮清不掉 -->
+          <span class="grcp-item-tags">
+            <span
+              class="grcp-item-anchor"
+              :class="`grcp-item-anchor--${row.anchorKind}`"
+              :title="row.anchorTip"
+            >{{ row.anchorLabel }}</span>
+            <span
+              v-if="row.inHead"
+              class="grcp-item-anchor grcp-item-anchor--head"
+              :title="i18n.repoCleanInHeadTip"
+            >{{ i18n.repoCleanInHead }}</span>
+          </span>
           <!-- 路径（超长省略，title 保留全文） -->
           <span
             class="grcp-item-path"
@@ -59,11 +83,13 @@
 </template>
 
 <script setup lang="ts">
-// gitPush 仓库清理大文件列表区块（本地分页 + 占比条形）
+// gitPush 仓库清理大文件列表区块（本地分页 + 占比条形 + 时间/HEAD 附加事实）
 import type { RepoBlobItem } from "../../types"
 import { computed } from "vue"
 import LoadMoreButton from "../common/LoadMoreButton.vue"
 import { formatBytes } from "@/utils/format"
+import { formatDate, formatDateTime } from "../../utils"
+import { fmtTemplate } from "../../utils/i18nFormat"
 import { usePagedList } from "../../composables/usePagedList"
 
 /** 大文件行视图：预计算量级条形宽度与占打包体积比 */
@@ -100,6 +126,29 @@ const {
   hasMore: pagedHasMore,
   loadMore: pagedLoadMore,
 } = usePagedList(pagedSource, 20)
+
+/**
+ * 是否展示「最后变更」列。
+ * 时间轴是附加信息（git log --raw 超时/超输出上限时整体缺失），全都没有时整列隐藏，
+ * 避免整列 "—" 占位造成视觉噪音。
+ */
+const hasTime = computed(() => props.blobs.some((b) => !!b.lastChangedAt))
+
+/** 时间列文案（YYYY-MM-DD；缺失显示 "—" 保持列对齐） */
+function timeText(row: BlobRow): string {
+  return row.lastChangedAt ? formatDate(row.lastChangedAt) : "—"
+}
+
+/** 时间列悬停：完整时间 + 首次引入 + 涉及提交数（首次/次数可能与最后变更同日，仍需完整信息排障） */
+function timeTooltip(row: BlobRow): string {
+  if (!row.lastChangedAt) return ""
+  return fmtTemplate(
+    String(props.i18n.repoCleanTimeTip ?? ""),
+    formatDateTime(row.lastChangedAt),
+    row.firstSeenAt ? formatDate(row.firstSeenAt) : "—",
+    row.touchCount ?? 0,
+  )
+}
 
 /**
  * 行视图：量级条形 + 占比文案。

@@ -201,17 +201,55 @@
   }
 }
 
-// 四列网格：体积 / 占比 / 来源 / 路径。宽窗对齐成表更好扫读；
-// 窄窗（<720）回退成换行流，避免四列把路径挤没。
+// 列网格：体积 / 最后变更 / 占比 / 来源 / 路径。列标题与数据行共用同一套定义保证对齐；
+// 无时间轴（时间轴缺失）时去掉时间列（.grcp-list--no-time）。
+.grcp-list-head,
 .grcp-item-head {
   display: grid;
-  grid-template-columns: 72px 52px 84px minmax(0, 1fr);
+  grid-template-columns: 72px 84px 52px 120px minmax(0, 1fr);
   align-items: center;
   gap: $s-2;
   min-width: 0;
 }
 
+.grcp-list--no-time .grcp-list-head,
+.grcp-list--no-time .grcp-item-head {
+  grid-template-columns: 72px 52px 120px minmax(0, 1fr);
+}
+
+// 列标题行（弱化：只做扫读定位，不抢数据权重）
+.grcp-list-head {
+  padding: 0 $s-2 $s-1;
+  font-size: $t-2xs;
+  color: var(--b3-theme-on-surface-light, var(--b3-theme-on-surface));
+  opacity: 0.55;
+}
+
+// 最后变更时间（mono 等宽，悬浮出完整时间/首次/提交数）
+.grcp-item-time {
+  font-family: $ff-mono;
+  font-variant-numeric: tabular-nums;
+  font-size: $t-2xs;
+  white-space: nowrap;
+  cursor: help;
+  color: var(--b3-theme-on-surface-light, var(--b3-theme-on-surface));
+  opacity: 0.7;
+}
+
+// 来源徽章组（锚定来源 + 可选的 HEAD 引用标记）
+.grcp-item-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $s-1;
+  min-width: 0;
+}
+
 @media (max-width: 719px) {
+  .grcp-list-head {
+    display: none;
+  }
+
   .grcp-item-head {
     display: flex;
     flex-wrap: wrap;
@@ -265,6 +303,13 @@
   &--other {
     border-color: var(--b3-theme-primary-lighter, var(--b3-theme-primary));
     color: var(--b3-theme-primary);
+  }
+
+  // 仍在 HEAD 最新提交：BFG 默认保护最新提交，命中即本轮清不掉（危险态）
+  &--head {
+    border-color: var(--b3-theme-error, $c-danger);
+    color: var(--b3-theme-error, $c-danger);
+    opacity: 0.9;
   }
 }
 

@@ -55,6 +55,7 @@ export const PIPELINE_STAGE_LABEL_KEY: Record<PipelineStageKey, string> = {
   repoObjectScan: "opStageRepoObjectScan",
   repoPathScan: "opStageRepoPathScan",
   repoAnchorScan: "opStageRepoAnchorScan",
+  repoTimeScan: "opStageRepoTimeScan",
   tagPushExec: "opStageTagPushExec",
 }
 
@@ -113,7 +114,7 @@ export const REPORT_STAGE_PLAN: readonly PipelineStageKey[] = [
 
 /** 仓库体检：三条 git 命令 + 锚定引用（无大文件时锚定阶段由 reducer 标 skipped） */
 export const REPO_SCAN_STAGE_PLAN: readonly PipelineStageKey[] = [
-  "prepare", "repoPackScan", "repoObjectScan", "repoPathScan", "repoAnchorScan",
+  "prepare", "repoPackScan", "repoObjectScan", "repoPathScan", "repoAnchorScan", "repoTimeScan",
 ]
 
 /** Tag 推送：网络写操作（无本地准备步骤，不造合成阶段；完成后由调用方刷新/提示） */

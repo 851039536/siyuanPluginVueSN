@@ -83,6 +83,8 @@ export function useBackupOrchestrator(deps: BackupOrchestratorDeps) {
     backupModeLocal,
     autoBackupEnabled,
     autoCheckNativeSync,
+    showNativeSyncStatusBar,
+    nativeSyncRefreshMinutes,
     backupFrequency,
     backupTime,
     keepBackupCount,
@@ -336,6 +338,14 @@ export function useBackupOrchestrator(deps: BackupOrchestratorDeps) {
 
   // ========== 思源内置同步 S3（只读检查） ==========
 
+  // 状态栏显示与刷新间隔：设置变更即时生效（apply 幂等，重复调用不会叠加定时器）
+  watch([showNativeSyncStatusBar, nativeSyncRefreshMinutes], () => {
+    getS3BackupInstance()?.applyNativeSyncStatusSettings(
+      showNativeSyncStatusBar.value,
+      nativeSyncRefreshMinutes.value,
+    )
+  })
+
   const {
     nativeSyncConfig,
     isCheckingNativeSync,
@@ -462,6 +472,11 @@ export function useBackupOrchestrator(deps: BackupOrchestratorDeps) {
     await detectWorkspacePath()
     // 读取思源内置同步配置（不读密钥），供面板展示与只读检查使用
     refreshNativeSyncConfig()
+    // 状态栏设置显式应用一次：默认值恰好等于持久化值时上面的 watch 不会触发
+    getS3BackupInstance()?.applyNativeSyncStatusSettings(
+      showNativeSyncStatusBar.value,
+      nativeSyncRefreshMinutes.value,
+    )
     isInitialLoad.value = false
     initBackupManager()
     await Promise.all([hydrate(), hydrateUploadHostMap()])
@@ -495,6 +510,8 @@ export function useBackupOrchestrator(deps: BackupOrchestratorDeps) {
     backupModeLocal,
     autoBackupEnabled,
     autoCheckNativeSync,
+    showNativeSyncStatusBar,
+    nativeSyncRefreshMinutes,
     backupFrequency,
     backupTime,
     keepBackupCount,

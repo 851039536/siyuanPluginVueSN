@@ -1,6 +1,8 @@
 import type {
   BackupFrequency,
   BackupSettings,
+  NativeSyncCheckMode,
+  NativeSyncCheckResult,
 } from "./types"
 import type { TimerHandle } from "@/utils/timerRegistry"
 /**
@@ -13,7 +15,9 @@ import type { TimerHandle } from "@/utils/timerRegistry"
  */
 import type { ModalAppInstance } from "@/utils/vueAppHelper"
 import { Plugin } from "siyuan"
+import { injectStyle, removeStyle } from "@/utils/domUtils"
 import { emitCustomEvent } from "@/utils/eventBus"
+import { formatTime } from "@/utils/format"
 import {
 
   TimerRegistry,
@@ -29,9 +33,68 @@ import {
   DEFAULT_BACKUP_SETTINGS,
   S3BackupStorage,
 } from "./types"
+import { nativeSyncStatusLabelKey } from "./utils"
 
 /** 自动备份定时器的检查间隔（每分钟 tick 一次） */
 const AUTO_BACKUP_TICK_MS = 60 * 1000
+
+/** 思源同步状态栏条目的样式 ID（注入一次，卸载时移除） */
+const NATIVE_SYNC_STATUS_STYLE_ID = "s3-backup-native-sync-status-style"
+
+/** 状态栏条目根类名（CSS 与查询共用，避免字符串散落） */
+const NATIVE_SYNC_STATUS_CLASS = "s3-native-sync-status"
+
+/** 状态栏条目静态结构：色点 + 短文案，由 renderNativeSyncStatus 填充 */
+const NATIVE_SYNC_STATUS_HTML = `<span class="${NATIVE_SYNC_STATUS_CLASS}__dot"></span>`
+  + `<span class="${NATIVE_SYNC_STATUS_CLASS}__text"></span>`
+
+/**
+ * 状态栏条目样式：色点按结论上色，文字走主题前景色。
+ * 用注入而非 SCSS 文件 —— 该节点挂在思源状态栏（不在 Vue 组件树内，scoped 样式覆盖不到）。
+ */
+const NATIVE_SYNC_STATUS_CSS = `
+.${NATIVE_SYNC_STATUS_CLASS} {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 100%;
+  min-height: 24px;
+  padding: 0 6px;
+  font-size: 12px;
+  color: var(--b3-theme-on-surface-light);
+  cursor: pointer;
+  user-select: none;
+}
+.${NATIVE_SYNC_STATUS_CLASS}:hover {
+  color: var(--b3-theme-on-surface);
+  background: var(--b3-theme-surface-lighter);
+}
+.${NATIVE_SYNC_STATUS_CLASS}__dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.35;
+}
+.${NATIVE_SYNC_STATUS_CLASS}[data-native-sync-status="cloudUpToDate"] .${NATIVE_SYNC_STATUS_CLASS}__dot {
+  background: var(--b3-theme-success);
+  opacity: 1;
+}
+.${NATIVE_SYNC_STATUS_CLASS}[data-native-sync-status="workspaceNewer"] {
+  color: var(--b3-theme-error);
+}
+.${NATIVE_SYNC_STATUS_CLASS}[data-native-sync-status="workspaceNewer"] .${NATIVE_SYNC_STATUS_CLASS}__dot,
+.${NATIVE_SYNC_STATUS_CLASS}[data-native-sync-status="failed"] .${NATIVE_SYNC_STATUS_CLASS}__dot {
+  background: var(--b3-theme-error);
+  opacity: 1;
+}
+.${NATIVE_SYNC_STATUS_CLASS}[data-native-sync-status="noCloudSnapshot"] .${NATIVE_SYNC_STATUS_CLASS}__dot,
+.${NATIVE_SYNC_STATUS_CLASS}[data-native-sync-status="emptyWorkspace"] .${NATIVE_SYNC_STATUS_CLASS}__dot {
+  background: var(--b3-card-warning-color, #d97706);
+  opacity: 1;
+}
+`
 
 export class S3Backup {
   private plugin: Plugin
@@ -48,7 +111,15 @@ export class S3Backup {
   /** 浮框「检查同步」排队标记：面板未挂载时先记录，挂载后消费 */
   private nativeSyncCheckPending = false
   /** 面板注册的检查执行器（面板常驻，关闭仅隐藏） */
-  private nativeSyncCheckHandler: (() => void) | null = null
+  private nativeSyncCheckHandler: ((mode: NativeSyncCheckMode) => void) | null = null
+  /** 思源同步 S3 状态栏条目（null = 未在状态栏显示） */
+  private nativeSyncStatusElement: HTMLElement | null = null
+  /** 状态栏自动刷新定时器（null = 未启用/未到档位） */
+  private nativeSyncStatusTimer: TimerHandle | null = null
+  /** 最近一次检查结论：存实例而非面板，状态栏在面板重挂载后仍能立即重绘 */
+  private nativeSyncStatusResult: NativeSyncCheckResult | null = null
+  /** 最近一次结论的产生时刻（状态栏 tooltip 用） */
+  private nativeSyncStatusCheckedAt = 0
   /** 设置保存串行链：面板多个 @update 连发时防止 load-merge-save 交错覆盖 */
   private saveChain: Promise<void> = Promise.resolve()
 
@@ -91,13 +162,17 @@ export class S3Backup {
     // 面板已挂载（常驻实例）时直接执行，避免排队标记滞留
     if (this.nativeSyncCheckHandler) {
       this.nativeSyncCheckPending = false
-      this.nativeSyncCheckHandler()
+      this.nativeSyncCheckHandler("manual")
     }
   }
 
   /** 面板注册检查执行器；面板卸载时传 null */
-  setNativeSyncCheckHandler(handler: (() => void) | null): void {
+  setNativeSyncCheckHandler(handler: ((mode: NativeSyncCheckMode) => void) | null): void {
     this.nativeSyncCheckHandler = handler
+    // 状态栏已开但还没有结论时补一次，避免首屏长时间停在「未检查」
+    if (handler && this.nativeSyncStatusElement && !this.nativeSyncStatusResult) {
+      this.requestNativeSyncRefresh()
+    }
   }
 
   /** 消费一次待执行的检查请求（面板初始化后调用） */
@@ -294,10 +369,136 @@ export class S3Backup {
     return this.lastBackupTimestamp
   }
 
+  // ========== 思源同步 S3：底部状态栏 ==========
+
+  /** 面板 i18n 分片（思源把插件文案平铺成一张表：key → 文案） */
+  private get i18n(): Record<string, string> {
+    return (this.plugin.i18n ?? {}) as Record<string, string>
+  }
+
+  /**
+   * 应用状态栏设置（显隐 + 自动刷新间隔）。
+   * 幂等：面板初始化与设置变更都会调用，内部先停旧定时器再按新值重建，
+   * 因此反复调用不会叠加多条定时器。
+   */
+  applyNativeSyncStatusSettings(show: boolean, refreshMinutes: number): void {
+    this.stopNativeSyncStatusTimer()
+    if (show) {
+      this.ensureNativeSyncStatusElement()
+    } else {
+      this.removeNativeSyncStatusElement()
+    }
+    if (show && refreshMinutes > 0) {
+      this.nativeSyncStatusTimer = this.timers.setInterval(
+        () => this.requestNativeSyncRefresh(),
+        refreshMinutes * 60 * 1000,
+      )
+    }
+    this.renderNativeSyncStatus()
+  }
+
+  /** 面板每次检查完成后回调：更新结论并重绘状态栏 */
+  updateNativeSyncStatus(result: NativeSyncCheckResult): void {
+    this.nativeSyncStatusResult = result
+    this.nativeSyncStatusCheckedAt = Date.now()
+    this.renderNativeSyncStatus()
+  }
+
+  /** 定时触发的静默刷新：复用面板注册的检查执行器，不弹面板、不做全量对账 */
+  private requestNativeSyncRefresh(): void {
+    if (!this.nativeSyncCheckHandler) {
+      return
+    }
+    this.nativeSyncCheckHandler("background")
+  }
+
+  private ensureNativeSyncStatusElement(): void {
+    if (this.nativeSyncStatusElement) {
+      return
+    }
+    if (typeof this.plugin.addStatusBar !== "function") {
+      console.warn("[S3备份] 当前思源版本不支持 addStatusBar，状态栏显示已跳过")
+      return
+    }
+    injectStyle(NATIVE_SYNC_STATUS_STYLE_ID, NATIVE_SYNC_STATUS_CSS)
+    const element = document.createElement("div")
+    element.className = NATIVE_SYNC_STATUS_CLASS
+    element.innerHTML = NATIVE_SYNC_STATUS_HTML
+    element.addEventListener("click", this.handleNativeSyncStatusClick)
+    // 思源官方 API：把条目挂到状态栏右侧；返回的句柄用于移除
+    this.nativeSyncStatusElement = this.plugin.addStatusBar({
+      element,
+      position: "right",
+    })
+    this.renderNativeSyncStatus()
+  }
+
+  private removeNativeSyncStatusElement(): void {
+    if (!this.nativeSyncStatusElement) {
+      return
+    }
+    this.nativeSyncStatusElement.remove()
+    this.nativeSyncStatusElement = null
+  }
+
+  private stopNativeSyncStatusTimer(): void {
+    this.timers.clear(this.nativeSyncStatusTimer)
+    this.nativeSyncStatusTimer = null
+  }
+
+  /** 按最新结论重绘状态栏条目（文字 + 颜色 + tooltip）；条目不存在时无事发生 */
+  private renderNativeSyncStatus(): void {
+    const handle = this.nativeSyncStatusElement
+    if (!handle) {
+      return
+    }
+    // addStatusBar 可能返回包裹层而不是我们传进去的节点：两种形态都定位到真正带类名的根
+    const root = handle.classList?.contains(NATIVE_SYNC_STATUS_CLASS)
+      ? handle
+      : handle.querySelector<HTMLElement>(`.${NATIVE_SYNC_STATUS_CLASS}`)
+    if (!root) {
+      return
+    }
+    const status = this.nativeSyncStatusResult?.status ?? null
+    const labelKey = nativeSyncStatusLabelKey(status)
+    const statusText = this.i18n[labelKey] || labelKey
+
+    root.dataset.nativeSyncStatus = status ?? "unknown"
+    const textNode = root.querySelector(`.${NATIVE_SYNC_STATUS_CLASS}__text`)
+    if (textNode) {
+      textNode.textContent = statusText
+    }
+    root.title = this.buildNativeSyncStatusTooltip(statusText)
+  }
+
+  /** tooltip：结论 + 云端快照时间/设备 + 上次检查时刻 + 点击提示（三段文案均来自 i18n） */
+  private buildNativeSyncStatusTooltip(statusText: string): string {
+    const i18n = this.i18n
+    const cloud = this.nativeSyncStatusResult?.cloud
+    const cloudText = cloud
+      ? `${formatTime(cloud.created)}${cloud.systemName ? ` · ${cloud.systemName}` : ""}`
+      : (i18n.notSet || "-")
+    const checkedText = this.nativeSyncStatusCheckedAt > 0
+      ? formatTime(this.nativeSyncStatusCheckedAt)
+      : (i18n.nativeSyncNever || "-")
+    return (i18n.nativeSyncStatusTooltip || "{status}")
+      .replace("{status}", statusText)
+      .replace("{cloud}", cloudText)
+      .replace("{checked}", checkedText)
+  }
+
+  /** 点击状态栏条目：打开面板并立刻检查一次（与浮框「检查同步」同一入口） */
+  private readonly handleNativeSyncStatusClick = (): void => {
+    this.openNativeSyncCheck()
+  }
+
   // ========== 生命周期 ==========
 
   destroy(): void {
     this.stopAutoBackupTimer()
+    this.stopNativeSyncStatusTimer()
+    this.removeNativeSyncStatusElement()
+    removeStyle(NATIVE_SYNC_STATUS_STYLE_ID)
     this.nativeSyncCheckHandler = null
     this.nativeSyncCheckPending = false
     // 注册表全量兜底清理，防止未来新增定时器后遗漏单独 stop 逻辑

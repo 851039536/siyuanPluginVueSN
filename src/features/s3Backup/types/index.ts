@@ -56,6 +56,10 @@ export interface BackupSettings {
   autoBackupEnabled: boolean
   /** 启动后是否自动执行一次思源同步 S3 只读检查 */
   autoCheckNativeSync: boolean
+  /** 是否在思源底部状态栏常驻显示同步检查结论 */
+  showNativeSyncStatusBar: boolean
+  /** 状态栏自动刷新间隔（分钟；0 = 不自动刷新，只在手动/启动检查后更新） */
+  nativeSyncRefreshMinutes: number
   /** 备份频率 */
   backupFrequency: BackupFrequency
   /** 每日备份时间 */
@@ -150,6 +154,16 @@ export const AUTO_BACKUP_TRIGGER_EVENT = "autoBackupTrigger"
 /** 本地备份目录 / S3 子路径默认值（兜底用） */
 export const DEFAULT_BACKUP_DIR = "data-backup"
 
+/**
+ * 状态栏自动刷新可选间隔（分钟）。
+ * 0 = 不自动刷新：状态只在手动检查 / 启动自动检查 / 备份动作后更新。
+ * 增量检查本身几乎零 IO，档位跨度按「多久能接受一次结论过期」划分，而不是按开销。
+ */
+export const NATIVE_SYNC_REFRESH_OPTIONS = [0, 5, 15, 30, 60] as const
+
+/** 状态栏自动刷新默认间隔（分钟）：比 10 分钟的全量对账更密，但多数 tick 走增量 */
+export const DEFAULT_NATIVE_SYNC_REFRESH_MINUTES = 15
+
 /** 备份设置默认值（单一事实源：TypedStorage 默认值与各处兜底均引用此常量） */
 export const DEFAULT_BACKUP_SETTINGS: BackupSettings = {
   lastBackupTime: "",
@@ -158,6 +172,8 @@ export const DEFAULT_BACKUP_SETTINGS: BackupSettings = {
   useDateFolder: true,
   autoBackupEnabled: false,
   autoCheckNativeSync: false,
+  showNativeSyncStatusBar: false,
+  nativeSyncRefreshMinutes: DEFAULT_NATIVE_SYNC_REFRESH_MINUTES,
   backupFrequency: "daily",
   backupTime: "03:00",
   keepBackupCount: 7,
@@ -254,6 +270,13 @@ export type NativeSyncCheckStatus =
 
 /** 本次结论的扫描方式：full=遍历 data/；incremental=只核对监听到的变更 */
 export type NativeSyncScanMode = "full" | "incremental"
+
+/**
+ * 检查触发方式。
+ * - manual：用户主动（按钮 / 状态栏点击 / 浮框 / 启动自动检查）→ 允许为对账跑全量扫描
+ * - background：状态栏定时刷新 → 只走增量，避免每次刷新都撞上对账变成全扫
+ */
+export type NativeSyncCheckMode = "manual" | "background"
 
 /** 思源内置同步 S3 的只读检查结果 */
 export interface NativeSyncCheckResult {

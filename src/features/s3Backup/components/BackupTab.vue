@@ -97,6 +97,8 @@
     <!-- 思源内置同步 S3（只读检查，不是插件自己的 S3 备份配置） -->
     <NativeSyncCheckCard
       v-model:auto-check="orch.autoCheckNativeSync"
+      v-model:status-bar="orch.showNativeSyncStatusBar"
+      v-model:refresh-minutes="orch.nativeSyncRefreshMinutes"
       :config="orch.nativeSyncConfig"
       :result="orch.nativeSyncCheckResult"
       :is-checking="orch.isCheckingNativeSync"

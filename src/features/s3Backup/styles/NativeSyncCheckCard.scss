@@ -86,6 +86,19 @@
     color: var(--b3-theme-on-surface-light);
   }
 
+  // 状态栏显示开关 + 刷新间隔：与上方动作行同一节奏，窄宽度下自动换行
+  .native-sync-statusbar-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: $s-2;
+    margin-top: $s-2;
+  }
+
+  .native-sync-refresh-select {
+    min-width: 96px;
+  }
+
   .native-sync-warning,
   .native-sync-error {
     margin: $s-2 0 0;

@@ -94,6 +94,24 @@
       />
     </div>
 
+    <!-- 状态栏常驻显示（可选）：关闭时不建条目、不起定时器 -->
+    <div class="native-sync-statusbar-row">
+      <Checkbox
+        v-model="statusBar"
+        :label="i18n.nativeSyncStatusBarOption"
+        size="xsmall"
+      />
+      <span class="native-sync-label">{{ i18n.nativeSyncRefreshLabel }}</span>
+      <Select
+        v-model="refreshSelect"
+        class="native-sync-refresh-select"
+        :options="refreshOptions"
+        :disabled="!statusBar"
+        size="xsmall"
+        :aria-label="i18n.nativeSyncRefreshLabel"
+      />
+    </div>
+
     <!-- 同步配置（不含密钥，降为次要信息） -->
     <div class="native-sync-meta">
       <div class="native-sync-meta-row">
@@ -131,9 +149,10 @@ import type {
 import { computed } from "vue"
 import Button from "@/components/Button.vue"
 import Checkbox from "@/components/Checkbox.vue"
+import Select from "@/components/Select.vue"
 import Tag from "@/components/Tag.vue"
 import { formatTime } from "@/utils/format"
-import { SYNC_PROVIDER_S3 } from "../types"
+import { NATIVE_SYNC_REFRESH_OPTIONS, SYNC_PROVIDER_S3 } from "../types"
 
 const props = defineProps<{
   config: NativeSyncConfig
@@ -148,6 +167,33 @@ defineEmits<{
 
 /** 持久化开关：启动后自动检查 */
 const autoCheck = defineModel<boolean>("autoCheck", { required: true })
+
+/** 状态栏常驻显示开关（持久化由编排层统一落盘） */
+const statusBar = defineModel<boolean>("statusBar", { required: true })
+
+/** 状态栏自动刷新间隔（分钟，0 = 不自动刷新） */
+const refreshMinutes = defineModel<number>("refreshMinutes", { required: true })
+
+/** 刷新间隔下拉项：文案全走 i18n（0 档用「不自动刷新」，不显示成「0 分钟」） */
+const refreshOptions = computed(() => NATIVE_SYNC_REFRESH_OPTIONS.map((minutes) => ({
+  label: minutes === 0
+    ? props.i18n.nativeSyncRefreshOff
+    : props.i18n.nativeSyncRefreshMinutes.replace("{count}", String(minutes)),
+  value: minutes,
+})))
+
+/**
+ * Select 的 v-model 载荷是宽类型（string | number | boolean | null），
+ * 用可写 computed 收窄成数字档位再写回模型，避免把空值/布尔值写进设置。
+ */
+const refreshSelect = computed<string | number | boolean | null>({
+  get: () => refreshMinutes.value,
+  set: (value) => {
+    if (typeof value === "number") {
+      refreshMinutes.value = value
+    }
+  },
+})
 
 type SyncTagVariant = "default" | "info" | "warning" | "success" | "danger"
 

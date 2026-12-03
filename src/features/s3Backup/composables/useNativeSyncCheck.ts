@@ -3,6 +3,7 @@ import type { BackupManager } from "../modules/BackupManager"
 import type { DataChangeWatcher } from "../modules/dataChangeWatcher"
 import type {
   LatestDataScanResult,
+  NativeSyncCheckMode,
   NativeSyncCheckResult,
   NativeSyncCheckStatus,
   NativeSyncCloudSnapshot,
@@ -18,13 +19,15 @@ import type {
  *
  * 性能（O(变更数) 而非 O(文件数)）：
  * 检查期间用 fs.watch(recursive) 收集被碰过的路径，之后只 stat 这些路径。
- * 只有四种情况会走全量扫描 —— 会话首次检查（基线）、对账到期、路径集合溢出、监听不可用；
+ * 只有四种情况会走全量扫描 —— 会话首次检查（基线）、路径集合溢出、监听不可用、
+ * 以及「用户主动检查」时对账到期（定时刷新不参与对账，否则刷新间隔 ≥ 对账间隔就退化成次次全扫）。
  * 全量扫描本身也是并发 stat + 阈值早退。
  * 监听期间到达的事件不会丢：本次已 take 的路径由扫描结果覆盖，扫描过程中新到的
  * 事件留到下次检查再 stat（届时得到的是该文件的真实 mtime，结论依然准确）。
  */
 import type { SnapshotInfo } from "@/api"
 import { getCurrentScope, onScopeDispose, ref } from "vue"
+import { getS3BackupInstance } from "../instance"
 import { SYNC_PROVIDER_S3 } from "../types"
 import {
   compareLatestWithWorkspace,
@@ -136,38 +139,44 @@ export function useNativeSyncCheck(deps: NativeSyncCheckDeps) {
     return compared === "noCloudBackup" ? "noCloudSnapshot" : compared
   }
 
+  /** 写回面板状态并同步到思源底部状态栏（结论存插件实例，面板重挂载不丢） */
+  function publishResult(result: NativeSyncCheckResult): void {
+    nativeSyncCheckResult.value = result
+    getS3BackupInstance()?.updateNativeSyncStatus(result)
+  }
+
   /** 检查思源内置同步 S3 的云端最新快照与工作区最新修改 */
-  async function checkNativeSync(): Promise<void> {
+  async function checkNativeSync(mode: NativeSyncCheckMode = "manual"): Promise<void> {
     if (isCheckingNativeSync.value) {
       return
     }
     const config = readNativeSyncConfig()
     nativeSyncConfig.value = config
     if (config.provider !== SYNC_PROVIDER_S3) {
-      nativeSyncCheckResult.value = {
+      publishResult({
         status: "notS3",
         config,
         workspace: null,
         cloud: null,
         scan: "full",
         watcherActive: watcher?.active === true,
-      }
+      })
       return
     }
     if (!config.endpoint || !config.bucket) {
-      nativeSyncCheckResult.value = {
+      publishResult({
         status: "notConfigured",
         config,
         workspace: null,
         cloud: null,
         scan: "full",
         watcherActive: watcher?.active === true,
-      }
+      })
       return
     }
     const backupManager = deps.getBackupManager()
     if (!backupManager) {
-      nativeSyncCheckResult.value = {
+      publishResult({
         status: "failed",
         config,
         workspace: null,
@@ -175,7 +184,7 @@ export function useNativeSyncCheck(deps: NativeSyncCheckDeps) {
         scan: "full",
         watcherActive: watcher?.active === true,
         error: deps.i18n.errManagerNotInitialized,
-      }
+      })
       return
     }
 
@@ -188,14 +197,14 @@ export function useNativeSyncCheck(deps: NativeSyncCheckDeps) {
       const snapshots = await deps.fetchCloudSnapshots()
       const latest = pickLatestByCreated(snapshots)
       if (!latest) {
-        nativeSyncCheckResult.value = {
+        publishResult({
           status: "noCloudSnapshot",
           config,
           workspace: null,
           cloud: null,
           scan: "full",
           watcherActive: tracker.active,
-        }
+        })
         return
       }
       const cloud: NativeSyncCloudSnapshot = {
@@ -208,10 +217,13 @@ export function useNativeSyncCheck(deps: NativeSyncCheckDeps) {
 
       // 先取走本次要核对的变更路径，再决定走增量还是全量
       const batch = tracker.takePending()
+      // 对账只挂在「用户主动检查」上：状态栏定时刷新若也触发对账，
+      // 刷新间隔一旦 ≥ 对账间隔就变成每次刷新都全扫，增量设计失效
+      const reconcileDue = mode === "manual" && Date.now() - lastFullScanAt >= RECONCILE_INTERVAL_MS
       const needFullScan = !tracker.active
         || batch.overflow
         || lastFullScanAt === 0
-        || Date.now() - lastFullScanAt >= RECONCILE_INTERVAL_MS
+        || reconcileDue
 
       let workspace: LatestDataScanResult | null = null
       let scan: NativeSyncScanMode = "full"
@@ -228,16 +240,16 @@ export function useNativeSyncCheck(deps: NativeSyncCheckDeps) {
         scan = "incremental"
       }
 
-      nativeSyncCheckResult.value = {
+      publishResult({
         status: resolveStatus(workspace, cloudTimestamp),
         config,
         workspace,
         cloud,
         scan,
         watcherActive: tracker.active,
-      }
+      })
     } catch (err: unknown) {
-      nativeSyncCheckResult.value = {
+      publishResult({
         status: "failed",
         config,
         workspace: null,
@@ -245,7 +257,7 @@ export function useNativeSyncCheck(deps: NativeSyncCheckDeps) {
         scan: "full",
         watcherActive: watcher?.active === true,
         error: localizeBackupError(err, deps.i18n),
-      }
+      })
       console.warn("[S3备份] 思源同步 S3 检查失败:", err)
     } finally {
       isCheckingNativeSync.value = false

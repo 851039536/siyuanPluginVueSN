@@ -9,6 +9,7 @@ import type { Buffer } from "node:buffer"
 import type {
   LatestCloudBackup,
   LatestCompareStatus,
+  NativeSyncCheckStatus,
   S3FileInfo,
 } from "./types"
 import {
@@ -21,8 +22,10 @@ import {
   BACKUP_ERROR_KEYS,
   BackupError,
   DEFAULT_BACKUP_DIR,
+  DEFAULT_NATIVE_SYNC_REFRESH_MINUTES,
   DEFAULT_S3_PREFIX,
   MSG_DESKTOP_ONLY,
+  NATIVE_SYNC_REFRESH_OPTIONS,
   TRANSFER_MAX_RETRIES,
 } from "./types"
 
@@ -324,4 +327,43 @@ export function compareLatestWithWorkspace(input: {
     return "emptyWorkspace"
   }
   return input.workspaceMtime > input.cloudTimestamp ? "workspaceNewer" : "cloudUpToDate"
+}
+
+// ========== 思源同步 S3：状态栏展示 ==========
+
+/**
+ * 检查结论 → 状态栏短文案的 i18n 键（null = 本会话尚未检查）。
+ * 只给键不给文案：模块层零文案依赖，条目由视图层按自身分片组装。
+ */
+export function nativeSyncStatusLabelKey(status: NativeSyncCheckStatus | null): string {
+  switch (status) {
+    case "workspaceNewer":
+      return "nativeSyncStatusWorkspaceNewer"
+    case "cloudUpToDate":
+      return "nativeSyncStatusCloudUpToDate"
+    case "noCloudSnapshot":
+      return "nativeSyncStatusNoCloudSnapshot"
+    case "emptyWorkspace":
+      return "nativeSyncStatusEmptyWorkspace"
+    case "notS3":
+      return "nativeSyncStatusNotS3"
+    case "notConfigured":
+      return "nativeSyncStatusNotConfigured"
+    case "failed":
+      return "nativeSyncStatusFailed"
+    default:
+      return "nativeSyncStatusUnknown"
+  }
+}
+
+/**
+ * 校验并归一化状态栏刷新间隔。
+ * 只接受白名单档位：旧数据、手改存储、NaN 一律回退默认值
+ * （非法值会让定时器跑在 0 或负数上，等于每秒一次检查）。
+ */
+export function normalizeNativeSyncRefreshMinutes(value: number): number {
+  const candidates = NATIVE_SYNC_REFRESH_OPTIONS as readonly number[]
+  return Number.isFinite(value) && candidates.includes(value)
+    ? value
+    : DEFAULT_NATIVE_SYNC_REFRESH_MINUTES
 }

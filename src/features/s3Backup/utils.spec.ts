@@ -1,12 +1,18 @@
 // src/features/s3Backup/utils.spec.ts — 工作区/云端最新备份对比纯函数单元测试
-import type { S3FileInfo } from "./types"
 import {
   describe,
   expect,
   it,
 } from "vitest"
 import {
+  DEFAULT_NATIVE_SYNC_REFRESH_MINUTES,
+  NATIVE_SYNC_REFRESH_OPTIONS,
+  type S3FileInfo,
+} from "./types"
+import {
   compareLatestWithWorkspace,
+  nativeSyncStatusLabelKey,
+  normalizeNativeSyncRefreshMinutes,
   parseBackupTimestamp,
   pickLatestByCreated,
   pickLatestCloudBackup,
@@ -153,5 +159,47 @@ describe("compareLatestWithWorkspace", () => {
       workspaceMtime: 99,
       cloudTimestamp: 100,
     })).toBe("cloudUpToDate")
+  })
+})
+
+describe("nativeSyncStatusLabelKey", () => {
+  it("七种结论各自映射到状态栏短文案键", () => {
+    const cases: [Parameters<typeof nativeSyncStatusLabelKey>[0], string][] = [
+      ["workspaceNewer", "nativeSyncStatusWorkspaceNewer"],
+      ["cloudUpToDate", "nativeSyncStatusCloudUpToDate"],
+      ["noCloudSnapshot", "nativeSyncStatusNoCloudSnapshot"],
+      ["emptyWorkspace", "nativeSyncStatusEmptyWorkspace"],
+      ["notS3", "nativeSyncStatusNotS3"],
+      ["notConfigured", "nativeSyncStatusNotConfigured"],
+      ["failed", "nativeSyncStatusFailed"],
+    ]
+    for (const [status, key] of cases) {
+      expect(nativeSyncStatusLabelKey(status)).toBe(key)
+    }
+  })
+
+  it("未检查（null）回落到 unknown 键", () => {
+    expect(nativeSyncStatusLabelKey(null)).toBe("nativeSyncStatusUnknown")
+  })
+})
+
+describe("normalizeNativeSyncRefreshMinutes", () => {
+  it("白名单档位原样保留（含 0 = 不自动刷新）", () => {
+    for (const value of NATIVE_SYNC_REFRESH_OPTIONS) {
+      expect(normalizeNativeSyncRefreshMinutes(value)).toBe(value)
+    }
+  })
+
+  it("非白名单值回退默认（防旧数据把手改值变成每秒一次检查）", () => {
+    const fallback = DEFAULT_NATIVE_SYNC_REFRESH_MINUTES
+    expect(normalizeNativeSyncRefreshMinutes(7)).toBe(fallback)
+    expect(normalizeNativeSyncRefreshMinutes(-5)).toBe(fallback)
+    expect(normalizeNativeSyncRefreshMinutes(0.5)).toBe(fallback)
+    expect(normalizeNativeSyncRefreshMinutes(Number.NaN)).toBe(fallback)
+    expect(normalizeNativeSyncRefreshMinutes(Number.POSITIVE_INFINITY)).toBe(fallback)
+  })
+
+  it("默认档位本身在白名单内（配置默认值不会落到回退分支）", () => {
+    expect((NATIVE_SYNC_REFRESH_OPTIONS as readonly number[]).includes(DEFAULT_NATIVE_SYNC_REFRESH_MINUTES)).toBe(true)
   })
 })

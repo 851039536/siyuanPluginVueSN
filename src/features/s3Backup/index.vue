@@ -157,8 +157,8 @@ onMounted(async () => {
 
   // 浮框「检查同步」：面板常驻时直接执行；初始化期间排队的请求在此消费
   const instance = getS3BackupInstance()
-  instance?.setNativeSyncCheckHandler(() => {
-    void orch.checkNativeSync()
+  instance?.setNativeSyncCheckHandler((mode) => {
+    void orch.checkNativeSync(mode)
   })
   if (instance?.consumeNativeSyncCheckRequest()) {
     void orch.checkNativeSync()

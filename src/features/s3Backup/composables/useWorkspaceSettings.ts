@@ -26,7 +26,9 @@ import { getS3BackupInstance } from "../instance"
 import {
   DEFAULT_BACKUP_DIR,
   DEFAULT_BACKUP_MODE,
+  DEFAULT_NATIVE_SYNC_REFRESH_MINUTES,
 } from "../types"
+import { normalizeNativeSyncRefreshMinutes } from "../utils"
 
 /** 依赖注入：backupManager 由编排层持有（面板 onMounted 后初始化） */
 export interface WorkspaceSettingsDeps {
@@ -51,6 +53,8 @@ export function useWorkspaceSettings(deps: WorkspaceSettingsDeps) {
   const backupModeLocal = reactive<BackupMode>({ ...DEFAULT_BACKUP_MODE })
   const autoBackupEnabled = ref(false)
   const autoCheckNativeSync = ref(false)
+  const showNativeSyncStatusBar = ref(false)
+  const nativeSyncRefreshMinutes = ref(DEFAULT_NATIVE_SYNC_REFRESH_MINUTES)
   const backupFrequency = ref<BackupFrequency>("daily")
   const backupTime = ref("03:00")
   const keepBackupCount = ref(7)
@@ -124,6 +128,8 @@ export function useWorkspaceSettings(deps: WorkspaceSettingsDeps) {
       backupMode: { ...backupModeLocal },
       autoBackupEnabled: autoBackupEnabled.value,
       autoCheckNativeSync: autoCheckNativeSync.value,
+      showNativeSyncStatusBar: showNativeSyncStatusBar.value,
+      nativeSyncRefreshMinutes: nativeSyncRefreshMinutes.value,
       backupFrequency: backupFrequency.value,
       backupTime: backupTime.value,
       keepBackupCount: keepBackupCount.value,
@@ -138,6 +144,8 @@ export function useWorkspaceSettings(deps: WorkspaceSettingsDeps) {
     useDateFolder.value = data.useDateFolder
     autoBackupEnabled.value = data.autoBackupEnabled
     autoCheckNativeSync.value = Boolean(data.autoCheckNativeSync)
+    showNativeSyncStatusBar.value = Boolean(data.showNativeSyncStatusBar)
+    nativeSyncRefreshMinutes.value = normalizeNativeSyncRefreshMinutes(data.nativeSyncRefreshMinutes)
     backupFrequency.value = FREQUENCIES.includes(data.backupFrequency) ? data.backupFrequency : "daily"
     backupTime.value = data.backupTime
     // 保留份数下限 1：0 会让保留清理把刚生成的备份立即删掉（旧数据/手改存储可能为 0）
@@ -187,6 +195,8 @@ export function useWorkspaceSettings(deps: WorkspaceSettingsDeps) {
       keepBackupCount: keepBackupCount.value,
       backupMode: { ...backupModeLocal },
       autoCheckNativeSync: autoCheckNativeSync.value,
+      showNativeSyncStatusBar: showNativeSyncStatusBar.value,
+      nativeSyncRefreshMinutes: nativeSyncRefreshMinutes.value,
       // 备份时间戳以插件实例为运行时单一事实源（markBackupCompleted 先更新实例再落盘）
       lastBackupTimestamp: getS3BackupInstance()?.getLastBackupTimestamp() ?? 0,
       localBackupDir: localBackupDir.value,
@@ -231,6 +241,8 @@ export function useWorkspaceSettings(deps: WorkspaceSettingsDeps) {
     backupModeLocal,
     autoBackupEnabled,
     autoCheckNativeSync,
+    showNativeSyncStatusBar,
+    nativeSyncRefreshMinutes,
     backupFrequency,
     backupTime,
     keepBackupCount,

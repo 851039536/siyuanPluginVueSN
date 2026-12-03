@@ -251,6 +251,10 @@ const resultText = computed(() => {
       return props.i18n.nativeSyncBothChanged
     case "cloudUpToDate":
       return props.i18n.nativeSyncCloudUpToDate
+    case "syncing":
+      return props.i18n.nativeSyncSyncing
+    case "syncFailed":
+      return props.i18n.nativeSyncSyncFailed
     case "emptyWorkspace":
       return props.i18n.nativeSyncEmptyWorkspace
     case "noCloudSnapshot":
@@ -295,6 +299,10 @@ const resultHint = computed(() => {
       return props.i18n.nativeSyncBothChangedHint
     case "cloudUpToDate":
       return props.i18n.nativeSyncCloudUpToDateHint
+    case "syncing":
+      return props.i18n.nativeSyncSyncingHint
+    case "syncFailed":
+      return props.i18n.nativeSyncSyncFailedHint
     case "emptyWorkspace":
       return props.i18n.nativeSyncEmptyWorkspaceHint
     case "noCloudSnapshot":

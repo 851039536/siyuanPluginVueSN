@@ -166,12 +166,14 @@ describe("compareLatestWithWorkspace", () => {
 })
 
 describe("nativeSyncStatusLabelKey", () => {
-  it("九种结论各自映射到状态栏短文案键", () => {
+  it("十一种结论各自映射到状态栏短文案键", () => {
     const cases: [Parameters<typeof nativeSyncStatusLabelKey>[0], string][] = [
       ["workspaceNewer", "nativeSyncStatusWorkspaceNewer"],
       ["cloudNewer", "nativeSyncStatusCloudNewer"],
       ["bothChanged", "nativeSyncStatusBothChanged"],
       ["cloudUpToDate", "nativeSyncStatusCloudUpToDate"],
+      ["syncing", "nativeSyncStatusSyncing"],
+      ["syncFailed", "nativeSyncStatusSyncFailed"],
       ["noCloudSnapshot", "nativeSyncStatusNoCloudSnapshot"],
       ["emptyWorkspace", "nativeSyncStatusEmptyWorkspace"],
       ["notS3", "nativeSyncStatusNotS3"],
@@ -194,6 +196,8 @@ describe("nativeSyncStatusIconName", () => {
     expect(nativeSyncStatusIconName("workspaceNewer")).toBe("mdi:cloud-upload")
     expect(nativeSyncStatusIconName("cloudNewer")).toBe("mdi:cloud-download")
     expect(nativeSyncStatusIconName("bothChanged")).toBe("mdi:cloud-sync")
+    expect(nativeSyncStatusIconName("syncing")).toBe("mdi:cloud-sync-outline")
+    expect(nativeSyncStatusIconName("syncFailed")).toBe("mdi:cloud-alert")
     expect(nativeSyncStatusIconName("noCloudSnapshot")).toBe("mdi:cloud-question")
     expect(nativeSyncStatusIconName("emptyWorkspace")).toBe("mdi:cloud-off-outline")
     expect(nativeSyncStatusIconName("notS3")).toBe("mdi:cloud-off-outline")
@@ -211,6 +215,8 @@ describe("nativeSyncStatusIconName", () => {
       "workspaceNewer",
       "cloudNewer",
       "bothChanged",
+      "syncing",
+      "syncFailed",
       "noCloudSnapshot",
       "emptyWorkspace",
       "notS3",
@@ -229,6 +235,8 @@ describe("nativeSyncStatusIconName", () => {
       "workspaceNewer",
       "cloudNewer",
       "bothChanged",
+      "syncing",
+      "syncFailed",
       "noCloudSnapshot",
       "emptyWorkspace",
       "notS3",

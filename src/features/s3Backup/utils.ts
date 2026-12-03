@@ -466,6 +466,10 @@ export function nativeSyncStatusLabelKey(status: NativeSyncCheckStatus | null): 
       return "nativeSyncStatusBothChanged"
     case "cloudUpToDate":
       return "nativeSyncStatusCloudUpToDate"
+    case "syncing":
+      return "nativeSyncStatusSyncing"
+    case "syncFailed":
+      return "nativeSyncStatusSyncFailed"
     case "noCloudSnapshot":
       return "nativeSyncStatusNoCloudSnapshot"
     case "emptyWorkspace":
@@ -497,6 +501,10 @@ export function nativeSyncStatusIconName(status: NativeSyncCheckStatus | null): 
       return "mdi:cloud-download"
     case "bothChanged":
       return "mdi:cloud-sync"
+    case "syncing":
+      return "mdi:cloud-sync-outline"
+    case "syncFailed":
+      return "mdi:cloud-alert"
     case "noCloudSnapshot":
       return "mdi:cloud-question"
     case "emptyWorkspace":

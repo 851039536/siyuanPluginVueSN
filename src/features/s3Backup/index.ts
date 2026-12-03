@@ -3,6 +3,8 @@ import type {
   BackupSettings,
   NativeSyncCheckMode,
   NativeSyncCheckResult,
+  NativeSyncCheckStatus,
+  SyncRealtimeEvent,
 } from "./types"
 import type { TimerHandle } from "@/utils/timerRegistry"
 /**
@@ -29,10 +31,12 @@ import {
   getS3BackupInstance,
   setS3BackupInstance,
 } from "./instance"
+import { attachSyncRealtimeListener } from "./modules/syncEvents"
 import {
   AUTO_BACKUP_TRIGGER_EVENT,
   DEFAULT_BACKUP_SETTINGS,
   S3BackupStorage,
+  SYNC_PROVIDER_S3,
 } from "./types"
 import { nativeSyncStatusIconName, nativeSyncStatusLabelKey } from "./utils"
 
@@ -41,6 +45,9 @@ const AUTO_BACKUP_TICK_MS = 60 * 1000
 
 /** 思源同步状态栏条目的样式 ID（注入一次，卸载时移除） */
 const NATIVE_SYNC_STATUS_STYLE_ID = "s3-backup-native-sync-status-style"
+
+/** 同步事件订阅的探测间隔：思源重连会替换底层 WebSocket，需要重新挂监听 */
+const NATIVE_SYNC_REALTIME_PROBE_MS = 10 * 1000
 
 /** 状态栏条目根类名（CSS 与查询共用，避免字符串散落） */
 const NATIVE_SYNC_STATUS_CLASS = "s3-native-sync-status"
@@ -80,8 +87,12 @@ const NATIVE_SYNC_STATUS_CSS = `
   color: var(--b3-theme-success);
 }
 .${NATIVE_SYNC_STATUS_CLASS}[data-native-sync-status="workspaceNewer"],
-.${NATIVE_SYNC_STATUS_CLASS}[data-native-sync-status="failed"] {
+.${NATIVE_SYNC_STATUS_CLASS}[data-native-sync-status="failed"],
+.${NATIVE_SYNC_STATUS_CLASS}[data-native-sync-status="syncFailed"] {
   color: var(--b3-theme-error);
+}
+.${NATIVE_SYNC_STATUS_CLASS}[data-native-sync-status="syncing"] {
+  color: var(--b3-theme-primary);
 }
 .${NATIVE_SYNC_STATUS_CLASS}[data-native-sync-status="noCloudSnapshot"],
 .${NATIVE_SYNC_STATUS_CLASS}[data-native-sync-status="emptyWorkspace"] {
@@ -113,6 +124,14 @@ export class S3Backup {
   private nativeSyncStatusResult: NativeSyncCheckResult | null = null
   /** 最近一次结论的产生时刻（状态栏 tooltip 用） */
   private nativeSyncStatusCheckedAt = 0
+  /** 实时事件覆盖的状态（同步中 / 同步失败 / 待同步）；null = 展示最近一次检查结论 */
+  private nativeSyncRealtimeStatus: NativeSyncCheckStatus | null = null
+  /** 同步事件订阅的取消函数（null = 当前思源版本没有事件广播） */
+  private nativeSyncDetachRealtime: (() => void) | null = null
+  /** 当前已挂监听的底层 WebSocket（重连后会变，用于识别并重新订阅） */
+  private nativeSyncRealtimeSocket: unknown = null
+  /** 事件缺失的提示只打一次，避免每 10 秒刷屏 */
+  private nativeSyncRealtimeWarned = false
   /** 设置保存串行链：面板多个 @update 连发时防止 load-merge-save 交错覆盖 */
   private saveChain: Promise<void> = Promise.resolve()
 
@@ -135,6 +154,7 @@ export class S3Backup {
 
   async init(): Promise<void> {
     await this.initAutoBackup()
+    this.initNativeSyncRealtime()
 
     this._openHandler = () => this.open()
     window.addEventListener("openS3Backup", this._openHandler)
@@ -175,6 +195,75 @@ export class S3Backup {
     }
     this.nativeSyncCheckPending = false
     return true
+  }
+
+  /**
+   * 订阅内核同步事件（syncPending / syncing）。
+   * `window.siyuan.ws` 是前端的 Model 实例，真正的 WebSocket 在其 `ws` 字段；
+   * 思源断线重连会替换底层 socket，所以定时探测一次身份并重新挂监听。
+   * 缺失时不报错：状态栏继续走原有定时刷新。
+   */
+  private initNativeSyncRealtime(): void {
+    this.subscribeNativeSyncRealtime()
+    this.timers.setInterval(() => this.subscribeNativeSyncRealtime(), NATIVE_SYNC_REALTIME_PROBE_MS)
+  }
+
+  /** 确保监听挂在当前底层 WebSocket 上（socket 未变时零开销） */
+  private subscribeNativeSyncRealtime(): void {
+    const model = (window as unknown as { siyuan?: { ws?: { ws?: unknown } } }).siyuan?.ws
+    // 兼容旧版本直接把 WebSocket 挂在 window.siyuan.ws 上的形态
+    const socket = model?.ws ?? model
+    if (socket === this.nativeSyncRealtimeSocket) {
+      return
+    }
+    this.nativeSyncDetachRealtime?.()
+    this.nativeSyncDetachRealtime = null
+    this.nativeSyncRealtimeSocket = socket ?? null
+
+    const detach = attachSyncRealtimeListener(socket, (event) => this.handleNativeSyncRealtime(event))
+    if (!detach) {
+      if (!this.nativeSyncRealtimeWarned) {
+        this.nativeSyncRealtimeWarned = true
+        console.warn("[S3备份] 当前思源版本不提供同步事件广播，状态栏维持定时刷新")
+      }
+      return
+    }
+    this.nativeSyncDetachRealtime = detach
+  }
+
+  /**
+   * 同步事件 → 状态栏即时状态。
+   * 只改展示状态，不做文件扫描、不触发检查；异步检查结果到达后以结果为准（updateNativeSyncStatus 会清空覆盖）。
+   */
+  private handleNativeSyncRealtime(event: SyncRealtimeEvent): void {
+    const win = window as unknown as { siyuan?: { config?: { sync?: { provider?: number } } } }
+    const siyuan = win.siyuan
+    const config = siyuan && siyuan.config
+    const sync = config && config.sync
+    const provider = sync?.provider
+    if (provider !== SYNC_PROVIDER_S3) {
+      this.setNativeSyncRealtimeStatus(null)
+      return
+    }
+
+    if (event.kind === "pending") {
+      this.setNativeSyncRealtimeStatus(event.pending ? "workspaceNewer" : "cloudUpToDate")
+    } else if (event.phase === "start") {
+      this.setNativeSyncRealtimeStatus("syncing")
+    } else if (event.phase === "success") {
+      this.setNativeSyncRealtimeStatus("cloudUpToDate")
+    } else {
+      this.setNativeSyncRealtimeStatus("syncFailed")
+    }
+  }
+
+  /** 状态未变化时不重绘：syncPending 在连续编辑时可能高频重复广播 */
+  private setNativeSyncRealtimeStatus(status: NativeSyncCheckStatus | null): void {
+    if (this.nativeSyncRealtimeStatus === status) {
+      return
+    }
+    this.nativeSyncRealtimeStatus = status
+    this.renderNativeSyncStatus()
   }
 
   close = (): void => {
@@ -390,8 +479,9 @@ export class S3Backup {
     this.renderNativeSyncStatus()
   }
 
-  /** 面板每次检查完成后回调：更新结论并重绘状态栏 */
+  /** 面板每次检查完成后回调：更新结论并重绘状态栏（权威结果覆盖实时事件状态） */
   updateNativeSyncStatus(result: NativeSyncCheckResult): void {
+    this.nativeSyncRealtimeStatus = null
     this.nativeSyncStatusResult = result
     this.nativeSyncStatusCheckedAt = Date.now()
     this.renderNativeSyncStatus()
@@ -452,7 +542,7 @@ export class S3Backup {
     if (!root) {
       return
     }
-    const status = this.nativeSyncStatusResult?.status ?? null
+    const status = this.nativeSyncRealtimeStatus ?? this.nativeSyncStatusResult?.status ?? null
     const labelKey = nativeSyncStatusLabelKey(status)
     const statusText = this.i18n[labelKey] || labelKey
 
@@ -498,6 +588,10 @@ export class S3Backup {
   destroy(): void {
     this.stopAutoBackupTimer()
     this.stopNativeSyncStatusTimer()
+    this.nativeSyncDetachRealtime?.()
+    this.nativeSyncDetachRealtime = null
+    this.nativeSyncRealtimeSocket = null
+    this.nativeSyncRealtimeStatus = null
     this.removeNativeSyncStatusElement()
     removeStyle(NATIVE_SYNC_STATUS_STYLE_ID)
     this.nativeSyncCheckHandler = null

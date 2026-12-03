@@ -275,6 +275,8 @@ export type NativeSyncCheckStatus =
   | "cloudNewer"
   | "bothChanged"
   | "cloudUpToDate"
+  | "syncing"
+  | "syncFailed"
   | "failed"
 
 /**
@@ -283,6 +285,22 @@ export type NativeSyncCheckStatus =
  * - mtime：快照接口不可用或后台刷新未做内容校验，回退到文件修改时间
  */
 export type NativeSyncCheckBasis = "snapshot" | "mtime"
+
+/**
+ * 内核同步事件（WebSocket 广播）的状态投影。
+ * 解析见 modules/syncEvents.ts：`syncPending` 表示本地是否有待同步改动；
+ * `syncing` 的 phase 对应内核 code 0/1/2（进行中/成功/失败）。
+ */
+export type SyncRealtimeEvent =
+  | {
+      kind: "pending"
+      pending: boolean
+    }
+  | {
+      kind: "syncing"
+      phase: "start" | "success" | "failed"
+      message: string
+    }
 
 /** 本次结论的扫描方式：full=遍历 data/；incremental=只核对监听到的变更 */
 export type NativeSyncScanMode = "full" | "incremental"

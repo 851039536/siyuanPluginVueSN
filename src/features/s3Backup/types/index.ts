@@ -210,6 +210,7 @@ export interface LatestDataScanResult {
    * 扫描到的文件数。
    * 阈值早退时为「已访问数」，增量检查（statChangedPaths）时为「变更文件数」，
    * 两者都不是工作区文件总数 —— 只有完整全量扫描才是。
+   * 传入路径过滤规则时（思源同步检查）只统计参与同步的文件。
    */
   fileCount: number
   /** 无法读取元信息的文件数（>0 时对比结果可能不完整） */

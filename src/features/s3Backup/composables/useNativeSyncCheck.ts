@@ -28,6 +28,7 @@ import type {
 import type { SnapshotInfo } from "@/api"
 import { getCurrentScope, onScopeDispose, ref } from "vue"
 import { getS3BackupInstance } from "../instance"
+import { NATIVE_SYNC_PATH_FILTER } from "../modules/nativeSyncScope"
 import { SYNC_PROVIDER_S3 } from "../types"
 import {
   compareLatestWithWorkspace,
@@ -228,7 +229,11 @@ export function useNativeSyncCheck(deps: NativeSyncCheckDeps) {
       let workspace: LatestDataScanResult | null = null
       let scan: NativeSyncScanMode = "full"
       if (needFullScan) {
-        workspace = await backupManager.scanLatestData({ threshold: cloudTimestamp })
+        // 只统计思源会同步的文件（视图状态 / 本地配置 / 隐藏文件等不计入）
+        workspace = await backupManager.scanLatestData({
+          threshold: cloudTimestamp,
+          pathFilter: NATIVE_SYNC_PATH_FILTER,
+        })
         lastFullScanAt = Date.now()
         lastFullScanEmpty = !workspace.latest && workspace.fileCount === 0
       } else if (batch.paths.length > 0) {

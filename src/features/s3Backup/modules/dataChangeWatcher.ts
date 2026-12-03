@@ -23,6 +23,12 @@ export interface DataChangeWatcherDeps extends ScannerDeps {
   root: string
   /** 参与忽略判定的目录名集合（与备份扫描共用 SKIP_DIRS） */
   skipDirs: Set<string>
+  /**
+   * 路径是否属于「思源同步范围」。
+   * 视图状态、本地配置等内核高频写入但不参与同步的文件在这里被挡掉，
+   * 否则它们会让增量批次永远非空、结论永远「本地有未同步修改」。
+   */
+  isRelevantPath?: (relativePath: string) => boolean
 }
 
 /** 一次检查开始时取走的变更批次 */
@@ -102,10 +108,13 @@ export class DataChangeWatcher {
     return batch
   }
 
-  /** 记录一次文件变更（跳过内核周期性写入的目录） */
+  /** 记录一次文件变更（跳过内核周期性写入的目录与不参与同步的路径） */
   private record(filename: unknown): void {
     const relativePath = normalizeWatchPath(filename)
     if (!relativePath || hasSkippedSegment(relativePath, this.deps.skipDirs)) {
+      return
+    }
+    if (this.deps.isRelevantPath && !this.deps.isRelevantPath(relativePath)) {
       return
     }
     this.lastEventAt = Date.now()

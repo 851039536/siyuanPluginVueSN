@@ -39,6 +39,7 @@ import {
   statChangedPaths as statChangedPathsImpl,
 } from "./backupScanner"
 import { DataChangeWatcher } from "./dataChangeWatcher"
+import { isRelevantNativeSyncFile } from "./nativeSyncScope"
 
 // ========== 类型定义 ==========
 
@@ -215,6 +216,8 @@ export class BackupManager {
       path: this.path,
       root: this.dataPath,
       skipDirs: new Set(SKIP_DIRS),
+      // 监听专用于「思源同步 S3」检查：只收集真正会被同步的路径
+      isRelevantPath: isRelevantNativeSyncFile,
     })
   }
 

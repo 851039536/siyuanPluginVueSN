@@ -6,6 +6,7 @@ import {
   scanLatestData,
   statChangedPaths,
 } from "./backupScanner"
+import { NATIVE_SYNC_PATH_FILTER } from "./nativeSyncScope"
 
 const ROOT = join("/virtual", "workspace", "data")
 const SKIP_DIRS = new Set(["temp", ".recycle", "filesys_status_check"])
@@ -53,10 +54,15 @@ function makeFs(files: Record<string, number>, options: { failDirs?: string[] } 
       const pathKey = key(p)
       statCalls.push(pathKey)
       const match = entries.find((entry) => entry.full === pathKey)
-      if (!match) {
-        throw new Error("ENOENT: no such file or directory")
+      if (match) {
+        return { mtime: new Date(match.mtime), size: 1, isFile: () => true }
       }
-      return { mtime: new Date(match.mtime), size: 1 }
+      // 目录本身不是文件条目：按 Node 语义返回 isFile=false（目录事件由 fs.watch 上报）
+      const isDir = entries.some((entry) => entry.full.startsWith(`${pathKey}/`))
+      if (isDir) {
+        return { mtime: new Date(1), size: 0, isFile: () => false }
+      }
+      throw new Error("ENOENT: no such file or directory")
     },
   }
 
@@ -92,8 +98,43 @@ describe("scanLatestData", () => {
     expect(result.fileCount).toBe(1)
   })
 
-  it("阈值命中即停止遍历：新目录排在前时只 stat 一个文件", async () => {
-    const files: Record<string, number> = {
+  it("pathFilter 只统计思源同步范围内的文件（视图状态 / 本地配置不计入）", async () => {
+    const { fs } = makeFs({
+      [join(ROOT, "storage", "view-state.json")]: 9000,
+      [join(ROOT, ".siyuan", "conf.json")]: 8000,
+      [join(ROOT, "notes", ".hidden.sy")]: 7000,
+      [join(ROOT, "notes", "a.sy")]: 1000,
+    })
+    const result = await scanLatestData({ fs, path: { join } }, ROOT, SKIP_DIRS, {
+      threshold: 5000,
+      pathFilter: NATIVE_SYNC_PATH_FILTER,
+    })
+    // 不参与同步的文件即使更新也不能命中阈值，否则结论会永久是「本地较新」
+    expect(result.latest).toEqual({
+      relativePath: "notes/a.sy",
+      mtime: 1000,
+      size: 1,
+    })
+    expect(result.fileCount).toBe(1)
+  })
+
+  it("pathFilter 下 .siyuan/syncignore 仍参与比较（它是会同步的规则文件）", async () => {
+    const { fs } = makeFs({
+      [join(ROOT, ".siyuan", "syncignore")]: 6000,
+      [join(ROOT, "notes", "a.sy")]: 1000,
+    })
+    const result = await scanLatestData({ fs, path: { join } }, ROOT, SKIP_DIRS, {
+      threshold: 5000,
+      pathFilter: NATIVE_SYNC_PATH_FILTER,
+    })
+    expect(result.latest).toEqual({
+      relativePath: ".siyuan/syncignore",
+      mtime: 6000,
+      size: 1,
+    })
+  })
+
+  it("阈值命中即停止遍历：新目录排在前时只 stat 一个文件", async () => {    const files: Record<string, number> = {
       // 目录顺序由声明顺序决定：newer/ 在前
       [join(ROOT, "newer", "fresh.sy")]: 10_000,
     }
@@ -185,6 +226,22 @@ describe("statChangedPaths", () => {
     const result = await statChangedPaths({ fs, path: { join } }, ROOT, ["a.sy", "gone.sy"], 5000)
     expect(result.latest?.relativePath).toBe("a.sy")
     expect(result.latest?.mtime).toBe(9000)
+  })
+
+  it("目录事件（stat 非文件）不参与比较、不计入 fileCount", async () => {
+    const { fs } = makeFs({ [join(ROOT, "assets", "a.png")]: 1000 })
+    const result = await statChangedPaths(
+      { fs, path: { join } },
+      ROOT,
+      ["assets", "assets/a.png"],
+      5000,
+    )
+    expect(result.latest).toEqual({
+      relativePath: "assets/a.png",
+      mtime: 1000,
+      size: 1,
+    })
+    expect(result.fileCount).toBe(1)
   })
 
   it("过滤越界路径（../、绝对路径、盘符）且不计入 fileCount", async () => {

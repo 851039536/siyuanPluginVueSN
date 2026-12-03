@@ -20,6 +20,14 @@ import { isSafeRelativePath } from "./watchPaths"
 /** 单目录内并发 stat 的路数（libuv 线程池默认 4 线程，取 8 让线程池始终有活） */
 export const SCAN_CONCURRENCY = 8
 
+/** 「哪些路径参与比较」的过滤规则（思源同步检查与全量备份扫描解耦） */
+export interface LatestScanPathFilter {
+  /** 目录是否跳过递归（默认不跳过） */
+  isIgnoredDir?: (relativePath: string) => boolean,
+  /** 文件是否参与比较（默认全部参与） */
+  isRelevantFile?: (relativePath: string) => boolean,
+}
+
 /** 只读扫描 data/ 的选项 */
 export interface ScanLatestOptions {
   /**
@@ -29,6 +37,8 @@ export interface ScanLatestOptions {
   threshold?: number | null
   /** 并发路数（默认 SCAN_CONCURRENCY） */
   concurrency?: number
+  /** 路径过滤规则（思源同步检查会传入官方同步范围的过滤器） */
+  pathFilter?: LatestScanPathFilter
 }
 
 /**
@@ -134,6 +144,7 @@ export async function scanLatestData(
   } = deps
   const threshold = options.threshold ?? null
   const concurrency = Math.max(1, options.concurrency ?? SCAN_CONCURRENCY)
+  const pathFilter = options.pathFilter
   let latest: LatestDataScanResult["latest"] = null
   let fileCount = 0
   let skippedCount = 0
@@ -165,11 +176,22 @@ export async function scanLatestData(
       const fullPath = path.join(currentDir, entry.name)
       const relativePath = relativeDir ? `${relativeDir}/${entry.name}` : entry.name
       if (entry.isDirectory()) {
-        if (!skipDirs.has(entry.name)) {
-          subDirs.push({ fullPath, relativePath })
+        // 官方同步同样跳过点号目录 / 临时目录；兴趣范围外直接不递归
+        if (skipDirs.has(entry.name) || pathFilter?.isIgnoredDir?.(relativePath)) {
+          continue
         }
+        subDirs.push({
+          fullPath,
+          relativePath,
+        })
       } else if (entry.isFile()) {
-        files.push({ fullPath, relativePath })
+        if (pathFilter?.isRelevantFile && !pathFilter.isRelevantFile(relativePath)) {
+          continue
+        }
+        files.push({
+          fullPath,
+          relativePath,
+        })
       }
     }
 
@@ -214,6 +236,7 @@ export async function scanLatestData(
  * 只 stat 监听到的变更路径（增量检查的 O(变更数) 路径，不做目录遍历）。
  * - 已删除 / 不可读的路径按 `changeAt` 计：删除本身也是「本地有未同步修改」，
  *   用事件时刻兜底而不是把该变更丢掉（丢掉会误报「已同步」）。
+ * - 目录事件（fs.watch 也会上报目录）不参与比较，也不计入 fileCount。
  * - 不安全路径（`..` / 绝对路径 / 盘符）直接丢弃，不计入结果。
  */
 export async function statChangedPaths(
@@ -227,6 +250,7 @@ export async function statChangedPaths(
     path,
   } = deps
   let latest: LatestDataScanResult["latest"] = null
+  let fileCount = 0
   let skippedCount = 0
   const candidates = relativePaths.filter(isSafeRelativePath)
 
@@ -239,12 +263,18 @@ export async function statChangedPaths(
   await runWithConcurrency(candidates, SCAN_CONCURRENCY, async (relativePath) => {
     try {
       const stats = await fs.stat(path.join(dirPath, relativePath))
+      // fs.watch 也会上报目录事件；目录 mtime 随子项增删变化，不代表数据内容变更
+      if (!stats.isFile()) {
+        return
+      }
+      fileCount++
       consider({
         relativePath,
         mtime: stats.mtime.getTime(),
         size: stats.size,
       })
     } catch {
+      fileCount++
       skippedCount++
       consider({
         relativePath,
@@ -256,7 +286,7 @@ export async function statChangedPaths(
 
   return {
     latest,
-    fileCount: candidates.length,
+    fileCount,
     skippedCount,
   }
 }

@@ -2,6 +2,8 @@
 import { join } from "node:path"
 import { describe, expect, it, vi } from "vitest"
 import { DataChangeWatcher, MAX_PENDING_PATHS } from "./dataChangeWatcher"
+import { isRelevantNativeSyncFile } from "./nativeSyncScope"
+
 
 const ROOT = join("/virtual", "workspace", "data")
 const SKIP_DIRS = new Set(["temp", ".recycle", "filesys_status_check"])
@@ -31,7 +33,10 @@ class FakeWatcher {
   }
 }
 
-function setup(options: { failWatch?: boolean } = {}) {
+function setup(options: {
+  failWatch?: boolean
+  isRelevantPath?: (relativePath: string) => boolean
+} = {}) {
   let created: FakeWatcher | null = null
   const watch = vi.fn((_root: string, _opts: unknown, callback: (event: string, filename: unknown) => void) => {
     if (options.failWatch) {
@@ -45,6 +50,7 @@ function setup(options: { failWatch?: boolean } = {}) {
     path: { join },
     root: ROOT,
     skipDirs: SKIP_DIRS,
+    isRelevantPath: options.isRelevantPath,
   }
   const watcher = new DataChangeWatcher(deps)
   return {
@@ -112,6 +118,18 @@ describe("DataChangeWatcher 事件收集", () => {
     emit("filesys_status_check/check_consistency")
     emit("assets/a.png")
     expect(watcher.takePending().paths).toEqual(["assets/a.png"])
+  })
+
+  it("只收集参与思源同步的路径（视图状态 / 本地配置 / 隐藏文件 / 临时文件不计入）", () => {
+    const { watcher, emit } = setup({ isRelevantPath: isRelevantNativeSyncFile })
+    watcher.start()
+    emit("storage/view-state.json")
+    emit("storage/recent-doc.json")
+    emit(".siyuan/conf.json")
+    emit("assets/.hidden.png")
+    emit("assets/a.png.tmp")
+    emit("notes/a.sy")
+    expect(watcher.takePending().paths).toEqual(["notes/a.sy"])
   })
 
   it("反斜杠与 Buffer 形态都能归一化，null 事件被忽略", () => {

@@ -38,6 +38,59 @@
   margin-top: $s-2;
 }
 
+// 横向字段（推荐计划里的「阈值 + 下拉」一行）
+.grcp-wizard-field--inline {
+  flex-direction: row;
+  align-items: center;
+  gap: $s-2;
+  margin-top: 0;
+}
+
+// 推荐计划区块（默认项：按体积清理，覆盖最常见的「把所有大文件清掉」）
+.grcp-wizard-recommend {
+  margin-top: $s-2;
+  padding: $s-2;
+  border: 1px solid var(--b3-border-color);
+  border-radius: $r-sm;
+  background: var(--b3-theme-background);
+}
+
+.grcp-wizard-recommend-title {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  margin-bottom: $s-1;
+  font-size: $t-2xs;
+  font-weight: $fw-semibold;
+  color: var(--b3-theme-primary);
+}
+
+.grcp-wizard-recommend-hint {
+  margin: $s-1 0 0;
+  font-size: $t-2xs;
+  line-height: $lh-normal;
+  opacity: 0.6;
+}
+
+// 高级规则折叠开关（默认收起手写 glob / 文本替换）
+.grcp-wizard-advanced-toggle {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  margin-top: $s-2;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--b3-theme-on-surface-light, var(--b3-theme-on-surface));
+  font-size: $t-2xs;
+  cursor: pointer;
+  opacity: 0.7;
+
+  &:hover {
+    opacity: 1;
+  }
+}
+
 .grcp-wizard-field-label {
   font-size: $t-2xs;
   color: var(--b3-theme-on-surface-light, var(--b3-theme-on-surface));

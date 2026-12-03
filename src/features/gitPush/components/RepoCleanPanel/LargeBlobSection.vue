@@ -24,6 +24,7 @@
         <span>{{ i18n.repoCleanColShare }}</span>
         <span>{{ i18n.repoCleanAnchorCol }}</span>
         <span>{{ i18n.repoCleanColPath }}</span>
+        <span aria-hidden="true" />
       </div>
 
       <div
@@ -67,6 +68,22 @@
             class="grcp-item-path"
             :title="row.path"
           >{{ row.path }}</span>
+          <!-- 行内删除：按文件名预填 BFG 计划；仍在 HEAD 时禁用（BFG 保护 HEAD，清了也不降体积）。
+               tooltip 挂在外层 span 上：disabled 按钮在部分浏览器不触发 hover 提示。 -->
+          <span
+            class="grcp-item-actions"
+            :title="row.inHead ? i18n.repoCleanDeleteInHeadTip : i18n.repoCleanDeleteFromHistory"
+          >
+            <Button
+              variant="ghost"
+              size="xsmall"
+              dense
+              icon="deleteOutline"
+              :disabled="row.inHead"
+              :aria-label="i18n.repoCleanDeleteFromHistory"
+              @click="emit('deleteBlob', row)"
+            />
+          </span>
         </div>
         <!-- 量级条形：相对榜首文件归一化（见 pct 注释） -->
         <div class="grcp-item-bar-wrap">
@@ -92,6 +109,7 @@
 // gitPush 仓库清理大文件列表区块（本地分页 + 占比条形 + 时间/HEAD 附加事实）
 import type { RepoBlobItem } from "../../types"
 import { computed } from "vue"
+import Button from "@/components/Button.vue"
 import HelpPopover from "../common/HelpPopover.vue"
 import LoadMoreButton from "../common/LoadMoreButton.vue"
 import { formatBytes } from "@/utils/format"
@@ -121,6 +139,11 @@ const props = defineProps<{
   packSize: number
   /** 大文件阈值（MB，仅展示用） */
   thresholdMb: number
+}>()
+
+const emit = defineEmits<{
+  /** 行内删除：把该 blob 交给父面板预填「按文件名删除」清理计划 */
+  deleteBlob: [blob: RepoBlobItem]
 }>()
 
 /** 列表分页数据源 */

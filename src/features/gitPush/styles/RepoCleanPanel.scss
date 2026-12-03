@@ -201,12 +201,12 @@
   }
 }
 
-// 列网格：体积 / 最后变更 / 占比 / 来源 / 路径。列标题与数据行共用同一套定义保证对齐；
+// 列网格：体积 / 最后变更 / 占比 / 来源 / 路径 / 行内删除。列标题与数据行共用同一套定义保证对齐；
 // 无时间轴（时间轴缺失）时去掉时间列（.grcp-list--no-time）。
 .grcp-list-head,
 .grcp-item-head {
   display: grid;
-  grid-template-columns: 72px 84px 52px 120px minmax(0, 1fr);
+  grid-template-columns: 72px 84px 52px 120px minmax(0, 1fr) 32px;
   align-items: center;
   gap: $s-2;
   min-width: 0;
@@ -214,7 +214,7 @@
 
 .grcp-list--no-time .grcp-list-head,
 .grcp-list--no-time .grcp-item-head {
-  grid-template-columns: 72px 52px 120px minmax(0, 1fr);
+  grid-template-columns: 72px 52px 120px minmax(0, 1fr) 32px;
 }
 
 // 列标题行（弱化：只做扫读定位，不抢数据权重）
@@ -243,6 +243,19 @@
   align-items: center;
   gap: $s-1;
   min-width: 0;
+}
+
+// 行内删除按钮（列宽固定，靠右；hover 才浮现以降低整列视觉噪音）
+.grcp-item-actions {
+  display: flex;
+  justify-content: flex-end;
+  opacity: 0.35;
+  transition: opacity 0.12s;
+
+  .grcp-item:hover &,
+  &:focus-within {
+    opacity: 1;
+  }
 }
 
 @media (max-width: 719px) {

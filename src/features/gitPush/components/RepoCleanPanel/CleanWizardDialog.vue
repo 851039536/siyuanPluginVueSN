@@ -37,51 +37,104 @@
               <!-- 区块标签："清理策略" -->
               <label class="gp-label">{{ i18n.bfgStrategy }}</label>
 
-              <!-- 大文件阈值 -->
-              <div class="grcp-wizard-field">
-                <!-- 字段标签："清理大于此体积的文件" -->
-                <span class="grcp-wizard-field-label">{{ i18n.bfgStripBigger }}</span>
-                <Select
-                  v-model="stripMb"
-                  class="grcp-wizard-select"
-                  size="small"
-                  :options="stripOptions"
-                />
+              <!-- 行内删除预填：说明「按文件名」匹配与同名连带删除 -->
+              <template v-if="preset?.fromPath">
+                <div
+                  class="grcp-wizard-note"
+                  :title="preset.fromPath"
+                >
+                  <Icon
+                    icon="mdi:file-remove-outline"
+                    height="12"
+                  />
+                  <span class="grcp-backup-path">{{ fmt(i18n.bfgPresetDeleteHint, presetFileName, preset.fromPath) }}</span>
+                </div>
+                <div
+                  v-if="preset.fromInHead"
+                  class="grcp-wizard-warning grcp-wizard-warning--danger"
+                >
+                  <Icon
+                    icon="mdi:alert-circle-outline"
+                    height="12"
+                  />
+                  <span>{{ i18n.bfgPresetInHead }}</span>
+                </div>
+              </template>
+
+              <!-- 推荐计划：按体积清理（默认项，覆盖最常见的「把所有大文件清掉」） -->
+              <div class="grcp-wizard-recommend">
+                <div class="grcp-wizard-recommend-title">
+                  <Icon
+                    icon="mdi:star-outline"
+                    height="12"
+                  />
+                  <span>{{ i18n.bfgRecommendTitle }}</span>
+                </div>
+                <!-- 大文件阈值 -->
+                <div class="grcp-wizard-field grcp-wizard-field--inline">
+                  <!-- 字段标签："清理大于此体积的文件" -->
+                  <span class="grcp-wizard-field-label">{{ i18n.bfgStripBigger }}</span>
+                  <Select
+                    v-model="stripMb"
+                    class="grcp-wizard-select"
+                    size="small"
+                    :options="stripOptions"
+                  />
+                </div>
+                <p
+                  v-if="scanResult"
+                  class="grcp-wizard-recommend-hint"
+                >{{ fmt(i18n.bfgRecommendHint, thresholdMb, scanResult.oversizedCount, formatBytes(scanResult.oversizedBytes, 1)) }}</p>
               </div>
 
-              <!-- 删除文件 glob（逗号分隔） -->
-              <div class="grcp-wizard-field">
-                <!-- 字段标签："按名称删除文件（逗号分隔 glob，如 id_rsa, *.log）" -->
-                <span class="grcp-wizard-field-label">{{ i18n.bfgDeleteFiles }}</span>
-                <Input
-                  v-model="deleteFiles"
-                  size="small"
-                  :placeholder="i18n.bfgDeleteFilesPlaceholder"
+              <!-- 高级规则：默认折叠，展开后才显示手写 glob / 文本替换 -->
+              <button
+                type="button"
+                class="grcp-wizard-advanced-toggle"
+                @click="showAdvanced = !showAdvanced"
+              >
+                <Icon
+                  :icon="showAdvanced ? 'mdi:chevron-up' : 'mdi:chevron-down'"
+                  height="12"
                 />
-              </div>
+                <span>{{ i18n.bfgAdvancedToggle }}</span>
+              </button>
 
-              <!-- 删除文件夹 glob（逗号分隔） -->
-              <div class="grcp-wizard-field">
-                <!-- 字段标签："按名称删除文件夹（逗号分隔 glob，如 .svn, node_modules）" -->
-                <span class="grcp-wizard-field-label">{{ i18n.bfgDeleteFolders }}</span>
-                <Input
-                  v-model="deleteFolders"
-                  size="small"
-                  :placeholder="i18n.bfgDeleteFoldersPlaceholder"
-                />
-              </div>
+              <template v-if="showAdvanced">
+                <!-- 删除文件 glob（逗号分隔） -->
+                <div class="grcp-wizard-field">
+                  <!-- 字段标签："按名称删除文件（逗号分隔 glob，如 id_rsa, *.log）" -->
+                  <span class="grcp-wizard-field-label">{{ i18n.bfgDeleteFiles }}</span>
+                  <Input
+                    v-model="deleteFiles"
+                    size="small"
+                    :placeholder="i18n.bfgDeleteFilesPlaceholder"
+                  />
+                </div>
 
-              <!-- 敏感文本替换规则（每行一条） -->
-              <div class="grcp-wizard-field">
-                <!-- 字段标签："敏感文本替换规则（每行一条，支持 原文==>替换值 与 regex: 前缀）" -->
-                <span class="grcp-wizard-field-label">{{ i18n.bfgReplaceRules }}</span>
-                <textarea
-                  v-model="replaceText"
-                  class="grcp-wizard-textarea"
-                  rows="4"
-                  :placeholder="i18n.bfgReplaceRulesPlaceholder"
-                />
-              </div>
+                <!-- 删除文件夹 glob（逗号分隔） -->
+                <div class="grcp-wizard-field">
+                  <!-- 字段标签："按名称删除文件夹（逗号分隔 glob，如 .svn, node_modules）" -->
+                  <span class="grcp-wizard-field-label">{{ i18n.bfgDeleteFolders }}</span>
+                  <Input
+                    v-model="deleteFolders"
+                    size="small"
+                    :placeholder="i18n.bfgDeleteFoldersPlaceholder"
+                  />
+                </div>
+
+                <!-- 敏感文本替换规则（每行一条） -->
+                <div class="grcp-wizard-field">
+                  <!-- 字段标签："敏感文本替换规则（每行一条，支持 原文==>替换值 与 regex: 前缀）" -->
+                  <span class="grcp-wizard-field-label">{{ i18n.bfgReplaceRules }}</span>
+                  <textarea
+                    v-model="replaceText"
+                    class="grcp-wizard-textarea"
+                    rows="4"
+                    :placeholder="i18n.bfgReplaceRulesPlaceholder"
+                  />
+                </div>
+              </template>
             </div>
 
             <!-- 策略为空提示 -->
@@ -369,7 +422,7 @@
 
 <script setup lang="ts">
 // gitPush BFG 历史清理向导弹窗（策略表单 → 前置检查 → 执行 → 结果，自包含调 manager）
-import type { GitProject, BfgCleanPlan, BfgCleanResult, BfgPreflight, BfgRefCoverage, BfgHeadResidue } from "../../types"
+import type { GitProject, BfgCleanPlan, BfgCleanResult, BfgPreflight, BfgRefCoverage, BfgHeadResidue, RepoCleanWizardPreset, RepoScanResult } from "../../types"
 import type { GitPushManager } from "../../GitPushManager"
 import type { StatCardItem } from "../common/StatCardGrid.vue"
 import { Icon } from "@iconify/vue"
@@ -409,6 +462,10 @@ const props = defineProps<{
   project: GitProject
   /** 父面板当前阈值（默认选中项） */
   thresholdMb: number
+  /** 打开时的预填参数（行内删除 / 推荐计划；null/缺省 = 默认阈值计划） */
+  preset?: RepoCleanWizardPreset | null
+  /** 父面板体检结果（推荐计划摘要用；null = 未体检） */
+  scanResult?: RepoScanResult | null
 }>()
 
 const emit = defineEmits<{
@@ -422,10 +479,21 @@ const phase = ref<Phase>("plan")
 const running = computed(() => phase.value === "running")
 
 // ── 策略表单状态 ──
-const stripMb = ref(props.thresholdMb)
-const deleteFiles = ref("")
+// 预填优先级：调用方预设 > 父面板阈值。行内删除会显式传 stripBiggerThanMb=0（关闭阈值清理），
+// 避免「只想删这一个」却顺带清掉其它大文件。
+const stripMb = ref(props.preset?.stripBiggerThanMb ?? props.thresholdMb)
+const deleteFiles = ref((props.preset?.deleteFileGlobs ?? []).join(", "))
 const deleteFolders = ref("")
 const replaceText = ref("")
+/** 高级规则折叠：行内删除已预填文件名时默认展开，让用户看到将要执行的规则 */
+const showAdvanced = ref(!!props.preset?.deleteFileGlobs?.length)
+
+/** 行内删除来源文件名（仅用于提示文案；BFG 仍按文件名匹配） */
+const presetFileName = computed(() => {
+  const p = props.preset?.fromPath ?? ""
+  const i = p.lastIndexOf("/")
+  return i >= 0 ? p.slice(i + 1) : p
+})
 
 /** 大文件阈值选项（0 = 不启用） */
 const stripOptions = computed(() => [

@@ -23,7 +23,7 @@
           @update-project="updateProject"
           @update-threshold="updateThreshold"
           @run-scan="runScan"
-          @open-wizard="showWizard = true"
+          @open-wizard="openWizard"
         />
 
         <!-- 体检真实流水线：三条 git 命令依次推进；无大文件时锚定阶段标跳过。
@@ -100,6 +100,7 @@
             :blobs="result.topBlobs"
             :pack-size="result.packSize"
             :threshold-mb="thresholdMb"
+            @delete-blob="onDeleteBlob"
           />
         </div>
 
@@ -123,6 +124,8 @@
       :manager="manager"
       :project="currentProject"
       :threshold-mb="thresholdMb"
+      :preset="wizardPreset"
+      :scan-result="result"
       @close="onWizardClose"
     />
   </div>
@@ -130,7 +133,7 @@
 
 <script setup lang="ts">
 // gitPush 仓库清理视图入口容器（体检扫描 + 大文件列表 + 清理向导入口）
-import type { GitProject, RepoScanResult } from "../../types"
+import type { GitProject, RepoBlobItem, RepoCleanWizardPreset, RepoScanResult } from "../../types"
 import type { GitPushManager } from "../../GitPushManager"
 import type { StatCardItem } from "../common/StatCardGrid.vue"
 import { computed, ref, watch } from "vue"
@@ -180,6 +183,8 @@ const scanError = ref("")
 const hasRun = computed(() => !!result.value || !!scanError.value)
 /** 清理向导弹窗开关 */
 const showWizard = ref(false)
+/** 打开向导时的预填参数（行内删除 / 推荐计划；null = 默认按当前阈值清理） */
+const wizardPreset = ref<RepoCleanWizardPreset | null>(null)
 
 /** 当前选中的项目 ID（上下文 > 持久化偏好 > 首个项目，见 utils/repoCleanContext） */
 const projectId = ref("")
@@ -270,6 +275,32 @@ function updateThreshold(mb: number) {
 }
 
 /**
+ * 打开清理向导（工具栏入口）：不传预设，向导默认「推荐计划」= 按当前阈值清理历史大文件。
+ */
+function openWizard() {
+  wizardPreset.value = null
+  showWizard.value = true
+}
+
+/**
+ * 行内删除：把该大文件的**文件名**预填成 BFG 的 `--delete-files` 规则。
+ *
+ * BFG 按文件名（不是完整路径）匹配，历史中所有同名文件都会被删除——向导里会显式提示，
+ * 且同时关闭阈值清理，避免「只想删这一个」却顺带清掉其它大文件。
+ */
+function onDeleteBlob(blob: RepoBlobItem) {
+  const slash = blob.path.lastIndexOf("/")
+  const fileName = slash >= 0 ? blob.path.slice(slash + 1) : blob.path
+  wizardPreset.value = {
+    stripBiggerThanMb: 0,
+    deleteFileGlobs: [fileName],
+    fromPath: blob.path,
+    fromInHead: !!blob.inHead,
+  }
+  showWizard.value = true
+}
+
+/**
  * 关闭清理向导。
  * 只有真正跑完过本地重写（cleaned=true）才重扫：此时体积/对象数/锚定状态都已变化，
  * 不重扫会让用户继续看到清理前的旧数字；中途取消则保持原结果不动。
@@ -277,6 +308,7 @@ function updateThreshold(mb: number) {
  */
 function onWizardClose(cleaned: boolean) {
   showWizard.value = false
+  wizardPreset.value = null
   if (cleaned) void runScan()
 }
 

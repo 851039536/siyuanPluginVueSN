@@ -770,6 +770,18 @@ export interface BfgCleanPlan {
   replaceRules: string[]
 }
 
+/** 打开 BFG 向导时的预填参数（行内删除 / 推荐计划；缺省沿用向导默认） */
+export interface RepoCleanWizardPreset {
+  /** 按名称删除的 glob（行内删除 = 该文件文件名） */
+  deleteFileGlobs?: string[]
+  /** 来源文件完整路径（仅用于提示同名连带删除，不参与匹配） */
+  fromPath?: string
+  /** 来源文件是否仍在 HEAD（提前提示需先删除并提交） */
+  fromInHead?: boolean
+  /** 阈值清理档位（0 = 关闭；行内删除时关闭，避免顺带清掉其它大文件） */
+  stripBiggerThanMb?: number
+}
+
 /** BFG 强推覆盖不到的本地引用统计（结果页「未推送范围」提示用） */
 export interface BfgRefCoverage {
   /** 当前分支名（空串 = detached） */

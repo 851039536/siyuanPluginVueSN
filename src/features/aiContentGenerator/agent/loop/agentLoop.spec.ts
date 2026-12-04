@@ -97,6 +97,53 @@ describe("AgentLoop", () => {
     expect(requests[0].tools.map((tool: any) => tool.name)).toContain("get_time")
   })
 
+  it("requireFirstTool：首步强制指定工具，后续步恢复 auto", async () => {
+    const requests: any[] = []
+    const scripted = {
+      name: "llm-force-first",
+      inject: ["llm"],
+      apply(ctx: any) {
+        ctx.effect(() => ctx.llm.registerAdapter("force-first", {
+          async *stream(request: any) {
+            requests.push(request)
+            const last = request.messages[request.messages.length - 1]
+            if (last.role === "tool") {
+              yield {
+                type: "text",
+                text: "完成",
+              }
+              return
+            }
+            yield {
+              type: "tool-call",
+              call: {
+                id: "force-1",
+                name: "get_time",
+                arguments: "{}",
+              },
+            }
+          },
+        }))
+      },
+    }
+    const app = await createApp({
+      adapter: scripted,
+      provider: "force-first",
+    })
+    const session = app.sessions.create()
+
+    const answer = await app.agentLoop.run(session, "读取后回答", {
+      requireFirstTool: "get_time",
+    })
+
+    expect(answer).toBe("完成")
+    expect(requests[0].toolChoice).toEqual({
+      type: "function",
+      function: { name: "get_time" },
+    })
+    expect(requests[1].toolChoice).toBeUndefined()
+  })
+
   it("达到最大步数抛 AgentMaxStepsError，不把提示语当回答", async () => {
     const alwaysTool = {
       name: "llm-always-tool",

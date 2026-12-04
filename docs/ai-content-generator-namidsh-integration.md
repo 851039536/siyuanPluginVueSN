@@ -170,7 +170,7 @@ index.vue（文档/技能/动作 → AgentRequestContext，instruction 不含正
 - `pnpm typecheck`：通过（无输出）。
 - `pnpm test`（全量）：1982 passed / 5 skipped；1 个与本次无关的 `gitPush/undoLastOp.git.spec.ts` 用例
   在 60s 超时（该套件真实 git 用例在负载下本就容易触发超时，配置注释已说明）。
-- 新增测试合计 62 个：工具流 14、cordis parity 14、compact 5、adapter 2、loop 6、思源工具 15、runtime 6。
+- 新增测试合计 67 个：工具流 17、cordis parity 14、compact 5、adapter 3、loop 7、思源工具 15、runtime 6。
 
 ### 7.2 待用户执行
 
@@ -234,6 +234,9 @@ pnpm build
 - **时间线提前**：`ToolActivitySection` 在内容区中从「搜索结果」之后移到之前，工具过程比搜索来源
   更靠近正文顶部；搜索结果仍在同一折叠区内。
 - **思考开关**：仍保留在底部参数行；Agent 模式下继续禁用并提示（工具流强制关闭思考）。
+- **首步强制读取**：有目标文档时，`AgentLoop` 首步传 `toolChoice: { type: "function",
+  function: { name: "get_current_document" } }`；接口拒绝 `tool_choice` 时 `aiApi` 自动降级
+  `auto` 重试一次，仍失败才判定不支持 tools 并回退普通生成。
 
 验证：`pnpm typecheck` 通过；`pnpm i18n:verify` 通过（新增 7 个模式/工具键）。
 

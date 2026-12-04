@@ -461,6 +461,8 @@ export class AIContentGenerator {
         model: apiConfig.model,
         maxTokens: options.maxTokens,
         signal: options.signal,
+        // 有目标文档时首步强制读取，保证 Agent 与普通生成有实质差异
+        requireFirstTool: agent.target ? "get_current_document" : undefined,
       })
     } catch (error) {
       // 步数上限是用户可理解的失败：转成 i18n 文案，避免把内部错误名暴露给界面

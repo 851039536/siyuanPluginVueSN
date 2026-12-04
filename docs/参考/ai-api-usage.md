@@ -317,6 +317,8 @@ export interface AiToolCallOptions {
   maxTokens?: number
   signal?: AbortSignal
   tools?: AiToolSchema[]
+  /** auto（默认）或指定首步必须调用的函数 */
+  toolChoice?: "auto" | { type: "function", function: { name: string } }
   onRetry?: (info: AiRetryInfo) => void
 }
 ```
@@ -331,8 +333,11 @@ export interface AiToolCallOptions {
 - **重试**：只在尚未产出任何事件前允许（最多 3 次，复用 `aiRetry` 退避与 `Retry-After`）；
   一旦有文本或工具分片产出即禁止重试，避免重复输出。
 - **超时**：沿用流式空闲超时 30s（收到数据即重置）。
-- **回退**：工具请求的首个 HTTP 400/404/422 一律抛 `AiToolUnsupportedError`（兼容端点对 tools
-  的报错文案不可枚举，按状态码判定）；401/403/429/5xx 仍按普通错误处理。
+- **强制工具**：`toolChoice: { type: "function", function: { name } }` 会写入 `tool_choice`，
+  用于「首步必须读取文档」；若接口以 400/404/422 拒绝该参数，会先自动降级为 `auto` 重试一次，
+  仍失败才抛 `AiToolUnsupportedError`（避免「支持 tools 但不支持强制选择」被误判为不支持）。
+- **回退**：工具请求的 400/404/422（降级重试后仍失败）一律抛 `AiToolUnsupportedError`；
+  401/403/429/5xx 仍按普通错误处理。
 - **供应商矩阵**：`deepseek` / `xiaomi` / `opencode` / `custom` 支持；`tongyi` 不支持（抛
   `AiToolUnsupportedError`，不发请求）。
 

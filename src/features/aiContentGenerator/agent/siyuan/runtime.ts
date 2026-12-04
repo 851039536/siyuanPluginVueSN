@@ -40,6 +40,8 @@ export interface AgentRunOptions {
   model?: string
   maxTokens?: number
   signal?: AbortSignal
+  /** 首步强制调用的工具名（有目标文档时由面板传入） */
+  requireFirstTool?: string
 }
 
 /**
@@ -140,6 +142,7 @@ export class AgentRuntime {
           signal: options.signal,
           model: options.model,
           maxTokens: options.maxTokens,
+          requireFirstTool: options.requireFirstTool,
         })
       } catch (error) {
         session.log.length = logLength

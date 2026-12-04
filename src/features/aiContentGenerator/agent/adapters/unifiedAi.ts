@@ -35,6 +35,7 @@ export class UnifiedAiAdapter implements LlmAdapter {
     const streamFn = this.config.stream ?? streamChatWithTools
     for await (const event of streamFn(request.messages, apiConfig, {
       tools: request.tools,
+      toolChoice: request.toolChoice,
       signal: request.signal,
       maxTokens: request.maxTokens ?? this.config.maxTokens,
       temperature: this.config.temperature,

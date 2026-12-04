@@ -171,6 +171,63 @@ describe("streamChatWithTools 请求组装", () => {
     expect(body.messages).toEqual([{ role: "user", content: "润色当前文档" }])
   })
 
+  it("toolChoice 指定 function 时写入 tool_choice", async () => {
+    const fetchMock = stubFetch()
+    fetchMock.mockResolvedValueOnce(sseResponse([TEXT_EVENT]))
+
+    await collect(streamChatWithTools(USER_MESSAGES, CONFIG, {
+      tools: [TOOL_SCHEMA],
+      toolChoice: {
+        type: "function",
+        function: { name: "read_document" },
+      },
+    }))
+
+    expect(requestBodyOf(fetchMock).tool_choice).toEqual({
+      type: "function",
+      function: { name: "read_document" },
+    })
+  })
+
+  it("接口拒绝强制 tool_choice 时降级 auto 重试一次", async () => {
+    const fetchMock = stubFetch()
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({
+        error: "tool_choice is not supported",
+      }, { status: 400 }))
+      .mockResolvedValueOnce(sseResponse([TEXT_EVENT]))
+
+    const events = await collect(streamChatWithTools(USER_MESSAGES, CONFIG, {
+      tools: [TOOL_SCHEMA],
+      toolChoice: {
+        type: "function",
+        function: { name: "read_document" },
+      },
+    }))
+
+    expect(events).toEqual([{ type: "text", text: "你好" }])
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(requestBodyOf(fetchMock)).toBeTruthy()
+    const secondBody = JSON.parse(String((fetchMock.mock.calls[1]?.[1] as RequestInit | undefined)?.body))
+    expect(secondBody.tool_choice).toBe("auto")
+  })
+
+  it("强制 tool_choice + auto 均被拒绝 → AiToolUnsupportedError", async () => {
+    const fetchMock = stubFetch()
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ error: "tool_choice unsupported" }, { status: 400 }))
+      .mockResolvedValueOnce(jsonResponse({ error: "tools unsupported" }, { status: 400 }))
+
+    await expect(collect(streamChatWithTools(USER_MESSAGES, CONFIG, {
+      tools: [TOOL_SCHEMA],
+      toolChoice: {
+        type: "function",
+        function: { name: "read_document" },
+      },
+    }))).rejects.toBeInstanceOf(AiToolUnsupportedError)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
   it("非 V4 模型保留 temperature、不带 thinking", async () => {
     const fetchMock = stubFetch()
     fetchMock.mockResolvedValueOnce(sseResponse([TEXT_EVENT]))

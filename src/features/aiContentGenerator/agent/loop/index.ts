@@ -25,6 +25,8 @@ export interface AgentRunOptions {
   signal?: AbortSignal
   model?: string
   maxTokens?: number
+  /** 首步强制调用的工具名（有目标文档时用 get_current_document，保证先读文档） */
+  requireFirstTool?: string
 }
 
 /** 达到最大步数仍未得到最终回答 */
@@ -94,10 +96,20 @@ export class AgentLoop extends Service {
 
         let text = ""
         const calls: ToolCall[] = []
+        // 首步强制读取目标文档：让 Agent 至少真的读一次，避免「开了但和普通生成没区别」。
+        // 接口不支持强制 tool_choice 时由 aiApi 降级 auto，再失败才回退普通生成。
+        const requiredTool = step === 1 ? options.requireFirstTool : undefined
+        const toolChoice = requiredTool && tools.has(requiredTool)
+          ? {
+              type: "function" as const,
+              function: { name: requiredTool },
+            }
+          : undefined
 
         for await (const chunk of llm.stream({
           messages,
           tools: tools.list(),
+          toolChoice,
           provider: this.config.provider,
           model: options.model ?? this.config.model,
           maxTokens: options.maxTokens,

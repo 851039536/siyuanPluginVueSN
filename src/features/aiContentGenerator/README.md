@@ -143,6 +143,9 @@ aiContentGenerator/
   状态为 `就绪 / 第 n 步·正在规划 / 正在调用「工具」/ 正在写作 / 完成 · n 步 · m 个工具 · 耗时 /
   本次未调用工具 / 已回退 / 供应商不支持`；回退态附带「重试 Agent」。
   切换供应商或模型、重新打开 Agent 都会清除回退判定。选项行不再重复放 Agent 开关。
+- **首步强制读取**：有目标文档时，Agent 首步用 `tool_choice` 指定 `get_current_document`，
+  确保至少真实读取一次文档；接口拒绝该参数时 `aiApi` 自动降级为 `auto` 重试一次，
+  仍失败才回退普通生成。
 - **回退**：`supportsToolCalling(provider)` 为 false（通义）或工具请求首个 400/404/422 时，
   `AIContentGenerator` 记录 `provider::model` 级回退原因并回退 `generateLegacy()`；同组合后续直接走
   旧链路，面板状态条常驻展示原因，不再只靠 3 秒 toast。

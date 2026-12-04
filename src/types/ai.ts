@@ -90,6 +90,11 @@ export type AiWireMessage =
   | { role: "assistant"; content: string; toolCalls?: AiToolCall[] }
   | { role: "tool"; content: string; toolCallId: string }
 
+/** 工具选择策略：auto 由模型决定；function 指定首步必须调用的工具 */
+export type AiToolChoice =
+  | "auto"
+  | { type: "function", function: { name: string } }
+
 /** 工具流式事件 */
 export type AiChatStreamEvent =
   | { type: "text"; text: string }
@@ -102,6 +107,8 @@ export interface AiToolCallOptions {
   maxTokens?: number
   signal?: AbortSignal
   tools?: AiToolSchema[]
+  /** 工具选择策略（缺省 auto）；指定 function 时首步强制调用该工具 */
+  toolChoice?: AiToolChoice
   /** 有界重试前的回调（与 callAI 同口径） */
   onRetry?: (info: AiRetryInfo) => void
 }

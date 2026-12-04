@@ -75,6 +75,36 @@ describe("UnifiedAiAdapter", () => {
     expect(CONFIG.model).toBe("deepseek-v4-flash")
   })
 
+  it("透传 toolChoice（首步强制工具）", async () => {
+    const stream = vi.fn(async function* (): AsyncGenerator<AiChatStreamEvent> {
+      yield {
+        type: "text",
+        text: "ok",
+      }
+    })
+    const adapter = new UnifiedAiAdapter({
+      resolveConfig: () => CONFIG,
+      stream: stream as any,
+    })
+    const toolChoice = {
+      type: "function" as const,
+      function: { name: "get_current_document" },
+    }
+
+    for await (const _chunk of adapter.stream({
+      messages: [{ role: "user", content: "hi" }],
+      toolChoice,
+    })) {
+      // drain
+    }
+
+    expect(stream).toHaveBeenCalledWith(
+      expect.any(Array),
+      expect.anything(),
+      expect.objectContaining({ toolChoice }),
+    )
+  })
+
   it("透传 onRetry", async () => {
     const onRetry = vi.fn()
     const stream = vi.fn(async function* (): AsyncGenerator<AiChatStreamEvent> {

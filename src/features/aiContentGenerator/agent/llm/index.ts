@@ -1,7 +1,7 @@
 // 对应 NamiDSH packages/llm（MIT）
 // 抽象的 LLM 服务：只定义「消息长什么样」与「怎么调用」，具体连哪家由适配器插件注册
 
-import type { AiToolCall, AiToolSchema, AiWireMessage } from "@/types/ai"
+import type { AiToolCall, AiToolChoice, AiToolSchema, AiWireMessage } from "@/types/ai"
 import type { Context } from "../cordis"
 import { Service } from "../cordis"
 
@@ -26,6 +26,8 @@ export interface LlmRequest {
   model?: string
   maxTokens?: number
   signal?: AbortSignal
+  /** 首步强制调用的工具（缺省 auto） */
+  toolChoice?: AiToolChoice
 }
 
 /** 适配器：把统一调用翻译成某一家模型的 API */

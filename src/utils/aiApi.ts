@@ -15,6 +15,7 @@ import type {
   AiRetryInfo,
   AiToolCall,
   AiToolCallOptions,
+  AiToolChoice,
   AiToolSchema,
   AiWireMessage,
   DeepSeekReasoningEffort,
@@ -881,6 +882,7 @@ function buildToolRequestBody(
   temperature: number,
   maxTokens: number,
   tools?: AiToolSchema[],
+  toolChoice?: AiToolChoice,
 ): any {
   const toolPayload = tools?.length
     ? tools.map((tool) => ({
@@ -898,7 +900,7 @@ function buildToolRequestBody(
     messages: toWireMessages(messages),
     max_tokens: maxTokens,
     stream: true,
-    ...(toolPayload ? { tools: toolPayload, tool_choice: "auto" } : {}),
+    ...(toolPayload ? { tools: toolPayload, tool_choice: toolChoice ?? "auto" } : {}),
   }
 
   if (provider === "deepseek" && supportsThinkingMode(model)) {
@@ -1063,13 +1065,14 @@ export async function* streamChatWithTools(
   }
 
   const model = config.model || providerConfig.defaultModel
-  const requestBody = buildToolRequestBody(
+  let requestBody = buildToolRequestBody(
     config.provider,
     model,
     messages,
     options.temperature ?? 0.7,
     options.maxTokens ?? TOOL_STREAM_DEFAULT_MAX_TOKENS,
     options.tools,
+    options.toolChoice,
   )
   const headers = buildHeaders(config.apiKey, config.provider, true)
 
@@ -1078,6 +1081,8 @@ export async function* streamChatWithTools(
   let attempt = 0
   /** 本轮是否已产出事件：一旦有输出就不再重试，避免重复文本/工具调用 */
   let emitted = false
+  /** 是否已因接口拒绝 tool_choice 降级为 auto 重试过（只降一次） */
+  let forcedChoiceRetried = false
 
   while (true) {
     const timeout = createTimeoutSignal(options.signal, AI_STREAM_IDLE_TIMEOUT_MS)
@@ -1099,6 +1104,22 @@ export async function* streamChatWithTools(
       if (options.signal?.aborted || isAbortError(error)) throw error
 
       if (error instanceof AiHttpError && TOOL_UNSUPPORTED_STATUSES.has(error.status)) {
+        // 指定 function 的 tool_choice 不是所有兼容端点都支持：先降级 auto 重试一次，
+        // 仍失败才判定「该接口不接受 tools」并让上层回退普通生成。
+        if (options.toolChoice && !forcedChoiceRetried) {
+          forcedChoiceRetried = true
+          requestBody = buildToolRequestBody(
+            config.provider,
+            model,
+            messages,
+            options.temperature ?? 0.7,
+            options.maxTokens ?? TOOL_STREAM_DEFAULT_MAX_TOKENS,
+            options.tools,
+            undefined,
+          )
+          console.warn("[aiApi] 接口拒绝 tool_choice，已降级为 auto 重试", { status: error.status })
+          continue
+        }
         throw new AiToolUnsupportedError(error.message, error.status)
       }
 
@@ -1124,6 +1145,7 @@ export type {
   AiChatStreamEvent,
   AiToolCall,
   AiToolCallOptions,
+  AiToolChoice,
   AiToolSchema,
   AiWireMessage,
 } from "@/types/ai"

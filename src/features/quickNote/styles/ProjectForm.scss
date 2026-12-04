@@ -27,6 +27,23 @@
   flex-shrink: 0;
 }
 
+// 次要字段展开/收起按钮（不参与伸缩）
+.qn-proj-form__expand-btn {
+  flex-shrink: 0;
+}
+
+// 窄屏：状态选择独占整行（360px 下项目名不再被挤压）
+@include mobile {
+  .qn-proj-form__row {
+    flex-wrap: wrap;
+  }
+
+  .qn-proj-form__status {
+    width: 100%;
+    flex: 1 1 100%;
+  }
+}
+
 // 常规字段（当前进度/下一步/卡点）
 .qn-proj-form__field {
   width: 100%;

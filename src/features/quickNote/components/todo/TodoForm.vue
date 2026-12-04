@@ -1,12 +1,18 @@
 <template>
-  <div class="qn-todo-form">
+  <div
+    ref="formRef"
+    class="qn-todo-form"
+  >
     <div class="qn-todo-form__row qn-todo-form__row--top">
       <!-- 内容输入框（多行，Enter 换行，Ctrl+Enter 快速提交）："输入待办事项，Enter 换行，Ctrl+Enter 快速添加" -->
       <textarea
+        ref="inputRef"
         v-model="content"
         class="vp-input qn-todo-form__input qn-todo-form__textarea"
-        rows="2"
+        :rows="expanded ? 2 : 1"
         :placeholder="i18n.todoPlaceholder"
+        @focus="expanded = true"
+        @blur="handleBlurCollapse"
         @keydown.enter.ctrl.prevent="handleSubmit"
         @keydown.enter.meta.prevent="handleSubmit"
       />
@@ -49,9 +55,24 @@
           />
         </button>
       </template>
+      <!-- 次要字段展开/收起（收起态仅保留单行输入） -->
+      <button
+        class="qn-icon-btn qn-todo-form__expand-btn"
+        :title="expanded ? i18n.formCollapse : i18n.formExpand"
+        :aria-expanded="expanded"
+        @click="expanded = !expanded"
+      >
+        <IconWrapper
+          :name="expanded ? 'chevronUp' : 'chevronDown'"
+          :size="12"
+        />
+      </button>
     </div>
 
-    <div class="qn-todo-form__row">
+    <div
+      v-show="expanded"
+      class="qn-todo-form__row"
+    >
       <!-- 优先级选择（四个圆形色块） -->
       <div class="qn-todo-form__priorities">
         <button
@@ -106,6 +127,7 @@ import type {
 } from "../../types"
 import {
   computed,
+  nextTick,
   ref,
   watch,
 } from "vue"
@@ -139,6 +161,28 @@ const content = ref("")
 const priority = ref<TodoItem["priority"]>("medium")
 const dueDate = ref<string>("")
 const projectId = ref<string>("")
+/** 次要字段（优先级/日期/项目）是否展开：默认收起为单行输入，聚焦或编辑态展开 */
+const expanded = ref(false)
+/** 表单根节点（判断失焦后焦点是否仍落在表单内） */
+const formRef = ref<HTMLElement | null>(null)
+/** 内容输入框（供 expand 聚焦） */
+const inputRef = ref<HTMLTextAreaElement | null>(null)
+
+/** 展开次要字段并聚焦输入框（父层空态「添加待办」入口调用） */
+const expand = async () => {
+  expanded.value = true
+  await nextTick()
+  inputRef.value?.focus()
+}
+
+defineExpose({ expand })
+
+/** 失焦收起：焦点离开表单且内容为空时回到单行态（内容未提交时不收起，避免输入丢失） */
+const handleBlurCollapse = (e: FocusEvent) => {
+  const next = e.relatedTarget as Node | null
+  if (next && formRef.value?.contains(next)) return
+  if (!content.value.trim()) expanded.value = false
+}
 
 /** 关联项目选项：空串代表"不关联"（与 projectId 的空值语义一致） */
 const projectOptions = computed(() => [
@@ -152,11 +196,12 @@ const projectOptions = computed(() => [
   })),
 ])
 
-/** 编辑待办变化时回填/清空表单（immediate 确保首次渲染时也不遗漏） */
+/** 编辑待办变化时回填/清空表单（immediate 确保首次渲染时也不遗漏）；编辑态强制展开次要字段 */
 watch(
   () => props.editingTodo,
   (todo) => {
     if (todo) {
+      expanded.value = true
       content.value = todo.content
       priority.value = todo.priority
       dueDate.value = todo.dueDate ?? ""

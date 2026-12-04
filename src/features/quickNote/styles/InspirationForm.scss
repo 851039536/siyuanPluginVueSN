@@ -16,8 +16,20 @@
   gap: $s-2;
 }
 
+// 输入行（多行输入框 + 展开/收起按钮：按钮贴输入框底沿）
+.qn-insp-form__input-row {
+  display: flex;
+  align-items: flex-end;
+  gap: $s-1;
+}
+
+.qn-insp-form__expand-btn {
+  flex-shrink: 0;
+}
+
 .qn-insp-form__textarea {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   box-sizing: border-box;
   padding: $s-2;
   border: 1px solid var(--b3-border-color);
@@ -92,7 +104,7 @@
   // 辅助文字
   font-size: $t-2xs;
   cursor: pointer;
-  transition: all 0.12s;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
 
   &:hover {
     border-color: var(--b3-theme-primary);
@@ -104,5 +116,17 @@
     background: var(--b3-theme-primary);
     border-color: var(--b3-theme-primary);
     color: var(--b3-theme-on-primary);
+  }
+}
+
+// 移动端：元信息禁用 10px、筛选胶囊竖向命中区扩展
+@include mobile {
+  .qn-insp-form__tag-input,
+  .qn-insp-form__filter-tag {
+    font-size: $t-xs;
+  }
+
+  .qn-insp-form__filter-tag {
+    @include touch-area-y(36px);
   }
 }

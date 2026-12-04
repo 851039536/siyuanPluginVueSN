@@ -11,11 +11,22 @@
       @select-tag="handleSelectTag"
     />
     <div class="insp-list">
-      <!-- 空态提示 -->
+      <!-- 空态提示（区分「暂无灵感」与「当前标签下无结果」，后者提供清除筛选入口） -->
       <div
         v-if="filteredInspirations.length === 0"
-        class="insp-list__empty"
-      >{{ i18n.inspEmpty }}</div>
+        class="qn-empty"
+      >
+        <IconWrapper
+          name="sparkles"
+          :size="16"
+        />
+        <span class="qn-empty__text">{{ activeTag === null ? i18n.inspEmpty : i18n.inspEmptyTag }}</span>
+        <button
+          v-if="activeTag !== null"
+          class="qn-empty__action"
+          @click="handleSelectTag(null)"
+        >{{ i18n.clearFilter }}</button>
+      </div>
       <InspirationItem
         v-for="item in filteredInspirations"
         :key="item.id"
@@ -43,6 +54,7 @@ import type { ConfirmDialogApi } from "../../composables/useConfirmDialog"
 import type { InspirationsApi } from "../../composables/useInspirations"
 import InspirationForm from "./InspirationForm.vue"
 import InspirationItem from "./InspirationItem.vue"
+import IconWrapper from "@/components/IconWrapper.vue"
 
 const props = defineProps<{
   i18n: Record<string, string>

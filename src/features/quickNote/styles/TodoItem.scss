@@ -48,8 +48,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: none;
   background: transparent;
@@ -57,6 +57,8 @@
   cursor: pointer;
   flex-shrink: 0;
   transition: color 0.12s;
+  // 左侧无紧邻控件：命中区四周扩展到 40px（视觉保持 24px）
+  @include touch-area(40px);
 
   &:hover {
     color: var(--b3-theme-primary);
@@ -106,6 +108,14 @@
   align-items: center;
   gap: $s-1;
   flex-shrink: 0;
+  // 桌面：行内操作按需显示（hover / 键盘聚焦时显现），降低列表视觉噪音
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.qn-todo-item:hover .qn-todo-item__actions,
+.qn-todo-item:focus-within .qn-todo-item__actions {
+  opacity: 1;
 }
 
 // 顺延到明天按钮（仅在逾期时显示）
@@ -122,10 +132,26 @@
   font-size: $t-2xs;
   font-family: inherit;
   cursor: pointer;
-  transition: all 0.12s;
+  transition: background 0.12s, color 0.12s;
 
   &:hover {
     background: var(--b3-card-error-color);
     color: $c-bg;
+  }
+}
+
+// 移动端：行内操作常显（无 hover）、元信息禁用 10px、顺延按钮仅保留图标
+@include mobile {
+  .qn-todo-item__actions {
+    opacity: 1;
+  }
+
+  .qn-todo-item__meta,
+  .qn-todo-item__rollover-btn {
+    font-size: $t-xs;
+  }
+
+  .qn-todo-item__rollover-text {
+    display: none;
   }
 }

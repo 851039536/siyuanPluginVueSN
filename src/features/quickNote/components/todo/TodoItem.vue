@@ -39,7 +39,7 @@
         >
           <IconWrapper
             name="calendar"
-            :size="10"
+            :size="12"
           />
           {{ todo.dueDate }}
         </span>
@@ -50,7 +50,7 @@
         >
           <IconWrapper
             name="repeat"
-            :size="10"
+            :size="12"
           />
           {{ i18n.rolloverCount }} {{ todo.rolloverCount }}
         </span>
@@ -61,7 +61,7 @@
         >
           <IconWrapper
             name="folder"
-            :size="10"
+            :size="12"
           />
           {{ projectName }}
         </span>
@@ -74,7 +74,7 @@
     </div>
 
     <div class="qn-todo-item__actions">
-      <!-- 逾期未完成时显示"顺延到明天"按钮 -->
+      <!-- 逾期未完成时显示"顺延到明天"按钮（窄屏仅保留图标） -->
       <button
         v-if="overdue"
         class="qn-todo-item__rollover-btn"
@@ -83,9 +83,9 @@
       >
         <IconWrapper
           name="chevronRight"
-          :size="12"
+          :size="14"
         />
-        {{ i18n.rolloverToTomorrow }}
+        <span class="qn-todo-item__rollover-text">{{ i18n.rolloverToTomorrow }}</span>
       </button>
       <!-- 编辑按钮（回填表单由父层 editingTodo 分发） -->
       <button
@@ -95,7 +95,7 @@
       >
         <IconWrapper
           name="edit"
-          :size="12"
+          :size="14"
         />
       </button>
       <!-- 删除按钮（带确认由父层处理） -->
@@ -106,7 +106,7 @@
       >
         <IconWrapper
           name="delete"
-          :size="12"
+          :size="14"
         />
       </button>
     </div>

@@ -11,8 +11,14 @@
       <!-- 空态提示 -->
       <div
         v-if="visibleProjects.length === 0"
-        class="project-list__empty"
-      >{{ i18n.projectEmpty }}</div>
+        class="qn-empty"
+      >
+        <IconWrapper
+          name="folder"
+          :size="16"
+        />
+        <span class="qn-empty__text">{{ i18n.projectEmpty }}</span>
+      </div>
       <ProjectItem
         v-for="project in visibleProjects"
         :key="project.id"
@@ -44,6 +50,7 @@ import {
 } from "vue"
 import ProjectForm from "./ProjectForm.vue"
 import ProjectItem from "./ProjectItem.vue"
+import IconWrapper from "@/components/IconWrapper.vue"
 
 const props = defineProps<{
   i18n: Record<string, string>

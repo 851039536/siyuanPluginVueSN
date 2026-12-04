@@ -1,15 +1,37 @@
 <template>
-  <div class="qn-insp-form">
+  <div
+    ref="formRef"
+    class="qn-insp-form"
+  >
     <!-- 新增表单 -->
     <div class="qn-insp-form__add">
-      <textarea
-        v-model="content"
-        class="qn-insp-form__textarea"
-        rows="2"
-        :placeholder="i18n.inspPlaceholder"
-        @keydown.ctrl.enter.prevent="handleAdd"
-      />
-      <div class="qn-insp-form__row">
+      <div class="qn-insp-form__input-row">
+        <textarea
+          v-model="content"
+          class="qn-insp-form__textarea"
+          :rows="expanded ? 2 : 1"
+          :placeholder="i18n.inspPlaceholder"
+          @focus="expanded = true"
+          @blur="handleBlurCollapse"
+          @keydown.ctrl.enter.prevent="handleAdd"
+        />
+        <!-- 次要字段展开/收起（收起态仅保留单行输入） -->
+        <button
+          class="qn-icon-btn qn-insp-form__expand-btn"
+          :title="expanded ? i18n.formCollapse : i18n.formExpand"
+          :aria-expanded="expanded"
+          @click="expanded = !expanded"
+        >
+          <IconWrapper
+            :name="expanded ? 'chevronUp' : 'chevronDown'"
+            :size="12"
+          />
+        </button>
+      </div>
+      <div
+        v-show="expanded"
+        class="qn-insp-form__row"
+      >
         <!-- 标签输入 -->
         <input
           v-model="tags"
@@ -96,6 +118,17 @@ const emit = defineEmits<{
 
 const content = ref("")
 const tags = ref("")
+/** 次要字段（标签/润色/添加）是否展开：默认收起为单行输入，聚焦即展开 */
+const expanded = ref(false)
+/** 表单根节点（判断失焦后焦点是否仍落在表单内） */
+const formRef = ref<HTMLElement | null>(null)
+
+/** 失焦收起：焦点离开表单且内容为空时回到单行态（内容未提交时不收起，避免输入丢失） */
+const handleBlurCollapse = (e: FocusEvent) => {
+  const next = e.relatedTarget as Node | null
+  if (next && formRef.value?.contains(next)) return
+  if (!content.value.trim()) expanded.value = false
+}
 
 // AI 润色：调用父层注入的 polish，润色结果流式回填内容草稿（由用户确认后添加）
 const { polish } = props

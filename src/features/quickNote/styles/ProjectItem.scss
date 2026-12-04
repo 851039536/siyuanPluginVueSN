@@ -62,6 +62,14 @@
   align-items: center;
   gap: $s-1;
   flex-shrink: 0;
+  // 桌面：行内操作按需显示（hover / 键盘聚焦时显现）
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.qn-proj-item:hover .qn-proj-item__actions,
+.qn-proj-item:focus-within .qn-proj-item__actions {
+  opacity: 1;
 }
 
 // 进度流程（当前 → 下一步）
@@ -152,6 +160,8 @@
   font-size: $t-2xs;
   color: var(--b3-theme-on-surface-light);
   flex-shrink: 0;
+  // 计数类数字等宽，避免进度变化时宽度跳动
+  font-variant-numeric: tabular-nums;
 }
 
 // 折叠切换
@@ -196,5 +206,25 @@
   &--done {
     text-decoration: line-through;
     color: var(--b3-theme-on-surface-light);
+  }
+}
+
+// 移动端：行内操作常显（无 hover）、元信息禁用 10px、折叠开关竖向命中区扩展
+@include mobile {
+  .qn-proj-item__actions {
+    opacity: 1;
+  }
+
+  .qn-proj-item__status,
+  .qn-proj-item__flow-label,
+  .qn-proj-item__blocker,
+  .qn-proj-item__progress-text,
+  .qn-proj-item__toggle,
+  .qn-proj-item__todo {
+    font-size: $t-xs;
+  }
+
+  .qn-proj-item__toggle {
+    @include touch-area-y(36px);
   }
 }

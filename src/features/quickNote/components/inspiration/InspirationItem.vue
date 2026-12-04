@@ -11,9 +11,21 @@
           @click="emit('filterTag', tag)"
         >#{{ tag }}</span>
       </div>
-      <div class="qn-insp-item__content">
+      <div
+        class="qn-insp-item__content"
+        :class="{ 'qn-insp-item__content--expanded': contentExpanded }"
+      >
         {{ item.content }}
       </div>
+      <!-- 长文折叠开关（超过阈值才渲染，正文默认最多 6 行） -->
+      <button
+        v-if="isLongContent"
+        class="qn-insp-item__more"
+        type="button"
+        @click="contentExpanded = !contentExpanded"
+      >
+        {{ contentExpanded ? i18n.showLess : i18n.showMore }}
+      </button>
       <!-- 元信息 + 操作 -->
       <div class="qn-insp-item__footer">
         <!-- 创建时间 -->
@@ -27,7 +39,7 @@
           >
             <IconWrapper
               name="edit"
-              :size="12"
+              :size="14"
             />
           </button>
           <!-- 删除按钮 -->
@@ -38,7 +50,7 @@
           >
             <IconWrapper
               name="delete"
-              :size="12"
+              :size="14"
             />
           </button>
         </div>
@@ -73,7 +85,7 @@
           >
             <IconWrapper
               name="sparkles"
-              :size="12"
+              :size="14"
             />
           </button>
           <!-- 保存按钮 -->
@@ -85,7 +97,7 @@
           >
             <IconWrapper
               name="check"
-              :size="12"
+              :size="14"
             />
           </button>
           <!-- 取消按钮 -->
@@ -96,7 +108,7 @@
           >
             <IconWrapper
               name="close"
-              :size="12"
+              :size="14"
             />
           </button>
         </div>
@@ -114,6 +126,7 @@ import type { PolishFn } from "../../composables/useAiPolish"
  */
 import type { InspirationItem } from "../../types"
 import {
+  computed,
   nextTick,
   ref,
 } from "vue"
@@ -139,6 +152,11 @@ const editing = ref(false)
 const editDraft = ref("")
 const editTags = ref("")
 const textareaRef = ref<HTMLTextAreaElement | null>(null)
+/** 长文折叠开关状态（默认折叠为 6 行） */
+const contentExpanded = ref(false)
+/** 触发折叠开关的正文长度阈值（纯字符阈值，不做 DOM 测量） */
+const LONG_CONTENT_THRESHOLD = 120
+const isLongContent = computed(() => props.item.content.length > LONG_CONTENT_THRESHOLD)
 
 // AI 润色：调用父层注入的 polish，润色结果流式回填 editDraft（保存仍由用户触发）
 const { polish } = props

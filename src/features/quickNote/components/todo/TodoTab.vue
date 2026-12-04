@@ -2,6 +2,7 @@
   <section class="panel-section">
     <!-- 待办新增/编辑表单 -->
     <TodoForm
+      ref="formRef"
       :projects="projects"
       :editing-todo="editingTodo"
       :i18n="i18n"
@@ -10,6 +11,21 @@
       @submit="handleTodoSubmit"
       @cancel="handleTodoCancel"
     />
+    <!-- 空态：无任何待办时给出引导入口 -->
+    <div
+      v-if="isEmpty"
+      class="qn-empty"
+    >
+      <IconWrapper
+        name="circleOutline"
+        :size="16"
+      />
+      <span class="qn-empty__text">{{ i18n.todoEmpty }}</span>
+      <button
+        class="qn-empty__action"
+        @click="formRef?.expand()"
+      >{{ i18n.addTodo }}</button>
+    </div>
     <div class="todo-group-list">
       <!-- 按日期分组的未完成任务 -->
       <template v-for="group in todoGroups">
@@ -83,6 +99,7 @@ import {
   computed,
   ref,
 } from "vue"
+import IconWrapper from "@/components/IconWrapper.vue"
 import TodoForm from "./TodoForm.vue"
 import TodoItem from "./TodoItem.vue"
 
@@ -106,6 +123,8 @@ const projects = projectsApi.projects
 
 /** 编辑中的待办（null 为新增模式） */
 const editingTodo = ref<TodoItemType | null>(null)
+/** 表单实例（空态「添加待办」需展开并聚焦表单） */
+const formRef = ref<InstanceType<typeof TodoForm> | null>(null)
 
 /** 按日期分组的未完成任务（今天/明天/本周/更远） */
 const todoGroups = computed(() => [
@@ -132,6 +151,11 @@ const groupLabelKey = (key: string) => `group${key.charAt(0).toUpperCase()}${key
 
 /** 已完成待办（按完成时间倒序） */
 const doneTodos = todoList.doneTodos
+
+/** 是否无任何待办（未完成分组与已完成列表均为空） */
+const isEmpty = computed(() =>
+  todoGroups.value.every((group) => group.list.length === 0) && doneTodos.value.length === 0,
+)
 
 /** 关联项目名（无则返回空字符串） */
 const projectNameOf = (todo: TodoItemType) =>

@@ -202,3 +202,10 @@
 .qn-review__block-empty {
   @extend %qn-empty-state;
 }
+
+// 窄屏：双图表回落单列（360px 下每列过窄会导致图例与轴标签重叠）
+@include mobile {
+  .qn-review__charts {
+    grid-template-columns: 1fr;
+  }
+}

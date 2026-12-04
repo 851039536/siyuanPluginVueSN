@@ -211,9 +211,20 @@
   padding: $s-1 $s-3;
   border-bottom: 1px solid var(--b3-border-color);
   flex-shrink: 0;
+  // 窄屏兜底：横向可滚动且不折行（滚动条隐藏，避免挤占高度）
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 .panel-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: $s-1;
   padding: $s-1;
   border: none;
   border-bottom: 2px solid transparent;
@@ -221,8 +232,9 @@
   color: var(--b3-theme-on-surface-light);
   font-size: $t-xs;
   font-family: inherit;
+  flex-shrink: 0;
   cursor: pointer;
-  transition: all 0.12s;
+  transition: color 0.12s, border-color 0.12s;
 
   &:hover {
     color: var(--b3-theme-on-surface);
@@ -236,6 +248,19 @@
   }
 }
 
+// Tab 条目计数徽标（等宽数字，避免切换 Tab 时宽度跳动）
+.panel-tab__count {
+  padding: 0 $s-1;
+  border-radius: $r-full;
+  background: var(--b3-theme-surface);
+  border: 1px solid var(--b3-border-color);
+  // 辅助文字
+  font-size: $t-2xs;
+  font-weight: $fw-normal;
+  color: var(--b3-theme-on-surface-light);
+  font-variant-numeric: tabular-nums;
+}
+
 // ========== Tab 内容区（可滚动，右侧留滚动条呼吸空间） ==========
 
 .panel-body {
@@ -245,4 +270,44 @@
   display: flex;
   flex-direction: column;
   gap: $s-3;
+}
+
+// ========== 加载骨架屏（数据未就绪时占位，替代白屏） ==========
+
+.qn-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: $s-2;
+}
+
+.qn-skeleton__bar {
+  height: $s-6;
+  border-radius: $r-base;
+  background: var(--b3-theme-surface-lighter);
+  animation: qn-skeleton-pulse 1s ease-in-out infinite alternate;
+
+  // 三条占位条宽度错落，避免读成真实内容
+  &:nth-child(2) {
+    width: 85%;
+  }
+
+  &:nth-child(3) {
+    width: 70%;
+  }
+}
+
+@keyframes qn-skeleton-pulse {
+  from {
+    opacity: 0.45;
+  }
+
+  to {
+    opacity: 0.9;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qn-skeleton__bar {
+    animation: none;
+  }
 }

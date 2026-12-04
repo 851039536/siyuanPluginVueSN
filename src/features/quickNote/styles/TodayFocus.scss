@@ -12,9 +12,31 @@
   flex-shrink: 0;
 }
 
+// 标题行（整行可点的折叠开关）
 .qn-today-focus__header {
   display: flex;
   align-items: center;
+  gap: $s-1;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+// 折叠箭头（贴右侧）
+.qn-today-focus__chevron {
+  margin-left: auto;
+  color: var(--b3-theme-on-surface-light);
+}
+
+// 折叠内容区（v-show 控制显隐，自身不滚动）
+.qn-today-focus__body {
+  display: flex;
+  flex-direction: column;
   gap: $s-1;
 }
 
@@ -51,7 +73,7 @@
   opacity: 0.85;
 }
 
-// 警示列表（限量高度，超出滚动）
+// 警示列表（限量 5 条，不建立内部滚动容器）
 .qn-today-focus__list {
   list-style: none;
   margin: 0;
@@ -59,8 +81,6 @@
   display: flex;
   flex-direction: column;
   gap: $s-1;
-  max-height: 5.5rem;
-  overflow-y: auto;
 }
 
 .qn-today-focus__item {
@@ -94,4 +114,36 @@
 .qn-today-focus__due--overdue {
   opacity: 1;
   font-weight: $fw-semibold;
+}
+
+// 「还有 N 项」出口（跳到待办 Tab 查看完整列表）
+.qn-today-focus__more {
+  display: inline-flex;
+  align-items: center;
+  gap: $s-px3;
+  align-self: flex-start;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--b3-theme-primary);
+  // 辅助文字
+  font-size: $t-2xs;
+  font-family: inherit;
+  cursor: pointer;
+  transition: opacity 0.12s;
+
+  &:hover {
+    opacity: 0.8;
+  }
+}
+
+// 移动端：元信息禁用 10px，提升到 12px
+@include mobile {
+  .qn-today-focus__title,
+  .qn-today-focus__count,
+  .qn-today-focus__empty,
+  .qn-today-focus__item,
+  .qn-today-focus__more {
+    font-size: $t-xs;
+  }
 }

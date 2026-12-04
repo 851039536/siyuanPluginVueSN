@@ -1,14 +1,20 @@
 <template>
-  <div class="qn-proj-form">
+  <div
+    ref="formRef"
+    class="qn-proj-form"
+  >
     <!-- 名称 + 状态 -->
     <div class="qn-proj-form__row">
       <input
         v-model="name"
         class="vp-input qn-proj-form__name"
         :placeholder="i18n.projNamePlaceholder"
+        @focus="expanded = true"
+        @blur="handleBlurCollapse"
       />
       <!-- 状态：共享 Select（纯受控 ⇒ 显式回写 status） -->
       <Select
+        v-show="expanded"
         class="qn-proj-form__status"
         :model-value="status"
         :options="statusOptions"
@@ -16,27 +22,45 @@
         :aria-label="i18n[STATUS_META[status].labelKey]"
         @update:model-value="(v) => status = toStatus(v)"
       />
+      <!-- 次要字段展开/收起（收起态仅保留项目名输入） -->
+      <button
+        class="qn-icon-btn qn-proj-form__expand-btn"
+        :title="expanded ? i18n.formCollapse : i18n.formExpand"
+        :aria-expanded="expanded"
+        @click="expanded = !expanded"
+      >
+        <IconWrapper
+          :name="expanded ? 'chevronUp' : 'chevronDown'"
+          :size="12"
+        />
+      </button>
     </div>
     <!-- 当前进度 -->
     <input
+      v-show="expanded"
       v-model="currentStep"
       class="vp-input qn-proj-form__field"
       :placeholder="i18n.currentStepPlaceholder"
     />
     <!-- 下一步 -->
     <input
+      v-show="expanded"
       v-model="nextStep"
       class="vp-input qn-proj-form__field"
       :placeholder="i18n.nextStepPlaceholder"
     />
     <!-- 卡点 -->
     <input
+      v-show="expanded"
       v-model="blockers"
       class="vp-input qn-proj-form__field"
       :placeholder="i18n.blockerPlaceholder"
     />
     <!-- 提交按钮区（编辑模式：保存 + 取消；新增模式：添加项目） -->
-    <div class="qn-proj-form__actions">
+    <div
+      v-show="expanded"
+      class="qn-proj-form__actions"
+    >
       <template v-if="editingProject">
         <!-- 取消按钮 -->
         <button
@@ -108,6 +132,17 @@ const status = ref<ProjectItem["status"]>("active")
 const currentStep = ref("")
 const nextStep = ref("")
 const blockers = ref("")
+/** 次要字段（状态/进度/下一步/卡点/提交）是否展开：默认收起为单行项目名输入，聚焦或编辑态展开 */
+const expanded = ref(false)
+/** 表单根节点（判断失焦后焦点是否仍落在表单内） */
+const formRef = ref<HTMLElement | null>(null)
+
+/** 失焦收起：焦点离开表单且项目名为空时回到单行态（内容未提交时不收起，避免输入丢失） */
+const handleBlurCollapse = (e: FocusEvent) => {
+  const next = e.relatedTarget as Node | null
+  if (next && formRef.value?.contains(next)) return
+  if (!name.value.trim()) expanded.value = false
+}
 
 /** 状态选项（STATUS_META 提供 i18n 键；值与 ProjectStatus 联合类型一致） */
 const statusOptions = computed(() =>
@@ -125,11 +160,12 @@ function toStatus(value: string | number | boolean | null): ProjectItem["status"
     : "active"
 }
 
-/** 编辑项目变化时回填/清空表单（immediate 确保首次渲染时也不遗漏） */
+/** 编辑项目变化时回填/清空表单（immediate 确保首次渲染时也不遗漏）；编辑态强制展开次要字段 */
 watch(
   () => props.editingProject,
   (p) => {
     if (p) {
+      expanded.value = true
       name.value = p.name
       status.value = p.status
       currentStep.value = p.currentStep

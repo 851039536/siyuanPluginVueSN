@@ -25,7 +25,7 @@
         >
           <IconWrapper
             name="edit"
-            :size="12"
+            :size="14"
           />
         </button>
         <!-- 删除按钮 -->
@@ -36,7 +36,7 @@
         >
           <IconWrapper
             name="delete"
-            :size="12"
+            :size="14"
           />
         </button>
       </div>
@@ -68,7 +68,7 @@
     >
       <IconWrapper
         name="alertCircle"
-        :size="11"
+        :size="12"
       />
       <span>{{ i18n.blockerLabel }}: {{ project.blockers }}</span>
     </div>
@@ -94,7 +94,7 @@
       >
         <IconWrapper
           :name="showTodos ? 'chevronUp' : 'chevronDown'"
-          :size="10"
+          :size="12"
         />
         {{ showTodos ? i18n.hideTodos : i18n.showTodos }}
       </button>
@@ -111,7 +111,7 @@
         >
           <IconWrapper
             :name="todo.done ? 'check' : 'circleOutline'"
-            :size="10"
+            :size="12"
           />
           {{ todo.content }}
         </li>

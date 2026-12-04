@@ -82,14 +82,16 @@
 }
 
 .qn-todo-form__prio {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   padding: 0;
   border: 2px solid transparent;
   border-radius: $r-full;
   cursor: pointer;
   opacity: 0.55;
-  transition: all 0.12s;
+  transition: opacity 0.12s, transform 0.12s, border-color 0.12s;
+  // 视觉保持 16px，命中区竖向扩展到 40px（同行紧邻，横向不扩展）
+  @include touch-area-y(40px);
 
   &:hover {
     opacity: 0.85;
@@ -125,4 +127,32 @@
 .qn-todo-form__project {
   flex: 1;
   min-width: 0;
+}
+
+// 次要字段展开/收起按钮（贴输入框底沿，不参与伸缩）
+.qn-todo-form__expand-btn {
+  flex-shrink: 0;
+}
+
+// 窄屏：次要字段行换行，色点组独占一行，日期与项目各占约一半（360px 下不截断）
+@include mobile {
+  .qn-todo-form__row:not(.qn-todo-form__row--top) {
+    flex-wrap: wrap;
+  }
+
+  .qn-todo-form__priorities {
+    flex: 1 1 100%;
+  }
+
+  .qn-todo-form__date {
+    flex: 1 1 45%;
+  }
+
+  .qn-todo-form__date-input {
+    width: 100%;
+  }
+
+  .qn-todo-form__project {
+    flex: 1 1 45%;
+  }
 }

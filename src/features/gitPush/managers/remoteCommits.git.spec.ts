@@ -126,6 +126,8 @@ describe("远程差异提交与分叉合并（真实 git）", { timeout: 120_000
     expect(info.localTotal).toBe(1)
     expect(info.remoteOnly.map((c) => c.message)).toEqual(["remote-only"])
     expect(info.localOnly.map((c) => c.message)).toEqual(["local-only"])
+    // 明细同时给出跟踪 ref 的 sha，合并前用它核对 ref 是否被并发 fetch 更新
+    expect(info.remoteSha).toBe(git(local, ["rev-parse", "origin/main"]))
   })
 
   it("明细受 limit 截断：总数仍是真实值（UI 据此提示「仅显示最近 N 条」）", async () => {
@@ -194,5 +196,34 @@ describe("远程差异提交与分叉合并（真实 git）", { timeout: 120_000
     expect(result.ok).toBe(false)
     expect(result.conflicts).toBeUndefined()
     expect(result.stderr).toContain("feature/no-upstream")
+  })
+
+  /**
+   * 竞态回归：弹窗打开后，后台「需拉取」检查 / 网络轮询的 fetch 会更新跟踪 ref。
+   * 合并必须锁在弹窗展示的 sha 上，否则用户看到的是 A 批提交、合进来的是 B 批。
+   */
+  it("弹窗加载后跟踪 ref 被并发 fetch 更新：按旧 sha 合并不生效，重开后可合并", async () => {
+    peerPushes("b.txt", "2\n", "remote-only-1")
+    writeFileSync(join(local, "local.txt"), "x\n")
+    commitAll(local, "local-only")
+
+    const info = await ops.getDivergedCommits("p1", "github")
+    const expected = info.remoteSha ?? ""
+    expect(expected).toBeTruthy()
+
+    // 另一个客户端再推一笔，本地 fetch 更新跟踪 ref（模拟后台检查）
+    peerPushes("c.txt", "3\n", "remote-only-2")
+
+    const stale = await ops.mergeRemoteIntoCurrent("p1", "github", { expectedRemoteSha: expected })
+    expect(stale.ok).toBe(false)
+    expect(stale.stderr).toContain("已更新")
+    // 没有合并提交、工作区未被改动
+    expect(git(local, ["rev-list", "--merges", "--count", "HEAD"])).toBe("0")
+
+    // 重新打开明细拿到新 sha 后合并成功
+    const fresh = await ops.getDivergedCommits("p1", "github")
+    const retry = await ops.mergeRemoteIntoCurrent("p1", "github", { expectedRemoteSha: fresh.remoteSha })
+    expect(retry.ok).toBe(true)
+    expect(git(local, ["rev-list", "--merges", "--count", "HEAD"])).toBe("1")
   })
 })

@@ -664,6 +664,8 @@ export const REMOTE_SYNC_VARIANT: Record<Exclude<RemoteSyncKind, "">, "primary" 
   behind: "warning",
   diverged: "danger",
   synced: "success",
+  // 状态检查失败：用 warning 而不是 danger —— 它表达「未知/待确认」，不是确定的同步冲突
+  error: "warning",
 }
 
 /** 智能视图模式元数据（i18n 标签键 + 图标），Record<ViewMode> 保证键与联合类型编译期对齐 */

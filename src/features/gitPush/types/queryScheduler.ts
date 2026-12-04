@@ -128,10 +128,13 @@ export interface ProjectQueryScheduler {
    *  `timeoutMs` 为单远程 fetch 超时——后台批量检测传短超时，避免不可达远程挂满默认 240s。
    *  `shortCircuit` 为 true 时按平台优先级短路 fetch：**确认无需拉取才停**（需拉取则继续下一个平台），
    *  仅供「需拉取」检测使用。
+   *  `skipRemoteDetection` 为 true 时跳过 `git remote -v`（自动/后台路径用）：项目已有远程名时
+   *  不再每轮付一次本地进程；项目尚无远程名时仍会探测，保证首次发现。远程配置外部变更后
+   *  由手动刷新或下次手动路径兜底。
    *  返回 fetch 失败/无法判定的平台数（供调用方做「部分项目查不到」提示）；完整刷新路径返回 null。 */
   refreshRemote: (
     id: string,
-    opts?: { force?: boolean, timeoutMs?: number, shortCircuit?: boolean },
+    opts?: { force?: boolean, timeoutMs?: number, shortCircuit?: boolean, skipRemoteDetection?: boolean },
   ) => Promise<{ failures: number, unknown: number } | null>
 
   // ── 缓存清理 ──

@@ -110,6 +110,16 @@ const MAX_SKIPPED_ROUNDS = 2
  */
 const FOCUS_MIN_INTERVAL_MS = 2000
 
+/**
+ * watcher 直接重载 pushStatus / workingTree 的最小间隔（ms）。
+ *
+ * 本应用自己的写操作（提交、暂存、丢弃、切分支、合并）在完成后已经 force 重查过对应域；
+ * git 写事件经 600ms 防抖到达 watcher 时，多数情况下那次重查已完成。若这里再无条件
+ * force 一次，每次写就会多付 1~2 个 git 进程（典型：暂存后 status 查两遍）。
+ * 2s 与 focus/卡片自动刷新同口径；窗口内真正的外部写会由下一轮 poll/watcher 补上。
+ */
+const WATCH_RELOAD_MIN_INTERVAL_MS = 2000
+
 /** 建 .git 监听时解析 gitdir 的并发上限（每项目一次 rev-parse；并发 6 在本地池 10 之内） */
 const GIT_DIR_RESOLVE_CONCURRENCY = 6
 
@@ -287,10 +297,13 @@ export function useGitProbe(deps: GitProbeDeps) {
 
     // 这两类没有（或不该依赖）卡片侧消费者：徽章与工作区摘要必须在卡片收起时也保持新鲜。
     // 走调度器而非直接调 manager：单飞/代数/迟到结果丢弃都由调度器统一保证。
-    if (kinds.includes("pushStatus")) {
+    // 但刚被显式写后刷新过的域不再重复查（见 WATCH_RELOAD_MIN_INTERVAL_MS）。
+    const isFreshEnough = (kind: "pushStatus" | "workingTree"): boolean =>
+      scheduler.isFresh?.(projectId, kind, WATCH_RELOAD_MIN_INTERVAL_MS) === true
+    if (kinds.includes("pushStatus") && !isFreshEnough("pushStatus")) {
       void scheduler.loadPushStatus(projectId, { force: true }).catch(() => {})
     }
-    if (kinds.includes("workingTree")) {
+    if (kinds.includes("workingTree") && !isFreshEnough("workingTree")) {
       void scheduler.loadWorkingTree(projectId, { force: true }).catch(() => {})
     }
 
@@ -582,6 +595,8 @@ export function useGitProbe(deps: GitProbeDeps) {
     for (const project of projects.value) {
       if (destroyed) return
       try {
+        // 5 分钟级低频路径保留 `git remote -v`：远程配置在终端被改时，这里是最便宜的
+        // 自动发现时机（单次本地进程，远小于本次 fetch 的网络开销）。
         await scheduler.refreshRemote(project.id)
       } catch {
         // 网络失败静默降级：下轮重试（错误呈现由用户主动刷新路径负责）
@@ -843,6 +858,15 @@ export function useGitProbe(deps: GitProbeDeps) {
     applyConfig,
     setVisible,
     getWatchedCount,
+    /**
+     * 仅测试用：直接触发一次「监听命中」分类与重载。
+     *
+     * 真实 watcher 受 fs.watch 时序影响，无法稳定断言「新鲜度窗口内不重复查询」；
+     * 这里暴露与 `__testRunRound` 同类的显式测试入口，避免测试反射访问私有函数。
+     */
+    __testWatchChange: (projectId: string, changedPaths: string[]): void => {
+      handleWatchChange(projectId, changedPaths)
+    },
     /**
      * 仅测试用：直接跑一轮并返回本轮状态快照（各项目退避间隔 / 跳过计数）。
      *

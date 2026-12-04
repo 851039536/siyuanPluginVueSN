@@ -7,6 +7,8 @@ import type { GitProject, RemotePushStatus } from "../types/storage"
 import { describe, expect, it } from "vitest"
 import {
   buildCompareUrl,
+  classifyAheadBehind,
+  classifyRemoteSync,
   getProjectRemoteNames,
   hasUnpushedCommits,
   mayAttemptPush,
@@ -103,6 +105,26 @@ describe("推送判据拆分 —— 计数口径 vs 尝试口径", () => {
     expect(mayAttemptPush(behind)).toBe(false)
     // error 由调用方叠加 !error 守卫，本判据本身不看 error
     expect(mayAttemptPush(errored)).toBe(false)
+  })
+})
+
+describe("classifyRemoteSync / classifyAheadBehind —— 状态分类唯一真源", () => {
+  it("按「错误 > 分叉 > 领先 > 落后 > 已同步」分类", () => {
+    expect(classifyRemoteSync({ ahead: 0, behind: 0, noUpstream: false, error: "boom" })).toBe("error")
+    expect(classifyRemoteSync({ ahead: 2, behind: 3, noUpstream: false })).toBe("diverged")
+    expect(classifyRemoteSync({ ahead: 2, behind: 0, noUpstream: false })).toBe("ahead")
+    expect(classifyRemoteSync({ ahead: 0, behind: 3, noUpstream: false })).toBe("behind")
+    expect(classifyRemoteSync({ ahead: 0, behind: 0, noUpstream: false })).toBe("synced")
+    // noUpstream + 有本地提交视为 ahead；空仓库仍 synced（无可推内容）
+    expect(classifyRemoteSync({ ahead: 4, behind: 0, noUpstream: true })).toBe("ahead")
+    expect(classifyRemoteSync({ ahead: 0, behind: 0, noUpstream: true })).toBe("synced")
+  })
+
+  it("只拿计数时同样分叉优先，且 0/0 为已同步", () => {
+    expect(classifyAheadBehind(2, 3)).toBe("diverged")
+    expect(classifyAheadBehind(2, 0)).toBe("ahead")
+    expect(classifyAheadBehind(0, 3)).toBe("behind")
+    expect(classifyAheadBehind(0, 0)).toBe("synced")
   })
 })
 

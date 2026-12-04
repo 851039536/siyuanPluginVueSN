@@ -953,7 +953,7 @@ export class GitPushManager {
   }
 
   /** 推送后逐端校验：各远程分支 head 是否已等于本地 HEAD（只读 ls-remote；失败只标「未确认」） */
-  async verifyRemoteHeads(id: string, opts?: { timeoutMs?: number }): Promise<PushVerifyResult> {
+  async verifyRemoteHeads(id: string, opts?: { timeoutMs?: number, keys?: PlatformKey[] }): Promise<PushVerifyResult> {
     return this.remoteOps.verifyRemoteHeads(id, opts)
   }
 
@@ -992,8 +992,9 @@ export class GitPushManager {
   async mergeRemoteIntoCurrent(
     id: string,
     target: PlatformKey,
+    opts?: { expectedRemoteSha?: string },
   ): Promise<RemoteOpResult & { conflicts?: boolean }> {
-    return this.remoteOps.mergeRemoteIntoCurrent(id, target)
+    return this.remoteOps.mergeRemoteIntoCurrent(id, target, opts)
   }
 
   /** 判断拉取：内容与远端完全一致时合并（保留双方提交）；确认本地提交均为远端旧副本时，强制对齐远程（不建备份分支） */

@@ -11,7 +11,7 @@ import type {
 import { computed, onUnmounted, ref } from "vue"
 // 直连纯模块而非 "../utils" 桶：桶会经 platform/meta 拉入运行时 "siyuan"，
 // 使本模块无法在 Node 单测环境加载（useConsistencyAudit.spec.ts 需要假 manager）
-import { getProjectRemoteNames } from "../utils/platform"
+import { classifyAheadBehind, getProjectRemoteNames } from "../utils/platform"
 import { resolveValidPath } from "../utils/project"
 import { poolProcess } from "../utils/runtime"
 import { getErrorMessage } from "@/utils/stringUtils"
@@ -207,10 +207,7 @@ export function useConsistencyAudit(manager: GitPushManager) {
         }
         try {
           const { ahead, behind } = await manager.countAheadBehind(cwd, key, b.name)
-          let state: ConsistencyState = "synced"
-          if (ahead > 0 && behind > 0) { state = "diverged" }
-          else if (ahead > 0) { state = "ahead" }
-          else if (behind > 0) { state = "behind" }
+          const state: ConsistencyState = classifyAheadBehind(ahead, behind)
           row.branches.push({
             branch: b.name,
             current: b.current,

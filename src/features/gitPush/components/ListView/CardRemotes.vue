@@ -97,10 +97,13 @@ const remoteRows = computed(() =>
               label: view.label,
               variant: REMOTE_SYNC_VARIANT[kind],
               // behind 保留行动建议，并与「可点击查看明细」的提示合并到同一个 tooltip：
-              // 徽章是用户最先悬停的目标，提示只挂在行上会被徽章自身的 title 挡掉
-              title: kind === "behind"
-                ? `${i18n.conflictWarn}\n${i18n.remoteCommitsOpenHint}`
-                : i18n.remoteCommitsOpenHint,
+              // 徽章是用户最先悬停的目标，提示只挂在行上会被徽章自身的 title 挡掉。
+              // error 直接把失败原因放进 tooltip，避免「查不到」被当成「已同步」。
+              title: kind === "error"
+                ? (view.message || i18n.remoteCommitsOpenHint)
+                : kind === "behind"
+                  ? `${i18n.conflictWarn}\n${i18n.remoteCommitsOpenHint}`
+                  : i18n.remoteCommitsOpenHint,
             }
           : null,
       }

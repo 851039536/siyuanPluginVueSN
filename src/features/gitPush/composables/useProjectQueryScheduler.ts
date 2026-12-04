@@ -340,27 +340,32 @@ export function useProjectQueryScheduler(
    */
   async function refreshRemote(
     id: string,
-    opts?: { force?: boolean, timeoutMs?: number, shortCircuit?: boolean },
+    opts?: { force?: boolean, timeoutMs?: number, shortCircuit?: boolean, skipRemoteDetection?: boolean },
   ): Promise<{ failures: number, unknown: number } | null> {
     return run(id, "remoteRefresh", async (isLatest) => {
       const gen = generationOf(id)
       const project = findProject(projects, id)
       if (!project) return null
-      // 先刷新远程配置（本地 git remote -v），避免后续用陈旧远程名 fetch
-      const refreshed = await manager.refreshRemotes(id)
-      // store 已更新但 projects Ref 仍指向旧对象（卡片上的远程名会滞后）：
-      // 仅在远程配置确实变化时就地替换，保持列表顺序。
-      // 未变化时不替换数组：避免后台批量检查为每个项目触发一次全列表重算，
-      // 也避免覆盖并发产生的非远程字段编辑（如收藏）。
-      // 期间被 clearProject（编辑/删除）或被更新的刷新抢占则跳过。
-      if (refreshed && isLatest() && isCurrentGeneration(id, gen)) {
-        const idx = projects.value.findIndex((p) => p.id === id)
-        const current = idx === -1 ? undefined : projects.value[idx]
-        const remotesChanged = !!current
-          && PLATFORM_META.some((pm) => current[pm.remoteProp] !== refreshed[pm.remoteProp])
-        if (current && remotesChanged) {
-          projects.value[idx] = refreshed
-          projects.value = [...projects.value]
+      // 自动/后台路径（需拉取检测、网络轮询）跳过 `git remote -v`：项目已有远程名时
+      // 每轮付一次本地进程没有收益。项目尚无远程名时仍探测，保证首次发现。
+      const hasConfiguredRemote = PLATFORM_META.some((pm) => !!project[pm.remoteProp])
+      if (!opts?.skipRemoteDetection || !hasConfiguredRemote) {
+        // 先刷新远程配置（本地 git remote -v），避免后续用陈旧远程名 fetch
+        const refreshed = await manager.refreshRemotes(id)
+        // store 已更新但 projects Ref 仍指向旧对象（卡片上的远程名会滞后）：
+        // 仅在远程配置确实变化时就地替换，保持列表顺序。
+        // 未变化时不替换数组：避免后台批量检查为每个项目触发一次全列表重算，
+        // 也避免覆盖并发产生的非远程字段编辑（如收藏）。
+        // 期间被 clearProject（编辑/删除）或被更新的刷新抢占则跳过。
+        if (refreshed && isLatest() && isCurrentGeneration(id, gen)) {
+          const idx = projects.value.findIndex((p) => p.id === id)
+          const current = idx === -1 ? undefined : projects.value[idx]
+          const remotesChanged = !!current
+            && PLATFORM_META.some((pm) => current[pm.remoteProp] !== refreshed[pm.remoteProp])
+          if (current && remotesChanged) {
+            projects.value[idx] = refreshed
+            projects.value = [...projects.value]
+          }
         }
       }
       let outcome: { failures: number, unknown: number } | null = null

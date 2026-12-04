@@ -92,8 +92,14 @@ export function useRemoteProgress(
    * 只标注本次真正推送成功的平台：失败/跳过的条目自身状态已说明问题，再叠加校验结论只会制造噪音。
    * 校验本身是附加信息（网络失败只写 `unconfirmed`），不参与推送成败判定。
    */
-  async function annotatePushVerification(id: string, outputsRef: OutputsRef): Promise<void> {
-    const verify = await manager.verifyRemoteHeads(id).catch(() => null)
+  async function annotatePushVerification(
+    id: string,
+    outputsRef: OutputsRef,
+    keys?: PlatformKey[],
+  ): Promise<void> {
+    // 本次没有任何真实推送（全部被智能跳过/全部失败）时无需校验：省掉一轮 N 次网络往返
+    if (keys && keys.length === 0) return
+    const verify = await manager.verifyRemoteHeads(id, { keys }).catch(() => null)
     if (!verify || verify.remotes.length === 0) return
     const current = outputsRef.value[id]
     if (!current) return
@@ -116,7 +122,7 @@ export function useRemoteProgress(
         PUSH_STAGE_PLAN, "push", pullProgress,
       )
     }
-    await annotatePushVerification(id, pushOutputs)
+    await annotatePushVerification(id, pushOutputs, keys)
   }
 
   /** 每项目操作序号（3s 清理时校验，防止清理定时器误删后续操作的进度） */
@@ -266,8 +272,15 @@ export function useRemoteProgress(
       for (const key of Object.keys(initProg)) { sharedDurations[key] = totalDuration }
       outputsRef.value[id] = buildOutputEntries(result, action, sharedDurations)
       pruneRecordCache(outputsRef.value)
-      // 推送成功后逐端校验是否追平（附加信息：网络失败只标「未确认」，不改判推送结果）
-      if (action === "push") void annotatePushVerification(id, outputsRef)
+      // 推送成功后逐端校验是否追平（附加信息：网络失败只标「未确认」，不改判推送结果）。
+      // 只校验本次真正执行成功的平台：单端/部分智能跳过时不再对全部远程各发一次 ls-remote。
+      if (action === "push") {
+        const verifiedKeys = Object.keys(initProg).filter((key) => {
+          const r = result[key] as any
+          return !!r?.ok && !r.skipped
+        }) as PlatformKey[]
+        if (verifiedKeys.length > 0) void annotatePushVerification(id, outputsRef, verifiedKeys)
+      }
       opts.loadPushStatus(id).catch((e: any) => console.warn(`[gitPush] 刷新${action === "push" ? "推送" : "拉取"}状态失败:`, e?.message || e))
       return result
     } catch (e) {

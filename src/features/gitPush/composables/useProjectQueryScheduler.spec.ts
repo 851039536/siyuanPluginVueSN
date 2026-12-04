@@ -313,6 +313,26 @@ describe("useProjectQueryScheduler —— refreshRemote", () => {
     gate.resolve({ fetched: [], errors: [] })
     await background
   })
+
+  it("skipRemoteDetection 且已有远程名：不再跑 git remote -v", async () => {
+    projects.value = [{ ...makeProject(), githubRemote: "origin" } as GitProject]
+    const { manager } = makeRemoteManager()
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    await scheduler.refreshRemote("P1", { skipRemoteDetection: true })
+
+    expect(manager.refreshRemotes).not.toHaveBeenCalled()
+    expect(manager.fetchAllForProject).toHaveBeenCalledTimes(1)
+  })
+
+  it("skipRemoteDetection 但项目尚无远程名：仍探测一次，保证首次发现", async () => {
+    const { manager } = makeRemoteManager()
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    await scheduler.refreshRemote("P1", { skipRemoteDetection: true })
+
+    expect(manager.refreshRemotes).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe("useProjectQueryScheduler —— 并发顺序守卫（run token）", () => {

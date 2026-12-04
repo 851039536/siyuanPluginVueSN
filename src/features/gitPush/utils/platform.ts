@@ -1,5 +1,5 @@
 // gitPush 平台与远程仓库辅助（平台标志映射、远程识别、URL 归一化、推送需求判定）
-import type { GitProject, GitRemoteInfo, RemotePushStatus } from "../types/storage"
+import type { GitProject, GitRemoteInfo, RemotePushStatus, RemoteSyncKind } from "../types/storage"
 // PlatformKey 与 PLATFORM_META 同属 meta.ts；直连纯模块（不经过 "../types" 桶）：
 // 桶里的 `export { GitPushManager }` 是值导出，会把 "siyuan" 运行时依赖拉进 Node 单测环境
 import type { PlatformKey } from "../types/meta"
@@ -170,6 +170,32 @@ export function platformLabel(key: string): string {
 /** 是否存在待推送的本地提交（noUpstream 场景下 ahead 已由 checkPushStatus 填为本地提交总数） */
 export function hasUnpushedCommits(rs: RemotePushStatus): boolean {
   return rs.ahead > 0
+}
+
+/**
+ * 单远程推送状态 → 视图分类（徽章 / 统计 / 一致性分析的唯一分类真源）。
+ *
+ * 优先级：错误 > 分叉 > 领先 > 落后 > 已同步。
+ * 分叉必须排在领先之前，否则配色会被 ahead 抢先；错误必须最先判断，
+ * 否则检查失败（ahead/behind 都是 0）会静默显示成「已同步」。
+ */
+export function classifyRemoteSync(rs: RemotePushStatus): RemoteSyncKind {
+  if (rs.error) return "error"
+  if (!rs.noUpstream && rs.ahead > 0 && rs.behind > 0) return "diverged"
+  if (hasUnpushedCommits(rs)) return "ahead"
+  if (rs.behind > 0) return "behind"
+  return "synced"
+}
+
+/**
+ * 纯粹的 ahead/behind 计数 → 四态分类（一致性分析等只拿到数字的调用方用）。
+ * `diverged` 优先于单侧，理由同上。
+ */
+export function classifyAheadBehind(ahead: number, behind: number): "synced" | "ahead" | "behind" | "diverged" {
+  if (ahead > 0 && behind > 0) return "diverged"
+  if (ahead > 0) return "ahead"
+  if (behind > 0) return "behind"
+  return "synced"
 }
 
 /**

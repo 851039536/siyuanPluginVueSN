@@ -55,6 +55,12 @@ export interface PushPreflightRemote {
   /** 无法判定（网络失败 / 本地无跟踪引用），调用方应降级直推而非阻塞 */
   unknown: boolean
   /**
+   * 远程 head 与本地跟踪 ref 一致、但本地跟踪 ref 相对 HEAD 有领先提交：
+   * 即「远程没推进，本地自己落后/分叉」。此时直接推送会被 git 拒绝，
+   * 必须在推送前走拉取/合并处置（`moved` 语义仍是「远程是否推进」，故单独标记）。
+   */
+  localBehind?: boolean
+  /**
    * 远程 head 与本地 HEAD 的关系（仅用本地对象判定，预检不拉包）：
    * - `upToDate`：无需决策（含首次推送、跟踪引用已同步）
    * - `localAhead`：本地领先，推送即快进，无需决策
@@ -70,7 +76,7 @@ export interface PushPreflightRemote {
 
 /** 推送前预检结果 */
 export interface PushPreflightResult {
-  /** 至少一个远程有更新，需要用户先决策；false 时调用方可直接推送 */
+  /** 至少一个远程需要用户先决策（远程推进，或本地落后/分叉）；false 时调用方可直接推送 */
   needsDecision: boolean
   remotes: PushPreflightRemote[]
 }
@@ -641,38 +647,22 @@ export class RemoteOps {
     if (!headExists) return { ...empty, branch, remoteName, error: "当前分支还没有提交，无法比较远程差异" }
 
     const ref = `${remoteName}/${branch}`
-    // 引用存在性单独判定：rev-list 失败既可能是「没有上游」，也可能是仓库真的坏了，
-    // 两者必须区分（前者是正常态，后者要报错），与 checkPushStatus 的 noUpstream 口径一致。
-    const refExists = await this.executor
-      .execGit(cwd, ["rev-parse", "--verify", "--quiet", `refs/remotes/${remoteName}/${branch}`])
-      .then((raw) => !!raw.trim())
-      .catch(() => false)
-
-    if (!refExists) {
-      const totalRaw = await this.executor.execGit(cwd, ["rev-list", "--count", "HEAD"]).catch(() => "0")
-      const localTotal = Number.parseInt(totalRaw.trim(), 10) || 0
-      return {
-        ...empty,
-        branch,
-        remoteName,
-        localOnly: await this.listCommitRange(cwd, "HEAD", "", limit),
-        localTotal,
-      }
-    }
-
+    /**
+     * 一次 `for-each-ref` 同时拿「ref 是否存在 + 指向 sha + 两侧计数」：
+     * - `%(objectname)` → `remoteSha`，供合并前核对 ref 是否被并发 fetch 更新；
+     * - `%(ahead-behind:HEAD)` → `<behind> <ahead>`，即远程独有 / 本地独有。
+     * 取代原先的 `rev-parse --verify ref` + `rev-list --left-right --count` 两次进程。
+     *
+     * ref 不存在时 for-each-ref 正常退出、仅缺该行 → noUpstream；命令本身失败
+     * （仓库损坏 / IO 错误）必须报错，不能伪装成「没有上游」。
+     */
+    let refRaw: string
     try {
-      const countsRaw = await this.executor.execGit(cwd, ["rev-list", "--left-right", "--count", `${ref}...HEAD`])
-      const [remoteTotal = 0, localTotal = 0] = countsRaw
-        .trim().split(/\s+/).map((n) => Number.parseInt(n, 10) || 0)
-      return {
-        branch,
-        remoteName,
-        remoteRef: ref,
-        remoteOnly: remoteTotal > 0 ? await this.listCommitRange(cwd, ref, "HEAD", limit) : [],
-        localOnly: localTotal > 0 ? await this.listCommitRange(cwd, "HEAD", ref, limit) : [],
-        remoteTotal,
-        localTotal,
-      }
+      refRaw = await this.executor.execGit(cwd, [
+        "for-each-ref",
+        "--format=%(objectname)%00%(refname:short)%00%(ahead-behind:HEAD)",
+        `refs/remotes/${remoteName}/${branch}`,
+      ])
     } catch (e: unknown) {
       return {
         ...empty,
@@ -681,6 +671,44 @@ export class RemoteOps {
         remoteRef: ref,
         error: `读取远程差异失败：${getErrorMessage(e) || String(e)}`,
       }
+    }
+
+    let remoteSha = ""
+    let remoteTotal = 0
+    let localTotal = 0
+    for (const line of refRaw.split("\n")) {
+      if (!line.trim()) continue
+      const [sha = "", shortName = "", countsRaw = ""] = line.split("\0")
+      // 分支名可能含 glob 特殊字符：仍按精确短名过滤，避免匹配到非预期 ref
+      if (shortName.trim() !== ref) continue
+      remoteSha = sha.trim()
+      const [behind = 0, ahead = 0] = countsRaw.trim().split(/\s+/).map((n) => Number.parseInt(n, 10) || 0)
+      remoteTotal = behind
+      localTotal = ahead
+      break
+    }
+
+    if (!remoteSha) {
+      const totalRaw = await this.executor.execGit(cwd, ["rev-list", "--count", "HEAD"]).catch(() => "0")
+      const total = Number.parseInt(totalRaw.trim(), 10) || 0
+      return {
+        ...empty,
+        branch,
+        remoteName,
+        localOnly: await this.listCommitRange(cwd, "HEAD", "", limit),
+        localTotal: total,
+      }
+    }
+
+    return {
+      branch,
+      remoteName,
+      remoteRef: ref,
+      remoteSha,
+      remoteOnly: remoteTotal > 0 ? await this.listCommitRange(cwd, ref, "HEAD", limit) : [],
+      localOnly: localTotal > 0 ? await this.listCommitRange(cwd, "HEAD", ref, limit) : [],
+      remoteTotal,
+      localTotal,
     }
   }
 
@@ -713,6 +741,10 @@ export class RemoteOps {
    * 半路再拉一次会让「看到的」与「合进来的」不一致。远端在此期间又推进时，推送仍会被
    * 正常拒绝，刷新远程状态后可再来一次。
    *
+   * ⚠️ 但后台探测/另一视图的 fetch 仍可能更新跟踪 ref（本应用默认每进入需拉取视图就会 fetch）。
+   * 因此调用方应传 `expectedRemoteSha`（弹窗打开时读到的 sha）：锁内发现 ref 已变即中止，
+   * 让用户重新打开明细确认，而不是把「没看到的提交」合进来。
+   *
    * ⚠️ 冲突不是「命令失败」：git 以非零退出，但 MERGE_HEAD 已建立、冲突文件进入工作区，
    * 由卡片冲突区块接管。故回 `conflicts: true` 让调用方刷新状态并提示，
    * 不能当成错误弹窗，否则用户会以为合并根本没开始。
@@ -720,6 +752,7 @@ export class RemoteOps {
   async mergeRemoteIntoCurrent(
     id: string,
     target: PlatformKey,
+    opts?: { expectedRemoteSha?: string },
   ): Promise<RemoteOpResult & { conflicts?: boolean }> {
     const project = await this.store.getProjectById(id)
     if (!project) return { ok: false, stdout: "", stderr: "项目未找到" }
@@ -742,15 +775,23 @@ export class RemoteOps {
         if (!branch) return withWarning({ ok: false, stdout: "", stderr: "当前处于 detached HEAD 或空仓库，无法合并远程分支" })
 
         const ref = `${remoteName}/${branch}`
-        const refExists = await this.executor
+        const refSha = await this.executor
           .execGit(cwd, ["rev-parse", "--verify", "--quiet", `refs/remotes/${remoteName}/${branch}`])
-          .then((raw) => !!raw.trim())
-          .catch(() => false)
-        if (!refExists) {
+          .then((raw) => raw.trim())
+          .catch(() => "")
+        if (!refSha) {
           return withWarning({
             ok: false,
             stdout: "",
             stderr: `远程分支 ${ref} 不存在（可能已被删除）。请先点「刷新远程状态」后再试。`,
+          })
+        }
+        if (opts?.expectedRemoteSha && refSha !== opts.expectedRemoteSha) {
+          return withWarning({
+            ok: false,
+            stdout: "",
+            stderr: "远程跟踪引用已更新（可能刚完成一次 fetch）。为避免合并进明细中未展示的提交，已中止。"
+              + "请关闭弹窗后重新打开「远程差异提交」确认后再合并。",
           })
         }
 
@@ -983,6 +1024,37 @@ export class RemoteOps {
       .then((raw) => raw.trim())
       .catch(() => "")
 
+    /**
+     * 本地 ahead/behind 兜底：`localSha === remoteSha` 只说明**远程没推进**，
+     * 不代表一定能推送 —— 本地可能落后/分叉于自己的跟踪 ref（fetch 后又在旧提交上提交、
+     * 或 reset 回旧提交）。此时直接推会被 git 拒绝。
+     *
+     * 取数优先复用本类的 30s 缓存；缓存过期/分支不一致时调用一次 `checkPushStatus`
+     * （单次 for-each-ref 覆盖全部远程），绝不为每个远程单独跑 `rev-list`。
+     * 失败返回 null，由调用方退化为本地对象分类（仍不联网）。
+     */
+    let localStatus: PushStatusInfo | null | undefined
+    let localStatusPromise: Promise<PushStatusInfo | null> | null = null
+    const getLocalStatus = (): Promise<PushStatusInfo | null> => {
+      if (localStatus !== undefined) return Promise.resolve(localStatus)
+      // 多个远程会并发走到这里：必须单飞，否则每个远程各跑一次 checkPushStatus
+      if (!localStatusPromise) {
+        localStatusPromise = (async () => {
+          const cached = this.pushStatusCache[id]
+          if (cached && Date.now() - cached.at <= RemoteOps.PUSH_STATUS_CACHE_TTL_MS && cached.status.branch === branch) {
+            return cached.status
+          }
+          try {
+            return await this.checkPushStatus(id, { branch })
+          } catch {
+            return null
+          }
+        })()
+        void localStatusPromise.then((status) => { localStatus = status })
+      }
+      return localStatusPromise
+    }
+
     const results = await Promise.all(probes.map(async ({ key, name, remoteSha, error }): Promise<PushPreflightRemote> => {
       if (error) return { key, remoteName: name, moved: false, unknown: true, relation: "unknown", message: error }
       // 远程无该分支（首次推送）：不存在被拒风险
@@ -998,15 +1070,42 @@ export class RemoteOps {
           message: "本地无该分支的远程跟踪引用",
         }
       }
-      // 跟踪引用与远端一致：上次 fetch 后没人推进过，无需再花本地进程分类
+      // 跟踪引用与远端一致：远程没推进。但本地相对跟踪引用仍可能落后/分叉，
+      // 不能直接判 upToDate（否则推送才吃 non-fast-forward）。
       if (localSha === remoteSha) {
-        return { key, remoteName: name, moved: false, unknown: false, relation: "upToDate" }
+        if (headSha && headSha === remoteSha) {
+          return { key, remoteName: name, moved: false, unknown: false, relation: "upToDate" }
+        }
+        const status = await getLocalStatus()
+        const rs = status?.remotes[key]
+        // ahead/behind 全 0 且 HEAD 与远程不同，说明缓存/状态不可信：退化为本地对象分类
+        if (rs && !rs.error && (rs.ahead > 0 || rs.behind > 0)) {
+          if (rs.behind > 0) {
+            return {
+              key,
+              remoteName: name,
+              moved: false,
+              unknown: false,
+              localBehind: true,
+              relation: rs.ahead > 0 ? "diverged" : "behind",
+            }
+          }
+          return { key, remoteName: name, moved: false, unknown: false, relation: "localAhead" }
+        }
+        const classified = await this.classifyRemoteRelation(cwd, headSha, remoteSha)
+        return {
+          key,
+          remoteName: name,
+          moved: false,
+          unknown: classified.relation === "unknown",
+          ...classified,
+        }
       }
       const classified = await this.classifyRemoteRelation(cwd, headSha, remoteSha)
       return { key, remoteName: name, moved: true, unknown: false, ...classified }
     }))
 
-    return { needsDecision: results.some((r) => r.moved), remotes: results }
+    return { needsDecision: results.some((r) => r.moved || r.localBehind), remotes: results }
   }
 
   /**
@@ -1054,9 +1153,16 @@ export class RemoteOps {
    * 只读网络探测（`ls-remote --heads`，不写 refs、不拉包）。任一远程读取失败/超时只记
    * `unconfirmed`——校验是附加信息，绝不能把已经成功的推送改判成失败。
    * 远端分支不存在（被删/从未推送成功）记 `mismatch` 且 `remoteSha` 为空串。
+   *
+   * @param opts.keys 只校验这些平台（本次真正推送成功的远程）。单端推送、全部智能跳过时
+   *   不再对全部已配置远程各发一次网络请求；传空数组直接返回空结果。
    */
-  async verifyRemoteHeads(id: string, opts?: { timeoutMs?: number }): Promise<PushVerifyResult> {
+  async verifyRemoteHeads(
+    id: string,
+    opts?: { timeoutMs?: number, keys?: PlatformKey[] },
+  ): Promise<PushVerifyResult> {
     const empty: PushVerifyResult = { branch: "", headSha: "", remotes: [] }
+    if (opts?.keys && opts.keys.length === 0) return empty
     const project = await this.store.getProjectById(id)
     if (!project) return empty
     const cwd = resolveValidPathWithSource(project).path
@@ -1068,7 +1174,8 @@ export class RemoteOps {
     if (!branch || !headSha) return empty
 
     const timeoutMs = opts?.timeoutMs ?? 5000
-    const remotes = getProjectRemoteNames(project)
+    const wanted = opts?.keys ? new Set(opts.keys) : null
+    const remotes = getProjectRemoteNames(project).filter((r) => !wanted || wanted.has(r.key))
     if (remotes.length === 0) return { branch, headSha, remotes: [] }
 
     const results = await Promise.all(remotes.map(async ({ key, name }): Promise<PushVerifyRemote> => {

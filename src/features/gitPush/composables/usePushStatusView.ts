@@ -2,7 +2,7 @@
 import type { Ref } from "vue"
 // 直连纯模块：桶会转出依赖运行时 "siyuan" 的模块，纯派生逻辑不应被其拖累
 import type { PushStatusInfo, RemotePushStatus, RemoteSyncKind, RemoteSyncView } from "../types/storage"
-import { hasUnpushedCommits, mayAttemptPush } from "../utils/platform"
+import { classifyRemoteSync, mayAttemptPush } from "../utils/platform"
 
 export function usePushStatusView(pushStatuses: Ref<Record<string, PushStatusInfo>>) {
   /** 获取指定项目指定远程的推送状态 */
@@ -18,6 +18,11 @@ export function usePushStatusView(pushStatuses: Ref<Record<string, PushStatusInf
     const rs = getRemoteStatus(projectId, remoteKey)
     if (!rs) return { kind: "", label: "" }
 
+    const kind: RemoteSyncKind = classifyRemoteSync(rs)
+    // 检查失败：没有可信的 ahead/behind，徽章只表达「未知」，详情走 tooltip。
+    // 绝不能继续往下拼成空文案 + synced，否则卡片看起来与已同步完全一样。
+    if (kind === "error") return { kind, label: "!", message: rs.error }
+
     let label: string
     if (rs.noUpstream) {
       // 远程分支尚未建立且有本地提交：用 ↑N 表示「首次推送将建立的提交数」（与 ahead 同一符号口径）；
@@ -30,13 +35,6 @@ export function usePushStatusView(pushStatuses: Ref<Record<string, PushStatusInf
       if (rs.behind > 0) parts.push(`↓${rs.behind}`)
       label = parts.join(" ")
     }
-
-    let kind: RemoteSyncKind
-    // 分叉优先判断，避免被 ahead 抢先归类
-    if (!rs.noUpstream && rs.ahead > 0 && rs.behind > 0) kind = "diverged"
-    else if (hasUnpushedCommits(rs)) kind = "ahead"
-    else if (rs.behind > 0) kind = "behind"
-    else kind = "synced"
 
     return { kind, label }
   }

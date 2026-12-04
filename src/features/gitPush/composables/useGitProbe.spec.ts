@@ -395,3 +395,68 @@ describe("useGitProbe —— 工作区内容改动的兜底发现", () => {
     probe.destroy()
   })
 })
+
+/**
+ * 回归：本应用写操作完成后已经 force 重查过状态，600ms 防抖后的 watcher 事件
+ * 若再无条件重查，每次暂存/提交都会多付 1~2 个 git 进程。
+ * 这里锁住「新鲜度窗口内不重复查询」与「窗口外照常 force」两条语义。
+ */
+describe("useGitProbe —— 监听命中与显式写后刷新去重", () => {
+  function makeProbe(fresh: boolean) {
+    const loadPushStatus = vi.fn(async () => {})
+    const loadWorkingTree = vi.fn(async () => {})
+    const invalidate = vi.fn()
+    const isFresh = vi.fn(() => fresh)
+    const scheduler = {
+      workingTrees: ref({}),
+      loadStatus: vi.fn(async () => {}),
+      loadPushStatus,
+      loadWorkingTree,
+      invalidate,
+      isFresh,
+    } as unknown as ProjectQueryScheduler
+    const projects = ref([{
+      id: "A",
+      name: "A",
+      path: "/repo/A",
+      categoryId: "c1",
+      addedAt: 0,
+    } as GitProject])
+    const probe = useGitProbe({
+      manager: { getGitDir: async () => "/repo/A/.git" } as any,
+      projects,
+      scheduler,
+      getConfig: () => makeConfig(),
+      isPaused: () => false,
+      isActive: () => true,
+    })
+    return { probe, loadPushStatus, loadWorkingTree, invalidate, isFresh }
+  }
+
+  it("新鲜度窗口内：pushStatus / workingTree 都不重复查询", () => {
+    const { probe, loadPushStatus, loadWorkingTree } = makeProbe(true)
+
+    probe.__testWatchChange("A", ["refs/remotes/origin/main"])
+    probe.__testWatchChange("A", ["index"])
+
+    expect(loadPushStatus).not.toHaveBeenCalled()
+    expect(loadWorkingTree).not.toHaveBeenCalled()
+    probe.destroy()
+  })
+
+  it("超出窗口：按 force 重查；其余域仍标记为脏", () => {
+    const { probe, loadPushStatus, loadWorkingTree, invalidate } = makeProbe(false)
+
+    probe.__testWatchChange("A", ["refs/remotes/origin/main"])
+    expect(loadPushStatus).toHaveBeenCalledWith("A", { force: true })
+
+    probe.__testWatchChange("A", ["index"])
+    expect(loadWorkingTree).toHaveBeenCalledWith("A", { force: true })
+
+    probe.__testWatchChange("A", ["refs/heads/main"])
+    const kinds = invalidate.mock.calls.flatMap((call: any[]) => call.slice(1))
+    expect(kinds).toContain("log")
+    expect(kinds).toContain("branches")
+    probe.destroy()
+  })
+})

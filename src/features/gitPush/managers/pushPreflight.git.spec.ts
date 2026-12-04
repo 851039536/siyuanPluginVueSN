@@ -110,12 +110,16 @@ describe("推送前预检（真实 git + 真实 ls-remote）", () => {
     expect(pre.needsDecision).toBe(true)
   }, 60000)
 
-  it("fetch 更新跟踪 ref 后：moved=false，不再误报", async () => {
+  it("fetch 更新跟踪 ref 后：moved=false，但本地落后仍要求先拉取", async () => {
     git(local, ["fetch", "-q", "origin"])
     const pre = await ops.preflightPush("main", { timeoutMs: 30000 })
-    expect(pre.remotes.find((r) => r.remoteName === "origin")?.moved).toBe(false)
-    expect(pre.remotes.find((r) => r.remoteName === "origin")?.relation).toBe("upToDate")
-    expect(pre.needsDecision).toBe(false)
+    const origin = pre.remotes.find((r) => r.remoteName === "origin")
+    // 远程没推进（moved=false），但本地 HEAD 仍停在 c1、跟踪 ref 已是 c2：
+    // 这种状态直接推送同样会被拒绝，必须提示先拉取。
+    expect(origin?.moved).toBe(false)
+    expect(origin?.localBehind).toBe(true)
+    expect(origin?.relation).toBe("behind")
+    expect(pre.needsDecision).toBe(true)
   }, 60000)
 
   it("远程无该分支（首次推送）：moved=false，不算未知", async () => {
@@ -147,8 +151,9 @@ describe("推送前预检（真实 git + 真实 ls-remote）", () => {
 
   /**
    * P1-6 回归：本地跟踪 ref 必须**一次批量**读取，不能按远程逐个 `rev-parse --verify`。
-   * 3 个远程时进程数应为 `1（分支解析）+ 1（批量 refs）+ 3（ls-remote 网络）`，
-   * 原实现是 `1 + 3 + 3 = 7` 次本地进程里的 3 次纯属浪费。
+   * 3 个远程时本地进程应为 `1（分支解析）+ 1（批量 refs）+ 1（本地 ahead/behind）`；
+   * 最后那次只在「远程没推进但本地 HEAD 与之不同」时发生（用于识别本地落后/分叉），
+   * 与远程数无关。原实现是 `1 + 3 + 3 = 7` 次本地进程里的 3 次纯属浪费。
    */
   it("本地跟踪 ref 一次批量读取：进程数不随远程数增长", async () => {
     const spy = vi.spyOn(executor, "execGit")
@@ -156,8 +161,108 @@ describe("推送前预检（真实 git + 真实 ls-remote）", () => {
       await ops.preflightPush("multi", { timeoutMs: 30000 })
       const commands = spy.mock.calls.map((call) => (call[1] as string[]).join(" "))
       expect(commands.filter((c) => c.startsWith("rev-parse --verify"))).toHaveLength(0)
-      expect(commands.filter((c) => c.startsWith("for-each-ref") && c.includes("refs/remotes"))).toHaveLength(1)
+      expect(commands.filter((c) => c.startsWith("for-each-ref") && c.includes("refs/remotes"))).toHaveLength(2)
       expect(commands.filter((c) => c.startsWith("ls-remote"))).toHaveLength(3)
+    } finally {
+      spy.mockRestore()
+    }
+  }, 60000)
+})
+
+/**
+ * 预检的另一个盲区：远程 head 与本地跟踪 ref 相同（远程没推进），
+ * 但本地在旧提交上又提交过 —— 推送仍会被 git 以 non-fast-forward 拒绝。
+ * 原实现直接返回 upToDate，用户只有点下去才知道推不了。
+ */
+describe("推送前预检 —— 本地落后/分叉（远程未推进）", () => {
+  let root = ""
+  let remote = ""
+  let local = ""
+  let peer = ""
+  let ops: RemoteOps
+  let executor: GitExecutor
+  const projects: Record<string, GitProject> = {}
+
+  beforeAll(async () => {
+    root = mkdtempSync(join(tmpdir(), "gp-preflight-behind-"))
+    remote = join(root, "remote.git")
+    local = join(root, "local")
+    peer = join(root, "peer")
+
+    git(root, ["init", "-q", "--bare", "-b", "main", remote])
+    git(root, ["clone", "-q", remote, local])
+    for (const dir of [local]) {
+      git(dir, ["config", "user.email", "local@test"])
+      git(dir, ["config", "user.name", "local"])
+    }
+    git(local, ["checkout", "-q", "-b", "main"])
+    writeFileSync(join(local, "f.txt"), "1")
+    git(local, ["add", "-A"])
+    git(local, ["commit", "-qm", "c1"])
+    git(local, ["push", "-q", "-u", "origin", "main"])
+
+    // peer 推进到 c2，本地 fetch 后 tracking=c2，但本地 main 仍在 c1
+    git(root, ["clone", "-q", remote, peer])
+    git(peer, ["config", "user.email", "peer@test"])
+    git(peer, ["config", "user.name", "peer"])
+    writeFileSync(join(peer, "f.txt"), "2")
+    git(peer, ["commit", "-qam", "c2"])
+    git(peer, ["push", "-q", "origin", "main"])
+    git(local, ["fetch", "-q", "origin"])
+
+    // 本地在旧 c1 上再提交 c3 → 相对 tracking(c2) 变成 ahead=1、behind=1
+    writeFileSync(join(local, "g.txt"), "3")
+    git(local, ["add", "-A"])
+    git(local, ["commit", "-qm", "c3"])
+
+    const fakeStorage = {
+      networkTimeout: { loadOrDefault: async () => 240 },
+      localTimeout: { loadOrDefault: async () => 60 },
+      gitConcurrency: { loadOrDefault: async () => 10 },
+      pushBranchMode: { loadOrDefault: async () => "head" as const, save: async () => true },
+    } as never
+    const fakeStore = {
+      getProjectById: async (id: string) => projects[id] ?? null,
+    } as never
+
+    executor = new GitExecutor(fakeStorage)
+    ops = new RemoteOps(executor, fakeStore, fakeStorage, new ProjectWriteLock())
+    projects.main = {
+      id: "main",
+      name: "preflight-local-behind",
+      get path() { return local },
+      githubRemote: "origin",
+    } as unknown as GitProject
+  }, 120000)
+
+  afterAll(() => {
+    try { rmSync(root, { recursive: true, force: true }) } catch { /* 清理失败不掩盖断言 */ }
+  })
+
+  it("远程没推进但本地分叉：localBehind=true，必须交给用户决策", async () => {
+    const pre = await ops.preflightPush("main", { timeoutMs: 30000 })
+    const origin = pre.remotes.find((r) => r.remoteName === "origin")
+
+    expect(origin?.moved).toBe(false)
+    expect(origin?.localBehind).toBe(true)
+    expect(origin?.relation).toBe("diverged")
+    expect(pre.needsDecision).toBe(true)
+  }, 60000)
+
+  it("走缓存/本地状态时不再逐远程 rev-list，判定仍然正确", async () => {
+    // 预热 RemoteOps 的 pushStatus 缓存（与卡片加载状态同一条路径）
+    await ops.checkPushStatus("main")
+    const spy = vi.spyOn(executor, "execGit")
+    try {
+      const pre = await ops.preflightPush("main", { timeoutMs: 30000 })
+      const origin = pre.remotes.find((r) => r.remoteName === "origin")
+      expect(origin?.localBehind).toBe(true)
+      expect(pre.needsDecision).toBe(true)
+
+      const commands = spy.mock.calls.map((call) => (call[1] as string[]).join(" "))
+      // 本地对象分类（cat-file / rev-list --left-right）不应出现在这条路径
+      expect(commands.filter((c) => c.startsWith("cat-file"))).toHaveLength(0)
+      expect(commands.filter((c) => c.includes("rev-list --left-right"))).toHaveLength(0)
     } finally {
       spy.mockRestore()
     }

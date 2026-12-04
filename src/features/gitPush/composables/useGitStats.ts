@@ -25,7 +25,7 @@ import type {
 } from "../types/storage"
 import { DEFAULT_LOCAL_TIMEOUT, DEFAULT_NETWORK_TIMEOUT, UNGROUPED_ID } from "../types/storage"
 // 直连 utils/platform（纯函数模块）而非 "../utils" 桶，理由同上
-import { getProjectRemoteNames, hasUnpushedCommits } from "../utils/platform"
+import { classifyRemoteSync, getProjectRemoteNames, hasUnpushedCommits } from "../utils/platform"
 
 export function useGitStats(
   manager: GitPushManager,
@@ -149,13 +149,14 @@ export function useGitStats(
         noRemote++
       } else if (status && Object.keys(status.remotes).length > 0) {
         const vals = Object.values(status.remotes)
+        const kinds = vals.map(classifyRemoteSync)
         // 四态分布条必须互斥（分段占比才有意义）：优先级 推送 > 拉取 > 已同步。
         // 因此 diverged 项目只计入 ahead，behind 图例会低估「需要拉取」的项目数；
         // 该规则通过 HealthOverview 图例 tooltip（healthPriorityHint）向用户说明。
-        if (vals.some((r) => hasUnpushedCommits(r))) ahead++
-        else if (vals.some((r) => r.behind > 0)) behind++
+        if (kinds.some((k) => k === "ahead" || k === "diverged")) ahead++
+        else if (kinds.some((k) => k === "behind")) behind++
         // 全部 0/0 但存在检查失败：无法确认已同步，故不计入 synced
-        else if (!vals.some((r) => r.error)) synced++
+        else if (!kinds.includes("error")) synced++
         // 有错误且无已知差异：三桶都不计（保留「未知」语义，避免虚假「已同步」）
       }
       // 有远程但状态尚未加载 / detached（remotes 为空）：同样不计入四桶，避免误判

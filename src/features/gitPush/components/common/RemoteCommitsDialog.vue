@@ -333,7 +333,11 @@ async function doMerge() {
   merging.value = true
   mergeError.value = ""
   try {
-    const result = await manager.mergeRemoteIntoCurrent(props.project.id, props.remoteKey)
+    // 锁定弹窗加载时的 ref sha：期间若有后台 fetch 更新了跟踪引用，合并会被中止，
+    // 避免把「明细里没看到的提交」合进来（详见 RemoteOps.mergeRemoteIntoCurrent）。
+    const result = await manager.mergeRemoteIntoCurrent(props.project.id, props.remoteKey, {
+      expectedRemoteSha: info.value?.remoteSha,
+    })
     if (result.ok || result.conflicts) {
       emit("merged", { conflicted: !!result.conflicts })
       return

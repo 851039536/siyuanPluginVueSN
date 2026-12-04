@@ -896,10 +896,11 @@ async function ensureNeedsPullData(): Promise<void> {
  * 完成后由 Vue 增量渲染。既不「等全量才渲染」，也不「完全不等」。
  *
  * @param opts.statusOnly 只补 pushStatus（需推送 / 需拉取的判据只需 ahead/behind）
+ * @param opts.workingTreeOnly 只补 workingTree（有变更的判据只需文件状态；省掉一次 for-each-ref）
  */
 async function ensureSmartViewData(
   list: GitProject[],
-  opts?: { budgetMs?: number, statusOnly?: boolean },
+  opts?: { budgetMs?: number, statusOnly?: boolean, workingTreeOnly?: boolean },
 ): Promise<void> {
   if (gitOpsPaused.value || smartViewAborted) return
   if (list.length === 0) return
@@ -923,9 +924,11 @@ async function ensureSmartViewData(
 
   // 缓存优先：`has()` 只表示「曾成功加载过」。项目路径 / 远程被编辑时
   // `handleEditSaved` 会调 `scheduler.clearProject(id)` 清记录，故陈旧缓存不会卡住这里。
-  const pending = list.filter((p) => opts?.statusOnly
-    ? !scheduler.has(p.id, "pushStatus")
-    : !(scheduler.has(p.id, "pushStatus") && scheduler.has(p.id, "workingTree")))
+  const pending = list.filter((p) => {
+    if (opts?.statusOnly) return !scheduler.has(p.id, "pushStatus")
+    if (opts?.workingTreeOnly) return !scheduler.has(p.id, "workingTree")
+    return !(scheduler.has(p.id, "pushStatus") && scheduler.has(p.id, "workingTree"))
+  })
   if (pending.length === 0) return
 
   const concurrency = Math.max(1, props.manager.getGitConcurrency())
@@ -934,6 +937,7 @@ async function ensureSmartViewData(
     if (isStale()) return
     try {
       if (opts?.statusOnly) await scheduler.loadPushStatus(p.id)
+      else if (opts?.workingTreeOnly) await scheduler.loadWorkingTree(p.id)
       else await ensureProjectStatus(p.id)
     } catch {
       // 单项目失败静默：不阻断其余项目，也不影响渲染（失败详情由卡片 / 统计入口呈现）
@@ -957,7 +961,8 @@ function startNeedsPullRemoteCheck(): Promise<void> {
   if (projects.value.length === 0) return Promise.resolve()
   needsPullChecking.value = true
   needsPullUnverifiedCount.value = 0
-  markProjectsDisplayed(projects.value.map((p) => p.id))
+  // 「已展示」由 ensureNeedsPullData 里的 ensureSmartViewData(projects.value) 统一标记；
+  // 这里不再重复 map 一遍（同一批项目，纯冗余）。
   // 复制快照：检查期间项目增删不影响本轮遍历
   const queue = [...projects.value]
   let attempted = 0
@@ -974,6 +979,8 @@ function startNeedsPullRemoteCheck(): Promise<void> {
       const outcome = await scheduler.refreshRemote(p.id, {
         timeoutMs: NEEDS_PULL_FETCH_TIMEOUT_MS,
         shortCircuit: true,
+        // 后台扫描不逐项目重探远程配置：已有远程名时 `git remote -v` 纯属 N 个多余进程
+        skipRemoteDetection: true,
       })
       // 有平台 fetch 失败或无法判定 ⇒ 该项目的 behind 不完全可信，计入「未验证」
       if (outcome && outcome.failures + outcome.unknown > 0) needsPullUnverifiedCount.value++
@@ -1852,10 +1859,10 @@ async function refreshStatsData() {
 /** 切换视图时按目标视图补齐数据：列表→当前分类状态；统计→不自动加载（由用户点击）；分析→复用缓存或首次自动分析；行数统计→复用缓存（无缓存需手动分析）；报告→自动生成一次 */
 watch(currentView, async (view) => {
   if (view === "list") {
-    // 收藏 / 归档视图按项目属性取状态（与智能视图同一条补载路径：预算 + 可中断，不占全局批次锁）
-    const list = viewModeStatusProjects(viewMode.value)
-    if (list) await ensureSmartViewData(list)
-    else await loadCurrentCategoryList()
+    // 按当前 viewMode 补载：智能视图（需推送/需拉取/有变更/收藏/归档）各有自己的命中域，
+    // 不能一律回落到「当前分类」—— 否则从统计页切回列表时，需推送/需拉取/有变更可能只加载
+    // 了分类项目，甚至打断还在后台跑的智能补载池。
+    await ensureListViewData()
   }
   // 项目状态采用手动加载模式：进入只展示会话内已有数据或未加载空态，
   // 不发起任何 git（含链接审计）；由用户点击「加载项目状态」触发。
@@ -1885,6 +1892,41 @@ function viewModeStatusProjects(mode: ViewMode): GitProject[] | null {
 }
 
 /**
+ * 当前列表视图应做的补载（currentView 切回列表 / viewMode 切换 / 解除暂停三处共用）。
+ *
+ * 各智能视图的命中判据不同，不能共用一份「全量双域」：
+ *   - needsPull：先本地 ensure（0 网络），再后台远程检查；
+ *   - needsPush：只需 pushStatus（ahead/behind）；
+ *   - uncommitted：只需 workingTree（文件状态）；
+ *   - starred/archived：按项目集补双域（卡片摘要要同时显示变更与远程徽章）；
+ *   - all：按当前分类懒加载。
+ *
+ * 收起卡片缺的另一个域由 ProjectCard.onMounted 的 ensureProjectStatus 懒补齐，
+ * 用「非命中项目不付第二个域」换整体切换速度。
+ */
+async function ensureListViewData(): Promise<void> {
+  const mode = viewMode.value
+  if (mode === "needsPull") {
+    await ensureNeedsPullData()
+    return
+  }
+  if (mode === "needsPush") {
+    await ensureSmartViewData(projects.value, { statusOnly: true })
+    return
+  }
+  if (mode === "uncommitted") {
+    await ensureSmartViewData(projects.value, { workingTreeOnly: true })
+    return
+  }
+  const list = viewModeStatusProjects(mode)
+  if (list) {
+    await ensureSmartViewData(list)
+    return
+  }
+  await loadCurrentCategoryList()
+}
+
+/**
  * 切换到智能视图（需推送 / 需拉取 / 有变更 / 收藏 / 归档）时，补齐命中判定所需的状态数据。
  *
  * ⚠️ `needsPull` 必须在此列：它的命中判据是 `pushStatuses[id].remotes[*].behind > 0`，
@@ -1904,17 +1946,7 @@ watch(viewMode, async (mode) => {
     smartViewLoadToken++
     return
   }
-  if (mode === "needsPull") {
-    await ensureNeedsPullData()
-    return
-  }
-  // 需推送 / 有变更 的命中判据依赖全量状态，但已有缓存的项目不会重跑（见 ensureSmartViewData）
-  if (mode === "needsPush" || mode === "uncommitted") {
-    await ensureSmartViewData(projects.value)
-    return
-  }
-  const list = viewModeStatusProjects(mode)
-  if (list) await ensureSmartViewData(list)
+  await ensureListViewData()
 })
 
 /** 解除暂停时按当前上下文补载数据（暂停期间跳过的加载在恢复后立即补齐） */
@@ -1935,24 +1967,8 @@ watch(gitOpsPaused, async (paused) => {
   if (currentView.value === "stats") return
   // 其余非列表视图没有需要补载的状态数据
   if (currentView.value !== "list") return
-  // 需拉取视图：暂停期间可能连 fetch 都没做过，恢复后走专用补载（含首次远程刷新）
-  if (viewMode.value === "needsPull") {
-    await ensureNeedsPullData()
-    return
-  }
-  // 其他智能视图需要全量状态数据（缓存优先，已在缓存里的项目不会重跑）
-  if (viewMode.value === "needsPush" || viewMode.value === "uncommitted") {
-    await ensureSmartViewData(projects.value)
-    return
-  }
-  // 收藏 / 归档视图按其项目集补状态
-  const smartList = viewModeStatusProjects(viewMode.value)
-  if (smartList) {
-    await ensureSmartViewData(smartList)
-    return
-  }
-  // 列表视图只补当前分类下未缓存的项目（与首屏最小集一致）
-  await loadCurrentCategoryList()
+  // 列表视图按当前 viewMode 补载（需拉取会顺带发起首次远程检查，其余走各自命中域）
+  await ensureListViewData()
 })
 
 async function handleAddFromDialog(data: ProjectPathExtras & { name: string, path: string, catId: string }) {
@@ -2035,8 +2051,9 @@ async function handlePushToAll(id: string): Promise<Record<string, any>> {
   preflightInFlight.add(id)
   try {
     const pre = await preflightPush(id)
-    // 本地领先（远端被回退）时推送即快进，没有决策必要
-    const moved = pre.remotes.filter((r) => r.moved && r.relation !== "localAhead")
+    // 本地领先（远端被回退）时推送即快进，没有决策必要；
+    // localBehind 是「远程没推进但本地跟踪 ref 领先 HEAD」，同样必须先拉取/合并。
+    const moved = pre.remotes.filter((r) => r.localBehind || (r.moved && r.relation !== "localAhead"))
     if (moved.length > 0) {
       const names = moved.map((r) => r.remoteName).join(" / ")
       const diverged = moved.filter((r) => r.relation === "diverged")

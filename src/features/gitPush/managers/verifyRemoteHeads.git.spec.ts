@@ -10,7 +10,7 @@ import { execFileSync } from "node:child_process"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { GitExecutor } from "./GitExecutor"
 import { ProjectWriteLock } from "./ProjectWriteLock"
 import { RemoteOps } from "./RemoteOps"
@@ -36,6 +36,7 @@ describe("推送后逐端校验（真实 git）", { timeout: 120_000 }, () => {
   let local = ""
   let peer = ""
   let ops: RemoteOps
+  let executor: GitExecutor
   let headSha = ""
   const projects: Record<string, GitProject> = {}
 
@@ -63,8 +64,9 @@ describe("推送后逐端校验（真实 git）", { timeout: 120_000 }, () => {
       gitConcurrency: { loadOrDefault: async () => 10 },
       pushBranchMode: { loadOrDefault: async () => "head" as const, save: async () => true },
     } as never
+    executor = new GitExecutor(fakeStorage)
     ops = new RemoteOps(
-      new GitExecutor(fakeStorage),
+      executor,
       { getProjectById: async (id: string) => projects[id] ?? null } as never,
       fakeStorage,
       new ProjectWriteLock(),
@@ -125,5 +127,31 @@ describe("推送后逐端校验（真实 git）", { timeout: 120_000 }, () => {
     const r = await ops.verifyRemoteHeads("missing", { timeoutMs: 30000 })
     expect(r.remotes).toHaveLength(0)
     expect(r.headSha).toBe("")
+  }, 30000)
+
+  it("keys 过滤：只校验本次真正推送成功的平台", async () => {
+    const spy = vi.spyOn(executor, "execGit")
+    try {
+      const r = await ops.verifyRemoteHeads("partial", { keys: ["github"], timeoutMs: 30000 })
+      expect(r.remotes).toHaveLength(1)
+      expect(r.remotes[0].key).toBe("github")
+      const lsRemote = spy.mock.calls
+        .map((call) => (call[1] as string[]).join(" "))
+        .filter((c) => c.startsWith("ls-remote"))
+      expect(lsRemote).toHaveLength(1)
+    } finally {
+      spy.mockRestore()
+    }
+  }, 60000)
+
+  it("keys 为空：全部跳过时不再探测任何远程", async () => {
+    const spy = vi.spyOn(executor, "execGit")
+    try {
+      const r = await ops.verifyRemoteHeads("main", { keys: [], timeoutMs: 30000 })
+      expect(r.remotes).toHaveLength(0)
+      expect(spy).not.toHaveBeenCalled()
+    } finally {
+      spy.mockRestore()
+    }
   }, 30000)
 })

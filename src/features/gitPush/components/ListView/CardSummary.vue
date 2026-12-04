@@ -104,12 +104,12 @@
       fill
       :content="i18n.conflictDetected"
     />
-    <!-- 各远程同步异常（仅领先 / 落后 / 分叉；正常同步留给展开态 CardRemotes） -->
+    <!-- 各远程同步异常（仅领先 / 落后 / 分叉 / 检查失败；正常同步留给展开态 CardRemotes） -->
     <span
       v-for="r in remoteRows"
       :key="r.key"
       class="gp-summary-remote"
-      :title="`${r.platform} ${r.label}`"
+      :title="r.title ? `${r.platform} — ${r.title}` : `${r.platform} ${r.label}`"
     >
       <Icon
         :icon="r.icon"
@@ -201,6 +201,8 @@ const remoteRows = computed(() =>
       platform: platformLabel(r.key),
       label: view.label,
       variant: REMOTE_SYNC_VARIANT[kind],
+      // 失败原因只挂在 tooltip，不在摘要行里挤占宽度
+      title: kind === "error" ? view.message : undefined,
     }]
   }),
 )

@@ -271,13 +271,20 @@ export interface RemotePushStatus {
   error?: string
 }
 
-/** 远程同步状态的视图分类（徽章配色与文案判据的唯一真源；空串 = 尚无状态） */
-export type RemoteSyncKind = "ahead" | "behind" | "diverged" | "synced" | ""
+/**
+ * 远程同步状态的视图分类（徽章配色与文案判据的唯一真源；空串 = 尚无状态）。
+ *
+ * `error` 是独立分类：状态检查失败（路径回退 / 命令失败）时**不能**静默归为
+ * `synced`，否则卡片与被过滤的统计视图都会把「查不到」当成「已同步」。
+ */
+export type RemoteSyncKind = "ahead" | "behind" | "diverged" | "synced" | "error" | ""
 
 /** 单个远程的同步视图（分类 + 徽章文案；一次派生，避免调用方重复查找） */
 export interface RemoteSyncView {
   kind: RemoteSyncKind
   label: string
+  /** 错误详情（仅 kind === "error"；供徽章 tooltip 使用） */
+  message?: string
 }
 
 /** 项目推送状态汇总 */
@@ -303,6 +310,11 @@ export interface DivergedCommitsInfo {
   remoteName: string
   /** 远程跟踪引用短名（如 origin/main）；远程分支尚不存在时为空串 */
   remoteRef: string
+  /**
+   * 展开明细时远程跟踪 ref 指向的提交 sha（空串 = ref 不存在）。
+   * 合并前用它核对 ref 是否被并发 fetch 更新，避免合并进用户没看到的提交。
+   */
+  remoteSha?: string
   /** 远程有、本地 HEAD 没有的提交（新 → 旧，至多 limit 条） */
   remoteOnly: CommitLogEntry[]
   /** 本地 HEAD 有、远程没有的提交（新 → 旧，至多 limit 条） */

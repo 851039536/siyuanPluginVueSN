@@ -58,4 +58,18 @@ describe("usePushStatusView —— 状态分类与判定", () => {
     expect(view.remoteView("p1", "cnb")).toEqual({ kind: "", label: "" })
     expect(view.needsPushFor("p1", "cnb")).toBe(true)
   })
+
+  it("状态检查失败：必须归为 error，不能伪装成已同步", () => {
+    const view = setup({
+      github: { ahead: 0, behind: 0, noUpstream: false, error: "路径失效" },
+    })
+
+    expect(view.remoteView("p1", "github")).toEqual({
+      kind: "error",
+      label: "!",
+      message: "路径失效",
+    })
+    // 失败状态不可点击推送：ahead/behind 都不可信
+    expect(view.needsPushFor("p1", "github")).toBe(false)
+  })
 })

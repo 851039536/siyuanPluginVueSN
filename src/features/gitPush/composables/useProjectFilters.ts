@@ -93,22 +93,20 @@ export function useProjectFilters(options: UseProjectFiltersOptions) {
    */
   function pickByIds(source: ProjectItemListRef): GitProject[] {
     const ids = new Set(source.value.map((n) => n.project.id))
-    return sortProjects(projects.value.filter((p) => ids.has(p.id)))
+    return projects.value.filter((p) => ids.has(p.id))
   }
 
-  /** 智能视图模式下，命中条件的扁平项目列表 */
+  /**
+   * 智能视图模式下，命中条件的扁平项目列表。
+   * 这里**不排序**：唯一消费者 `browseGroups` 会统一 `filterByTags + sortProjects`，
+   * 提前排一次只会把同一批项目排两遍（原实现即如此）。
+   */
   const smartViewProjects = computed<GitProject[]>(() => {
     if (viewMode.value === "needsPush") return pickByIds(needsPushProjects)
     if (viewMode.value === "needsPull") return pickByIds(needsPullProjects)
-    if (viewMode.value === "uncommitted") {
-      return sortProjects(uncommittedProjects.value.map((u) => u.project))
-    }
-    if (viewMode.value === "starred") {
-      return sortProjects(starredProjects.value)
-    }
-    if (viewMode.value === "archived") {
-      return sortProjects(projects.value.filter((p) => p.archived))
-    }
+    if (viewMode.value === "uncommitted") return uncommittedProjects.value.map((u) => u.project)
+    if (viewMode.value === "starred") return starredProjects.value
+    if (viewMode.value === "archived") return projects.value.filter((p) => p.archived)
     return []
   })
 

@@ -42,6 +42,8 @@
 
 ## 2. 官方 AI 配置是否明文可见
 
+> 只想跑第 2/3/4 项：直接使用 [附录 A 的一键脚本](#附录-a第-234-项一键脚本输出-json-报告)，会合并输出一份 JSON 报告。
+
 先看前端已加载的配置，再调一次 `getConf` 对比：
 
 ```js
@@ -338,3 +340,251 @@
 | 第 9 项接受备份 | P2-3 做「导入/应用 + 自动备份」，否则只做导入 |
 
 > 任何一项结论与方案假设不符，先更新方案对应小节，再动代码。
+
+---
+
+## 附录 A：第 2/3/4 项一键脚本（输出 JSON 报告）
+
+用法：
+
+1. F12 → Console，整段粘贴，回车（约 1 分钟内返回；SSE 最多读 60s）。
+2. 脚本会自动把 JSON 复制到剪贴板（不支持 `copy()` 时手动复制控制台输出）。
+3. 报告里**不包含完整 API Key**：只输出 `plaintext / masked / empty / missing`、长度、前缀 4 位与后缀 2 位。
+
+```js
+(async () => {
+  const startedAt = performance.now()
+  const R = { generatedAt: new Date().toISOString(), env: {}, config: {}, chat: {}, sse: {} }
+  let finished = false
+  let timer = null
+
+  const mask = (v) => {
+    if (v === undefined) return { state: "missing" }
+    if (v === null || v === "") return { state: "empty" }
+    if (typeof v !== "string") return { state: "non-string", type: typeof v }
+    const masked = /[*•]{2,}/.test(v)
+    return {
+      state: masked ? "masked" : (v.length >= 8 ? "plaintext" : "short"),
+      length: v.length,
+      prefix: v.slice(0, 4),
+      suffix: v.slice(-2),
+    }
+  }
+
+  const classifyKeys = (states) => {
+    if (states.includes("plaintext")) return "plaintext"
+    if (states.includes("masked")) return "masked"
+    if (states.includes("empty") || states.includes("short")) return "no-key"
+    return "missing"
+  }
+
+  const finish = () => {
+    if (finished) return R
+    finished = true
+    if (timer) clearTimeout(timer)
+    R.durationMs = Math.round(performance.now() - startedAt)
+    R.verdicts = {
+      configVisibility: R.config?.getConf?.apiKeyState || R.config?.browser?.apiKeyState || "unknown",
+      chat: R.chat?.verdict || "not-run",
+      sse: R.sse?.verdict || "not-run",
+    }
+    window.__stage0Report = R
+    const out = JSON.stringify(R, null, 2)
+    console.log(out)
+    try {
+      if (typeof copy === "function") {
+        copy(out)
+        console.log("✅ JSON 已复制到剪贴板，直接粘贴回给助手即可")
+      } else {
+        console.log("⚠️ 当前环境无 copy()，请手动复制上面的 JSON")
+      }
+    } catch {
+      console.log("⚠️ 复制失败，请手动复制上面的 JSON")
+    }
+    return R
+  }
+
+  // ---------- 环境 ----------
+  const sys = window.siyuan?.config?.system || {}
+  R.env = {
+    kernelVersion: sys.kernelVersion,
+    os: sys.os,
+    readonly: window.siyuan?.config?.readonly,
+    isPublish: window.siyuan?.isPublish,
+  }
+
+  // ---------- 2. 配置是否明文可见 ----------
+  const ai = window.siyuan?.config?.ai || {}
+  const browserProviders = (ai.providers || []).map((p) => ({
+    id: p.id,
+    name: p.name,
+    baseURL: p.baseURL,
+    enabled: p.enabled,
+    apiKey: mask(p.apiKey),
+    models: (p.models || []).map((m) => ({ id: m.id, name: m.name, enabled: m.enabled })),
+  }))
+  R.config.browser = {
+    editingModelId: ai.editing?.modelId ?? null,
+    providers: browserProviders,
+    apiKeyState: classifyKeys(browserProviders.map((p) => p.apiKey)),
+  }
+
+  try {
+    const res = await fetch("/api/system/getConf", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    })
+    const json = await res.json()
+    const conf = json?.data?.conf || json?.data
+    const confProviders = (conf?.ai?.providers || []).map((p) => ({
+      id: p.id,
+      name: p.name,
+      baseURL: p.baseURL,
+      apiKey: mask(p.apiKey),
+    }))
+    R.config.getConf = {
+      status: res.status,
+      code: json?.code,
+      editing: conf?.ai?.editing ?? null,
+      providers: confProviders,
+      apiKeyState: classifyKeys(confProviders.map((p) => p.apiKey)),
+    }
+  } catch (e) {
+    R.config.getConf = { error: String(e) }
+  }
+
+  // ---------- 3. chat 可用性 ----------
+  const modelId = ai.editing?.modelId
+    || (ai.providers || []).flatMap((p) => p.models || []).find((m) => m.enabled !== false)?.id
+    || ""
+
+  const ctrl = new AbortController()
+  timer = setTimeout(() => ctrl.abort(), 60000)
+
+  let res
+  try {
+    res = await fetch("/api/ai/editor/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        taskID: "stage0-" + Date.now(),
+        ids: [],
+        input: "只回答两个字：收到",
+        action: "",
+        history: [],
+        modelId,
+        reasoningEffort: "low",
+      }),
+      signal: ctrl.signal,
+    })
+  } catch (e) {
+    R.chat = { modelId, error: String(e), verdict: "request-failed" }
+    return finish()
+  }
+
+  const contentType = res.headers.get("content-type") || ""
+  R.chat = { modelId, status: res.status, ok: res.ok, contentType }
+
+  if (!res.ok || !contentType.includes("text/event-stream")) {
+    try {
+      R.chat.bodyPreview = (await res.text()).slice(0, 800)
+    } catch (e) {
+      R.chat.bodyPreview = String(e)
+    }
+    R.chat.verdict = res.status === 404
+      ? "route-missing"
+      : (res.status === 401 || res.status === 403 ? "auth-required" : "error-response")
+    return finish()
+  }
+
+  // ---------- 4. SSE 帧 ----------
+  R.chat.verdict = "sse-available"
+  if (!res.body) {
+    R.chat.verdict = "no-body"
+    return finish()
+  }
+  const reader = res.body.getReader()
+  const dec = new TextDecoder()
+  let buffer = ""
+  let currentEvent = ""
+  let chunkCount = 0
+  let rawFirstChunk = ""
+  let cancelError = null
+  const events = new Set()
+  const eventSeq = []
+  const deadline = Date.now() + 60000
+
+  try {
+    while (Date.now() < deadline) {
+      const { value, done } = await reader.read()
+      if (done) break
+      chunkCount++
+      const text = dec.decode(value, { stream: true })
+      if (!rawFirstChunk) rawFirstChunk = text.slice(0, 600)
+      buffer += text
+      const lines = buffer.split("\n")
+      buffer = lines.pop() || ""
+      for (const line of lines) {
+        if (line.startsWith("event:")) {
+          currentEvent = line.slice(6).trim()
+          continue
+        }
+        if (!line.startsWith("data:") || !currentEvent) continue
+        try {
+          const payload = JSON.parse(line.slice(5).trim())
+          events.add(currentEvent)
+          if (eventSeq.length < 30) {
+            const entry = { event: currentEvent, keys: Object.keys(payload || {}) }
+            if (currentEvent === "content" || currentEvent === "reasoning") {
+              entry.tokenPreview = String(payload.token || "").slice(0, 30)
+            }
+            if (currentEvent === "done") entry.finishReason = String(payload.finishReason || "")
+            if (currentEvent === "error") entry.message = String(payload.message || "").slice(0, 200)
+            if (currentEvent === "start") entry.hasTaskID = !!payload.taskID
+            eventSeq.push(entry)
+          }
+        } catch {}
+        currentEvent = ""
+      }
+      if (events.has("done") || events.has("error")) break
+    }
+  } catch (e) {
+    R.sse.readError = String(e)
+  } finally {
+    try {
+      await reader.cancel()
+    } catch (e) {
+      cancelError = String(e)
+    }
+  }
+
+  R.sse = {
+    readChunks: chunkCount,
+    eventNames: Array.from(events),
+    eventSeq,
+    rawFirstChunk,
+    tailBuffer: buffer.slice(0, 200),
+    cancelError,
+    verdict: events.has("done")
+      ? "frames-ok"
+      : (events.size > 0 ? "no-done-event" : "no-frames"),
+  }
+
+  return finish()
+})()
+```
+
+### 报告字段说明
+
+| 字段 | 含义 |
+|---|---|
+| `verdicts.configVisibility` | `plaintext` = 官方配置里的 Key 可明文读取；`masked` = 被脱敏；`no-key` = 未配置 |
+| `verdicts.chat` | `sse-available` / `route-missing` / `auth-required` / `error-response` / `request-failed` |
+| `verdicts.sse` | `frames-ok` = 读到 `done`；`no-done-event` = 有帧但无结束事件；`no-frames` = 连接成功但读不到事件 |
+| `sse.eventSeq` | 前 30 个事件的事件名 + payload 键名（正文只保留 30 字预览） |
+| `sse.rawFirstChunk` | 第一块原始帧（600 字），用于确认 `event:` / `data:` 行格式 |
+| `config.*.providers[].apiKey` | 仅 `state/length/prefix/suffix`，**不含完整密钥** |
+
+> 若 `verdicts.chat = auth-required`：先确认当前是桌面端、已登录、非发布模式；仍失败则 P1-2 需要额外的会话方案，不能直接做。
+

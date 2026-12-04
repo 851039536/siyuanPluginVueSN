@@ -9,6 +9,7 @@
 import type {
   AiApiConfig,
   AiCallOptions,
+  AiChatMessage,
   AiProvider,
   DeepSeekReasoningEffort,
 } from "@/types/ai"
@@ -582,11 +583,27 @@ async function prepareRequest(
     systemContent += `\n\n${searchContext}`
   }
 
+  // 多轮历史：只接受 user/assistant 的非空消息（脏数据防御），并保持 system → history → user 顺序
+  const history = (options?.history ?? [])
+    .filter((message): message is AiChatMessage =>
+      (message.role === "user" || message.role === "assistant")
+      && typeof message.content === "string"
+      && message.content.trim().length > 0)
+    .map((message) => ({
+      role: message.role,
+      content: message.content,
+    }))
+  // 首条必须是 user：配对的前半被裁掉时，孤立 assistant 会破坏多轮结构
+  while (history.length > 0 && history[0].role !== "user") {
+    history.shift()
+  }
+
   const messages = [
     {
       role: "system",
       content: systemContent,
     },
+    ...history,
     {
       role: "user",
       content: prompt,

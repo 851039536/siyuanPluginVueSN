@@ -292,6 +292,7 @@ export class AIContentGenerator {
 
     const result = await callAISmart(fullPrompt, apiConfig, {
       systemPrompt: options.systemPrompt,
+      history: options.history,
       temperature: options.temperature,
       maxTokens,
       signal: options.signal,
@@ -319,7 +320,7 @@ export class AIContentGenerator {
       return ""
     }
 
-    const fullPrompt = this.buildFullPrompt(options)
+    const fullPrompt = options.userInput
     const apiConfig = this.getApiConfig()
 
     if (options.model) {
@@ -351,18 +352,6 @@ export class AIContentGenerator {
     // 用户已停止：安静返回，交由调用方按取消处理，不产出"生成失败"错误
     if (options.signal?.aborted) return ""
     throw new Error(this.t("msgGenerationFailedRetry"))
-  }
-
-  private buildFullPrompt(options: GenerateOptions): string {
-    if (options.context) {
-      return `${options.context}
-
----
-
-用户要求:
-${options.userInput}`
-    }
-    return options.userInput
   }
 
   public async reviewContent(

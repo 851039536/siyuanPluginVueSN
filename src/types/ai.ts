@@ -30,6 +30,12 @@ export interface AiRetryInfo {
   delayMs: number
 }
 
+/** 多轮对话消息（真正参与 messages 组装的 role/content，不是扁平文本） */
+export interface AiChatMessage {
+  role: "user" | "assistant"
+  content: string
+}
+
 /** AI API 调用选项 */
 export interface AiCallOptions {
   systemPrompt?: string
@@ -52,6 +58,8 @@ export interface AiCallOptions {
   onSearchError?: (error: string) => void
   /** 响应格式（仅 OpenAI/DeepSeek 等兼容 API 有效，强制 JSON 模式） */
   responseFormat?: { type: "json_object" } | { type: "text" }
+  /** 多轮对话历史（按 system → history → user 的顺序组装 messages） */
+  history?: AiChatMessage[]
   /** 有界重试前的回调（UI 提示 / 日志；取消与超时不触发） */
   onRetry?: (info: AiRetryInfo) => void
 }
@@ -62,7 +70,8 @@ export interface GenerateOptions {
   systemPrompt: string
   temperature: number
   maxTokens: number
-  context?: string
+  /** 多轮对话历史（真正的 role/content 消息；为空表示单轮） */
+  history?: AiChatMessage[]
   signal?: AbortSignal
   onChunk?: (chunk: string) => void
   /** AI 模型名称（覆盖全局设置） */

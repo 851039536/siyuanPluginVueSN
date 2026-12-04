@@ -7,6 +7,11 @@ import type { Plugin } from "siyuan"
 import type { DeepSeekReasoningEffort, GenerateOptions, SearchResult } from "@/types/ai"
 import { PROVIDER_MODELS, DEEPSEEK_V4_MODEL_PREFIX } from "@/config/aiModels"
 import { resolveAiModelName } from "@/utils/aiConfigSource"
+import {
+  buildChatHistory,
+  DEFAULT_HISTORY_LIMITS,
+  sliceHistoryText,
+} from "../history"
 import { localize } from "../utils"
 
 // ============ 类型定义 ============
@@ -85,7 +90,7 @@ export function useGeneration(opts: UseGenerationOptions) {
 
   // ===== 多轮对话 =====
   const conversationHistory = ref<ConversationTurn[]>([])
-  const MAX_CONVERSATION_TURNS = 20
+  const MAX_CONVERSATION_TURNS = DEFAULT_HISTORY_LIMITS.maxTurns
 
   // ===== 模型 =====
   // 供应商以 ref 承载：plugin.settings 为非响应式对象，直接 computed 会在首评后永久缓存
@@ -279,26 +284,21 @@ export function useGeneration(opts: UseGenerationOptions) {
 
   // ===== 对话历史 =====
 
-  const buildConversationContext = (): string => {
-    if (conversationHistory.value.length === 0) return ""
-    return conversationHistory.value
-      .map((turn) => `[${turn.role === "user" ? "用户" : "助手"}]: ${turn.content}`)
-      .join("\n\n")
-  }
-
-  /** 原子化添加对话轮次 */
+  /**
+   * 原子化添加对话轮次。
+   * 存储时按单条上限做 head+tail 采样，避免把整篇文档/超长回答无限留存在内存里；
+   * 发送时的「总预算 + 最近优先」裁剪由 buildChatHistory 统一处理。
+   */
   const addConversationTurns = (userInput: string) => {
     if (!generatedContent.value) return
     conversationHistory.value.push({
       role: "user",
-      content: userInput.length > 500 ? userInput.slice(0, 500) + "..." : userInput,
+      content: sliceHistoryText(userInput, DEFAULT_HISTORY_LIMITS.maxMessageChars),
       timestamp: Date.now(),
     })
     conversationHistory.value.push({
       role: "assistant",
-      content: generatedContent.value.length > 300
-        ? generatedContent.value.slice(0, 300) + "..."
-        : generatedContent.value,
+      content: sliceHistoryText(generatedContent.value, DEFAULT_HISTORY_LIMITS.maxMessageChars),
       timestamp: Date.now(),
     })
     if (conversationHistory.value.length > MAX_CONVERSATION_TURNS * 2) {
@@ -321,6 +321,8 @@ export function useGeneration(opts: UseGenerationOptions) {
     // 绑定当前生成批次：旧批次迟到的流式/搜索回调不得写入新一批状态
     const runId = activeRunId
     const isActiveRun = () => runId !== null && runId === activeRunId
+    // 逐次组装：历史按「最近优先 + 单条/总字符上限」裁剪后再发给请求层
+    const chatHistory = buildChatHistory(conversationHistory.value)
 
     return {
       userInput,
@@ -368,9 +370,8 @@ export function useGeneration(opts: UseGenerationOptions) {
           max: info.maxAttempts,
         })
       },
-      ...(conversationHistory.value.length > 0
-        ? { context: buildConversationContext() }
-        : {}),
+      // 真正的多轮消息：由请求层按 system → history → user 组装
+      ...(chatHistory.length > 0 ? { history: chatHistory } : {}),
     }
   }
 

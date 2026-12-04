@@ -1,7 +1,7 @@
 # 超级面板（superPanel）AI 信息生成接入优化方案
 
 > 日期：2026-12-04
-> 状态：P0 与 P1-1 / P1-6 已实施（2026-12-04），P1-2 / P1-3 / P1-4 / P1-5 与 P2 未实施；§6 运行时验证项部分仍待完成
+> 状态：P0 与 P1-1 / P1-4 / P1-6 已实施（2026-12-04），P1-2 / P1-3 / P1-5 与 P2 未实施；§6 运行时验证项部分仍待完成
 > 分析对象：`src/features/superPanel/**`、`src/features/aiContentGenerator/**`、`src/utils/aiApi.ts`、`src/config/settings.ts`、`src/config/storage/**`
 > 官方基线：[`siyuan-note/siyuan` v3.8.12](https://github.com/siyuan-note/siyuan/tree/v3.8.12)
 > 方式：静态走读；未运行构建 / lint，未做带鉴权的运行时探测。文中行号以当前工作区（2026-12-04）为准。
@@ -683,6 +683,38 @@ pnpm build            # 用户执行
 - 未执行（按仓库规则由用户执行）：`pnpm lint`、`pnpm build`。
 - 待运行时确认：429/5xx 真实重试是否按预期发生且不重复输出；`Retry-After` 头部是否被目标供应商返回；
   重试提示文案在长等待下的观感。
+
+---
+
+## 10. P1-4 实施记录（2026-12-04）
+
+### 10.1 从两步串接改为真正的 messages
+
+- `src/types/ai.ts`：新增 `AiChatMessage { role: "user" | "assistant", content }`；
+  `AiCallOptions` / `GenerateOptions` 增加 `history`，删除只服务 aiContentGenerator 的 `GenerateOptions.context`。
+- `src/features/aiContentGenerator/history.ts`（新增，纯函数）：
+  - 默认上限：20 轮 / 单条 2000 字 / 历史总 16000 字。
+  - 单条超限用 head+tail 采样（保留开头需求与结尾结论，中间省略），不再直接切尾。
+  - 发送时从最新往回累计总预算，预算不足即丢弃更旧的整条消息；裁剪后若首条不是 `user`，
+    丢弃无配对的前导 `assistant`。
+- `aiApi.ts` 的 `prepareRequest`：`messages = [system, ...history, user]`；再次过滤空消息与非法角色、
+  丢弃前导 assistant（对外部传入 history 的防御）。
+- `AIContentGenerator`：删除 `buildFullPrompt` 的「扁平历史 + 用户要求」拼装，`userInput` 只承载本次请求；
+  `runOnce` 把 `history` 透传给 `callAISmart`。
+- `useGeneration`：`addConversationTurns` 改为按单条上限 head+tail 采样后入历史（替代 500/300 字切尾），
+  发送时用 `buildChatHistory` 统一裁剪。副作用修复：搜索关键词提取不再被历史文本污染
+  （旧实现把扁平历史拼进 prompt，`extractSearchQuery` 取前 128 字可能取到历史而不是本次需求）。
+
+### 10.2 验证
+
+- 新增 `src/features/aiContentGenerator/history.spec.ts`（11 项）：单条截断、轮数上限、总预算、
+  前导 assistant 裁剪、脏数据过滤。
+- 新增 `src/utils/aiApi.request.spec.ts`（6 项，mock fetch）：消息顺序 `system → history → user`、
+  空消息/非法角色过滤、5xx 重试成功、401 不重试、**流式已有 chunk 后失败不重试**、无 chunk 时允许重试。
+- 已执行：`pnpm typecheck`、定向 `vitest`（utils / aiContentGenerator / superPanel / config 共 207 项全过）。
+- 未执行（按仓库规则由用户执行）：`pnpm lint`、`pnpm build`。
+- 待运行时确认：多轮追问的上下文效果与 token 消耗；「应用编辑」后历史中的文档版本是否会造成误解
+  （如有需要，后续可只保留最近一轮文档编辑的指令而不保留全文）。
 
 ---
 

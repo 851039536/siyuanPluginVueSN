@@ -4,6 +4,7 @@
     :visible="visible"
     :header="editing ? (i18n.editTool) : (i18n.addTool)"
     size="medium"
+    header-size="xsmall"
     :close-label="i18n.cancel"
     @update:visible="handleVisibleChange"
   >

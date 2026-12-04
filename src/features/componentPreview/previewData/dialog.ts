@@ -204,6 +204,19 @@ export const dialogGroup: PreviewGroup = {
 </Dialog>`,
     },
     {
+      title: "宽弹窗 + 紧凑标题栏（header-size）",
+      props: {
+        visible: true,
+        header: "扫描本机程序",
+        size: "medium",
+        headerSize: "xsmall",
+      },
+      slotText: "宽度要 medium / large、内容却是 xsmall 控件时，用 headerSize 单独收紧标题栏：标题字号与关闭按钮降到 xsmall，弹窗宽度与内容字号不变。",
+      code: `<Dialog v-model:visible="visible" header="扫描本机程序" size="medium" header-size="xsmall">
+  标题栏按 xsmall 渲染，宽度仍是 medium。
+</Dialog>`,
+    },
+    {
       title: "长内容内部滚动",
       props: {
         visible: true,

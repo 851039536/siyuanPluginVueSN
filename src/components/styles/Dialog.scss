@@ -86,6 +86,26 @@
     touch-action: none;
   }
 
+  // 标题栏档位（`headerSize`，默认跟随 `size`）：只取字号阶梯，标题与关闭按钮一同收放。
+  // 供「宽弹窗 + xsmall 内容」使用——宽度靠 medium/large，标题栏不必跟着变重。
+  // 标题字号在此显式声明（与 `.si-dialog--*` 的 `--si-dialog-font` 同源 Token），
+  // 这样 `headerSize` 与 `size` 不同档时标题才有独立字号可依。
+  &__header--xsmall {
+    font-size: $t-2xs; // 10px
+  }
+
+  &__header--small {
+    font-size: $t-xs; // 12px
+  }
+
+  &__header--medium {
+    font-size: $t-sm; // 14px
+  }
+
+  &__header--large {
+    font-size: $t-base; // 16px
+  }
+
   &--dragging {
     user-select: none;
   }

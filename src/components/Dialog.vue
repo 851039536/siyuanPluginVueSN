@@ -32,7 +32,7 @@
           <div
             v-if="showHeader"
             class="si-dialog__header"
-            :class="{ 'si-dialog__header--draggable': draggable }"
+            :class="[`si-dialog__header--${effectiveHeaderSize}`, { 'si-dialog__header--draggable': draggable }]"
             @pointerdown="handleDragStart"
           >
             <!-- 标题内容可整体替换（作用域给标题类名与标题 id，便于调用方沿用外观与无障碍关联） -->
@@ -55,7 +55,7 @@
               >
                 <Button
                   variant="ghost"
-                  :size="size"
+                  :size="effectiveHeaderSize"
                   :icon="$slots.closeicon ? undefined : 'close'"
                   :aria-label="closeLabel"
                   :title="closeLabel"
@@ -147,6 +147,13 @@ interface Props {
   position?: DialogPosition
   /** 尺寸档位：驱动弹窗宽度、内边距与基准字号 */
   size?: DialogSize
+  /**
+   * 标题栏档位（默认与 `size` 同档，零行为变化）。
+   * 只影响标题字号与关闭按钮尺寸，不动弹窗宽度 / 内容字号 / 内边距。
+   * 用于「宽弹窗 + 小号内容」：宽度需要 `medium` / `large`、内容却是 `xsmall` 控件时，
+   * 标题栏不该跟着放大（否则关闭按钮 36/44px、标题 14/16px，比内容重一档）。
+   */
+  headerSize?: DialogSize
   /** 关闭按钮的无障碍名称（默认中文，可覆盖为调用方 i18n） */
   closeLabel?: string
   /** 无标题时的无障碍名称（有标题时自动关联标题） */
@@ -185,6 +192,9 @@ const labelledById = computed(() =>
 )
 
 const containerRef = ref<HTMLElement | null>(null)
+
+/** 标题栏实际档位：未传 `headerSize` 时与 `size` 同档（保持既有弹窗行为不变） */
+const effectiveHeaderSize = computed(() => props.headerSize ?? props.size)
 
 // 标题栏拖拽（可选）：位移用独立 translate 属性，与进出场 scale 过渡互不影响
 const {

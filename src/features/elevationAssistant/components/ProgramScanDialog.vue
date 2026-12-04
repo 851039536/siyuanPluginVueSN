@@ -4,6 +4,7 @@
     :visible="visible"
     :header="i18n.scanTitle"
     size="large"
+    header-size="xsmall"
     :close-label="i18n.cancel"
     @update:visible="handleVisibleChange"
   >

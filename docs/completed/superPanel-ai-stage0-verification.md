@@ -1,6 +1,9 @@
 # Stage 0 运行时核实清单（超级面板 AI 接入）
 
-> 配套方案：[superPanel-ai-integration-plan.md](./superPanel-ai-integration-plan.md) §6 / §7.1
+> 状态：**已完成并归档**（2026-12-04）
+> 用途：本清单为只读核实模板，执行完毕后保留作历史记录；后续实施以 [superPanel-ai-integration-plan.md](../superPanel-ai-integration-plan.md) 为准，本文不再更新。
+> 说明：文中「记录」字段保留原始空白模板，未回填实测值。
+> 配套方案：[superPanel-ai-integration-plan.md](../superPanel-ai-integration-plan.md) §6 / §7.1
 > 目的：在真实运行的思源里确认方案中「静态走读无法确认」的假设，输出一张「问题 → 答案 → 证据」表。
 > 本清单**只读**，不修改任何配置、不保存 action、不写官方 AI 配置。
 

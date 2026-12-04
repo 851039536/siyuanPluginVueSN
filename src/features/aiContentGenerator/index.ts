@@ -9,5 +9,8 @@ export function registerAIContentGenerator(plugin: Plugin) {
   registerSkillsManager(plugin)
   const generator = new AIContentGenerator(plugin)
   generator.init()
+  // 自挂载：App.vue 的 openAIContentGenerator 监听与 onunload 的 DESTROYABLE_KEYS 都依赖此挂载点
+  const pluginInstance = plugin as any
+  pluginInstance.__aiContentGenerator = generator
   return generator
 }

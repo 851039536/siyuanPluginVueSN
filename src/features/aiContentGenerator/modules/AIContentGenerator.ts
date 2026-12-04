@@ -10,6 +10,8 @@ import type {
   SkillItem,
 } from "@/types/ai"
 import type { AiApiConfig } from "@/utils/aiApi"
+import type { AiConfigPurpose } from "@/utils/aiConfigSource"
+import type { DockAppHandle } from "@/utils/vueAppHelper"
 import { RATING_NEEDS_FIX, RATING_VALUES, SEVERITY_LEVELS } from "../types"
 import { DEEPSEEK_V4_PRO } from "@/config/aiModels"
 import {
@@ -20,8 +22,8 @@ import { isAbortError } from "@/utils/abortSignal"
 import {
   callAI,
   callAISmart,
-  getApiConfigFromPlugin,
 } from "@/utils/aiApi"
+import { resolveAiConfig } from "@/utils/aiConfigSource"
 import { createVueDockApp } from "@/utils/vueAppHelper"
 import AIContentGeneratorPanel from "../index.vue"
 import { localize } from "../utils"
@@ -187,15 +189,23 @@ function validateDetailedScore(value: unknown): ReviewResult["detailedScore"] | 
 /** 思考截断重试时的输出预算上限 */
 const RETRY_MAX_TOKENS_CAP = 65536
 
+/**
+ * Dock 类型标识（与 addDock 注册值一致）。
+ * SiYuan 把 Dock 渲染成 `.dock__item[data-type="${plugin.name}${type}"]`，
+ * 插件名与类型之间没有分隔符（见内核 addDock：`this.name + options.type`）。
+ */
+const DOCK_TYPE = "ai-content-generator-dock"
+
 export class AIContentGenerator {
   private plugin: Plugin
+  private dockHandle: DockAppHandle | null = null
 
   constructor(plugin: Plugin) {
     this.plugin = plugin
   }
 
-  private getApiConfig(): AiApiConfig {
-    return getApiConfigFromPlugin(this.plugin)
+  private getApiConfig(purpose: AiConfigPurpose = "generate"): AiApiConfig {
+    return resolveAiConfig(this.plugin, { purpose })
   }
 
   /** 运行时文案取值（缺失 key 回退为 key 本身，不写中文兜底） */
@@ -212,12 +222,12 @@ export class AIContentGenerator {
   }
 
   private addDock() {
-    createVueDockApp(this.plugin, AIContentGeneratorPanel, {
+    this.dockHandle = createVueDockApp(this.plugin, AIContentGeneratorPanel, {
       position: "RightTop",
       width: 400,
       icon: "iconSparkles",
       title: this.plugin.i18n.aiContentGenerator,
-      type: "ai-content-generator-dock",
+      type: DOCK_TYPE,
       i18n: this.plugin.i18n,
       extraProps: {
         onGenerate: async (options: GenerateOptions) => {
@@ -233,6 +243,40 @@ export class AIContentGenerator {
         },
       },
     })
+  }
+
+  /** 按 `${plugin.name}${type}` 查找本功能的 Dock 图标元素 */
+  private findDockItem(): HTMLElement | null {
+    const dockType = `${this.plugin.name}${DOCK_TYPE}`
+    const items = document.querySelectorAll<HTMLElement>(".dock .dock__item[data-type]")
+    for (const item of items) {
+      if (item.getAttribute("data-type") === dockType) return item
+    }
+    return null
+  }
+
+  /**
+   * 打开 AI 信息生成 Dock（超级面板卡片 action / 状态栏入口调用）。
+   *
+   * SiYuan 没有公开的「显示 Dock」API：Dock 图标是内核渲染的 `.dock__item`，
+   * 由全局 click 监听调用 `toggleModel` 打开/关闭。这里复用与该图标完全相同的点击路径，
+   * 已打开时直接返回，避免把面板关掉。
+   */
+  public open(): void {
+    const item = this.findDockItem()
+    if (!item) {
+      // Dock 仅在插件 onload 时注册：开关刚打开、尚未重启时确实不存在
+      showMessage(this.t("msgDockNotFound"), 3000, "info")
+      return
+    }
+    if (item.classList.contains("dock__item--active")) return
+    item.click()
+  }
+
+  /** 插件卸载时释放 Dock Vue 实例（Dock 注册本身由思源随插件卸载回收） */
+  public destroy(): void {
+    this.dockHandle?.unmount()
+    this.dockHandle = null
   }
 
   /** 单次生成执行：跟踪思考是否产生输出，返回正文与思考标记 */
@@ -261,6 +305,7 @@ export class AIContentGenerator {
       onSearchStart: options.onSearchStart,
       onSearchResults: options.onSearchResults,
       onSearchError: options.onSearchError,
+      onRetry: options.onRetry,
       enableThinking: options.enableThinking,
       reasoningEffort: options.reasoningEffort,
     })
@@ -386,10 +431,8 @@ ${options.userInput}`
       "- 只输出合法JSON，禁止markdown包裹或解释文字\n",
     ].join("\n")
 
-    const apiConfig = this.getApiConfig()
-    if (apiConfig.provider === "deepseek") {
-      apiConfig.model = DEEPSEEK_V4_PRO
-    }
+    // 审核用途由配置适配层统一派生（DeepSeek 强制 V4 Pro），避免 UI 层各写一份模型覆盖
+    const apiConfig = this.getApiConfig("review")
 
     try {
       const result = await callAI(reviewPrompt, apiConfig, {

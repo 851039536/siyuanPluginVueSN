@@ -45,6 +45,32 @@
   border-bottom: 1px solid var(--b3-theme-surface-lighter);
 }
 
+// ==================== 生效范围说明 ====================
+
+.ai-effective-summary {
+  display: flex;
+  flex-direction: column;
+  gap: $s-px2;
+  padding: $s-px6 $s-px10;
+  border: 1px solid var(--b3-theme-surface-lighter);
+  border-radius: $r-sm;
+  background: var(--b3-theme-surface);
+}
+
+.ai-effective-summary__model {
+  font-size: $t-xs;
+  font-weight: $fw-semibold;
+  color: var(--b3-theme-on-background);
+  word-break: break-word;
+}
+
+.ai-effective-summary__desc {
+  font-size: $t-2xs;
+  color: var(--b3-theme-on-surface);
+  opacity: 0.6;
+  line-height: 1.4;
+}
+
 // ==================== 共享表单控件体系（setting-*） ====================
 
 :deep(.setting-group) {

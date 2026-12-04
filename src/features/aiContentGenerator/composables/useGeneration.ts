@@ -6,6 +6,7 @@ import { ref, computed, type Ref, type ComputedRef } from "vue"
 import type { Plugin } from "siyuan"
 import type { DeepSeekReasoningEffort, GenerateOptions, SearchResult } from "@/types/ai"
 import { PROVIDER_MODELS, DEEPSEEK_V4_MODEL_PREFIX } from "@/config/aiModels"
+import { resolveAiModelName } from "@/utils/aiConfigSource"
 import { localize } from "../utils"
 
 // ============ 类型定义 ============
@@ -117,16 +118,29 @@ export function useGeneration(opts: UseGenerationOptions) {
 
   /** 是否已解析过供应商：首次解析无法判断"是否切换"，不据此重置自填模型 */
   let providerResolved = false
+  /** 全局设置（superPanel）解析出的模型：Dock 内未选模型时实际生效的那个 */
+  const globalModel = ref("")
   const refreshProvider = () => {
-    const next = (opts.plugin as any)?.settings?.aiApiProvider || "tongyi"
+    const settings = (opts.plugin as any)?.settings || {}
+    const next = settings.aiApiProvider || "tongyi"
     const changed = providerResolved && next !== providerRef.value
     providerRef.value = next
+    globalModel.value = resolveAiModelName(next, settings)
     providerResolved = true
     validateModelForProvider(next, changed)
   }
   const availableModels = computed(() => {
     return PROVIDER_MODELS[providerRef.value] || { common: [], all: [] }
   })
+  /**
+   * 「本次使用」的模型与来源（P0-3）：消除「超级面板改模型、Dock 却仍用本地模型」的歧义。
+   * 优先级与生成链路一致：Dock 本地非空 > 全局设置。
+   */
+  const effectiveModelInfo = computed<{ model: string, source: "dock" | "global" }>(() =>
+    opts.resolvedModel.value
+      ? { model: opts.resolvedModel.value, source: "dock" }
+      : { model: globalModel.value, source: "global" },
+  )
   const supportsThinking = computed(() =>
     providerRef.value === "deepseek"
     && opts.selectedModel.value.startsWith(DEEPSEEK_V4_MODEL_PREFIX),
@@ -347,6 +361,13 @@ export function useGeneration(opts: UseGenerationOptions) {
         if (!isActiveRun()) return
         stableSearchError(error)
       },
+      onRetry: (info) => {
+        if (!isActiveRun()) return
+        generationTip.value = localize(opts.i18n, "generationTipRetry", {
+          attempt: info.attempt,
+          max: info.maxAttempts,
+        })
+      },
       ...(conversationHistory.value.length > 0
         ? { context: buildConversationContext() }
         : {}),
@@ -453,6 +474,7 @@ export function useGeneration(opts: UseGenerationOptions) {
     // computed
     availableModels,
     supportsThinking,
+    effectiveModelInfo,
     // 函数
     handleStop,
     cleanupRaf,

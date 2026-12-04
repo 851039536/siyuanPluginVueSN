@@ -32,6 +32,16 @@
       <TabPanels>
         <!-- 「模型」：供应商 / 模型 / 思考模式 / 密钥 / 端点 / 联网搜索 -->
         <TabPanel value="model">
+          <!-- 生效范围说明：超级面板写的是全局配置，Dock 内模型选择只覆盖该面板 -->
+          <div class="ai-effective-summary">
+            <div class="ai-effective-summary__model">
+              {{ globalEffectiveModelText }}
+            </div>
+            <div class="ai-effective-summary__desc">
+              {{ i18n.aiGlobalConfigDesc }}
+            </div>
+          </div>
+
           <AiModelSettings
             :settings="settings"
             :i18n="i18n"
@@ -69,6 +79,7 @@ import type {
 } from "@/types/ai"
 import { showMessage } from "siyuan"
 import {
+  computed,
   onUnmounted,
   reactive,
   ref,
@@ -128,6 +139,24 @@ const settings = reactive<AiSettings>({
 const profileList = ref<AiProfileConfig[]>(
   props.profiles ? [...props.profiles] : [],
 )
+
+/**
+ * 当前全局配置解析出的实际模型：custom 供应商与「自定义模型」都取 customModel，
+ * 其余取 model；为空时显示「供应商默认模型」（与模型下拉的空值语义一致）。
+ */
+const globalEffectiveModel = computed(() => {
+  const model = settings.provider === "custom" || settings.model === "custom"
+    ? settings.customModel
+    : settings.model
+  return (model || "").trim()
+})
+
+const globalEffectiveModelText = computed(() => {
+  const model = globalEffectiveModel.value || props.i18n.aiEffectiveModelDefault || ""
+  // 兼容 i18n 尚未加载/产物过期的场景：缺模板时只显示模型名，不抛错
+  const template = props.i18n.aiEffectiveGlobalModel || "{model}"
+  return template.replace("{model}", model)
+})
 
 // ---- 持久化上抛（防抖）----
 // 逐键 emit 会触发全量 AES-GCM 加密 + 落盘 + settingsUpdated 广播（docs/super-panel-code-review.md P2-1），

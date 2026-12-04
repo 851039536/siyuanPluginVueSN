@@ -78,7 +78,11 @@
     "heatmapMarker": "Heatmap Marker",
     "heatmapMarkerDesc": "Automatically marks English words from the wordbook in documents, showing a heatmap gradient based on practice count",
     "themeColor": "Theme Color",
-    "themeColorDesc": "Override SiYuan CSS variables to switch global theme color"
+    "themeColorDesc": "Override SiYuan CSS variables to switch global theme color",
+    "aiContentGeneratorToggleHint": "The switch is read only at plugin startup. Restart SiYuan to apply the change.",
+    "aiGlobalConfigDesc": "This is global configuration shared by all AI features. The model picked inside the AI content generator dock only overrides that panel.",
+    "aiEffectiveGlobalModel": "Current global default model: {model}",
+    "aiEffectiveModelDefault": "provider default"
   },
   "toggleSuperPanel": "Toggle Super Panel"
 }

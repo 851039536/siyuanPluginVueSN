@@ -203,6 +203,7 @@
   "searchStatusError": "搜索失败: {error}",
   "generationTipChapters": "已生成 {n} 个章节",
   "generationTipCodeBlock": "正在生成代码块...",
+  "generationTipRetry": "网络异常，正在重试（{attempt}/{max}）...",
   "generationFailedLabel": "{context}失败",
   "reviewAutoFixLimit": "已达到自动修复次数上限（{n}次）",
   "fixContextAuto": "内容修正",
@@ -242,6 +243,11 @@
   "blockLoadNoContent": "无法获取块内容",
   "blockUntitled": "块内容",
   "blockSelectFailed": "选择块失败: {error}",
+  "msgDockNotFound": "未找到「AI信息生成」Dock，请重启思源后重试",
+  "msgDockNotEnabled": "「AI信息生成」未启用：请在超级面板打开开关并重启思源",
+  "effectiveModelLabel": "本次使用：{model}",
+  "effectiveModelSourceDock": "Dock 设置",
+  "effectiveModelSourceGlobal": "全局设置",
   "apiDebugger": {
     "panelTitle": "API接口调试器",
     "description": "调试和测试思源笔记API接口，支持发送自定义请求并查看响应",
@@ -5571,7 +5577,11 @@
     "heatmapMarker": "热力图标记",
     "heatmapMarkerDesc": "自动标记文档中来自单词本的英文词汇，根据练习次数显示热力渐变",
     "themeColor": "主题色",
-    "themeColorDesc": "覆盖思源笔记 CSS 变量，切换全局主题色"
+    "themeColorDesc": "覆盖思源笔记 CSS 变量，切换全局主题色",
+    "aiContentGeneratorToggleHint": "开关仅在插件启动时读取，切换后需重启思源生效",
+    "aiGlobalConfigDesc": "此处为全局配置，所有 AI 功能共用；AI 信息生成 Dock 内的模型选择只覆盖该面板。",
+    "aiEffectiveGlobalModel": "当前全局默认模型：{model}",
+    "aiEffectiveModelDefault": "供应商默认模型"
   },
   "toggleSuperPanel": "切换超级面板",
   "tableOfContents": "目录索引",

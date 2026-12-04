@@ -151,6 +151,11 @@
       </Switch>
     </div>
 
+    <!-- 当前生效模型：区分「Dock 本地选择」与「超级面板全局设置」，消除模型来源歧义 -->
+    <div class="effective-model-line">
+      {{ effectiveModelLabelText }}
+    </div>
+
     <!-- 第三行：输入框 + 执行按钮 -->
     <div
       v-if="editTargetDoc || currentSkillIndex >= 0"
@@ -233,6 +238,10 @@ interface Props {
   selectedModel: string
   customModel: string
   availableModels: ProviderModels
+  /** 本次实际生效的模型名（Dock 本地选择或全局设置解析结果） */
+  effectiveModel: string
+  /** 生效模型的来源：dock = Dock 本地设置，global = 超级面板全局设置 */
+  effectiveModelSource: "dock" | "global"
   supportsThinking: boolean
   enableThinking: boolean
   /** 思考强度（DeepSeek 思考模式：low/high/max） */
@@ -290,6 +299,18 @@ const modelOptions = computed<Array<SelectOption | SelectGroupOption>>(() => {
   }
   options.push({ value: "custom", label: props.i18n.modelCustom })
   return options
+})
+
+/** 「本次使用：<模型> · <来源>」：模型为空时按「默认模型」展示，来源区分 Dock / 全局 */
+const effectiveModelLabelText = computed(() => {
+  const model = props.effectiveModel || props.i18n.modelDefault || ""
+  const source = props.effectiveModelSource === "dock"
+    ? props.i18n.effectiveModelSourceDock
+    : props.i18n.effectiveModelSourceGlobal
+  // 兼容 i18n 产物过期：缺模板时退化为「模型 · 来源」，不抛错
+  const template = props.i18n.effectiveModelLabel || "{model}"
+  const text = template.replace("{model}", model)
+  return source ? `${text} · ${source}` : text
 })
 
 /** 思考强度选项（DeepSeek 官方 low/high/max） */

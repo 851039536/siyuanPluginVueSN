@@ -56,6 +56,8 @@
       :selected-model="selectedModel"
       :custom-model="customModel"
       :available-models="availableModels"
+      :effective-model="effectiveModelInfo.model"
+      :effective-model-source="effectiveModelInfo.source"
       :supports-thinking="supportsThinking"
       :enable-thinking="enableThinking"
       :reasoning-effort="reasoningEffort"
@@ -170,6 +172,7 @@ const {
   generationElapsed, generationTip, reasoningContent, showReasoning,
   searchStatus, searchResults, conversationHistory,
   availableModels, supportsThinking,
+  effectiveModelInfo,
   handleStop, buildGenerateOptions, executeGeneration, clearConversation, cleanupRaf,
   refreshProvider, clearDisplayState,
 } = gen

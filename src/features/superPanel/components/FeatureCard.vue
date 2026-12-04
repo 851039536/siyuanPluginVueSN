@@ -42,6 +42,10 @@
         />
       </div>
       <span class="feature-desc">{{ feature.desc }}</span>
+      <span
+        v-if="feature.hint"
+        class="feature-hint"
+      >{{ feature.hint }}</span>
       <div
         v-if="feature.subFeatures?.length"
         class="feature-sub-features"

@@ -74,6 +74,7 @@
 
 <script setup lang="ts">
 import type PluginSample from "@/index"
+import { showMessage } from "siyuan"
 import {
   onMounted,
   onUnmounted,
@@ -183,6 +184,17 @@ onMounted(() => {
   // 监听打开图片生成事件（来自状态栏功能抽屉）
   addWindowListener("openImageCreation", () => {
     showImageCreation()
+  })
+
+  // 监听打开 AI 信息生成 Dock（来自超级面板卡片 action）；功能未启用时明确提示，避免点了没反应
+  addWindowListener("openAIContentGenerator", () => {
+    const instance = (plugin as any).__aiContentGenerator
+    if (instance) {
+      instance.open()
+      return
+    }
+    const tip = plugin.i18n.msgDockNotEnabled
+    if (tip) showMessage(tip, 3000, "info")
   })
 
   // 监听打开Everything搜索事件

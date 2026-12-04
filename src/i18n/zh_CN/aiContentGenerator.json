@@ -106,6 +106,7 @@
   "searchStatusError": "搜索失败: {error}",
   "generationTipChapters": "已生成 {n} 个章节",
   "generationTipCodeBlock": "正在生成代码块...",
+  "generationTipRetry": "网络异常，正在重试（{attempt}/{max}）...",
   "generationFailedLabel": "{context}失败",
   "reviewAutoFixLimit": "已达到自动修复次数上限（{n}次）",
   "fixContextAuto": "内容修正",
@@ -144,5 +145,10 @@
   "blockSelectNoCurrent": "无法获取当前块，请将光标放在目标块中",
   "blockLoadNoContent": "无法获取块内容",
   "blockUntitled": "块内容",
-  "blockSelectFailed": "选择块失败: {error}"
+  "blockSelectFailed": "选择块失败: {error}",
+  "msgDockNotFound": "未找到「AI信息生成」Dock，请重启思源后重试",
+  "msgDockNotEnabled": "「AI信息生成」未启用：请在超级面板打开开关并重启思源",
+  "effectiveModelLabel": "本次使用：{model}",
+  "effectiveModelSourceDock": "Dock 设置",
+  "effectiveModelSourceGlobal": "全局设置"
 }

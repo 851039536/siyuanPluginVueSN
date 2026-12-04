@@ -1,7 +1,7 @@
 # 超级面板（superPanel）AI 信息生成接入优化方案
 
 > 日期：2026-12-04
-> 状态：未实施（只读分析 + 方案设计）
+> 状态：P0 与 P1-1 / P1-6 已实施（2026-12-04），P1-2 / P1-3 / P1-4 / P1-5 与 P2 未实施；§6 运行时验证项部分仍待完成
 > 分析对象：`src/features/superPanel/**`、`src/features/aiContentGenerator/**`、`src/utils/aiApi.ts`、`src/config/settings.ts`、`src/config/storage/**`
 > 官方基线：[`siyuan-note/siyuan` v3.8.12](https://github.com/siyuan-note/siyuan/tree/v3.8.12)
 > 方式：静态走读；未运行构建 / lint，未做带鉴权的运行时探测。文中行号以当前工作区（2026-12-04）为准。
@@ -593,6 +593,96 @@ pnpm build            # 用户执行
 ### 7.4 文档维护说明
 
 按 `docs/README.md` §五.5，新增 docs 文档应同步「活跃文档」索引。本轮受「唯一写操作是新增一个 Markdown」约束，**未修改 `docs/README.md`**；后续可单独提交补登，避免本轮越界。
+
+---
+
+## 8. P0 实施记录（2026-12-04）
+
+> 本轮只落地 §4 的 P0-1 / P0-2 / P0-3（低风险、用户可感知项）。P1 / P2 未动，
+> §6 的运行时验证项（内核 SSE、明文配置、SSE 帧格式等）仍未做，故 P1 不应在验证前开工。
+
+### 8.1 P0-1 真正的「打开」入口
+
+- `src/features/config.ts`：`aiContentGenerator` 增加 action `openAIContentGenerator`。
+- `src/features/superPanel/types/index.ts`：`ACTION_EVENT_MAP` 登记该 action → `openAIContentGenerator` 事件。
+- `src/App.vue`：中心调度监听该事件，转调 `plugin.__aiContentGenerator.open()`；实例不存在（功能未启用）时提示先启用。
+- `src/features/aiContentGenerator/index.ts`：register 内自挂载 `__aiContentGenerator`（供 App.vue 与 `DESTROYABLE_KEYS` 使用）。
+- `src/features/aiContentGenerator/modules/AIContentGenerator.ts`：新增 `open()` / `destroy()`，保存 `createVueDockApp` 返回的 `DockAppHandle`。
+- `src/index.ts`：`DESTROYABLE_KEYS` 增加 `__aiContentGenerator`。
+
+**打开方式（已按 3.8.12 前端产物核实）**：SiYuan 没有公开的「显示 Dock」API。`Plugin.addDock` 以
+`this.name + options.type` 作为 Dock 模型键，并渲染为 `.dock__item[data-type="${plugin.name}${type}"]`；
+内核在 `window` 的 click 监听中对 `closest(".dock__item")` 调用 `toggleModel(type)`。
+因此 `open()` 复用与用户点击图标完全相同的路径：按上述 `data-type` 找到图标 → 未激活则 `item.click()`。
+这是 DOM 依赖（内核升级需回归），但没有可用的公开 API 替代。
+
+### 8.2 P0-2 开关与注册时机
+
+采用方案 A（提示，不做动态注册）：`FeatureMeta` 新增 `toggleHintKey`，AI 卡片声明
+`aiContentGeneratorToggleHint`，由 `FeatureCard` 渲染为描述下方的小字提示「切换后需重启思源生效」。
+动态注册（方案 B/C）未做——需要 Dock 生命周期与 `DESTROYABLE_KEYS` 双向编排，风险高于本轮目标。
+
+### 8.3 P0-3 当前生效模型
+
+- Dock：`useGeneration` 新增 `effectiveModelInfo`（`{ model, source }`），
+  `refreshProvider()` 同时解析全局模型；`BottomInputArea` 在选项行下方显示
+  「本次使用：<模型> · Dock 设置 / 全局设置」。
+- 超级面板：AI 设置「模型」页顶部显示「当前全局默认模型：<模型>」并说明
+  「全局配置，所有 AI 功能共用；Dock 内的模型选择只覆盖该面板」。
+- 解析规则与 `getApiConfigFromPlugin` 对齐（custom 供应商 / 自定义模型取 `aiCustomModel`），
+  仅用于展示，请求链路不变。
+
+### 8.4 本轮验证与未验证
+
+已执行：`pnpm i18n:merge`、`pnpm i18n:verify`（5938 leaf keys 对齐）、`pnpm typecheck`（vue-tsc 通过）。
+
+未执行（按仓库规则由用户执行）：`pnpm lint`、`pnpm build`。
+
+未验证（需在运行中的思源里确认）：Dock 是否被 `item.click()` 正常打开；已打开时是否保持不关闭；
+中文 / 英文界面下新增文案与换行是否正常；`aiModel` 与当前供应商不匹配时「本次使用」的展示是否符合预期。
+
+---
+
+## 9. P1-1 / P1-6 实施记录（2026-12-04）
+
+### 9.1 P1-1 配置适配层
+
+- 新增 `src/utils/aiConfigSource.ts`：`resolveAiConfig(plugin, { purpose })` 输出
+  `{ provider, model, apiKey, customEndpoint, enableThinking, searchConfig, source, purpose }`。
+- 模型回落规则 `resolveAiModelName` 迁入适配层；`aiApi.ts` 保留同名 re-export，
+  存量导入路径不变。`getApiConfigFromPlugin` 退化为兼容壳（内部转调适配层），13+ 调用点零改动。
+- `purpose: "review"` 在 DeepSeek 上强制 V4 Pro：原先写在 `reviewContent` 里的模型覆盖
+  上移为配置策略，UI 层不再各写一份。
+- **官方 `conf.AI` 未接入**：§6.2 的明文读取与模型 ID 映射未核实；`source` 当前恒为 `"plugin"`，
+  待核实后再扩展联合类型，避免「只在插件里配了 Key」的用户因默认源切换而失效。
+
+### 9.2 P1-6 超时 / 取消 / 有界重试
+
+- 新增 `src/utils/aiRetry.ts`（纯策略 + 可注入执行器）：
+  - 只重试 429 / 5xx / 网络层 `TypeError`；401/403/400 等 4xx、`AbortError`、`TimeoutError` 不重试。
+  - 指数退避 800ms 起、封顶 8s、±20% 抖动；`Retry-After`（秒数或 HTTP-date）优先，
+    并钳制到 30s 上限。
+  - `runWithRetry` 在等待期间响应取消信号；`sleep` / `random` 可注入，便于单测。
+- `aiApi.ts` 接入：
+  - `postJson` 抛出带 `status` / `retryAfterMs` 的 `AiHttpError`。
+  - 非流式：仅重试 HTTP 请求本身（`prepareRequest` 里的联网搜索只执行一次，不会重复搜索 / 重复回调）。
+  - 流式：只有「本轮尚未收到任何 chunk / reasoning」时才允许重试；一旦有内容送达即禁止重试，
+    避免重复输出。
+  - 每次尝试独立建超时信号，超时与取消语义不变。
+- UI：`AiCallOptions` / `GenerateOptions` 新增 `onRetry`；Dock 在重试等待期间显示
+  「网络异常，正在重试（n/m）...」（`generationTipRetry`）。重试日志用 `console.warn`，
+  只含次数 / 次数上限 / 等待毫秒，不含密钥与请求体。
+
+### 9.3 验证
+
+- 新增 `src/utils/aiRetry.spec.ts`（28 项）与 `src/utils/aiApi.model.spec.ts` 扩展（11 项）：
+  覆盖状态码判定、Retry-After 解析与钳制、退避与抖动、取消传播、自定义 `shouldRetry`、
+  review 用途模型强制、历史供应商降级、Key 回退。
+- 已执行：`pnpm i18n:merge`、`pnpm i18n:verify`（5939 leaf keys 对齐）、`pnpm typecheck`、
+  定向 `vitest`（aiApi/aiRetry/aiContentGenerator 63 项；扩至 utils/config/superPanel 共 190 项全过）。
+- 未执行（按仓库规则由用户执行）：`pnpm lint`、`pnpm build`。
+- 待运行时确认：429/5xx 真实重试是否按预期发生且不重复输出；`Retry-After` 头部是否被目标供应商返回；
+  重试提示文案在长等待下的观感。
 
 ---
 

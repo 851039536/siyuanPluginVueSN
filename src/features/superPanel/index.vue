@@ -161,6 +161,7 @@ const features = computed<Feature[]>(() =>
       descI18nKey,
       actions,
       subFeatures,
+      toggleHintKey,
     }) => {
       const ns = panelI18n.value
       return {
@@ -169,6 +170,7 @@ const features = computed<Feature[]>(() =>
         // 优先走全根点号路径（titleI18nKey），无键的 feature 回退 superPanel 命名空间扁平键
         title: (titleI18nKey ? resolveI18n(props.i18n, titleI18nKey) : ns[id]) || defaultTitle,
         desc: (descI18nKey ? resolveI18n(props.i18n, descI18nKey) : ns[`${id}Desc`]) || defaultDesc,
+        hint: toggleHintKey ? ns[toggleHintKey] : undefined,
         actions: actions || [],
         subFeatures: subFeatures?.map((sub: SubFeatureMeta): SubFeature => ({
           id: sub.id,

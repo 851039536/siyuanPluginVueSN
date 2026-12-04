@@ -20,6 +20,16 @@ export interface AiApiConfig {
 /** DeepSeek 思考强度（官方取值：low/high/max，默认 high） */
 export type DeepSeekReasoningEffort = "low" | "high" | "max"
 
+/** 有界重试的进度信息（用于 UI 提示与日志，不包含密钥/请求体） */
+export interface AiRetryInfo {
+  /** 第几次尝试失败（1 = 首次请求） */
+  attempt: number
+  /** 允许的最大尝试次数（含首次） */
+  maxAttempts: number
+  /** 本次重试前等待的毫秒数 */
+  delayMs: number
+}
+
 /** AI API 调用选项 */
 export interface AiCallOptions {
   systemPrompt?: string
@@ -42,6 +52,8 @@ export interface AiCallOptions {
   onSearchError?: (error: string) => void
   /** 响应格式（仅 OpenAI/DeepSeek 等兼容 API 有效，强制 JSON 模式） */
   responseFormat?: { type: "json_object" } | { type: "text" }
+  /** 有界重试前的回调（UI 提示 / 日志；取消与超时不触发） */
+  onRetry?: (info: AiRetryInfo) => void
 }
 
 /** AI 生成选项接口（用于 AIContentGenerator） */
@@ -73,6 +85,8 @@ export interface GenerateOptions {
   onSearchResults?: (results: SearchResult[]) => void
   /** 搜索失败回调（错误信息） */
   onSearchError?: (error: string) => void
+  /** 有界重试前的回调（UI 提示；取消与超时不触发） */
+  onRetry?: (info: AiRetryInfo) => void
 }
 
 /** 目标文档接口 */

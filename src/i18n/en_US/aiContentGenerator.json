@@ -106,6 +106,7 @@
   "searchStatusError": "Search failed: {error}",
   "generationTipChapters": "Generated {n} sections",
   "generationTipCodeBlock": "Generating code block...",
+  "generationTipRetry": "Network error, retrying ({attempt}/{max})...",
   "generationFailedLabel": "{context} failed",
   "reviewAutoFixLimit": "Auto-fix limit reached ({n} times)",
   "fixContextAuto": "Content revision",
@@ -144,5 +145,10 @@
   "blockSelectNoCurrent": "Unable to get the current block. Place the cursor inside the target block",
   "blockLoadNoContent": "Unable to get block content",
   "blockUntitled": "Block content",
-  "blockSelectFailed": "Failed to select block: {error}"
+  "blockSelectFailed": "Failed to select block: {error}",
+  "msgDockNotFound": "AI content generator dock not found. Restart SiYuan and try again.",
+  "msgDockNotEnabled": "AI content generator is disabled. Enable it in the Super Panel and restart SiYuan.",
+  "effectiveModelLabel": "Using: {model}",
+  "effectiveModelSourceDock": "Dock settings",
+  "effectiveModelSourceGlobal": "global settings"
 }

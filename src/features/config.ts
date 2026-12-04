@@ -31,6 +31,12 @@ export interface FeatureMeta {
   descI18nKey?: string
   actions?: FeatureAction[]
   subFeatures?: SubFeatureMeta[]
+  /**
+   * 开关提示的 i18n 键（superPanel 命名空间下的扁平键）。
+   * 仅用于「开关只在插件启动时读取、切换后必须重启才生效」的功能，
+   * 渲染在功能卡片描述下方，避免用户误以为开关立即生效。
+   */
+  toggleHintKey?: string
 }
 
 export const FEATURE_CONFIG = [
@@ -73,6 +79,13 @@ export const FEATURE_CONFIG = [
     id: "aiContentGenerator",
     defaultTitle: "AI信息生成",
     defaultDesc: "使用AI生成Markdown格式内容，支持自定义对话和上下文",
+    actions: [{
+      key: "openAIContentGenerator",
+      label: "打开",
+      hotkey: "",
+    }],
+    // 开关只在 onload 的 registerFeatures() 读取：切换后须重启才注册/移除 Dock
+    toggleHintKey: "aiContentGeneratorToggleHint",
   },
   {
     id: "statistics",

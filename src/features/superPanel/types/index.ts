@@ -53,6 +53,8 @@ export interface Feature {
   desc: string
   /** 操作列表 */
   actions: FeatureAction[]
+  /** 开关提示（如「切换后需重启生效」），渲染在描述下方 */
+  hint?: string
   /** 子功能列表 */
   subFeatures?: SubFeature[]
 }
@@ -90,6 +92,8 @@ const ACTION_EVENT_MAP: Record<
   openMinimalBrowser: { event: "openMinimalBrowser" },
   openComponentPreview: { event: "openComponentPreview" },
   openIdeaGenerator: { event: "openIdeaGenerator" },
+  // 监听方：App.vue（转调 __aiContentGenerator.open()）
+  openAIContentGenerator: { event: "openAIContentGenerator" },
 }
 
 /**

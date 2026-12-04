@@ -11,12 +11,17 @@ import type {
   AiCallOptions,
   AiProvider,
   DeepSeekReasoningEffort,
-  SearchApiConfig,
 } from "@/types/ai"
 import {
   createTimeoutError,
   createTimeoutSignal,
 } from "@/utils/abortSignal"
+import { resolveAiConfig } from "@/utils/aiConfigSource"
+import {
+  isRetryableAiError,
+  parseRetryAfterMs,
+  runWithRetry,
+} from "@/utils/aiRetry"
 import {
   formatSearchResults,
   searchWeb,
@@ -416,6 +421,22 @@ function parseStreamByProvider(
 }
 
 /**
+ * HTTP 层错误：携带状态码与 Retry-After，供重试策略判断是否值得重试。
+ * `message` 保持原有用户可见文案（含状态码与服务端错误体）。
+ */
+export class AiHttpError extends Error {
+  public readonly status: number
+  public readonly retryAfterMs: number | null
+
+  constructor(message: string, status: number, retryAfterMs: number | null) {
+    super(message)
+    this.name = "AiHttpError"
+    this.status = status
+    this.retryAfterMs = retryAfterMs
+  }
+}
+
+/**
  * 统一 POST JSON 请求并校验响应状态
  */
 async function postJson(
@@ -433,7 +454,11 @@ async function postJson(
 
   if (!response.ok) {
     const errorText = await response.text()
-    throw new Error(`API请求失败: ${response.status} ${errorText}`)
+    throw new AiHttpError(
+      `API请求失败: ${response.status} ${errorText}`,
+      response.status,
+      parseRetryAfterMs(response.headers.get("retry-after")),
+    )
   }
 
   return response
@@ -626,20 +651,28 @@ export async function callAI(
   )
 
   const headers = buildHeaders(config.apiKey, config.provider)
-  const timeout = createTimeoutSignal(merged?.signal, AI_REQUEST_TIMEOUT_MS)
 
-  try {
-    const response = await postJson(apiUrl, headers, requestBody, timeout.signal)
-    const data = await response.json()
-    return extractResponseText(data)
-  } catch (error) {
-    if (timeout.timedOut()) {
-      throw createTimeoutError("AI 请求超时，请检查网络或稍后重试")
+  // 只重试 HTTP 请求本身：prepareRequest 里的联网搜索只执行一次，避免重试重复搜索/重复回调
+  const executeRequest = async (): Promise<string> => {
+    const timeout = createTimeoutSignal(merged?.signal, AI_REQUEST_TIMEOUT_MS)
+    try {
+      const response = await postJson(apiUrl, headers, requestBody, timeout.signal)
+      const data = await response.json()
+      return extractResponseText(data)
+    } catch (error) {
+      if (timeout.timedOut()) {
+        throw createTimeoutError("AI 请求超时，请检查网络或稍后重试")
+      }
+      throw error
+    } finally {
+      timeout.cleanup()
     }
-    throw error
-  } finally {
-    timeout.cleanup()
   }
+
+  return runWithRetry(executeRequest, {
+    signal: merged?.signal,
+    onRetry: merged?.onRetry,
+  })
 }
 
 /**
@@ -672,31 +705,48 @@ export async function callAIStream(
   )
 
   const headers = buildHeaders(config.apiKey, config.provider, true)
-  const timeout = createTimeoutSignal(merged?.signal, AI_STREAM_IDLE_TIMEOUT_MS)
 
-  try {
-    const response = await postJson(apiUrl, headers, requestBody, timeout.signal)
-    const content = await parseStreamByProvider(
-      config.provider,
-      response,
-      onChunk,
-      timeout.signal,
-      merged?.onReasoningChunk,
-      timeout.reset,
-    )
-    // 超时中止时流读取会提前结束并返回残缺内容，此处明确报超时
-    if (timeout.timedOut()) {
-      throw createTimeoutError("AI 流式响应超时，请稍后重试")
+  // 流式请求的重试前提：本轮尚未产出任何 chunk / reasoning。
+  // 一旦有内容送达，重试会造成重复输出，因此只允许「连接阶段」失败时重试。
+  let progressed = false
+  const executeStream = async (): Promise<string> => {
+    const timeout = createTimeoutSignal(merged?.signal, AI_STREAM_IDLE_TIMEOUT_MS)
+    try {
+      const response = await postJson(apiUrl, headers, requestBody, timeout.signal)
+      const content = await parseStreamByProvider(
+        config.provider,
+        response,
+        (chunk) => {
+          progressed = true
+          onChunk(chunk)
+        },
+        timeout.signal,
+        (chunk) => {
+          progressed = true
+          merged?.onReasoningChunk?.(chunk)
+        },
+        timeout.reset,
+      )
+      // 超时中止时流读取会提前结束并返回残缺内容，此处明确报超时
+      if (timeout.timedOut()) {
+        throw createTimeoutError("AI 流式响应超时，请稍后重试")
+      }
+      return content
+    } catch (error) {
+      if (timeout.timedOut()) {
+        throw createTimeoutError("AI 流式响应超时，请稍后重试")
+      }
+      throw error
+    } finally {
+      timeout.cleanup()
     }
-    return content
-  } catch (error) {
-    if (timeout.timedOut()) {
-      throw createTimeoutError("AI 流式响应超时，请稍后重试")
-    }
-    throw error
-  } finally {
-    timeout.cleanup()
   }
+
+  return runWithRetry(executeStream, {
+    signal: merged?.signal,
+    shouldRetry: (error) => !progressed && isRetryableAiError(error),
+    onRetry: merged?.onRetry,
+  })
 }
 
 /**
@@ -718,41 +768,14 @@ export async function callAISmart(
 }
 
 /**
- * 从插件实例获取 AI API 配置
+ * 从插件实例获取 AI API 配置（兼容壳，内部转调配置适配层）
+ *
+ * 新代码若需要按用途派生（如审核强制强模型），直接用 `resolveAiConfig(plugin, { purpose })`；
+ * 存量调用点保持原签名即可，无需改动。
  */
 export function getApiConfigFromPlugin(plugin: any): AiApiConfig {
-  const settings = plugin?.settings || {}
-
-  // 先解析 provider（带默认值），再据此解析 model 与 apiKey，
-  // 避免 aiApiProvider 未设置时 aiApiKeys[undefined] 取不到已配置的 key
-  // 兼容迁移：已废弃的 openai/zhipu 供应商降级为 tongyi
-  // 先以字符串读取旧值再收窄为 AiProvider，避免联合类型不含旧值导致比较不成立
-  const rawProvider: string = settings.aiApiProvider || "tongyi"
-  const provider: AiProvider = rawProvider === "openai" || rawProvider === "zhipu"
-    ? "tongyi"
-    : (rawProvider as AiProvider)
-
-  // 解析实际模型名称：
-  // - 内置供应商：选择"自定义模型"选项时使用用户输入的 customModel
-  // - 自定义API供应商：模型名直接来自 customModel（设置面板的模型输入框），
-  //   不做默认值兜底，缺失时由 resolveBaseParams 显式报错
-  const rawModel = settings.aiModel || "qwen-plus"
-  const model = provider === "custom"
-    ? (settings.aiCustomModel || "")
-    : (rawModel === "custom" ? (settings.aiCustomModel || "qwen-plus") : rawModel)
-
-  // 构建搜索配置：固定 DeepSeek Search API，复用 DeepSeek 供应商的 API Key
-  const searchConfig: SearchApiConfig = {
-    searchProvider: "deepseek",
-    deepseekApiKey: settings.aiApiKeys?.deepseek || "",
-  }
-
-  return {
-    provider,
-    model,
-    apiKey: settings.aiApiKeys?.[provider] || settings.aiApiKey || "",
-    customEndpoint: settings.aiCustomEndpoint || "",
-    enableThinking: settings.aiEnableThinking ?? false,
-    searchConfig,
-  }
+  return resolveAiConfig(plugin)
 }
+
+// 模型名回落规则与配置适配层同源，从本模块导入的存量代码不受影响
+export { resolveAiModelName } from "@/utils/aiConfigSource"

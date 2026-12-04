@@ -78,7 +78,11 @@
     "heatmapMarker": "热力图标记",
     "heatmapMarkerDesc": "自动标记文档中来自单词本的英文词汇，根据练习次数显示热力渐变",
     "themeColor": "主题色",
-    "themeColorDesc": "覆盖思源笔记 CSS 变量，切换全局主题色"
+    "themeColorDesc": "覆盖思源笔记 CSS 变量，切换全局主题色",
+    "aiContentGeneratorToggleHint": "开关仅在插件启动时读取，切换后需重启思源生效",
+    "aiGlobalConfigDesc": "此处为全局配置，所有 AI 功能共用；AI 信息生成 Dock 内的模型选择只覆盖该面板。",
+    "aiEffectiveGlobalModel": "当前全局默认模型：{model}",
+    "aiEffectiveModelDefault": "供应商默认模型"
   },
   "toggleSuperPanel": "切换超级面板"
 }

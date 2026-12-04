@@ -77,6 +77,15 @@
   word-break: break-word;
 }
 
+// ---- 开关提示（如「切换后需重启生效」）----
+.feature-hint {
+  font-size: $t-2xs;
+  color: var(--b3-theme-on-surface);
+  opacity: 0.45;
+  line-height: $lh-normal;
+  word-break: break-word;
+}
+
 // ---- 主题选择器片段 ----
 .feature-selector {
   display: flex;

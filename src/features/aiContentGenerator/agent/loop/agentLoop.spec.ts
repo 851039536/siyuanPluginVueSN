@@ -1,0 +1,234 @@
+import {
+  describe,
+  expect,
+  it,
+} from "vitest"
+import { Context } from "../cordis"
+import LlmRuntime from "../llm"
+import SessionStore from "../session"
+import ToolRuntime from "../tools"
+import SystemPrompt from "../systemPrompt"
+import AgentLoop, { AgentMaxStepsError } from "./index"
+import * as mockAdapter from "../adapters/mockAdapter"
+
+/** 注册一个最小时间工具，用于验证「模型 → 工具 → 模型」往返 */
+const timeTool = {
+  name: "tool-time",
+  inject: ["tools"],
+  apply(ctx: any) {
+    ctx.effect(() => ctx.tools.register({
+      name: "get_time",
+      description: "获取当前时间",
+      parameters: {
+        type: "object",
+        properties: {},
+      },
+      execute: () => "2026-01-01 00:00:00",
+    }))
+  },
+}
+
+async function createApp(options: { maxSteps?: number, adapter?: any, provider?: string } = {}) {
+  const app = new Context()
+  await app.plugin(LlmRuntime)
+  await app.plugin(SessionStore)
+  await app.plugin(ToolRuntime)
+  await app.plugin(SystemPrompt, { persona: "测试人设" })
+  await app.plugin(options.adapter ?? mockAdapter)
+  await app.plugin(AgentLoop, {
+    provider: options.provider ?? "mock",
+    maxSteps: options.maxSteps ?? 4,
+  })
+  await app.plugin(timeTool)
+  return app
+}
+
+describe("AgentLoop", () => {
+  it("模型调用工具后，会话日志与最终回答正确", async () => {
+    const app = await createApp()
+    const session = app.sessions.create()
+
+    const answer = await app.agentLoop.run(session, "现在几点？")
+
+    expect(answer).toContain("工具返回了结果")
+    expect(answer).toContain("2026-01-01 00:00:00")
+    expect(session.log.map((entry) => entry.type)).toEqual([
+      "user",
+      "assistant",
+      "tool-result",
+      "assistant",
+    ])
+  })
+
+  it("system 提示词与工具清单进入请求，消息按 system → 会话顺序组装", async () => {
+    const requests: any[] = []
+    const capture = {
+      name: "llm-capture",
+      inject: ["llm"],
+      apply(ctx: any) {
+        ctx.effect(() => ctx.llm.registerAdapter("capture", {
+          async *stream(request: any) {
+            requests.push(request)
+            yield {
+              type: "text",
+              text: "done",
+            }
+          },
+        }))
+      },
+    }
+    const app = await createApp({
+      adapter: capture,
+      provider: "capture",
+    })
+    const session = app.sessions.create()
+
+    await app.agentLoop.run(session, "你好")
+
+    expect(requests).toHaveLength(1)
+    expect(requests[0].messages[0]).toEqual({
+      role: "system",
+      content: expect.stringContaining("测试人设"),
+    })
+    expect(requests[0].messages[1]).toEqual({
+      role: "user",
+      content: "你好",
+    })
+    expect(requests[0].tools.map((tool: any) => tool.name)).toContain("get_time")
+  })
+
+  it("达到最大步数抛 AgentMaxStepsError，不把提示语当回答", async () => {
+    const alwaysTool = {
+      name: "llm-always-tool",
+      inject: ["llm"],
+      apply(ctx: any) {
+        ctx.effect(() => ctx.llm.registerAdapter("always-tool", {
+          async *stream() {
+            yield {
+              type: "tool-call",
+              call: {
+                id: "c1",
+                name: "get_time",
+                arguments: "{}",
+              },
+            }
+          },
+        }))
+      },
+    }
+    const app = await createApp({
+      adapter: alwaysTool,
+      provider: "always-tool",
+      maxSteps: 2,
+    })
+    const session = app.sessions.create()
+
+    await expect(app.agentLoop.run(session, "循环")).rejects.toBeInstanceOf(AgentMaxStepsError)
+    // user + 2 轮（assistant + tool-result）
+    expect(session.log).toHaveLength(5)
+  })
+
+  it("已取消的 signal：不写会话、不调用模型", async () => {
+    const app = await createApp()
+    const session = app.sessions.create()
+    const controller = new AbortController()
+    controller.abort()
+
+    await expect(app.agentLoop.run(session, "hi", {
+      signal: controller.signal,
+    })).rejects.toMatchObject({ name: "AbortError" })
+    expect(session.log).toHaveLength(0)
+  })
+
+  it("工具抛错：错误文本作为 tool-result 回给模型", async () => {
+    const boomTool = {
+      name: "tool-boom",
+      inject: ["tools"],
+      apply(ctx: any) {
+        ctx.effect(() => ctx.tools.register({
+          name: "boom",
+          description: "always throws",
+          parameters: {
+            type: "object",
+            properties: {},
+          },
+          execute: () => {
+            throw new Error("炸了")
+          },
+        }))
+      },
+    }
+    const scripted = {
+      name: "llm-scripted",
+      inject: ["llm"],
+      apply(ctx: any) {
+        ctx.effect(() => ctx.llm.registerAdapter("scripted", {
+          async *stream(request: any) {
+            const last = request.messages[request.messages.length - 1]
+            if (last.role === "tool") {
+              yield {
+                type: "text",
+                text: `收到：${last.content}`,
+              }
+              return
+            }
+            yield {
+              type: "tool-call",
+              call: {
+                id: "boom-1",
+                name: "boom",
+                arguments: "{}",
+              },
+            }
+          },
+        }))
+      },
+    }
+    const app = await createApp({
+      adapter: scripted,
+      provider: "scripted",
+    })
+    await app.plugin(boomTool)
+    const session = app.sessions.create()
+
+    const answer = await app.agentLoop.run(session, "调用 boom")
+
+    expect(answer).toContain("工具出错：炸了")
+  })
+
+  it("工具参数非法 JSON 时按空对象执行", async () => {
+    const scripted = {
+      name: "llm-bad-args",
+      inject: ["llm"],
+      apply(ctx: any) {
+        ctx.effect(() => ctx.llm.registerAdapter("bad-args", {
+          async *stream(request: any) {
+            const last = request.messages[request.messages.length - 1]
+            if (last.role === "tool") {
+              yield {
+                type: "text",
+                text: "ok",
+              }
+              return
+            }
+            yield {
+              type: "tool-call",
+              call: {
+                id: "bad-1",
+                name: "get_time",
+                arguments: "{not json",
+              },
+            }
+          },
+        }))
+      },
+    }
+    const app = await createApp({
+      adapter: scripted,
+      provider: "bad-args",
+    })
+    const session = app.sessions.create()
+
+    await expect(app.agentLoop.run(session, "x")).resolves.toBe("ok")
+  })
+})

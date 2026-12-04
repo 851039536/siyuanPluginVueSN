@@ -1,0 +1,126 @@
+<!-- Agent 工具调用过程可折叠区块：中间说明 + 工具名/参数/状态/结果 -->
+<template>
+  <CollapsibleSection
+    v-if="steps.length > 0 || draft"
+    :title="i18n.agentToolsTitle"
+    icon="sparkles"
+    v-model:open="showPanel"
+  >
+    <template #headerRight>
+      <span class="agent-phase-text">{{ phaseText }}</span>
+    </template>
+
+    <!-- 工具调用前的中间说明（不属于最终正文） -->
+    <div
+      v-if="draft"
+      class="agent-draft"
+    >{{ draft }}</div>
+
+    <ul
+      v-if="steps.length > 0"
+      class="agent-tool-list"
+      aria-live="polite"
+    >
+      <li
+        v-for="(step, index) in steps"
+        :key="step.id"
+        class="agent-tool-item"
+        :class="{ 'is-error': step.isError }"
+      >
+        <div class="agent-tool-head">
+          <span class="agent-tool-index">{{ index + 1 }}.</span>
+          <IconWrapper
+            :name="iconOf(step.name)"
+            :size="12"
+            class="agent-tool-icon"
+          />
+          <span class="agent-tool-name">{{ labelOf(step.name) }}</span>
+          <span class="agent-tool-status">
+            <span
+              v-if="step.status === 'pending'"
+              class="agent-tool-spinner"
+              aria-hidden="true"
+            ></span>
+            <IconWrapper
+              v-else
+              :name="step.status === 'done' ? 'check' : 'warning'"
+              :size="12"
+            />
+          </span>
+        </div>
+        <div
+          v-if="normalizeArgs(step.args)"
+          class="agent-tool-args"
+        >
+          {{ normalizeArgs(step.args) }}
+        </div>
+        <div
+          v-if="step.content"
+          class="agent-tool-result"
+        >
+          {{ preview(step.content) }}
+        </div>
+      </li>
+    </ul>
+  </CollapsibleSection>
+</template>
+
+<script setup lang="ts">
+import type { IconKey } from "@/config/icons"
+import type { AgentPhase, AgentToolStep } from "../types"
+import { computed, ref } from "vue"
+import IconWrapper from "@/components/IconWrapper.vue"
+import CollapsibleSection from "./CollapsibleSection.vue"
+import { AGENT_TOOL_LABELS } from "../types"
+
+const props = defineProps<{
+  /** 国际化文案 */
+  i18n: Record<string, string>
+  steps: AgentToolStep[]
+  phase: AgentPhase
+  /** 工具调用前的中间说明 */
+  draft?: string
+}>()
+
+const showPanel = ref(true)
+
+/** 工具名 → 已注册图标（未知工具回退 sparkles） */
+const TOOL_ICONS: Record<string, IconKey> = {
+  get_current_document: "file",
+  read_document: "fileOutline",
+  search_documents: "search",
+  web_search: "search",
+  get_time: "calendar",
+}
+
+const iconOf = (name: string): IconKey => TOOL_ICONS[name] ?? "sparkles"
+
+const labelOf = (name: string): string => {
+  const key = AGENT_TOOL_LABELS[name]
+  return key ? (props.i18n[key] ?? name) : name
+}
+
+const phaseText = computed(() => {
+  if (props.phase === "thinking") return props.i18n.agentPhaseThinking
+  if (props.phase === "tool") return props.i18n.agentPhaseTool
+  if (props.phase === "writing") return props.i18n.agentPhaseWriting
+  return ""
+})
+
+/** 参数展示：空对象/空串不占一行，超长截断 */
+const normalizeArgs = (args: string): string => {
+  const trimmed = (args ?? "").trim()
+  if (!trimmed || trimmed === "{}" || trimmed === "null") return ""
+  return trimmed.length > 200 ? `${trimmed.slice(0, 200)}…` : trimmed
+}
+
+/** 结果预览：压平空白，避免工具返回的多行正文撑开面板 */
+const preview = (content: string): string => {
+  const text = content.replace(/\s+/g, " ").trim()
+  return text.length > 300 ? `${text.slice(0, 300)}…` : text
+}
+</script>
+
+<style scoped lang="scss">
+@use "../styles/ToolActivitySection.scss" as *;
+</style>

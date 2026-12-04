@@ -8,6 +8,40 @@ import type { IssueSeverity, ReviewRating, SkillItem, SkillScope } from "@/types
 /** AI 快捷编辑动作类型（BottomInputArea 快捷操作键 / index.vue aiEditAction 共用） */
 export type EditActionKey = "polish" | "expand" | "condense" | "fix" | "rewrite" | "summary"
 
+// ============ Agent 运行参数（首版固定值，不暴露到 UI） ============
+
+/** Agent 单轮最大步数（模型 ↔ 工具往返） */
+export const AGENT_MAX_STEPS = 8
+/** 单次工具结果字符上限（防止一次工具调用撑爆下一步上下文） */
+export const AGENT_TOOL_RESULT_MAX_CHARS = 12_000
+/** 目标文档正文送入模型的字符上限 */
+export const AGENT_DOC_MAX_CHARS = 20_000
+/** 内存会话事件上限（超出按最近优先裁剪） */
+export const AGENT_SESSION_MAX_EVENTS = 60
+
+/** Agent 当前阶段（ToolActivitySection 状态文案） */
+export type AgentPhase = "idle" | "thinking" | "tool" | "writing"
+
+/** 一次工具调用的展示态（useGeneration 维护，ToolActivitySection 渲染） */
+export interface AgentToolStep {
+  id: string
+  name: string
+  /** 原始 JSON 参数字符串（展示时截断） */
+  args: string
+  status: "pending" | "done" | "error"
+  content: string
+  isError: boolean
+}
+
+/** 工具名 → i18n 键（ToolActivitySection 展示用） */
+export const AGENT_TOOL_LABELS: Record<string, string> = {
+  get_current_document: "toolGetCurrentDoc",
+  read_document: "toolReadDoc",
+  search_documents: "toolSearchDocs",
+  web_search: "toolWebSearch",
+  get_time: "toolGetTime",
+}
+
 /** 审核评级：需改进（与 @/types/ai ReviewRating 对应，消除两处硬编码） */
 export const RATING_NEEDS_FIX: ReviewRating = "需改进"
 

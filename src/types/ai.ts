@@ -64,6 +64,77 @@ export interface AiCallOptions {
   onRetry?: (info: AiRetryInfo) => void
 }
 
+// ============ Agent 工具调用（OpenAI 兼容协议） ============
+
+/**
+ * 一次工具调用。
+ * `arguments` 保持协议原样（JSON 字符串），由工具层负责容错解析，
+ * 避免解析失败信息在传输层被吞掉。
+ */
+export interface AiToolCall {
+  id: string
+  name: string
+  arguments: string
+}
+
+/** 告诉模型「有哪些工具可用」，`parameters` 为 JSON Schema */
+export interface AiToolSchema {
+  name: string
+  description: string
+  parameters: Record<string, unknown>
+}
+
+/** 工具流请求的 wire message（与 OpenAI Chat Completions 对齐） */
+export type AiWireMessage =
+  | { role: "system" | "user"; content: string }
+  | { role: "assistant"; content: string; toolCalls?: AiToolCall[] }
+  | { role: "tool"; content: string; toolCallId: string }
+
+/** 工具流式事件 */
+export type AiChatStreamEvent =
+  | { type: "text"; text: string }
+  | { type: "reasoning"; text: string }
+  | { type: "tool-call"; call: AiToolCall }
+
+/** 工具流调用选项（不复用 AiCallOptions，避免把 history/RAG 语义带进 Agent 循环） */
+export interface AiToolCallOptions {
+  temperature?: number
+  maxTokens?: number
+  signal?: AbortSignal
+  tools?: AiToolSchema[]
+  /** 有界重试前的回调（与 callAI 同口径） */
+  onRetry?: (info: AiRetryInfo) => void
+}
+
+/** Agent 运行时的事件（用于面板展示工具执行进度） */
+export type AgentUiEvent =
+  | { kind: "step"; step: number }
+  | { kind: "tool-start"; id: string; name: string; args: string }
+  | { kind: "tool-result"; id: string; name: string; content: string; isError: boolean }
+  | { kind: "retry"; attempt: number; maxAttempts: number }
+
+/**
+ * Agent 运行上下文（由面板构造）。
+ * `instruction` 刻意不含文档正文：正文由工具读取，避免长文重复进 prompt。
+ */
+export interface AgentRequestContext {
+  enabled: boolean
+  instruction: string
+  target?: {
+    id: string
+    title: string
+    isBlock: boolean
+    /** 面板已加载的正文（只读工具直接复用，避免重复请求；为空时工具回退到 API 读取） */
+    content?: string
+  }
+  /** 技能内容 + 默认文档约束，作为 persona 段 */
+  baseSystemPrompt?: string
+  /** 是否注册联网搜索工具（跟随面板「联网」开关） */
+  webSearch?: boolean
+  /** 显式搜索关键词（供 web_search 工具初始提示，不强制） */
+  searchQuery?: string
+}
+
 /** AI 生成选项接口（用于 AIContentGenerator） */
 export interface GenerateOptions {
   userInput: string
@@ -96,6 +167,12 @@ export interface GenerateOptions {
   onSearchError?: (error: string) => void
   /** 有界重试前的回调（UI 提示；取消与超时不触发） */
   onRetry?: (info: AiRetryInfo) => void
+  /** Agent 模式上下文（缺省或 enabled=false 时走原单次生成链路） */
+  agent?: AgentRequestContext
+  /** Agent 运行事件（步骤 / 工具开始与结束 / 重试） */
+  onAgentEvent?: (event: AgentUiEvent) => void
+  /** Agent 模式不可用（供应商不支持）时的回调，供 UI 提示并回退 */
+  onAgentUnsupported?: () => void
 }
 
 /** 目标文档接口 */

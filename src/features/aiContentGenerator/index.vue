@@ -27,6 +27,9 @@
         :can-undo="canUndoEdit"
         :conversation-count="Math.floor(conversationHistory.length / 2)"
         :generation-tip="generationTip"
+        :agent-steps="agentSteps"
+        :agent-phase="agentPhase"
+        :agent-draft="agentDraft"
         @stop="handleStop"
         @applyEdit="handleApplyEdit"
         @insertSubdoc="insertSubDocument"
@@ -39,7 +42,7 @@
         @stopReview="handleStopReview"
         @directReview="handleDirectReview"
         @fixIssue="handleFixIssue"
-        @clearConversation="clearConversation"
+        @clearConversation="handleClearConversation"
       />
     </div>
 
@@ -62,6 +65,8 @@
       :enable-thinking="enableThinking"
       :reasoning-effort="reasoningEffort"
       :enable-review="enableReview"
+      :agent-mode="agentMode"
+      :supports-agent="supportsAgent"
       @aiEdit="aiEditAction"
       @stop="handleStop"
       @selectTargetDoc="selectTargetDocument"
@@ -77,6 +82,7 @@
       @update:enableThinking="enableThinking = $event"
       @update:reasoningEffort="reasoningEffort = $event"
       @update:enableReview="enableReview = $event"
+      @update:agentMode="agentMode = $event"
     />
   </div>
 </template>
@@ -88,7 +94,15 @@ import type { Plugin } from "siyuan"
 import { showMessage } from "siyuan"
 
 // 类型
-import type { DeepSeekReasoningEffort, GenerateOptions, ReviewResult, SkillItem, TargetDoc } from "@/types/ai"
+import type {
+  AgentRequestContext,
+  DeepSeekReasoningEffort,
+  GenerateOptions,
+  ReviewResult,
+  SkillItem,
+  TargetDoc,
+} from "@/types/ai"
+import { supportsToolCalling } from "@/utils/aiApi"
 import { ACTION_META, DEFAULT_SYSTEM_PROMPTS, MD_OUTPUT_SUFFIX } from "./types"
 import type { EditActionKey } from "./types"
 import { TimerRegistry, type TimerHandle } from "@/utils/timerRegistry"
@@ -125,6 +139,8 @@ interface Props {
     skill?: SkillItem,
     signal?: AbortSignal,
   ) => Promise<ReviewResult>
+  /** 清空 Agent 会话（模块侧内存 session；缺省时仅清面板历史） */
+  onResetAgentSession?: () => void
 }
 
 const props = defineProps<Props>()
@@ -138,6 +154,7 @@ const enableThinking = ref(false)
 /** 思考强度（DeepSeek 思考模式：low/high/max，默认 high） */
 const reasoningEffort = ref<DeepSeekReasoningEffort>("high")
 const webSearch = ref(false)
+const agentMode = ref(true)
 
 const resolvedModel = computed(() =>
   selectedModel.value === "custom" ? customModel.value : selectedModel.value,
@@ -171,8 +188,9 @@ const {
   generatedContent, displayedContent, isGenerating, errorMessage,
   generationElapsed, generationTip, reasoningContent, showReasoning,
   searchStatus, searchResults, conversationHistory,
+  agentSteps, agentPhase, agentDraft,
   availableModels, supportsThinking,
-  effectiveModelInfo,
+  effectiveModelInfo, provider,
   handleStop, buildGenerateOptions, executeGeneration, clearConversation, cleanupRaf,
   refreshProvider, clearDisplayState,
 } = gen
@@ -266,6 +284,41 @@ const buildDocSearchQuery = (instruction?: string): string | undefined => {
   return parts.length ? parts.join(" ") : undefined
 }
 
+/** 当前供应商是否支持 Agent 工具调用（通义 DashScope 原生协议暂不适配） */
+const supportsAgent = computed(() => supportsToolCalling(provider.value))
+
+/**
+ * 构造 Agent 上下文：instruction 刻意不含文档正文（正文由工具读取）。
+ * 关闭 Agent 时返回 false，让 buildGenerateOptions 完全回到旧链路。
+ */
+const buildAgentContext = (
+  instruction: string,
+  baseSystemPrompt: string,
+): AgentRequestContext | false => {
+  if (!agentMode.value) return false
+
+  const doc = editTargetDoc.value
+  const searchQuery = buildDocSearchQuery()
+
+  return {
+    enabled: true,
+    instruction,
+    ...(doc
+      ? {
+          target: {
+            id: doc.id,
+            title: doc.title,
+            isBlock: !!doc.isBlock,
+            content: doc.content,
+          },
+        }
+      : {}),
+    baseSystemPrompt,
+    webSearch: webSearch.value,
+    ...(searchQuery ? { searchQuery } : {}),
+  }
+}
+
 const aiEditAction = async (action: EditActionKey) => {
   if (!editTargetDoc.value) {
     showMessage(props.i18n.msgSelectDocFirst, 2000, "info")
@@ -278,6 +331,10 @@ const aiEditAction = async (action: EditActionKey) => {
     DEFAULT_SYSTEM_PROMPTS.polish,
   )
 
+  // Agent 指令不含正文：模型先调用 get_current_document 读取当前文档
+  const agentInstruction = `${ACTION_META[action].reviewLabel}。请先读取当前文档，再按要求直接输出结果（Markdown 正文）。`
+  const agent = buildAgentContext(agentInstruction, systemPromptText)
+
   // 新一轮生成会把内容整体替换：旧审核结果与在途审核立即作废
   clearReviewState()
 
@@ -287,6 +344,7 @@ const aiEditAction = async (action: EditActionKey) => {
       `${ACTION_META[action].prompt}\n\n${editTargetDoc.value!.content}`,
       systemPromptText,
       buildDocSearchQuery(),
+      agent,
     ),
     undefined,
     { reviewUserRequest: ACTION_META[action].reviewLabel },
@@ -339,7 +397,21 @@ ${editTargetDoc.value.content}`
       finalSystemPrompt = baseSystemPrompt
     }
 
-    return buildGenerateOptions(userInput, finalSystemPrompt, buildDocSearchQuery(editCustomInput.value.trim() || undefined))
+    // Agent 指令同样不含正文：有目标文档时由工具读取，无文档时直接把用户输入作为任务
+    const customInstruction = editCustomInput.value.trim()
+    const agentInstruction = editTargetDoc.value
+      ? (customInstruction
+          ? `请先读取当前文档，再根据以下指令处理：${customInstruction}。直接输出结果（Markdown 正文）。`
+          : "请先读取当前文档，再直接输出优化后的结果（Markdown 正文）。")
+      : editCustomInput.value
+    const agent = buildAgentContext(agentInstruction, finalSystemPrompt)
+
+    return buildGenerateOptions(
+      userInput,
+      finalSystemPrompt,
+      buildDocSearchQuery(customInstruction || undefined),
+      agent,
+    )
   }, () => {
     editCustomInput.value = ""
   }, { reviewUserRequest: reviewRequest })
@@ -363,6 +435,7 @@ const saveSettings = async () => {
     reasoningEffort: reasoningEffort.value,
     webSearch: webSearch.value,
     enableReview: enableReview.value,
+    agentMode: agentMode.value,
     skillId: skills.value[currentSkillIndex.value]?.id ?? "",
   }
   try {
@@ -394,6 +467,8 @@ const loadSettings = async () => {
   reasoningEffort.value = settings.reasoningEffort
   webSearch.value = settings.webSearch
   enableReview.value = settings.enableReview
+  // 缺字段/旧记录按默认开启；显式 false 才关闭
+  agentMode.value = settings.agentMode ?? true
   // skillId 需区分"无记录"（保留 loadSkills 首技能默认选中）与 ""（明确无技能）
   savedSkillId = saved === null ? null : settings.skillId
   isSettingsLoaded = true
@@ -406,7 +481,7 @@ const scheduleSaveSettings = () => {
 }
 
 watch(
-  [selectedModel, customModel, enableThinking, reasoningEffort, webSearch, enableReview],
+  [selectedModel, customModel, enableThinking, reasoningEffort, webSearch, enableReview, agentMode],
   scheduleSaveSettings,
 )
 
@@ -433,6 +508,12 @@ const handleClearAll = () => {
   clearReviewState()
 }
 
+/** 「清空对话」：同时重置模块侧 Agent 会话，避免下一轮带上旧工具日志 */
+const handleClearConversation = () => {
+  clearConversation()
+  props.onResetAgentSession?.()
+}
+
 // ============ 生命周期 ============
 
 onMounted(async () => {
@@ -447,6 +528,8 @@ onMounted(async () => {
   restoreSkillById(savedSkillId)
   // 读取当前 AI 供应商（模型列表依赖该响应式值），并在全局设置更新后同步刷新
   refreshProvider()
+  // Dock 重开时面板对话历史已清空：同步清空模块侧 Agent 会话，避免 UI 与会话不一致
+  props.onResetAgentSession?.()
   window.addEventListener("settingsUpdated", refreshProvider)
 })
 

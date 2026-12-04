@@ -15,6 +15,8 @@ export interface AISettings {
   webSearch: boolean
   /** 生成后使用 V4 Pro 交叉审核 */
   enableReview: boolean
+  /** Agent 模式（工具调用 + 多步生成）；供应商不支持时自动回退单次生成 */
+  agentMode: boolean
   /** 上次选中的技能 id（空串 = 明确选择"无技能"） */
   skillId: string
 }
@@ -26,6 +28,7 @@ export const DEFAULT_AI_SETTINGS: AISettings = {
   reasoningEffort: "high",
   webSearch: false,
   enableReview: false,
+  agentMode: true,
   skillId: "",
 }
 

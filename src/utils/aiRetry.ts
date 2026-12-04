@@ -101,8 +101,8 @@ export function computeRetryDelayMs(
   return Math.max(0, Math.round(exponential + jitter))
 }
 
-/** 可被取消的等待 */
-function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+/** 可被取消的等待（工具流式生成器复用：只在尚未产出事件时等待重试） */
+export function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     if (signal?.aborted) {
       reject(new DOMException("Aborted", "AbortError"))

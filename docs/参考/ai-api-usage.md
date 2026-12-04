@@ -287,3 +287,73 @@ const result = await callAISmart("当前问题", config, {
 | `src/types/ai.ts` | `AiProvider` / `AiApiConfig` / `AiCallOptions` / `AiChatMessage` / `AiRetryInfo` 等类型 |
 | `src/utils/webSearch.ts` | RAG 搜索实现（`searchWeb` / `formatSearchResults`） |
 | `src/features/aiContentGenerator/` | 最完整的参考实现（流式 + 思考 + 多轮 + 审核） |
+
+## 13. 工具调用（Agent 模式）
+
+> 仅 `aiContentGenerator` 的 Agent 适配器使用本入口；功能模块**不得**自行拼 `tools` 请求或解析
+> `tool_calls`。请求仍由本模块统一处理端点、密钥、超时与有界重试。
+
+### 13.1 新增导出
+
+| 导出 | 签名 | 用途 |
+|------|------|------|
+| `streamChatWithTools` | `(messages, config, options?) => AsyncGenerator<AiChatStreamEvent>` | 工具流：文本增量 + `tool-call` 事件 |
+| `supportsToolCalling` | `(provider) => boolean` | 当前供应商是否支持 OpenAI 兼容 tools（目前通义为 `false`） |
+| `AiToolUnsupportedError` | `class` | 供应商/端点不支持 tools 的信号，上层捕获后回退单次生成 |
+
+```typescript
+export type AiWireMessage =
+  | { role: "system" | "user"; content: string }
+  | { role: "assistant"; content: string; toolCalls?: AiToolCall[] }
+  | { role: "tool"; content: string; toolCallId: string }
+
+export type AiChatStreamEvent =
+  | { type: "text"; text: string }
+  | { type: "reasoning"; text: string }
+  | { type: "tool-call"; call: AiToolCall }
+
+export interface AiToolCallOptions {
+  temperature?: number
+  maxTokens?: number
+  signal?: AbortSignal
+  tools?: AiToolSchema[]
+  onRetry?: (info: AiRetryInfo) => void
+}
+```
+
+### 13.2 行为约定
+
+- **消息**：接受完整 wire messages（`system/user/assistant(toolCalls)/tool`），不接收 `history`。
+- **请求体**：`stream: true` + `tools` + `tool_choice: "auto"`；DeepSeek V4 强制
+  `thinking: { type: "disabled" }` 且不传 `temperature`（思考 + 工具并用未验证）。
+- **SSE**：`delta.content` 即时产出 `text`；`delta.tool_calls` 按 `index` 累积 `id/name/arguments`，
+  流结束后按序产出 `tool-call`；`reasoning_content` 产 `reasoning`（当前适配器不消费）。
+- **重试**：只在尚未产出任何事件前允许（最多 3 次，复用 `aiRetry` 退避与 `Retry-After`）；
+  一旦有文本或工具分片产出即禁止重试，避免重复输出。
+- **超时**：沿用流式空闲超时 30s（收到数据即重置）。
+- **回退**：工具请求的首个 HTTP 400/404/422 一律抛 `AiToolUnsupportedError`（兼容端点对 tools
+  的报错文案不可枚举，按状态码判定）；401/403/429/5xx 仍按普通错误处理。
+- **供应商矩阵**：`deepseek` / `xiaomi` / `opencode` / `custom` 支持；`tongyi` 不支持（抛
+  `AiToolUnsupportedError`，不发请求）。
+
+### 13.3 调用示例
+
+```typescript
+import { streamChatWithTools } from "@/utils/aiApi"
+
+for await (const event of streamChatWithTools(messages, config, {
+  tools: [{ name: "get_time", description: "获取时间", parameters: { type: "object", properties: {} } }],
+  signal,
+  maxTokens: 8000,
+})) {
+  if (event.type === "text") append(event.text)
+  else if (event.type === "tool-call") calls.push(event.call)
+}
+```
+
+### 13.4 禁止事项（补充）
+
+- ❌ 禁止在功能模块中直接构造 `tools` 请求体或解析 `tool_calls`——用 `streamChatWithTools`。
+- ❌ 禁止在工具流中开启 DeepSeek 思考（当前实现会强制关闭，调用方无需也无法覆盖）。
+- ✅ Agent 的会话 / 工具 / 系统提示词由 `src/features/aiContentGenerator/agent/` 负责；
+  请求层只管「把 messages 和 tools 发出去、把事件收回来」。

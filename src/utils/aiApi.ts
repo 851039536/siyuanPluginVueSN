@@ -10,18 +10,29 @@ import type {
   AiApiConfig,
   AiCallOptions,
   AiChatMessage,
+  AiChatStreamEvent,
   AiProvider,
+  AiRetryInfo,
+  AiToolCall,
+  AiToolCallOptions,
+  AiToolSchema,
+  AiWireMessage,
   DeepSeekReasoningEffort,
 } from "@/types/ai"
 import {
   createTimeoutError,
   createTimeoutSignal,
+  isAbortError,
 } from "@/utils/abortSignal"
 import { resolveAiConfig } from "@/utils/aiConfigSource"
 import {
+  computeRetryDelayMs,
+  DEFAULT_AI_RETRY_POLICY,
+  getRetryAfterMs,
   isRetryableAiError,
   parseRetryAfterMs,
   runWithRetry,
+  sleepWithAbort,
 } from "@/utils/aiRetry"
 import {
   formatSearchResults,
@@ -796,3 +807,323 @@ export function getApiConfigFromPlugin(plugin: any): AiApiConfig {
 
 // 模型名回落规则与配置适配层同源，从本模块导入的存量代码不受影响
 export { resolveAiModelName } from "@/utils/aiConfigSource"
+
+// ============ 工具调用（Agent 模式） ============
+
+/**
+ * 工具请求的首个 400/404/422 视为「接口不接受 tools」：交给上层回退单次生成一次。
+ * 兼容端点对 tools 的报错文案不可枚举（有的只说 Invalid request），因此按状态码判定；
+ * 401/403/429/5xx 仍按普通错误处理。
+ */
+const TOOL_UNSUPPORTED_STATUSES = new Set([400, 404, 422])
+/** 工具流默认输出预算（Agent 每步的工具调用说明通常很短） */
+const TOOL_STREAM_DEFAULT_MAX_TOKENS = 8000
+
+/**
+ * 接口不支持工具调用（供应商协议不支持，或兼容端点未实现 tools）。
+ * 上层捕获后应回退到 callAISmart 单次生成，而不是把错误抛给用户。
+ */
+export class AiToolUnsupportedError extends Error {
+  public readonly status?: number
+
+  constructor(message: string, status?: number) {
+    super(message)
+    this.name = "AiToolUnsupportedError"
+    this.status = status
+  }
+}
+
+/** 当前供应商是否支持 OpenAI 兼容的工具调用（首版不含通义 DashScope 原生协议） */
+export function supportsToolCalling(provider: string): boolean {
+  return provider !== "tongyi"
+}
+
+/** 统一消息 → OpenAI Chat Completions wire 格式 */
+function toWireMessages(messages: AiWireMessage[]): any[] {
+  return messages.map((message) => {
+    if (message.role === "tool") {
+      return {
+        role: "tool",
+        content: message.content,
+        tool_call_id: message.toolCallId,
+      }
+    }
+    if (message.role === "assistant" && message.toolCalls?.length) {
+      return {
+        role: "assistant",
+        content: message.content || null,
+        tool_calls: message.toolCalls.map((call) => ({
+          id: call.id,
+          type: "function",
+          function: {
+            name: call.name,
+            arguments: call.arguments,
+          },
+        })),
+      }
+    }
+    return {
+      role: message.role,
+      content: message.content,
+    }
+  })
+}
+
+/**
+ * 工具流请求体。
+ * 与 buildRequestBody 分开构建：工具链路固定 stream，且 DeepSeek 工具流强制关闭思考，
+ * 避免把「思考 + 工具」未验证的组合带进线上。
+ */
+function buildToolRequestBody(
+  provider: AiProvider,
+  model: string,
+  messages: AiWireMessage[],
+  temperature: number,
+  maxTokens: number,
+  tools?: AiToolSchema[],
+): any {
+  const toolPayload = tools?.length
+    ? tools.map((tool) => ({
+        type: "function",
+        function: {
+          name: tool.name,
+          description: tool.description,
+          parameters: tool.parameters,
+        },
+      }))
+    : undefined
+
+  const common: any = {
+    model,
+    messages: toWireMessages(messages),
+    max_tokens: maxTokens,
+    stream: true,
+    ...(toolPayload ? { tools: toolPayload, tool_choice: "auto" } : {}),
+  }
+
+  if (provider === "deepseek" && supportsThinkingMode(model)) {
+    return {
+      ...common,
+      thinking: { type: "disabled" },
+    }
+  }
+
+  return {
+    ...common,
+    temperature,
+  }
+}
+
+/**
+ * 工具流 SSE 解析：文本即时产出，tool_calls 分片按 index 累积、流结束后统一产出。
+ * 返回增量事件而非完整结果，调用方（LLM 适配器）可以直接转成 Agent 的 StreamChunk。
+ */
+async function* parseToolSSEStream(
+  response: Response,
+  onActivity: () => void,
+  signal?: AbortSignal,
+): AsyncGenerator<AiChatStreamEvent, void, void> {
+  const reader = response.body?.getReader()
+  if (!reader) throw new Error("无法读取响应流")
+
+  const decoder = new TextDecoder("utf-8")
+  const calls: AiToolCall[] = []
+  let buffer = ""
+
+  const handleLine = function* (line: string): Generator<AiChatStreamEvent> {
+    if (!line.trim()) return
+
+    let dataStr = line
+    if (line.startsWith("data:")) {
+      dataStr = line.slice(5).trim()
+    }
+    if (!dataStr || dataStr === "[DONE]") return
+
+    // 只把 JSON.parse 包在 try 内：解析失败的行忽略，回调/产出异常照常上抛
+    let json: any
+    try {
+      json = JSON.parse(dataStr)
+    } catch {
+      return
+    }
+
+    const delta = json.choices?.[0]?.delta
+    if (!delta) return
+
+    if (delta.reasoning_content) {
+      yield {
+        type: "reasoning",
+        text: delta.reasoning_content,
+      }
+    }
+    if (delta.content) {
+      yield {
+        type: "text",
+        text: delta.content,
+      }
+    }
+    for (const part of delta.tool_calls ?? []) {
+      const index = typeof part.index === "number" ? part.index : calls.length
+      let call = calls[index]
+      if (!call) {
+        call = {
+          id: "",
+          name: "",
+          arguments: "",
+        }
+        calls[index] = call
+      }
+      if (part.id) call.id = part.id
+      if (part.function?.name) call.name += part.function.name
+      if (part.function?.arguments) call.arguments += part.function.arguments
+    }
+  }
+
+  try {
+    while (true) {
+      if (signal?.aborted) {
+        throw new DOMException("Aborted", "AbortError")
+      }
+      const {
+        done,
+        value,
+      } = await reader.read()
+      if (done) break
+      // 收到任意数据即视为连接仍活跃，重置流式空闲超时
+      onActivity()
+
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split("\n")
+      buffer = lines.pop() || ""
+      for (const line of lines) {
+        for (const event of handleLine(line)) {
+          yield event
+        }
+      }
+    }
+    buffer += decoder.decode()
+    if (buffer) {
+      for (const event of handleLine(buffer)) {
+        yield event
+      }
+    }
+  } finally {
+    try {
+      await reader.cancel()
+    } catch {
+      // 忽略 cancel 异常
+    }
+    reader.releaseLock()
+  }
+
+  for (const [index, call] of calls.entries()) {
+    if (!call?.name) continue
+    yield {
+      type: "tool-call",
+      call: {
+        ...call,
+        id: call.id || `call_${index}`,
+      },
+    }
+  }
+}
+
+/**
+ * 工具调用流式入口（Agent 模式专用）。
+ *
+ * 与 callAIStream 的差异：
+ * - 接受完整 wire messages（含 assistant.toolCalls / tool 结果），不支持 history 参数；
+ * - 请求体带 tools + tool_choice=auto；
+ * - 只有在本轮尚未产出任何事件时才允许重试（工具分片不可重放）。
+ *
+ * 供应商不兼容（通义）直接抛 AiToolUnsupportedError，不发起请求。
+ */
+export async function* streamChatWithTools(
+  messages: AiWireMessage[],
+  config: AiApiConfig,
+  options: AiToolCallOptions = {},
+): AsyncGenerator<AiChatStreamEvent, void, void> {
+  if (!supportsToolCalling(config.provider)) {
+    throw new AiToolUnsupportedError(`供应商 ${config.provider} 暂不支持工具调用`)
+  }
+
+  const providerConfig = API_PROVIDERS[config.provider]
+  if (!providerConfig) {
+    throw new Error(`不支持的API供应商: ${config.provider}`)
+  }
+
+  const apiUrl = getApiUrl(config, providerConfig)
+
+  // 与 resolveBaseParams 同口径：自定义供应商必须显式配置模型，密钥必填
+  if (config.provider === "custom" && !config.model) {
+    throw new Error("请先在超级面板中设置自定义API的模型名称")
+  }
+  if (!config.apiKey) {
+    throw new Error("请先在超级面板中配置API密钥")
+  }
+
+  const model = config.model || providerConfig.defaultModel
+  const requestBody = buildToolRequestBody(
+    config.provider,
+    model,
+    messages,
+    options.temperature ?? 0.7,
+    options.maxTokens ?? TOOL_STREAM_DEFAULT_MAX_TOKENS,
+    options.tools,
+  )
+  const headers = buildHeaders(config.apiKey, config.provider, true)
+
+  const maxAttempts = DEFAULT_AI_RETRY_POLICY.maxAttempts
+  /** 已发生的失败次数（用于退避计算） */
+  let attempt = 0
+  /** 本轮是否已产出事件：一旦有输出就不再重试，避免重复文本/工具调用 */
+  let emitted = false
+
+  while (true) {
+    const timeout = createTimeoutSignal(options.signal, AI_STREAM_IDLE_TIMEOUT_MS)
+    try {
+      const response = await postJson(apiUrl, headers, requestBody, timeout.signal)
+      for await (const event of parseToolSSEStream(response, timeout.reset, timeout.signal)) {
+        emitted = true
+        yield event
+      }
+      if (timeout.timedOut()) {
+        throw createTimeoutError("AI 流式响应超时，请稍后重试")
+      }
+      return
+    } catch (error) {
+      if (timeout.timedOut()) {
+        throw createTimeoutError("AI 流式响应超时，请稍后重试")
+      }
+      // 用户取消不重试、不转成「不支持工具」
+      if (options.signal?.aborted || isAbortError(error)) throw error
+
+      if (error instanceof AiHttpError && TOOL_UNSUPPORTED_STATUSES.has(error.status)) {
+        throw new AiToolUnsupportedError(error.message, error.status)
+      }
+
+      attempt++
+      if (emitted || !isRetryableAiError(error) || attempt >= maxAttempts) throw error
+
+      const delayMs = computeRetryDelayMs(attempt, DEFAULT_AI_RETRY_POLICY, getRetryAfterMs(error))
+      const info: AiRetryInfo = {
+        attempt,
+        maxAttempts,
+        delayMs,
+      }
+      options.onRetry?.(info)
+      console.warn("[aiApi] 工具流请求失败，准备重试", info)
+      await sleepWithAbort(delayMs, options.signal)
+    } finally {
+      timeout.cleanup()
+    }
+  }
+}
+
+export type {
+  AiChatStreamEvent,
+  AiToolCall,
+  AiToolCallOptions,
+  AiToolSchema,
+  AiWireMessage,
+} from "@/types/ai"

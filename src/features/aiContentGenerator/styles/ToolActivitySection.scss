@@ -1,0 +1,115 @@
+@use "@/variables.scss" as *;
+
+// ============ Agent 工具调用过程 ============
+.agent-phase-text {
+  font-size: $t-2xs;
+  font-weight: $fw-normal;
+  opacity: 0.5;
+}
+
+.agent-draft {
+  margin-top: $s-px6;
+  padding: $s-px5;
+  border-radius: $r-sm;
+  background: var(--b3-theme-surface-lighter);
+  font-size: $t-2xs;
+  line-height: $lh-normal;
+  color: var(--b3-theme-on-surface);
+  white-space: pre-wrap;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.agent-tool-list {
+  margin: $s-px6 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.agent-tool-item {
+  padding: $s-px5 0;
+
+  & + & {
+    border-top: 1px solid var(--b3-theme-surface-lighter);
+  }
+
+  &.is-error .agent-tool-name {
+    color: var(--b3-theme-error);
+  }
+}
+
+.agent-tool-head {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  font-size: $t-2xs;
+  line-height: $lh-normal;
+}
+
+.agent-tool-index {
+  flex-shrink: 0;
+  color: var(--b3-theme-primary);
+  font-weight: $fw-semibold;
+}
+
+.agent-tool-icon {
+  flex-shrink: 0;
+  opacity: 0.7;
+}
+
+.agent-tool-name {
+  font-weight: $fw-medium;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-tool-status {
+  margin-left: auto;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+}
+
+.agent-tool-spinner {
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--b3-theme-primary);
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: agent-tool-spin 0.8s linear infinite;
+}
+
+.agent-tool-args {
+  margin-top: $s-px3;
+  font-size: $t-2xs;
+  line-height: $lh-normal;
+  opacity: 0.55;
+  word-break: break-all;
+}
+
+.agent-tool-result {
+  margin-top: $s-px3;
+  font-size: $t-2xs;
+  line-height: $lh-normal;
+  opacity: 0.7;
+  white-space: pre-wrap;
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+@keyframes agent-tool-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-tool-spinner {
+    animation: none;
+  }
+}

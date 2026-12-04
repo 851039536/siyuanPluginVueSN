@@ -20,13 +20,19 @@ import {
 } from "siyuan"
 import { isAbortError } from "@/utils/abortSignal"
 import {
+  AiToolUnsupportedError,
   callAI,
   callAISmart,
+  supportsToolCalling,
 } from "@/utils/aiApi"
 import { resolveAiConfig } from "@/utils/aiConfigSource"
 import { createVueDockApp } from "@/utils/vueAppHelper"
 import AIContentGeneratorPanel from "../index.vue"
 import { localize } from "../utils"
+import type { AgentRunHooks } from "../agent/siyuan/runtime"
+import { AgentRuntime } from "../agent/siyuan/runtime"
+import { AgentMaxStepsError } from "../agent/loop"
+import { AGENT_MAX_STEPS } from "../types"
 
 /**
  * 从任意文本中提取 JSON 对象。
@@ -199,9 +205,23 @@ const DOCK_TYPE = "ai-content-generator-dock"
 export class AIContentGenerator {
   private plugin: Plugin
   private dockHandle: DockAppHandle | null = null
+  /** Agent 运行时：懒建，跨轮复用内核与会话（插件卸载时释放） */
+  private agentRuntime: AgentRuntime | null = null
+  /** 已确认不支持 tools 的供应商：同供应商后续直接走旧链路，避免每次重复撞 400 */
+  private unsupportedProvider: string | null = null
 
   constructor(plugin: Plugin) {
     this.plugin = plugin
+  }
+
+  private ensureAgentRuntime(): AgentRuntime {
+    this.agentRuntime ??= new AgentRuntime(this.plugin)
+    return this.agentRuntime
+  }
+
+  /** 清空 Agent 会话（面板「清空对话」调用） */
+  public resetAgentSession(): void {
+    this.agentRuntime?.resetSession()
   }
 
   private getApiConfig(purpose: AiConfigPurpose = "generate"): AiApiConfig {
@@ -241,6 +261,9 @@ export class AIContentGenerator {
         ): Promise<ReviewResult> => {
           return await this.reviewContent(userRequest, generatedContent, skill, signal)
         },
+        onResetAgentSession: () => {
+          this.resetAgentSession()
+        },
       },
     })
   }
@@ -273,10 +296,18 @@ export class AIContentGenerator {
     item.click()
   }
 
-  /** 插件卸载时释放 Dock Vue 实例（Dock 注册本身由思源随插件卸载回收） */
+  /** 插件卸载时释放 Dock Vue 实例与 Agent 内核（Dock 注册本身由思源随插件卸载回收） */
   public destroy(): void {
     this.dockHandle?.unmount()
     this.dockHandle = null
+
+    const runtime = this.agentRuntime
+    this.agentRuntime = null
+    this.unsupportedProvider = null
+    // 内核卸载是异步的（依次 dispose fiber）；destroy 是同步钩子，这里 best-effort 并兜住异常
+    void runtime?.dispose().catch((error) => {
+      console.error("AI Agent 内核卸载失败:", error)
+    })
   }
 
   /** 单次生成执行：跟踪思考是否产生输出，返回正文与思考标记 */
@@ -315,18 +346,104 @@ export class AIContentGenerator {
   }
 
   public async generateContent(options: GenerateOptions): Promise<string> {
-    if (!options.userInput) {
+    if (!options.userInput && !options.agent?.instruction) {
       showMessage(this.t("msgInputContent"), 3000, "error")
       return ""
     }
 
-    const fullPrompt = options.userInput
     const apiConfig = this.getApiConfig()
 
     if (options.model) {
       apiConfig.model = options.model
     }
 
+    // Agent 分支：供应商支持且未被标记为不支持时才尝试；任何「不支持 tools」的信号都回退旧链路一次
+    if (options.agent?.enabled && this.unsupportedProvider !== apiConfig.provider) {
+      if (!supportsToolCalling(apiConfig.provider)) {
+        this.unsupportedProvider = apiConfig.provider
+        showMessage(this.t("agentUnsupportedProvider"), 3000, "info")
+        options.onAgentUnsupported?.()
+      } else {
+        try {
+          return await this.runAgent(options, apiConfig)
+        } catch (error) {
+          if (error instanceof AiToolUnsupportedError) {
+            this.unsupportedProvider = apiConfig.provider
+            showMessage(this.t("agentFallbackUnsupported"), 3000, "info")
+            options.onAgentUnsupported?.()
+            return await this.generateLegacy(options, apiConfig)
+          }
+          throw error
+        }
+      }
+    }
+
+    return await this.generateLegacy(options, apiConfig)
+  }
+
+  /** 运行一轮 Agent：工具流式输出 + 工具事件 + 会话日志 */
+  private async runAgent(options: GenerateOptions, apiConfig: AiApiConfig): Promise<string> {
+    const agent = options.agent!
+    const input = agent.instruction.trim() || options.userInput
+
+    const hooks: AgentRunHooks = {
+      onTextDelta: (text) => options.onChunk?.(text),
+      onStep: (step) => options.onAgentEvent?.({
+        kind: "step",
+        step,
+      }),
+      onToolStart: (call) => options.onAgentEvent?.({
+        kind: "tool-start",
+        id: call.id,
+        name: call.name,
+        args: call.arguments,
+      }),
+      onToolResult: (call, result) => options.onAgentEvent?.({
+        kind: "tool-result",
+        id: call.id,
+        name: call.name,
+        content: result.content,
+        isError: !!result.isError,
+      }),
+      onRetry: (info) => {
+        options.onRetry?.(info)
+        options.onAgentEvent?.({
+          kind: "retry",
+          attempt: info.attempt,
+          maxAttempts: info.maxAttempts,
+        })
+      },
+    }
+
+    let result: string
+    try {
+      result = await this.ensureAgentRuntime().run(input, {
+        target: agent.target,
+        baseSystemPrompt: agent.baseSystemPrompt,
+        webSearch: !!agent.webSearch,
+        searchConfig: agent.webSearch ? apiConfig.searchConfig ?? null : null,
+      }, hooks, {
+        model: apiConfig.model,
+        maxTokens: options.maxTokens,
+        signal: options.signal,
+      })
+    } catch (error) {
+      // 步数上限是用户可理解的失败：转成 i18n 文案，避免把内部错误名暴露给界面
+      if (error instanceof AgentMaxStepsError) {
+        throw new Error(this.t("agentMaxSteps", { n: AGENT_MAX_STEPS }))
+      }
+      throw error
+    }
+
+    if (!result.trim()) {
+      throw new Error(this.t("msgGenerationFailedRetry"))
+    }
+    return result
+  }
+
+  /** 旧链路：单次生成（保留原有思考截断重试逻辑） */
+  private async generateLegacy(options: GenerateOptions, apiConfig: AiApiConfig): Promise<string> {
+    const fullPrompt = options.userInput
     const first = await this.runOnce(fullPrompt, apiConfig, options, options.maxTokens)
     if (first.result) {
       return first.result

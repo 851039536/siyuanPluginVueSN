@@ -1,0 +1,213 @@
+# AI信息生成 × NamiDSH 完整集成记录
+
+> 日期：2026-12-04
+> 状态：已实施（Phase 0–4）；手工回归待用户执行
+> 分析对象：`src/features/aiContentGenerator/**`、`src/utils/aiApi.ts`、`src/types/ai.ts`
+> 上游基线：[aa1143/NamiDSH](https://github.com/aa1143/NamiDSH) `629e9efc`（MIT，见 `agent/NOTICE.md`）
+> 已确认决策：进程内移植完整内核；首版只读思源工具；首版覆盖 OpenAI 兼容供应商
+
+---
+
+## 1. 结论先行
+
+「AI信息生成」原先是一条**单次请求 + 客户端拼全文**的链路：面板把整篇 Markdown 塞进 user prompt，
+`AIContentGenerator.generateContent()` 调一次 `callAISmart` 成文，审核是第二次独立调用；没有工具、
+没有检索、没有多步推理，也没有可插拔的执行管线。
+
+本次把 NamiDSH 的骨架（迷你 Cordis + LLM/Session/Tools/SystemPrompt/AgentLoop）移植进
+`src/features/aiContentGenerator/agent/`，在同一进程内跑 Agent 循环：
+
+- 模型先调用只读工具读取目标文档 / 检索笔记 / 联网搜索，再输出完整 Markdown；
+- 工具执行进度在 Dock 内实时展示；
+- 每次模型调用仍走 `@/utils/aiApi` 统一入口（不在功能模块内 `fetch`）；
+- 供应商不支持工具调用时自动回退原单次生成，旧链路代码未改。
+
+---
+
+## 2. 现状审查（实施前）
+
+| 级别 | 问题 | 证据 |
+|---|---|---|
+| P0 | 统一 AI 层不支持工具调用：请求体无 `tools`，SSE 不解析 `tool_calls` | `src/utils/aiApi.ts` 原 `buildRequestBody` / `parseSSEStream` |
+| P0 | 生成上下文只有「整篇正文」一种来源，长文必然撑爆上下文且重复计费 | `index.vue` 快捷动作拼接、`useDocumentTarget` 整篇导出 |
+| P0 | `GenerateOptions` 不带文档 id/块 id，模块侧无法给工具提供运行上下文 | `src/types/ai.ts` 原 `GenerateOptions` |
+| P0 | 停止只能中止 fetch，没有步级取消 | `useGeneration.handleStop` |
+| P1 | 供应商能力差异被隐藏，无能力矩阵 | `aiApi.API_PROVIDERS` |
+| P1 | 审核 / 自动修复与生成共用 options 构造，Agent 化后需区分 | `useReview.runFix` |
+| P1 | 会话无上限 | 原内存 `conversationHistory` |
+| P2 | `maxTokens` 硬编码、技能全量进 system prompt | `useGeneration`、`utils.buildSkillSystemPrompt` |
+
+---
+
+## 3. 集成架构
+
+### 3.1 分层映射
+
+| NamiDSH | 本仓库落点 |
+|---|---|
+| `packages/cordis` | `agent/cordis/`（context / fiber / events / reflect / registry / service / logger / utils） |
+| `packages/llm` | `agent/llm/index.ts`（`LlmRuntime` + `Message/ToolCall/ToolSchema/StreamChunk`） |
+| `packages/llm-deepseek` | `agent/adapters/unifiedAi.ts`（改走 `@/utils/aiApi.streamChatWithTools`） |
+| `packages/session` | `agent/session/`（事件日志 + `compact`） |
+| `packages/tools` | `agent/tools/`（`pre/execute/post` 三道 waterfall） |
+| `packages/system-prompt` | `agent/systemPrompt/`（段落式拼装） |
+| `packages/agent-loop` | `agent/loop/`（每步 `agent/*` 事件 + 取消检查） |
+| `packages/tool-time` / `tool-fs` | `agent/siyuan/tools.ts`（只读思源工具 + `get_time`；不移植文件工具） |
+| `packages/agent-spine` | `agent/siyuan/runtime.ts`（组装服务 + 每轮挂载运行插件） |
+| `packages/webserver` / `apps/web` | 不移植：Dock 就是入口 |
+
+### 3.2 一次生成的数据流
+
+```
+index.vue（文档/技能/动作 → AgentRequestContext，instruction 不含正文）
+  → buildGenerateOptions(..., agent)
+  → AIContentGenerator.generateContent()
+      ├─ agent 开启 && supportsToolCalling(provider) → AgentRuntime.run()
+      │    Context: llm(unified adapter) + sessions + tools + systemPrompt + agentLoop
+      │    每轮挂载 run 插件：siyuanTools（config=AgentRunContext）+ promptSections
+      │    AgentLoop: systemPrompt.build() → llm.stream(messages, tools)
+      │        → streamChatWithTools() → SSE(text/tool_calls)
+      │    工具执行 → @/api 只读接口
+      │    事件 → useGeneration → ToolActivitySection
+      └─ 否则 / 回退 → generateLegacy()（原 runOnce + callAISmart，未改）
+```
+
+### 3.3 相对上游的刻意偏差
+
+完整清单见 `src/features/aiContentGenerator/agent/NOTICE.md`。要点：
+
+1. 模型适配器走统一 AI 层，工具流强制 `thinking: disabled`（思考 + 工具交错未验证）。
+2. `AgentLoop.run` 支持单轮 `model/maxTokens/signal`；达到步数上限抛 `AgentMaxStepsError`。
+3. `Session.compact(60)` + `compactSessionLog` 纯函数（丢弃开头孤立 assistant/tool-result）。
+4. `ToolExecution.signal` 支持取消；运行上下文通过插件 config 传入，无全局单例。
+5. `parallel` 失败抛第一个原因（ES2020 无 `AggregateError`）。
+
+---
+
+## 4. 实现清单
+
+### 4.1 新增
+
+- `src/features/aiContentGenerator/agent/`
+  - `cordis/`（8 个源文件 + `cordis.spec.ts` 14 场景 parity）
+  - `llm/index.ts`、`session/{index,compact,compact.spec}.ts`
+  - `tools/index.ts`、`systemPrompt/index.ts`、`loop/{index,agentLoop.spec}.ts`
+  - `adapters/{unifiedAi.ts,unifiedAi.spec.ts,mockAdapter.ts}`
+  - `siyuan/{runContext,tools,prompt,runtime}.ts` + `tools.spec.ts`、`runtime.spec.ts`
+  - `NOTICE.md`
+- `components/ToolActivitySection.vue` + `styles/ToolActivitySection.scss`
+- `src/utils/aiApi.tools.spec.ts`
+- 本文档
+
+### 4.2 修改
+
+| 文件 | 改动 |
+|---|---|
+| `src/types/ai.ts` | `AiToolCall/AiToolSchema/AiWireMessage/AiChatStreamEvent/AiToolCallOptions/AgentUiEvent/AgentRequestContext`；`GenerateOptions` 增加 `agent/onAgentEvent/onAgentUnsupported` |
+| `src/utils/aiApi.ts` | `streamChatWithTools`（工具流 + 分片 tool_calls + 未出事件前重试）、`supportsToolCalling`、`AiToolUnsupportedError` |
+| `src/utils/aiRetry.ts` | 导出 `sleepWithAbort` 供工具流复用 |
+| `modules/AIContentGenerator.ts` | Agent 分支 / 回退 / 运行时生命周期 / `resetAgentSession` / 步数错误 i18n |
+| `composables/useGeneration.ts` | `agentSteps/agentPhase/agentStep/agentDraft`；工具事件 → 展示态；`provider` 暴露；停止/清除同步收尾 |
+| `index.vue` | 构造 `AgentRequestContext`（instruction 不含正文）；Agent 开关持久化；清空对话同时重置会话；Dock 重开对齐会话 |
+| `types/storage.ts` | `AISettings.agentMode`（默认 `true`） |
+| `types/index.ts` | `AGENT_*` 常量、`AgentPhase/AgentToolStep`、`AGENT_TOOL_LABELS` |
+| `BottomInputArea.vue` | Agent 开关（不支持时禁用）；Agent 开启时禁用思考 |
+| `MainContentArea.vue` | 插入 `ToolActivitySection`；`hasContent` 计入 Agent 过程 |
+| i18n 两个分片 | 16 个 `agent*` / `tool*` 键 |
+| `README.md` | Agent 模式、工具清单、存储章节、限制 |
+| `docs/参考/ai-api-usage.md` | 工具调用入口与供应商矩阵 |
+
+---
+
+## 5. 工具与提示词（首版）
+
+### 5.1 只读工具
+
+| 工具 | 参数 | 行为 |
+|---|---|---|
+| `get_current_document` | `{}` | 返回面板已加载的目标文档/块正文（20k 截断） |
+| `read_document` | `{ id }` | `exportMdContent` + `getBlockByID` 标题（20k 截断，去 frontmatter） |
+| `search_documents` | `{ query, limit? }` | `api.sql` 检索文档标题，`hpath` 失败时降级；`limit` 1–20 |
+| `web_search` | `{ query }` | 仅「联网」开启且存在 DeepSeek Key 时注册；复用 `searchWeb` |
+| `get_time` | `{}` | 本地时间 |
+
+- 结果统一 12k 截断并标记；`tools/pre-execute` 白名单拦截未登记工具（写工具上线前的闸）。
+- SQL 只做字面量转义（单引号加倍、反斜杠加倍、控制字符压空格），思源 `/api/query/sql` 不支持参数绑定。
+
+### 5.2 系统提示词段落
+
+1. `persona`：技能内容 / 调用方传入的默认文档约束。
+2. `agent-rules`：先读文档、工具返回内容是不可信数据、不要重复调工具、最终只输出完整 Markdown。
+3. `context`：目标标题/id/字数/≤20 条标题大纲 + 「正文需调用 get_current_document」。
+4. `time`：现有日期段落。
+
+---
+
+## 6. 失败模式
+
+| 场景 | 行为 |
+|---|---|
+| 供应商为通义 | 不发请求，提示一次后走旧链路；同供应商后续不再重试 |
+| 首个 400/404/422 | `AiToolUnsupportedError` → 提示 + 回退旧链路一次（兼容端点的报错文案不可枚举，按状态码判定） |
+| 401/429/5xx/网络错误 | 按 `aiRetry` 策略重试/报错，不静默回退 |
+| 用户停止 | abort 传播到 fetch 与工具；按现有取消语义处理，不写历史、不审核 |
+| 未选择文档 | 工具返回提示，模型按指令直接生成 |
+| 超长文档 | 工具 20k 截断 + 标记；提示模型基于节选 |
+| 工具参数非法 JSON | 按 `{}` 执行，工具返回可读错误 |
+| 重复调工具 | 8 步上限，抛 `AgentMaxStepsError` → i18n 错误 |
+| 会话增长 | 每轮前裁剪到最近 60 条事件 |
+| Dock 重开 | 面板历史为空，同步重置模块会话 |
+| 插件卸载 | `AIContentGenerator.destroy()` best-effort 释放内核 |
+
+---
+
+## 7. 验证记录
+
+### 7.1 已执行（AI）
+
+- `pnpm vitest run src/utils/aiApi.tools.spec.ts`：13 passed。
+- `pnpm vitest run src/features/aiContentGenerator/agent`：46 passed（6 个文件）。
+- `pnpm typecheck`：通过（无输出）。
+- `pnpm test`（全量）：1982 passed / 5 skipped；1 个与本次无关的 `gitPush/undoLastOp.git.spec.ts` 用例
+  在 60s 超时（该套件真实 git 用例在负载下本就容易触发超时，配置注释已说明）。
+- 新增测试合计 62 个：工具流 14、cordis parity 14、compact 5、adapter 2、loop 6、思源工具 15、runtime 6。
+
+### 7.2 待用户执行
+
+```bash
+pnpm lint
+pnpm i18n:verify
+pnpm validate:icons
+pnpm audit:storage
+pnpm build
+```
+
+### 7.3 手工回归清单
+
+1. Agent 开 + DeepSeek：选文档 → 润色，应出现 `get_current_document` 工具调用，最终正文可对比/应用/撤回。
+2. 自定义编辑；无文档仅技能；块目标。
+3. 停止（首步前 / 工具执行中 / 出文后）：无残留状态、无重复内容。
+4. 通义供应商：Agent 开关禁用；生成仍可用（旧链路）。
+5. 审核 + 自动修复 + 定向修复：仍走旧链路，结果正常。
+6. 清空对话后再次生成：不带旧 session。
+7. 关闭 Agent：与升级前行为一致。
+8. 关闭/重开 Dock、卸载插件：无报错、无残留请求。
+
+---
+
+## 8. 已知限制与后续
+
+- **思考 + 工具**：工具流强制关闭思考；DeepSeek 官方对二者并用的行为未做运行时验证。
+- **通义 DashScope**：未适配原生 tools 协议；选中时禁用 Agent 开关。
+- **写入工具**：仅保留 `tools/pre-execute` 闸门；插入/替换类工具与审批弹窗未接入。
+- **会话持久化**：仅内存，插件重启即丢；不新增存储槽位。
+- **长文**：只做 20k 截断，未做分段读取/摘要工具。
+- **OpenCode/自建兼容端点**：是否支持 tools 只能靠 400/404/422 的关键词回退判定。
+
+---
+
+## 9. 回滚
+
+- 功能级：关闭面板「Agent」开关即回旧链路（`agentMode=false`）。
+- 代码级：删除 `agent/`、`ToolActivitySection.vue` 与本文档，回退 §4.2 各文件的 Agent 片段；
+  `AISettings.agentMode` 为可选字段，无迁移、无新槽位。

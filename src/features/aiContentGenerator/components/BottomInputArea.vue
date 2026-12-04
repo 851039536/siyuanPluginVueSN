@@ -119,12 +119,27 @@
         :placeholder="i18n.modelDefault"
         @update:model-value="$emit('update:selectedModel', String($event ?? ''))"
       />
-      <!-- 开关："思考"（title："思考模式"） -->
+      <!-- 开关："Agent"（title：Agent 模式；供应商不支持时禁用） -->
+      <Switch
+        size="xsmall"
+        :model-value="agentMode"
+        :disabled="!supportsAgent"
+        :title="supportsAgent ? i18n.agentModeTitle : i18n.agentUnsupportedProvider"
+        @update:model-value="$emit('update:agentMode', $event)"
+      >
+        <IconWrapper
+          name="sparkles"
+          :size="12"
+        />
+        <span>{{ i18n.agentMode }}</span>
+      </Switch>
+      <!-- 开关："思考"（title："思考模式"；Agent 模式强制关闭思考） -->
       <Switch
         v-if="supportsThinking"
         size="xsmall"
         :model-value="enableThinking"
-        :title="i18n.thinkingTitle"
+        :disabled="agentMode && supportsAgent"
+        :title="agentMode && supportsAgent ? i18n.agentThinkingDisabled : i18n.thinkingTitle"
         @update:model-value="$emit('update:enableThinking', $event)"
       >
         {{ i18n.thinkingLabel }}
@@ -247,6 +262,10 @@ interface Props {
   /** 思考强度（DeepSeek 思考模式：low/high/max） */
   reasoningEffort: DeepSeekReasoningEffort
   enableReview: boolean
+  /** Agent 模式开关值 */
+  agentMode: boolean
+  /** 当前供应商是否支持工具调用（false 时开关禁用） */
+  supportsAgent: boolean
 }
 
 const props = defineProps<Props>()
@@ -267,6 +286,7 @@ const emit = defineEmits<{
   'update:enableThinking': [value: boolean]
   'update:reasoningEffort': [value: DeepSeekReasoningEffort]
   'update:enableReview': [value: boolean]
+  'update:agentMode': [value: boolean]
 }>()
 
 /** 快捷动作按钮：文案与图标均来自 ACTION_META 单一数据源 */

@@ -130,6 +130,14 @@
         :search-status="searchStatus"
       />
 
+      <!-- Agent 工具调用过程（可折叠；无工具调用时不渲染） -->
+      <ToolActivitySection
+        :i18n="i18n"
+        :steps="agentSteps"
+        :phase="agentPhase"
+        :draft="agentDraft"
+      />
+
       <div class="result-content">
         <!-- 预览模式 -->
         <div
@@ -204,6 +212,7 @@ import {
   watch,
 } from "vue"
 import type { ReviewResult, SearchResult } from "@/types/ai"
+import type { AgentPhase, AgentToolStep } from "../types"
 import Button from "@/components/Button.vue"
 import IconWrapper from "@/components/IconWrapper.vue"
 import Loader from "@/components/Loader.vue"
@@ -213,6 +222,7 @@ import ResultActionsBar from "./ResultActionsBar.vue"
 import ContentAreaEmpty from "./ContentAreaEmpty.vue"
 import ReasoningSection from "./ReasoningSection.vue"
 import SearchResultsSection from "./SearchResultsSection.vue"
+import ToolActivitySection from "./ToolActivitySection.vue"
 
 interface Props {
   // 国际化文案（转传给 ReviewPanel 等子组件）
@@ -259,6 +269,11 @@ interface Props {
 
   // 流式输出增强
   generationTip?: string
+
+  // Agent 过程
+  agentSteps?: AgentToolStep[]
+  agentPhase?: AgentPhase
+  agentDraft?: string
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -267,6 +282,9 @@ const props = withDefaults(defineProps<Props>(), {
   searchStatus: "",
   generationElapsed: "",
   conversationCount: 0,
+  agentSteps: () => [],
+  agentPhase: "idle",
+  agentDraft: "",
 })
 
 defineEmits<{
@@ -287,9 +305,13 @@ defineEmits<{
 
 const viewMode = ref<"preview" | "diff" | "review">("preview")
 
-// 是否存在可展示内容（正文或思考过程）：有内容时错误提示改为行内横幅，与内容并存
+// 是否存在可展示内容（正文/思考/Agent 过程）：有内容时错误提示改为行内横幅，与内容并存
 const hasContent = computed(() =>
-  !!props.displayedContent || !!props.generatedContent || !!props.reasoningContent,
+  !!props.displayedContent
+  || !!props.generatedContent
+  || !!props.reasoningContent
+  || props.agentSteps.length > 0
+  || !!props.agentDraft,
 )
 
 // 是否存在差异（有原文且有生成内容且不同）

@@ -2,6 +2,10 @@
 
 使用 AI（支持自定义 API）生成 Markdown 格式内容。注册为右侧边栏 Dock 面板，支持自定义对话配置和上下文管理，生成的 AI 内容可直接插入笔记中。
 
+支持 **Agent 模式**：把 NamiDSH 的迷你 Cordis + Agent 循环移植到插件进程内，模型可先调用只读工具
+（读当前文档 / 检索笔记 / 联网搜索）再写作；供应商不支持工具调用时自动回退到原单次生成。
+详见 [`docs/ai-content-generator-namidsh-integration.md`](../../../docs/ai-content-generator-namidsh-integration.md)。
+
 > **平台支持：仅桌面端**。AI 技能目录读写依赖 Node `fs`，已登记在
 > `src/features/config.ts` 的 `DESKTOP_ONLY_FEATURE_IDS`，移动端不注册。
 
@@ -27,11 +31,21 @@ aiContentGenerator/
 │   │   └── CopySkillModal.vue      # 复制到其他工具弹窗
 │   └── styles/               # 弹窗/卡片/弹窗基座样式
 ├── composables/              # 视图逻辑：生成 / 审核 / 编辑操作 / 文档目标 / 技能加载
+├── agent/                    # NamiDSH 内核移植（MIT，见 agent/NOTICE.md）
+│   ├── cordis/               # 迷你 Cordis：Context/Fiber/Events/Reflect/Registry/Service
+│   ├── llm/                  # LlmRuntime + 消息/工具/流类型
+│   ├── session/              # 会话事件日志 + compact 上限裁剪
+│   ├── tools/                # ToolRuntime + pre/execute/post 三道 waterfall
+│   ├── systemPrompt/         # 段落式系统提示词
+│   ├── loop/                 # AgentLoop（模型 ↔ 工具往返、步数上限、取消）
+│   ├── adapters/             # 统一 AI 层适配器（+ 仅测试用的离线假模型）
+│   └── siyuan/               # 运行上下文 / 只读工具 / 提示词段落 / AgentRuntime
 ├── types/
-│   ├── index.ts              # 类型 + 共享常量（ACTION_META / DEFAULT_SYSTEM_PROMPTS 等）
+│   ├── index.ts              # 类型 + 共享常量（ACTION_META / AGENT_* / DEFAULT_SYSTEM_PROMPTS 等）
 │   └── storage.ts            # TypedStorage 槽位
 ├── components/               # 展示层子组件
 │   ├── MainContentArea.vue   # 主内容区：加载/错误/空态、预览·对比·审查三视图
+│   ├── ToolActivitySection.vue # Agent 工具调用过程（中间说明 / 参数 / 状态 / 结果）
 │   ├── ResultActionsBar.vue  # 生成结果操作栏（停止/应用/插入子文档/撤回/复制/直接审查/清空对话/清除）
 │   ├── BottomInputArea.vue   # 底部输入区：文档与块选择、技能、快捷动作、模型与开关、自定义输入
 │   ├── SkillSection.vue      # 技能选择（共享 Select + filterable）+「管理技能」入口
@@ -110,6 +124,36 @@ aiContentGenerator/
   （嵌套命名空间 `plugin.i18n.skillsViewer`，扁平合并会与通用键碰撞，故保留）；
   面板入口按钮文案 `manageSkills` 在 `aiContentGenerator.json` 分片。
 
+### Agent 模式（NamiDSH 内核）
+
+- **运行时**：`agent/siyuan/runtime.ts` 懒建一个 `Context`，挂载 `LlmRuntime / SessionStore / ToolRuntime /
+  SystemPrompt / AgentLoop / unifiedAi` 六个插件；每轮生成再挂一个 `agent-run` 子插件，把本轮
+  `AgentRunContext` 作为 config 传给 `siyuanTools` 与 `promptSections`，结束后随 run 插件卸载
+  （工具与提示词不会串轮）。
+- **会话**：`SessionStore` 的内存会话跨轮复用；`Session.compact(AGENT_SESSION_MAX_EVENTS=60)` 只保留
+  最近事件。面板「清空对话」通过 `resetAgentSession` 丢弃会话，Dock 重开时也会对齐（面板历史为空）。
+- **工具**（只读，`agent/siyuan/tools.ts`）：`get_current_document` / `read_document` /
+  `search_documents` / `web_search`（联网开关 + DeepSeek Key 时才注册）/ `get_time`。
+  `tools/pre-execute` 白名单拦截未登记工具；结果统一 12k 截断，文档正文 20k 截断。
+- **提示词**：`persona`（技能/默认约束）+ `agent-rules`（先读文档、文档内容不可信、只输出完整
+  Markdown）+ `context`（标题/id/字数/标题大纲）+ `time`。
+- **回退**：`supportsToolCalling(provider)` 为 false（通义）或接口返回 400/404/422 且错误体提示
+  不支持 tools 时，`AIContentGenerator` 提示一次并回退 `generateLegacy()`；同一供应商后续不再重试。
+- **取消**：`AbortSignal` 贯穿 Agent 循环、`streamChatWithTools` 与工具（联网搜索）；停止后不写历史、
+  不触发审核。
+- **事件 → UI**：`agent/text-delta` / `agent/step` / `agent/tool-call` / `agent/tool-result` 经
+  `AgentRuntime` 转成 `AgentUiEvent`；`useGeneration` 把工具调用前的中间说明移入 `agentDraft` 并清空
+  正文，保证 `generatedContent` 只含最终答案。
+- **限制**：工具流强制关闭思考；单轮最多 8 步；会话只在内存；写工具与审批弹窗未接入。
+
+### 存储
+
+- `ai-content-generator-settings`（JSON 槽，`TypedStorage<AISettings>`）：
+  `model / customModel / enableThinking / reasoningEffort / webSearch / enableReview / agentMode / skillId`。
+  `agentMode` 为本轮新增字段，缺省 `true`；旧记录缺该字段时按默认值合并，无需迁移。
+- `ai-content-generator-skill-sources`（JSON 槽，禁用来源列表）不变。
+- Agent 会话仅内存（`SessionStore`），不落盘、不新增槽位；插件卸载即丢。
+
 ### 样式引入约定（避免重复发射）
 
 - `styles/index.scss` **只允许定义 mixin / `@keyframes`**，不得写任何选择器规则。
@@ -167,7 +211,8 @@ aiContentGenerator/
 pnpm lint            # ESLint 代码规范
 pnpm i18n:verify     # 中英文键对齐
 pnpm validate:icons  # 图标注册有效性
-npx tsc --noEmit     # TypeScript 类型检查
+pnpm typecheck       # TypeScript 类型检查（vue-tsc；禁止用 npx tsc）
+pnpm test            # Agent 内核 / 工具 / 适配器的单测
 ```
 
 人工回归要点见 `docs/completed/ai-content-generator-component-audit.md` 的「验收清单」。

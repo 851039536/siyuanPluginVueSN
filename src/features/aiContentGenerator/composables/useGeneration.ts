@@ -4,9 +4,16 @@
  */
 import { ref, computed, type Ref, type ComputedRef } from "vue"
 import type { Plugin } from "siyuan"
-import type { DeepSeekReasoningEffort, GenerateOptions, SearchResult } from "@/types/ai"
+import type {
+  AgentRequestContext,
+  AgentUiEvent,
+  DeepSeekReasoningEffort,
+  GenerateOptions,
+  SearchResult,
+} from "@/types/ai"
 import { PROVIDER_MODELS, DEEPSEEK_V4_MODEL_PREFIX } from "@/config/aiModels"
 import { resolveAiModelName } from "@/utils/aiConfigSource"
+import type { AgentPhase, AgentToolStep } from "../types"
 import {
   buildChatHistory,
   DEFAULT_HISTORY_LIMITS,
@@ -87,6 +94,14 @@ export function useGeneration(opts: UseGenerationOptions) {
   // ===== 搜索 =====
   const searchStatus = ref("")
   const searchResults = ref<SearchResult[]>([])
+
+  // ===== Agent =====
+  const agentSteps = ref<AgentToolStep[]>([])
+  const agentPhase = ref<AgentPhase>("idle")
+  /** 当前步号（1 基；0 = 未开始） */
+  const agentStep = ref(0)
+  /** 工具调用前模型输出的中间说明（不属于最终正文，单独展示） */
+  const agentDraft = ref("")
 
   // ===== 多轮对话 =====
   const conversationHistory = ref<ConversationTurn[]>([])
@@ -197,6 +212,10 @@ export function useGeneration(opts: UseGenerationOptions) {
     errorMessage.value = ""
     searchStatus.value = ""
     searchResults.value = []
+    agentSteps.value = []
+    agentPhase.value = "idle"
+    agentStep.value = 0
+    agentDraft.value = ""
     return runId
   }
 
@@ -266,6 +285,7 @@ export function useGeneration(opts: UseGenerationOptions) {
   /** 默认流式输出回调（即时更新 generatedContent，RAF 节流更新 displayedContent） */
   const defaultOnChunk = (chunk: string) => {
     if (disposed) return
+    if (agentPhase.value !== "idle") agentPhase.value = "writing"
     generatedContent.value += chunk
     chunkBuffer += chunk
     if (!rafId) {
@@ -310,6 +330,60 @@ export function useGeneration(opts: UseGenerationOptions) {
     conversationHistory.value = []
   }
 
+  // ===== Agent 事件 → UI 状态 =====
+
+  /**
+   * 工具调用会把「已流出的中间说明」移入 agentDraft 并清空正文，
+   * 保证最终 generatedContent 只包含最后一步的正文。
+   */
+  const handleAgentEvent = (event: AgentUiEvent) => {
+    if (event.kind === "step") {
+      agentStep.value = event.step
+      agentPhase.value = "thinking"
+      return
+    }
+
+    if (event.kind === "tool-start") {
+      const draft = generatedContent.value.trim()
+      if (draft) {
+        const merged = agentDraft.value ? `${agentDraft.value}\n\n${draft}` : draft
+        // 中间说明只用于展示，保留最近 4000 字，避免多步长文占内存
+        agentDraft.value = merged.length > 4000 ? `${merged.slice(0, 4000)}…` : merged
+      }
+      generatedContent.value = ""
+      displayedContent.value = ""
+      chunkBuffer = ""
+      agentPhase.value = "tool"
+      agentSteps.value.push({
+        id: event.id,
+        name: event.name,
+        args: event.args,
+        status: "pending",
+        content: "",
+        isError: false,
+      })
+      return
+    }
+
+    if (event.kind === "tool-result") {
+      const step = agentSteps.value.find((item) => item.id === event.id)
+      if (step) {
+        step.status = event.isError ? "error" : "done"
+        step.content = event.content
+        step.isError = event.isError
+      }
+      agentPhase.value = "thinking"
+      return
+    }
+
+    if (event.kind === "retry") {
+      generationTip.value = localize(opts.i18n, "generationTipRetry", {
+        attempt: event.attempt,
+        max: event.maxAttempts,
+      })
+    }
+  }
+
   // ===== 选项构建 =====
 
   /** 构建 API 调用选项（稳定闭包引用） */
@@ -317,6 +391,7 @@ export function useGeneration(opts: UseGenerationOptions) {
     userInput: string,
     systemPrompt: string,
     searchQueryOverride?: string,
+    agent?: AgentRequestContext | false,
   ): GenerateOptions => {
     // 绑定当前生成批次：旧批次迟到的流式/搜索回调不得写入新一批状态
     const runId = activeRunId
@@ -370,6 +445,11 @@ export function useGeneration(opts: UseGenerationOptions) {
           max: info.maxAttempts,
         })
       },
+      onAgentEvent: (event) => {
+        if (!isActiveRun()) return
+        handleAgentEvent(event)
+      },
+      ...(agent ? { agent } : {}),
       // 真正的多轮消息：由请求层按 system → history → user 组装
       ...(chatHistory.length > 0 ? { history: chatHistory } : {}),
     }
@@ -419,6 +499,13 @@ export function useGeneration(opts: UseGenerationOptions) {
       // 仅当前有效批次可重置共享状态：停止后旧请求的 finally 不得清掉新请求状态
       if (isActiveRun()) {
         activeRunId = null
+        // 未结算的工具步骤按本次运行结果收尾，避免永远停在「执行中」
+        for (const step of agentSteps.value) {
+          if (step.status !== "pending") continue
+          step.status = failed ? "error" : "done"
+          if (failed) step.isError = true
+        }
+        agentPhase.value = "idle"
         resetAllGenerationStates()
         recordGenerationElapsed()
         if (!failed && !skipReview) {
@@ -435,6 +522,12 @@ export function useGeneration(opts: UseGenerationOptions) {
     }
     // 使旧批次立即失效：其后续回调与 finally 不再改动新一轮生成的状态
     activeRunId = null
+    for (const step of agentSteps.value) {
+      if (step.status !== "pending") continue
+      step.status = "error"
+      step.isError = true
+    }
+    agentPhase.value = "idle"
     resetAllGenerationStates()
     generationElapsed.value = ""
     generationStartTime = null
@@ -449,7 +542,7 @@ export function useGeneration(opts: UseGenerationOptions) {
     }
   }
 
-  /** 清除生成展示态（推理/搜索/提示），供"清除"按钮组合调用，避免残留区块渲染 */
+  /** 清除生成展示态（推理/搜索/提示/Agent），供"清除"按钮组合调用，避免残留区块渲染 */
   const clearDisplayState = () => {
     reasoningContent.value = ""
     showReasoning.value = false
@@ -457,6 +550,10 @@ export function useGeneration(opts: UseGenerationOptions) {
     searchResults.value = []
     generationTip.value = ""
     reasoningBuffer = ""
+    agentSteps.value = []
+    agentPhase.value = "idle"
+    agentStep.value = 0
+    agentDraft.value = ""
   }
 
   return {
@@ -472,10 +569,16 @@ export function useGeneration(opts: UseGenerationOptions) {
     searchStatus,
     searchResults,
     conversationHistory,
+    // Agent
+    agentSteps,
+    agentPhase,
+    agentStep,
+    agentDraft,
     // computed
     availableModels,
     supportsThinking,
     effectiveModelInfo,
+    provider: providerRef,
     // 函数
     handleStop,
     cleanupRaf,

@@ -4,7 +4,7 @@
 
 支持 **Agent 模式**：把 NamiDSH 的迷你 Cordis + Agent 循环移植到插件进程内，模型可先调用只读工具
 （读当前文档 / 检索笔记 / 联网搜索）再写作；供应商不支持工具调用时自动回退到原单次生成。
-详见 [`docs/ai-content-generator-namidsh-integration.md`](../../../docs/ai-content-generator-namidsh-integration.md)。
+详见 [`docs/completed/ai-content-generator-namidsh-integration.md`](../../../docs/completed/ai-content-generator-namidsh-integration.md)。
 
 > **平台支持：仅桌面端**。AI 技能目录读写依赖 Node `fs`，已登记在
 > `src/features/config.ts` 的 `DESKTOP_ONLY_FEATURE_IDS`，移动端不注册。

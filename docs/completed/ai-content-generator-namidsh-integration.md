@@ -1,7 +1,8 @@
 # AI信息生成 × NamiDSH 完整集成记录
 
-> 日期：2026-12-04
-> 状态：已实施（Phase 0–4）；手工回归待用户执行
+> 状态：**已实施并归档**（2026-12-04）｜创建 2026-12-04
+> 归档说明：Phase 0–4 与 §9–§11 追加改动均已落地，本文不再更新；§7.2 的 `lint / i18n:verify / build` 与 §7.3 手工回归清单未在本文回填结果，如需复查按原清单执行。
+> 后续计划（未实施）：[namidsh-siyuan-extension-plan.md](../namidsh-siyuan-extension-plan.md)
 > 分析对象：`src/features/aiContentGenerator/**`、`src/utils/aiApi.ts`、`src/types/ai.ts`
 > 上游基线：[aa1143/NamiDSH](https://github.com/aa1143/NamiDSH) `629e9efc`（MIT，见 `agent/NOTICE.md`）
 > 已确认决策：进程内移植完整内核；首版只读思源工具；首版覆盖 OpenAI 兼容供应商

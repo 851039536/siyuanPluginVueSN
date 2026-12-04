@@ -9,12 +9,19 @@
  * 新增可 pin 功能 = 在 DRAWER_FEATURE_IDS 加一个 id（其余自动继承）。
  */
 import type { Plugin } from "siyuan"
-import type { IconKey } from "@/components/kit/icons"
-import { FEATURE_ICONS } from "@/config/icons"
-import type { FeatureMeta } from "@/features/config"
-import { FEATURE_CONFIG } from "@/features/config"
-import { emitCustomEvent } from "@/utils/eventBus"
 import type { FeatureRegistryEntry } from "./types"
+import type { IconKey } from "@/components/kit/icons"
+import type {
+  FeatureId,
+  FeatureMeta,
+} from "@/features/config"
+import { FEATURE_ICONS } from "@/config/icons"
+import {
+  DESKTOP_ONLY_FEATURE_IDS,
+  FEATURE_CONFIG,
+} from "@/features/config"
+import { emitCustomEvent } from "@/utils/eventBus"
+import { isMobileFrontend } from "@/utils/platform"
 
 // ============================================================
 // i18n 辅助
@@ -63,6 +70,7 @@ const DRAWER_FEATURE_IDS = [
   "componentPreview",
   "bookmarkMarker",
   "quickNote",
+  "elevationAssistant",
 ] as const
 
 /**
@@ -110,6 +118,8 @@ const FEATURE_EVENTS: Record<string, string> = {
   componentPreview: "openComponentPreview",
   bookmarkMarker: "openBookmarkMarker",
   quickNote: "toggleQuickNote",
+  // 监听方：App.vue（转调 __elevationAssistant.open()）
+  elevationAssistant: "openElevationAssistant",
 }
 
 /** 不可 pin 的功能（抽屉可点开，但不提供固定到状态栏） */
@@ -180,6 +190,8 @@ function buildFeatures(plugin: Plugin): FeatureRegistryEntry[] {
   const metaById = new Map((FEATURE_CONFIG as readonly FeatureMeta[]).map((m) => [m.id, m]))
 
   const drawerEntries = DRAWER_FEATURE_IDS
+    // 移动端不展示桌面专属功能：这些功能不会注册，点开只会落到「未启用」提示
+    .filter((id) => !(isMobileFrontend() && DESKTOP_ONLY_FEATURE_IDS.has(id as FeatureId)))
     .map((id) => metaById.get(id))
     .filter((m): m is FeatureMeta => !!m)
     .map((meta) => buildFeatureEntry(meta, i18n))

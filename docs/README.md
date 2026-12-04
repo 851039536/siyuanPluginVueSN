@@ -12,11 +12,10 @@
 > `AGENTS_BUILD.md` / `AGENTS_I18N.md` 是**长期规则**，不适用本索引的归档规则，原地维护。
 > 功能模块的 `src/features/*/README.md` 同样原地维护，不迁入 docs。
 
-**当前 `docs/` 根下的活跃文档**（6 份）：
+**当前 `docs/` 根下的活跃文档**（5 份）：
 
 | 文件 | 主题 | 状态 |
 |---|---|---|
-| [ai-content-generator-namidsh-integration.md](ai-content-generator-namidsh-integration.md) | AI 信息生成 × NamiDSH 完整集成：现状审查、内核映射、只读工具、回退与验证记录 | 已实施，手工回归待执行（2026-12-04） |
 | [namidsh-siyuan-extension-plan.md](namidsh-siyuan-extension-plan.md) | NamiDSH × 思源笔记扩展计划：上下文服务、块级读写工具、审批/撤销、宿主适配与 P0–P2 路线图 | 未实施（2026-12-04） |
 | [everything-search-standalone-plan.md](everything-search-standalone-plan.md) | Everything 搜索去外置程序化：可行性评估与实施计划（内置引擎 + 可选 Everything） | 未实施（2026-12-03） |
 | [s3Backup-multipart-parallel-upload-plan.md](s3Backup-multipart-parallel-upload-plan.md) | S3 备份分片并行上传：可行性审查与实施方案（默认并发 3、可调 1–6、并发=1 回退串行） | 未实施（2026-12-03） |
@@ -38,7 +37,7 @@
 | [persistence.md](参考/persistence.md) | 持久化规范：分层判据、槽位命名与生命周期、存储注册表、备份还原契约、一次性迁移、新增槽位 checklist | `AGENTS.md` § 存储规范（强制） |
 | [siyuan-theme-vars.md](参考/siyuan-theme-vars.md) | 思源主题 CSS 变量基准：三层来源（本地安装 / 运行时 / raw 上游）、快照结构、fallback 口径、重新采集命令 | `scripts/audit-scss.mjs` 的 `R3-theme-var-*` 规则；`AGENTS_STYLE.md` § 自动审计映射 |
 
-## 二、归档文档（`docs/completed/`，23 份）
+## 二、归档文档（`docs/completed/`，24 份）
 
 前 11 份为 2026-10-28 提交 `caec10a5`「chore(docs): 清理过期审查报告并归档参考文档至参考目录」删除的审查报告，
 2026-11-01 从 git 历史恢复——**原因是代码/README 仍在引用它们**（引用点已改为指向本目录）；
@@ -70,6 +69,7 @@
 | [doc-analysis-review.md](completed/doc-analysis-review.md) | 文档分析 UI 重构建与三轮代码优化记录（清理冗余 / A1–A5 布局 / 结构拆分 / i18n 全量、共享控件、日志与异常对齐） | 无源码引用；布局与存储约定落在 `src/features/docAnalysis/README.md`（2026-11-28 归档） |
 | [gitPush-divergence-resolution-plan.md](completed/gitPush-divergence-resolution-plan.md) | gitPush 分叉处置能力扩展：树等价合并、预检分类、推后逐端校验、双端模块回移植（4b 不做）与实施记录 | 行为约定落在 `src/features/gitPush/README.md` 的 `smartPullSingle` / `preflightPush` / `verifyRemoteHeads` 条目（2026-11-29 归档） |
 | [superPanel-ai-stage0-verification.md](completed/superPanel-ai-stage0-verification.md) | Stage 0 运行时核实清单：8 项可执行检查、控制台命令、判定标准与决策映射（只读模板，未回填实测值） | 被 [superPanel-ai-integration-plan.md](superPanel-ai-integration-plan.md) §6 引用（2026-12-04 归档） |
+| [ai-content-generator-namidsh-integration.md](completed/ai-content-generator-namidsh-integration.md) | AI 信息生成 × NamiDSH 完整集成：内核移植映射、只读工具、回退与验证记录（Phase 0–4 + 追加改动已落地） | `src/features/aiContentGenerator/README.md`、[namidsh-siyuan-extension-plan.md](namidsh-siyuan-extension-plan.md) §15（2026-12-04 归档） |
 
 **源码注释里的旧路径**：`src/features/gitPush/*.ts|vue`（6 处）、`src/features/superPanel/*.vue`（4 处）等
 仍写着 `docs/xxx-review.md`。这些是纯文本引用（不是可点链接），**本轮未改源码**；
@@ -124,6 +124,9 @@
 5. **增删改必须同步本文索引**。新增 docs 文档、归档、恢复，都要更新对应表格。
 6. **审查报告命名**：`<模块>-<类型>.md`（类型：`review` 审查 / `audit` 审计 / `diagnosis` 诊断），
    放 `docs/` 根，处理完后按第 2 条归档。
+7. **完成即归档（或提示归档）**：文档对应改动全部完成、或已明确不做时，本轮立即按第 2 条归档并同步本索引；
+   当前轮不便归档的（只做实现 / 只做核实 / 只做审查），必须在回复中提示「`<文件名>` 已完成，建议归档」。
+   `docs/` 根不允许长期存留已完成文档。
 
 ## 六、写作约定
 

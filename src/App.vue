@@ -197,6 +197,17 @@ onMounted(() => {
     if (tip) showMessage(tip, 3000, "info")
   })
 
+  // 监听打开提权助手 Dock（来自状态栏功能列表）；功能未启用时明确提示，避免点了没反应
+  addWindowListener("openElevationAssistant", () => {
+    const instance = (plugin as any).__elevationAssistant
+    if (instance) {
+      instance.open()
+      return
+    }
+    const tip = (plugin.i18n?.elevationAssistant as unknown as Record<string, string> | undefined)?.msgDockNotEnabled
+    if (tip) showMessage(tip, 3000, "info")
+  })
+
   // 监听打开Everything搜索事件
   addWindowListener("openEverythingSearch", () => {
     everythingSearchVisible.value = true

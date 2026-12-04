@@ -3,6 +3,7 @@
  */
 import type { Plugin } from "siyuan"
 import type { DockAppHandle } from "@/utils/vueAppHelper"
+import { showMessage } from "siyuan"
 import { createVueDockApp } from "@/utils/vueAppHelper"
 import ElevationAssistantPanel from "../index.vue"
 import { WindowsShellService } from "../managers/WindowsShell"
@@ -165,6 +166,9 @@ export type ProgramScanOutcome =
   | { ok: true, programs: ProgramCandidate[], truncated: boolean, warnings: string[] }
   | { ok: false, kind: ShellFailureKind, message?: string }
 
+/** Dock 类型标识（与 addDock 注册值一致） */
+const DOCK_TYPE = "elevationAssistant-dock"
+
 /** Dock 注册类：持有 shell 生命周期，插件卸载时统一 destroy */
 export class ElevationAssistant {
   private plugin: Plugin
@@ -183,12 +187,32 @@ export class ElevationAssistant {
       width: 460,
       icon: "iconElevationAssistant",
       title: i18n?.title || "提权助手",
-      type: "elevationAssistant-dock",
+      type: DOCK_TYPE,
       i18n: i18n || {},
       extraProps: {
         shell: this.shell,
       },
     })
+  }
+
+  /**
+   * 打开提权助手 Dock（状态栏功能列表入口调用）。
+   *
+   * SiYuan 没有公开的「显示 Dock」API：Dock 图标是内核渲染的
+   * `.dock__item[data-type="${plugin.name}${DOCK_TYPE}"]`，由全局 click 监听调用 toggleModel。
+   * 这里复用与该图标完全相同的点击路径，已展开时直接返回，避免把面板关掉。
+   */
+  public open(): void {
+    const dockType = `${this.plugin.name}${DOCK_TYPE}`
+    const items = document.querySelectorAll<HTMLElement>(".dock .dock__item[data-type]")
+    for (const item of items) {
+      if (item.getAttribute("data-type") !== dockType) continue
+      if (!item.classList.contains("dock__item--active")) item.click()
+      return
+    }
+    const tip = (this.plugin.i18n?.elevationAssistant as unknown as Record<string, string> | undefined)
+      ?.msgDockNotFound
+    if (tip) showMessage(tip, 3000, "info")
   }
 
   public destroy(): void {

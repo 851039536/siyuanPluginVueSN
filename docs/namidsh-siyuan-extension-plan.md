@@ -458,7 +458,7 @@ src/features/aiContentGenerator/agent/siyuan/
 - [NamiDSH Agent 设计文档](https://github.com/aa1143/NamiDSH/blob/main/docs/06-agent.md)
 - [NamiDSH agent-spine](https://github.com/aa1143/NamiDSH/blob/main/packages/agent-spine/src/index.ts)
 - 本地移植说明：[`NOTICE.md`](../src/features/aiContentGenerator/agent/NOTICE.md)
-- 本地集成记录：[`ai-content-generator-namidsh-integration.md`](ai-content-generator-namidsh-integration.md)
+- 本地集成记录：[`ai-content-generator-namidsh-integration.md`](completed/ai-content-generator-namidsh-integration.md)
 - 思源 API 参考：[`docs/参考/思源笔记 API 使用.md`](参考/思源笔记%20API%20使用.md)
 - SiYuan `getActiveEditor`：[issue #15641](https://github.com/siyuan-note/siyuan/issues/15641)
 - SiYuan `getAllEditor`：[issue #12884](https://github.com/siyuan-note/siyuan/issues/12884)

@@ -52,6 +52,8 @@ interface UseGenerationOptions {
   onGenerate: (options: GenerateOptions) => Promise<string>
   /** 生成完成后的审核回调（携带本次用户真实指令，供审核阶段理解需求） */
   onAfterGenerate?: (reviewUserRequest?: string) => void
+  /** 供应商切换时通知面板/模块重置 Agent 能力判定 */
+  onAgentCapabilityReset?: () => void
 }
 
 /** executeGeneration 附加选项 */
@@ -102,6 +104,10 @@ export function useGeneration(opts: UseGenerationOptions) {
   const agentStep = ref(0)
   /** 工具调用前模型输出的中间说明（不属于最终正文，单独展示） */
   const agentDraft = ref("")
+  /** 本 provider::model 已确认的回退原因（空串 = 未回退） */
+  const agentFallbackReason = ref("")
+  /** 本次运行是否以 Agent 模式完成（用于「完成 / 未调用工具」状态） */
+  const agentRunCompleted = ref(false)
 
   // ===== 多轮对话 =====
   const conversationHistory = ref<ConversationTurn[]>([])
@@ -147,6 +153,11 @@ export function useGeneration(opts: UseGenerationOptions) {
     providerRef.value = next
     globalModel.value = resolveAiModelName(next, settings)
     providerResolved = true
+    if (changed) {
+      // 换了供应商：上一家的回退判定不再成立，清空并通知模块重置
+      agentFallbackReason.value = ""
+      opts.onAgentCapabilityReset?.()
+    }
     validateModelForProvider(next, changed)
   }
   const availableModels = computed(() => {
@@ -216,6 +227,8 @@ export function useGeneration(opts: UseGenerationOptions) {
     agentPhase.value = "idle"
     agentStep.value = 0
     agentDraft.value = ""
+    agentRunCompleted.value = false
+    // 回退原因不在新一轮开始时清空：它属于 provider::model，切换模型/重试时才清除
     return runId
   }
 
@@ -449,6 +462,10 @@ export function useGeneration(opts: UseGenerationOptions) {
         if (!isActiveRun()) return
         handleAgentEvent(event)
       },
+      onAgentUnsupported: (reason?: string) => {
+        if (!isActiveRun()) return
+        agentFallbackReason.value = reason || localize(opts.i18n, "agentFallbackUnsupported")
+      },
       ...(agent ? { agent } : {}),
       // 真正的多轮消息：由请求层按 system → history → user 组装
       ...(chatHistory.length > 0 ? { history: chatHistory } : {}),
@@ -468,10 +485,13 @@ export function useGeneration(opts: UseGenerationOptions) {
 
     const { skipReview = false, reviewUserRequest } = execOptions
     let failed = false
+    /** 本次运行是否走 Agent 分支（用于完成后的状态条） */
+    let wasAgent = false
     const runId = startGeneration()
     const isActiveRun = () => runId === activeRunId
     try {
       const options = buildOptions()
+      wasAgent = !!options.agent?.enabled
       const userInput = options.userInput
       const result = await opts.onGenerate(options)
       // 已被"停止"或新一轮生成取代：旧请求不得再写入任何共享状态
@@ -506,6 +526,7 @@ export function useGeneration(opts: UseGenerationOptions) {
           if (failed) step.isError = true
         }
         agentPhase.value = "idle"
+        agentRunCompleted.value = wasAgent && !failed
         resetAllGenerationStates()
         recordGenerationElapsed()
         if (!failed && !skipReview) {
@@ -528,6 +549,7 @@ export function useGeneration(opts: UseGenerationOptions) {
       step.isError = true
     }
     agentPhase.value = "idle"
+    agentRunCompleted.value = false
     resetAllGenerationStates()
     generationElapsed.value = ""
     generationStartTime = null
@@ -542,6 +564,11 @@ export function useGeneration(opts: UseGenerationOptions) {
     }
   }
 
+  /** 清除 Agent 回退判定（面板「重试 Agent」/模型切换时调用） */
+  const resetAgentFallback = () => {
+    agentFallbackReason.value = ""
+  }
+
   /** 清除生成展示态（推理/搜索/提示/Agent），供"清除"按钮组合调用，避免残留区块渲染 */
   const clearDisplayState = () => {
     reasoningContent.value = ""
@@ -554,6 +581,7 @@ export function useGeneration(opts: UseGenerationOptions) {
     agentPhase.value = "idle"
     agentStep.value = 0
     agentDraft.value = ""
+    agentRunCompleted.value = false
   }
 
   return {
@@ -574,6 +602,8 @@ export function useGeneration(opts: UseGenerationOptions) {
     agentPhase,
     agentStep,
     agentDraft,
+    agentFallbackReason,
+    agentRunCompleted,
     // computed
     availableModels,
     supportsThinking,
@@ -587,5 +617,6 @@ export function useGeneration(opts: UseGenerationOptions) {
     clearConversation,
     refreshProvider,
     clearDisplayState,
+    resetAgentFallback,
   }
 }

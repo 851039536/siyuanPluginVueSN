@@ -1,0 +1,69 @@
+@use "@/variables.scss" as *;
+
+// ============ Agent 运行状态条 ============
+.agent-status-bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  padding: $s-px5 $s-px10;
+  border-top: 1px solid var(--b3-theme-surface-lighter);
+  font-size: $t-2xs;
+  line-height: $lh-normal;
+  color: var(--b3-theme-on-surface);
+}
+
+.agent-status-dot {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: $r-full;
+  background: var(--b3-theme-primary);
+}
+
+.agent-status-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.72;
+}
+
+.agent-status-retry {
+  flex-shrink: 0;
+}
+
+.is-running .agent-status-dot {
+  animation: agent-status-pulse 1s ease-in-out infinite;
+}
+
+.is-done .agent-status-dot {
+  background: var(--b3-theme-success);
+}
+
+.is-no-tools .agent-status-dot {
+  background: var(--b3-theme-warning);
+}
+
+.is-fallback .agent-status-dot,
+.is-unsupported .agent-status-dot {
+  background: var(--b3-theme-error);
+}
+
+.is-fallback .agent-status-text,
+.is-unsupported .agent-status-text {
+  color: var(--b3-theme-error);
+  opacity: 0.85;
+}
+
+@keyframes agent-status-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .is-running .agent-status-dot {
+    animation: none;
+  }
+}

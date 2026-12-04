@@ -22,6 +22,16 @@ export const AGENT_SESSION_MAX_EVENTS = 60
 /** Agent 当前阶段（ToolActivitySection 状态文案） */
 export type AgentPhase = "idle" | "thinking" | "tool" | "writing"
 
+/** Agent 状态条状态（AgentStatusBar） */
+export type AgentRunStatus =
+  | "off"
+  | "ready"
+  | "running"
+  | "done"
+  | "no-tools"
+  | "fallback"
+  | "unsupported"
+
 /** 一次工具调用的展示态（useGeneration 维护，ToolActivitySection 渲染） */
 export interface AgentToolStep {
   id: string

@@ -46,6 +46,21 @@
       />
     </div>
 
+    <!-- Agent 运行状态条：就绪 / 第 n 步 / 未调用工具 / 已回退 / 供应商不支持 -->
+    <AgentStatusBar
+      :i18n="i18n"
+      :status="agentStatus"
+      :phase="agentPhase"
+      :step="agentStep"
+      :tool-count="agentSteps.length"
+      :elapsed="generationElapsed"
+      :reason="agentFallbackReason"
+      :current-tool="currentAgentTool"
+      :provider="provider"
+      :model="effectiveModelInfo.model"
+      @retry="handleAgentRetry"
+    />
+
     <!-- 底部输入区域 -->
     <BottomInputArea
       :i18n="i18n"
@@ -82,19 +97,20 @@
       @update:enableThinking="enableThinking = $event"
       @update:reasoningEffort="reasoningEffort = $event"
       @update:enableReview="enableReview = $event"
-      @update:agentMode="agentMode = $event"
+      @update:agentMode="handleAgentModeChange"
     />
   </div>
 </template>
 
 <script setup lang="ts">
 // 核心导入
-import { ref, computed, watch, onMounted, onUnmounted } from "vue"
+import { ref, computed, nextTick, watch, onMounted, onUnmounted } from "vue"
 import type { Plugin } from "siyuan"
 import { showMessage } from "siyuan"
 
 // 类型
 import type {
+  AgentCapability,
   AgentRequestContext,
   DeepSeekReasoningEffort,
   GenerateOptions,
@@ -104,7 +120,7 @@ import type {
 } from "@/types/ai"
 import { supportsToolCalling } from "@/utils/aiApi"
 import { ACTION_META, DEFAULT_SYSTEM_PROMPTS, MD_OUTPUT_SUFFIX } from "./types"
-import type { EditActionKey } from "./types"
+import type { AgentRunStatus, EditActionKey } from "./types"
 import { TimerRegistry, type TimerHandle } from "@/utils/timerRegistry"
 
 // 模块内部导入
@@ -125,6 +141,7 @@ import {
 } from "./utils"
 import MainContentArea from "./components/MainContentArea.vue"
 import BottomInputArea from "./components/BottomInputArea.vue"
+import AgentStatusBar from "./components/AgentStatusBar.vue"
 
 // ============ Props ============
 
@@ -141,6 +158,10 @@ interface Props {
   ) => Promise<ReviewResult>
   /** 清空 Agent 会话（模块侧内存 session；缺省时仅清面板历史） */
   onResetAgentSession?: () => void
+  /** 读取模块侧 Agent 能力快照（Dock 重开时恢复「已回退」状态）；参数为面板本地模型覆盖 */
+  getAgentCapability?: (model?: string) => AgentCapability
+  /** 清除模块侧「该 provider::model 不支持 tools」判定 */
+  onResetAgentCapability?: () => void
 }
 
 const props = defineProps<Props>()
@@ -182,13 +203,15 @@ const gen = useGeneration({
   plugin: props.plugin,
   onGenerate: props.onGenerate,
   onAfterGenerate: (reviewUserRequest?: string) => onAfterGenerateCallback?.(reviewUserRequest),
+  onAgentCapabilityReset: () => props.onResetAgentCapability?.(),
 })
 
 const {
   generatedContent, displayedContent, isGenerating, errorMessage,
   generationElapsed, generationTip, reasoningContent, showReasoning,
   searchStatus, searchResults, conversationHistory,
-  agentSteps, agentPhase, agentDraft,
+  agentSteps, agentPhase, agentStep, agentDraft,
+  agentFallbackReason, agentRunCompleted, resetAgentFallback,
   availableModels, supportsThinking,
   effectiveModelInfo, provider,
   handleStop, buildGenerateOptions, executeGeneration, clearConversation, cleanupRaf,
@@ -319,6 +342,40 @@ const buildAgentContext = (
   }
 }
 
+/** Agent 状态条：开关关 / 供应商不支持 / 已回退 / 运行中 / 完成 / 本次未调用工具 */
+const agentStatus = computed<AgentRunStatus>(() => {
+  if (!agentMode.value) return "off"
+  if (!supportsAgent.value) return "unsupported"
+  if (agentFallbackReason.value) return "fallback"
+  if (isGenerating.value) return "running"
+  if (agentRunCompleted.value) return agentSteps.value.length > 0 ? "done" : "no-tools"
+  return "ready"
+})
+
+/** 正在执行（pending）的工具名，供状态条显示「正在调用」 */
+const currentAgentTool = computed(() => {
+  const pending = [...agentSteps.value].reverse().find((step) => step.status === "pending")
+  return pending?.name ?? ""
+})
+
+/** 面板与模块两侧同时清除 Agent 回退判定 */
+const resetAgentCapabilityState = () => {
+  resetAgentFallback()
+  props.onResetAgentCapability?.()
+}
+
+/** Agent 开关变更：重新打开视为一次显式重试 */
+const handleAgentModeChange = (value: boolean) => {
+  agentMode.value = value
+  if (value) resetAgentCapabilityState()
+}
+
+/** 状态条「重试 Agent」：只重置判定，下次生成会重新尝试（不自动重跑） */
+const handleAgentRetry = () => {
+  resetAgentCapabilityState()
+  showMessage(props.i18n.agentRetryReady, 2000, "info")
+}
+
 const aiEditAction = async (action: EditActionKey) => {
   if (!editTargetDoc.value) {
     showMessage(props.i18n.msgSelectDocFirst, 2000, "info")
@@ -420,6 +477,8 @@ ${editTargetDoc.value.content}`
 // ============ 设置持久化 ============
 
 let isSettingsLoaded = false
+/** 首次设置加载完成后才启用「模型变更重置」：避免恢复回退状态后被初始化 watcher 清掉 */
+let agentModelWatchReady = false
 const settingsSaveTimers = new TimerRegistry()
 let settingsSaveTimer: TimerHandle | null = null
 const SETTINGS_SAVE_DEBOUNCE_MS = 300
@@ -485,6 +544,13 @@ watch(
   scheduleSaveSettings,
 )
 
+// 生效模型变更（Dock 本地或全局）：上一模型的支持判定不再成立，重置 Agent 回退状态
+// 初始化与首次加载期间跳过，避免刚恢复的回退状态被 watcher 清掉
+watch(() => effectiveModelInfo.value.model, (next, prev) => {
+  if (!agentModelWatchReady || next === prev) return
+  resetAgentCapabilityState()
+})
+
 // 技能选择变更持久化（按 id 保存，索引不稳定）
 watch(currentSkillIndex, scheduleSaveSettings)
 
@@ -528,9 +594,17 @@ onMounted(async () => {
   restoreSkillById(savedSkillId)
   // 读取当前 AI 供应商（模型列表依赖该响应式值），并在全局设置更新后同步刷新
   refreshProvider()
+  // 恢复模块侧「该 provider::model 已回退」判定（Dock 重开/面板重建后状态条不丢）
+  const capability = props.getAgentCapability?.(resolvedModel.value || undefined)
+  if (capability?.fallbackReason) {
+    agentFallbackReason.value = capability.fallbackReason
+  }
   // Dock 重开时面板对话历史已清空：同步清空模块侧 Agent 会话，避免 UI 与会话不一致
   props.onResetAgentSession?.()
   window.addEventListener("settingsUpdated", refreshProvider)
+  // 等首轮 watcher 冲刷完再启用模型变更监听
+  await nextTick()
+  agentModelWatchReady = true
 })
 
 onUnmounted(() => {

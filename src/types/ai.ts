@@ -135,6 +135,18 @@ export interface AgentRequestContext {
   searchQuery?: string
 }
 
+/**
+ * Agent 能力快照（供面板显示「就绪 / 不支持 / 已回退」）。
+ * `fallbackReason` 只对当前 provider::model 有效，切换模型/供应商后应视为过期。
+ */
+export interface AgentCapability {
+  provider: string
+  model: string
+  supportsTools: boolean
+  /** 已确认的回退原因（null = 当前组合尚未回退） */
+  fallbackReason: string | null
+}
+
 /** AI 生成选项接口（用于 AIContentGenerator） */
 export interface GenerateOptions {
   userInput: string
@@ -171,8 +183,8 @@ export interface GenerateOptions {
   agent?: AgentRequestContext
   /** Agent 运行事件（步骤 / 工具开始与结束 / 重试） */
   onAgentEvent?: (event: AgentUiEvent) => void
-  /** Agent 模式不可用（供应商不支持）时的回调，供 UI 提示并回退 */
-  onAgentUnsupported?: () => void
+  /** Agent 模式不可用 / 已回退时的回调，参数为可展示的原因 */
+  onAgentUnsupported?: (reason?: string) => void
 }
 
 /** 目标文档接口 */

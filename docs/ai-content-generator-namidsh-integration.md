@@ -206,7 +206,24 @@ pnpm build
 
 ---
 
-## 9. 回滚
+## 9. P0 状态与回退修复（2026-12-04 追加）
+
+背景：开关打开后「体感没区别」——Agent 只在真正调用工具时可见；首个 400/404/422 会静默回退，
+且同一供应商在会话内永久跳过，只剩一次 3 秒 toast。
+
+本轮改动：
+
+- **状态条**：新增 `components/AgentStatusBar.vue`，常驻展示 `就绪 / 第 n 步 / 正在调用「工具」/
+  正在写作 / 完成（步数·工具数·耗时）/ 本次未调用工具 / 已回退 / 供应商不支持`。
+- **状态机**：`useGeneration` 新增 `agentFallbackReason`、`agentRunCompleted`；`agentStatus` 在
+  `index.vue` 统一派生，Agent 关闭/供应商不支持/回退/运行/完成互斥。
+- **回退常驻**：`AIContentGenerator` 的判定从「供应商级」收紧为 `provider::model` 级，并保存可展示
+  原因；`getAgentCapability(model?)` 供 Dock 重开恢复，`resetAgentCapability()` 供重试。
+- **重试入口**：状态条回退态提供「重试 Agent」；切换供应商、切换模型、重开 Agent 开关都会清空判定。
+- **无工具提示**：Agent 成功结束但未调用工具时显示「本次未调用工具」，不再与普通生成无差别。
+- **验证**：`pnpm typecheck` 通过；新增/存量 Agent 测试 62 个全部通过；`pnpm i18n:verify` 通过。
+
+## 10. 回滚
 
 - 功能级：关闭面板「Agent」开关即回旧链路（`agentMode=false`）。
 - 代码级：删除 `agent/`、`ToolActivitySection.vue` 与本文档，回退 §4.2 各文件的 Agent 片段；

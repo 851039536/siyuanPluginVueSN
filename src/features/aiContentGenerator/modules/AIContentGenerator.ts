@@ -3,6 +3,7 @@
  * 仅负责 Dock 注册和 UI 编排，API 调用使用 @/utils/aiApi 统一模块
  */
 import type {
+  AgentCapability,
   GenerateOptions,
   IssueSeverity,
   ReviewRating,
@@ -207,8 +208,10 @@ export class AIContentGenerator {
   private dockHandle: DockAppHandle | null = null
   /** Agent 运行时：懒建，跨轮复用内核与会话（插件卸载时释放） */
   private agentRuntime: AgentRuntime | null = null
-  /** 已确认不支持 tools 的供应商：同供应商后续直接走旧链路，避免每次重复撞 400 */
-  private unsupportedProvider: string | null = null
+  /** 已确认不支持 tools 的 provider::model：同一组合后续直接走旧链路，避免反复撞 400 */
+  private unsupportedKey: string | null = null
+  /** 与 unsupportedKey 对应的可展示回退原因（面板状态条使用） */
+  private agentFallbackReason: string | null = null
 
   constructor(plugin: Plugin) {
     this.plugin = plugin
@@ -222,6 +225,29 @@ export class AIContentGenerator {
   /** 清空 Agent 会话（面板「清空对话」调用） */
   public resetAgentSession(): void {
     this.agentRuntime?.resetSession()
+  }
+
+  /** 当前 provider::model 的 Agent 能力快照（Dock 重开时恢复状态条）；modelOverride 为面板本地选择的模型 */
+  public getAgentCapability(modelOverride?: string): AgentCapability {
+    const apiConfig = this.getApiConfig()
+    if (modelOverride) apiConfig.model = modelOverride
+    const key = this.getAgentKey(apiConfig)
+    return {
+      provider: apiConfig.provider,
+      model: apiConfig.model,
+      supportsTools: supportsToolCalling(apiConfig.provider),
+      fallbackReason: this.unsupportedKey === key ? this.agentFallbackReason : null,
+    }
+  }
+
+  /** 清除「该组合不支持 tools」的判定：面板「重试 Agent」/ 切换供应商或模型时调用 */
+  public resetAgentCapability(): void {
+    this.unsupportedKey = null
+    this.agentFallbackReason = null
+  }
+
+  private getAgentKey(apiConfig: AiApiConfig): string {
+    return `${apiConfig.provider}::${apiConfig.model}`
   }
 
   private getApiConfig(purpose: AiConfigPurpose = "generate"): AiApiConfig {
@@ -264,6 +290,10 @@ export class AIContentGenerator {
         onResetAgentSession: () => {
           this.resetAgentSession()
         },
+        getAgentCapability: (model?: string) => this.getAgentCapability(model),
+        onResetAgentCapability: () => {
+          this.resetAgentCapability()
+        },
       },
     })
   }
@@ -303,7 +333,8 @@ export class AIContentGenerator {
 
     const runtime = this.agentRuntime
     this.agentRuntime = null
-    this.unsupportedProvider = null
+    this.unsupportedKey = null
+    this.agentFallbackReason = null
     // 内核卸载是异步的（依次 dispose fiber）；destroy 是同步钩子，这里 best-effort 并兜住异常
     void runtime?.dispose().catch((error) => {
       console.error("AI Agent 内核卸载失败:", error)
@@ -357,20 +388,24 @@ export class AIContentGenerator {
       apiConfig.model = options.model
     }
 
-    // Agent 分支：供应商支持且未被标记为不支持时才尝试；任何「不支持 tools」的信号都回退旧链路一次
-    if (options.agent?.enabled && this.unsupportedProvider !== apiConfig.provider) {
+    // Agent 分支：供应商支持且该 provider::model 未被标记为不支持时才尝试；
+    // 任何「不支持 tools」的信号都回退旧链路一次，并把原因交给面板常驻展示。
+    const agentKey = this.getAgentKey(apiConfig)
+    if (options.agent?.enabled && this.unsupportedKey !== agentKey) {
       if (!supportsToolCalling(apiConfig.provider)) {
-        this.unsupportedProvider = apiConfig.provider
-        showMessage(this.t("agentUnsupportedProvider"), 3000, "info")
-        options.onAgentUnsupported?.()
+        this.unsupportedKey = agentKey
+        this.agentFallbackReason = this.t("agentUnsupportedProvider")
+        showMessage(this.agentFallbackReason, 3000, "info")
+        options.onAgentUnsupported?.(this.agentFallbackReason)
       } else {
         try {
           return await this.runAgent(options, apiConfig)
         } catch (error) {
           if (error instanceof AiToolUnsupportedError) {
-            this.unsupportedProvider = apiConfig.provider
-            showMessage(this.t("agentFallbackUnsupported"), 3000, "info")
-            options.onAgentUnsupported?.()
+            this.unsupportedKey = agentKey
+            this.agentFallbackReason = this.t("agentFallbackUnsupported")
+            showMessage(this.agentFallbackReason, 3000, "info")
+            options.onAgentUnsupported?.(this.agentFallbackReason)
             return await this.generateLegacy(options, apiConfig)
           }
           throw error

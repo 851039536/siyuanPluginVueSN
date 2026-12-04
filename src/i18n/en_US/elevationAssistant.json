@@ -2,7 +2,6 @@
   "elevationAssistant": {
     "title": "Elevation Assistant",
     "description": "Create administrator shortcuts for common tools and diagnose their permission requirements",
-    "msgDockNotFound": "Elevation Assistant dock not found. Restart SiYuan and try again.",
     "msgDockNotEnabled": "Elevation Assistant is disabled. Enable it in the Super Panel and restart SiYuan.",
     "tabShortcuts": "Shortcuts",
     "tabDiagnostics": "Diagnostics",

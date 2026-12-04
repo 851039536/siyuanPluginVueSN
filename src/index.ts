@@ -137,7 +137,7 @@ export default class PluginSample extends Plugin {
     "__statusBar", // 状态栏（Vue app + 状态栏 DOM）
     "__gitPush", // Git 推送（Dock/Tab Vue app + 探测链 + fs.watch + 行数统计内存缓存）
     "__storageManager", // 数据管理（Dock Vue app + 用量缓存）
-    "__elevationAssistant", // 提权助手（Dock Vue app + PowerShell 子进程）
+    "__elevationAssistant", // 提权助手（persistent Modal Vue app + PowerShell 子进程）
     "__aiContentGenerator", // AI信息生成（Dock Vue app，register 内部自挂载）
   ] as const
 

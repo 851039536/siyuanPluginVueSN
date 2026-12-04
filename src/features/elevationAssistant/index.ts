@@ -6,6 +6,5 @@ import { ElevationAssistant } from "./types"
 
 export function registerElevationAssistant(plugin: Plugin): void {
   const assistant = new ElevationAssistant(plugin)
-  assistant.init()
   ;(plugin as any).__elevationAssistant = assistant
 }

@@ -1,4 +1,4 @@
-<!-- 提权助手 - Dock 主面板 -->
+<!-- 提权助手 - 主面板（状态栏功能列表打开的弹窗） -->
 <template>
   <div class="elevation-assistant">
     <PrivilegeStatusCard

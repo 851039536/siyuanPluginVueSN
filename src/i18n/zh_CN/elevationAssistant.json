@@ -2,7 +2,6 @@
   "elevationAssistant": {
     "title": "提权助手",
     "description": "为常用工具创建管理员快捷方式，并诊断目标程序的权限需求",
-    "msgDockNotFound": "未找到「提权助手」Dock，请重启思源后重试",
     "msgDockNotEnabled": "「提权助手」未启用：请在超级面板打开开关并重启思源",
     "tabShortcuts": "快捷方式",
     "tabDiagnostics": "权限诊断",

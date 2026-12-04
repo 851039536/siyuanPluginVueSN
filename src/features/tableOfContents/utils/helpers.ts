@@ -3,6 +3,7 @@
  */
 import * as api from "@/api"
 import { getCurrentBlockId } from "@/utils/domUtils"
+import { getActiveEditorInfo } from "@/utils/siyuanEditor"
 
 /** 当前文档/块上下文 */
 export interface CurrentContext {
@@ -11,18 +12,8 @@ export interface CurrentContext {
 }
 
 /**
- * 获取当前激活的编辑器
- */
-export function getActiveProtyle(): any {
-  const activeTab = document.querySelector(
-    ".layout__wnd--active .protyle:not(.fn__none)",
-  )
-  return activeTab
-}
-
-/**
  * 一次性获取当前文档 ID 和块 ID，避免分开调用时的重复 DOM 遍历。
- * 优先通过光标所在块获取，其次使用激活窗口。
+ * 优先通过光标所在块获取，其次使用共享的当前编辑器解析。
  */
 export async function getCurrentContext(): Promise<CurrentContext> {
   const blockId = getCurrentBlockId()
@@ -36,11 +27,8 @@ export async function getCurrentContext(): Promise<CurrentContext> {
     }
   }
 
-  // 降级：通过激活窗口获取文档 ID
-  const protyle = getActiveProtyle()
-  const docId = protyle
-    ?.querySelector(".protyle-background")
-    ?.getAttribute("data-node-id") ?? null
+  // 降级：官方 getActiveEditor → getAllEditor → DOM（与 AI 面板共用同一套兜底）
+  const docId = getActiveEditorInfo()?.id ?? null
   return {
     docId,
     blockId,

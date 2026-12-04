@@ -1,4 +1,4 @@
-// 空状态引导专属样式（ContentAreaEmpty.vue 三步操作说明）
+// 空状态引导专属样式（ContentAreaEmpty.vue 单行提示）
 @use "@/variables.scss" as *;
 @use "./index.scss" as *;
 
@@ -10,33 +10,11 @@
 .empty-icon { color: var(--b3-theme-primary); opacity: 0.35; margin-bottom: $s-3; }
 .empty-title { font-size: $t-xs; font-weight: $fw-medium; margin-bottom: $s-3; color: var(--b3-theme-on-background); }
 
-.empty-steps {
-  display: flex;
-  flex-direction: column;
-  gap: $s-px6;
-  text-align: left;
-  padding: 0 $s-4;
-}
-
-.empty-step {
-  display: flex;
-  align-items: center;
-  gap: $s-2;
+.empty-hint {
+  max-width: 24em;
   font-size: $t-xs;
+  line-height: $lh-normal;
   color: var(--b3-theme-on-surface);
   opacity: 0.7;
-}
-
-.step-num {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--b3-theme-primary);
-  color: var(--b3-theme-on-primary);
-  font-size: $t-2xs;
-  font-weight: $fw-semibold;
-  flex-shrink: 0;
+  text-align: center;
 }

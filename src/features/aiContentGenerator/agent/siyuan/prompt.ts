@@ -19,19 +19,6 @@ const AGENT_RULES = [
 
 const DEFAULT_PERSONA = "你是一个专业的文档编辑助手，擅长优化 Markdown 文档，直接输出编辑后的完整文档。"
 
-/** 从正文提取标题大纲（最多 20 条），让模型在不读全文时也能对结构有概念 */
-export function extractOutline(content: string, max = 20): string {
-  if (!content) return ""
-  const headings: string[] = []
-  for (const line of content.split("\n")) {
-    if (/^#{1,6}\s/.test(line)) {
-      headings.push(line.trim())
-      if (headings.length >= max) break
-    }
-  }
-  return headings.join("\n")
-}
-
 function buildContextSection(run: AgentRunContext): string {
   const target = run.target
   if (!target) {
@@ -42,15 +29,11 @@ function buildContextSection(run: AgentRunContext): string {
   }
 
   const kind = target.isBlock ? "块" : "文档"
-  const contentLength = target.content?.length ?? 0
-  const outline = extractOutline(target.content ?? "")
 
   return [
     "## 当前上下文",
     `- 目标${kind}：${target.title}`,
     `- 目标 id：${target.id}`,
-    ...(contentLength > 0 ? [`- 正文字符数：${contentLength}`] : []),
-    ...(outline ? [`- 标题大纲：\n${outline}`] : []),
     "需要正文时调用 get_current_document 读取；不要假设未读到的内容。",
   ].join("\n")
 }

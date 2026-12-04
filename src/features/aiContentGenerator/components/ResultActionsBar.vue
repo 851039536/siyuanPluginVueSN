@@ -50,7 +50,7 @@
       variant="ghost"
       size="xsmall"
       icon="copy"
-      :aria-label="i18n.copyTitle"
+      :aria-label="i18n.copyContentTitle"
       @click="$emit('copy')"
     />
     <!-- 直接审查：绕过 enableReview 开关，随时对当前内容发起交叉审核 -->

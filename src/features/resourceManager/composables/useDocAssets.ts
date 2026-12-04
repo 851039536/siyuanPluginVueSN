@@ -1,28 +1,13 @@
 // 当前文档资源 composable：获取活动编辑器文档 ID 并加载其引用的资源列表（含文件大小）
 import type { AssetInfo } from "@/api"
-import { getAllEditor } from "siyuan"
 import { onUnmounted, ref, shallowRef } from "vue"
 import { getDocAssets } from "@/api"
+import { getActiveEditorInfo } from "@/utils/siyuanEditor"
 
-/** 活动编辑器最小结构（仅声明本文件用到的字段） */
-interface EditorLike {
-  protyle?: {
-    block?: { rootID?: string }
-    element?: Element
-    title?: { editElement?: HTMLElement }
-  }
-}
-
-/** 取活动文档：优先命中活动窗口内的编辑器，否则取首个打开的编辑器 */
+/** 取活动文档：官方 API 优先，兼容浮窗与多分屏 */
 function getActiveDoc(): { id: string, title: string } | null {
-  const editors = getAllEditor() as unknown as EditorLike[]
-  if (!editors.length) return null
-  const active = editors.find((e) => e.protyle?.element?.closest(".layout__wnd--active")) ?? editors[0]
-  const protyle = active.protyle
-  const id = protyle?.block?.rootID
-  if (!id) return null
-  const title = protyle?.title?.editElement?.textContent?.trim() ?? ""
-  return { id, title }
+  const info = getActiveEditorInfo()
+  return info ? { id: info.id, title: info.title } : null
 }
 
 /** 文档资源页签的独立状态与加载逻辑（错误以标志位内联展示，不依赖 toast） */

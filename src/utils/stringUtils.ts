@@ -29,6 +29,16 @@ export function escapeRegExp(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 }
 
+/**
+ * 去掉 Markdown 开头的 YAML frontmatter，避免把文档元数据喂给模型。
+ * 兼容 LF / CRLF；没有 frontmatter 时原样返回（仅去除首尾空白）。
+ */
+export function stripFrontmatter(content: string): string {
+  return content
+    .replace(/^---\s*\r?\n(?:[\s\S]*?\r?\n)?---[ \t]*(?:\r?\n|$)/, "")
+    .trim()
+}
+
 const FULL_ESCAPE_MAP: Record<string, string> = {
   "&": "&amp;",
   "<": "&lt;",

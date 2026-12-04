@@ -58,12 +58,6 @@
   flex-shrink: 0;
 }
 
-.agent-tools-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: $s-px3;
-}
-
 .is-running .agent-status-dot {
   animation: agent-status-pulse 1s ease-in-out infinite;
 }

@@ -4,7 +4,7 @@
 import type { Tokens } from "marked"
 import type { SkillItem } from "@/types/ai"
 import { AI_TOOL_META } from "@/config/aiTools"
-import { escapeHtml } from "@/utils/stringUtils"
+import { escapeHtml, stripFrontmatter } from "@/utils/stringUtils"
 import { parseMarkdown } from "@/utils/mdRenderer"
 
 // ============ 系统提示词构建 ============
@@ -116,10 +116,10 @@ export function getSourceDotColors(skill: SkillItem | null): string[] {
 
 /**
  * 移除Markdown内容中的Frontmatter（YAML元数据）
+ * 实际解析收敛到 @/utils/stringUtils，面板与 Agent 工具共用同一口径。
  */
 export function removeFrontmatter(content: string): string {
-  const frontmatterRegex = /^---\s*\n[\s\S]*?\n---\s*\n/
-  return content.replace(frontmatterRegex, "").trim()
+  return stripFrontmatter(content)
 }
 
 // ============ 代码围栏识别（convertToSiyuanMarkdown / splitMarkdownBlocks 共用）============

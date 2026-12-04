@@ -240,7 +240,30 @@ pnpm build
 
 验证：`pnpm typecheck` 通过；`pnpm i18n:verify` 通过（新增 7 个模式/工具键）。
 
-## 11. 回滚
+## 11. 自动识别当前页面与冗余清理（2026-12-04 追加）
+
+**根因**：面板只在点击时读取 `.layout__wnd--active .protyle .protyle-background`，挂载时没有自动加载；
+目标正文是选择时的快照，用户编辑后生成仍用旧内容；同一套 DOM 查询在目录、资源管理里各写一遍。
+
+**参考**：
+
+- SiYuan 官方插件 API：`getActiveEditor`（issue #15641）、`getAllEditor`（issue #12884）、
+  事件 `switch-protyle` / `loaded-protyle-static` / `loaded-protyle-dynamic`（detail 带 `protyle`）。
+- DSH / NamiDSH：`agent-spine` 只负责组装，工具是上下文事实来源；本地面板不再把字数/大纲塞进 prompt，
+  `get_current_document` 改为“API 最新正文优先、失败回退面板快照”。
+
+**改动**：
+
+- 新增 `src/utils/siyuanEditor.ts`：`getActiveEditor` → `getAllEditor` → DOM 三级兜底；
+  AI 面板、目录、资源管理共用。
+- AI 面板自动加载当前文档；页签切换自动跟随；生成/审核/应用/自动修复/有未应用结果/手动块目标时暂停；
+  生成前 `refreshTargetContent()` 重新导出正文并刷新标题。
+- 删除顶部静态工具 chips、底部常驻“本次使用模型”行、空态三步引导；修复复制按钮 `copyTitle` 缺键。
+- 提示词删除字数与标题大纲；frontmatter 解析收敛到 `@/utils/stringUtils.stripFrontmatter`。
+
+**验证**：`pnpm test`（新增 `siyuanEditor.spec.ts`、`stripFrontmatter` 用例、工具最新正文/回退用例）。
+
+## 12. 回滚
 
 - 功能级：关闭面板「Agent」开关即回旧链路（`agentMode=false`）。
 - 代码级：删除 `agent/`、`ToolActivitySection.vue` 与本文档，回退 §4.2 各文件的 Agent 片段；

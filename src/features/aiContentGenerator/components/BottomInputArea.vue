@@ -14,6 +14,7 @@
             variant="ghost"
             size="xsmall"
             icon="file"
+            :disabled="isGenerating"
             :title="editTargetDoc && !editTargetDoc.isBlock ? editTargetDoc.title : i18n.docSelectTitle"
             @click="$emit('selectTargetDoc')"
           >
@@ -24,6 +25,7 @@
             variant="ghost"
             size="xsmall"
             icon="edit"
+            :disabled="isGenerating"
             :title="editTargetDoc?.isBlock ? editTargetDoc.title : i18n.blockSelectTitle"
             @click="$emit('selectTargetBlock')"
           >
@@ -41,6 +43,7 @@
             variant="ghost"
             size="xsmall"
             icon="close"
+            :disabled="isGenerating"
             :aria-label="i18n.clearTitle"
             @click="$emit('clearTargetDoc')"
           />
@@ -106,6 +109,7 @@
         size="xsmall"
         :model-value="customModel"
         :placeholder="i18n.modelCustomPlaceholder"
+        :title="effectiveModelLabelText"
         @update:model-value="$emit('update:customModel', String($event ?? ''))"
       />
       <!-- 模型下拉（默认模型 / 常用分组 / 全部 / 自定义...） -->
@@ -117,6 +121,7 @@
         :model-value="selectedModel"
         :options="modelOptions"
         :placeholder="i18n.modelDefault"
+        :title="effectiveModelLabelText"
         @update:model-value="$emit('update:selectedModel', String($event ?? ''))"
       />
       <!-- 开关："思考"（title："思考模式"；Agent 模式强制关闭思考） -->
@@ -150,11 +155,6 @@
       >
         {{ i18n.reviewToggleLabel }}
       </Switch>
-    </div>
-
-    <!-- 当前生效模型：区分「Dock 本地选择」与「超级面板全局设置」，消除模型来源歧义 -->
-    <div class="effective-model-line">
-      {{ effectiveModelLabelText }}
     </div>
 
     <!-- 第三行：输入框 + 执行按钮 -->

@@ -87,18 +87,6 @@
   border-top: 1px solid var(--b3-theme-surface-lighter);
 }
 
-// ============ 当前生效模型提示 ============
-.effective-model-line {
-  padding: 0 $s-px10;
-  font-size: $t-2xs;
-  color: var(--b3-theme-on-surface);
-  opacity: 0.55;
-  line-height: $lh-normal;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 // 宽度约束：避免长模型名撑破选项行
 .model-select {
   max-width: 140px;

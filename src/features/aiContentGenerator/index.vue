@@ -1,7 +1,7 @@
 <!-- AI 内容生成面板：编排内容展示区与底部输入区，衔接技能/生成/审核/编辑操作 -->
 <template>
   <div class="ai-content-panel">
-    <!-- Agent 模式与运行状态（顶部常驻：模式切换 / 状态 / 本轮可用工具） -->
+    <!-- Agent 模式与运行状态（顶部常驻：模式切换 / 运行状态） -->
     <AgentStatusBar
       :i18n="i18n"
       :status="agentStatus"
@@ -15,8 +15,6 @@
       :model="effectiveModelInfo.model"
       :agent-mode="agentMode"
       :supports-agent="supportsAgent"
-      :has-target="!!editTargetDoc"
-      :web-search="webSearch"
       @update:agentMode="handleAgentModeChange"
       @retry="handleAgentRetry"
     />
@@ -91,7 +89,7 @@
       @stop="handleStop"
       @selectTargetDoc="selectTargetDocument"
       @selectTargetBlock="selectTargetBlock"
-      @clearTargetDoc="clearTargetDocument"
+      @clearTargetDoc="handleClearTargetDoc"
       @reloadSkills="handleReloadSkills"
       @customEdit="handleCustomEdit"
       @update:editCustomInput="editCustomInput = $event"
@@ -237,16 +235,6 @@ const {
   copyContent, applyEdit, undoEdit, insertSubDocument,
 } = editOps
 
-// ============ 5. 文档/块目标选择 ============
-
-const docTarget = useDocumentTarget({
-  editTargetDoc, originalContent, generatedContent, displayedContent,
-  onClearCustomInput: () => { editCustomInput.value = "" },
-  i18n: props.i18n,
-})
-
-const { selectTargetDocument, selectTargetBlock } = docTarget
-
 // ============ 审核系统 ============
 
 const reviewDeps = {
@@ -266,6 +254,35 @@ const { enableReview, isReviewing, reviewResult, isAutoFixing,
   handleStopReview, clearReviewState } = useReview(reviewDeps)
 
 onAfterGenerateCallback = performReview
+
+// ============ 5. 文档/块目标选择 ============
+
+/** 生成/审核/应用等占用中：自动跟随暂停，避免结果写到错误文档 */
+const isBusy = () =>
+  isGenerating.value
+  || isApplying.value
+  || isUndoing.value
+  || isInsertingSubDoc.value
+  || isReviewing.value
+  || isAutoFixing.value
+
+/** 有未应用的生成结果：不自动切换目标，避免预览内容被替换 */
+const hasGeneratedResult = () =>
+  !!generatedContent.value.trim() && generatedContent.value !== originalContent.value
+
+const docTarget = useDocumentTarget({
+  editTargetDoc, originalContent, generatedContent, displayedContent,
+  onClearCustomInput: () => { editCustomInput.value = "" },
+  i18n: props.i18n,
+  plugin: props.plugin,
+  isBusy,
+  hasGeneratedResult,
+})
+
+const {
+  selectTargetDocument, selectTargetBlock,
+  refreshTargetContent, cancelAutoFollow,
+} = docTarget
 
 /** 「直接审查」按钮：跳过 enableReview 开关强制对当前内容发起审核 */
 const handleDirectReview = () => {
@@ -386,6 +403,15 @@ const aiEditAction = async (action: EditActionKey) => {
     return
   }
 
+  // 本轮生成绑定当前目标：先取消待执行的自动跟随，避免刷新期间目标被切走
+  cancelAutoFollow()
+
+  // 用当前正文而非选择时的快照：用户可能在选择后继续编辑文档
+  if (!(await refreshTargetContent())) {
+    showMessage(props.i18n.docRefreshFailed, 3000, "error")
+    return
+  }
+
   // 6 个快捷动作统一复用 polish 系统提示词是有意为之：具体编辑指令由 userInput 承载，此处仅提供"直接输出完整文档"的通用约束
   const systemPromptText = buildSkillSystemPrompt(
     currentSkill.value,
@@ -421,6 +447,15 @@ const handleCustomEdit = async () => {
       2000,
       "info",
     )
+    return
+  }
+
+  // 本轮生成绑定当前目标：先取消待执行的自动跟随，避免刷新期间目标被切走
+  cancelAutoFollow()
+
+  // 有目标文档时先刷新正文；无目标（仅技能提问）不需要刷新
+  if (editTargetDoc.value && !(await refreshTargetContent())) {
+    showMessage(props.i18n.docRefreshFailed, 3000, "error")
     return
   }
 
@@ -576,6 +611,12 @@ const handleClearAll = () => {
   clearContent()
   clearDisplayState()
   clearReviewState()
+}
+
+/** 清除目标：同时取消待执行的自动跟随，避免刚清空就被重新加载 */
+const handleClearTargetDoc = () => {
+  cancelAutoFollow()
+  clearTargetDocument()
 }
 
 /** 「清空对话」：同时重置模块侧 Agent 会话，避免下一轮带上旧工具日志 */

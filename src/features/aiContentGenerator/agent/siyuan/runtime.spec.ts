@@ -15,6 +15,13 @@ vi.mock("@/utils/aiApi", () => ({
   streamChatWithTools: vi.fn(),
 }))
 
+vi.mock("@/api", () => ({
+  exportMdContent: vi.fn().mockResolvedValue({ content: "正文" }),
+  getBlockMarkdown: vi.fn().mockResolvedValue("正文"),
+  getBlockByID: vi.fn(),
+  sql: vi.fn(),
+}))
+
 const RUN: AgentRunContext = {
   target: {
     id: "doc-1",

@@ -3,6 +3,7 @@
 
 import type { SearchApiConfig } from "@/types/ai"
 import * as api from "@/api"
+import { stripFrontmatter } from "@/utils/stringUtils"
 import { formatSearchResults, searchWeb } from "@/utils/webSearch"
 import type { Context } from "../cordis"
 import type { ToolDefinition, ToolExecution } from "../tools"
@@ -38,11 +39,6 @@ export function escapeSqlLike(value: string): string {
     .replace(/[\r\n\t]/g, " ")
 }
 
-/** 去掉 YAML frontmatter（与面板的 removeFrontmatter 同口径，避免把元数据喂给模型） */
-function stripFrontmatter(content: string): string {
-  return content.replace(/^---\s*\n[\s\S]*?\n---\s*\n/, "").trim()
-}
-
 /**
  * 思源块 id 形如 `20240101120000-abc1234`。
  * `api.getBlockByID` 内部是字符串拼接 SQL，模型给的 id 必须先过格式校验，避免注入/无效查询。
@@ -51,16 +47,22 @@ export function isValidBlockId(value: string): boolean {
   return /^\d{14}-[a-z0-9]{7}$/i.test(value)
 }
 
-/** 读取目标文档/块正文：优先复用面板已加载内容，缺失时回退思源 API */
+/**
+ * 读取目标文档/块正文：优先思源 API 的最新内容，失败才回退面板快照。
+ * 生成前面板会刷新 target.content，因此快照是这一轮的最近正文；
+ * 但仍以 API 为准，避免运行期间用户继续编辑导致读到旧内容。
+ */
 async function loadTargetContent(target: NonNullable<AgentRunContext["target"]>): Promise<string> {
-  if (target.content) return target.content
-
-  if (target.isBlock) {
-    return (await api.getBlockMarkdown(target.id)) ?? ""
+  try {
+    const fresh = target.isBlock
+      ? await api.getBlockMarkdown(target.id)
+      : (await api.exportMdContent(target.id) as { content?: string } | null)?.content
+    if (typeof fresh === "string" && fresh.trim()) return fresh
+  } catch (error) {
+    console.warn("[AI Agent] 读取最新正文失败，回退面板快照:", error)
   }
 
-  const exported = await api.exportMdContent(target.id) as { content?: string } | null
-  return exported?.content ?? ""
+  return target.content ?? ""
 }
 
 function clampLimit(value: unknown, fallback: number): number {

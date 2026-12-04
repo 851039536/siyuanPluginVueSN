@@ -41,3 +41,8 @@ export function showMessage(_message: string, _timeout = 3000, _type: TMessageTy
 export function getAllEditor(): unknown[] {
   return []
 }
+
+/** 取当前活动编辑器（测试无编辑器，返回空值） */
+export function getActiveEditor(): unknown {
+  return undefined
+}

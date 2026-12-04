@@ -62,7 +62,22 @@ describe("思源只读工具", () => {
     ])
   })
 
-  it("get_current_document 直接复用面板已加载正文", async () => {
+  it("get_current_document 优先读取思源最新正文", async () => {
+    vi.mocked(api.exportMdContent).mockResolvedValueOnce({ content: "最新正文" } as any)
+    const app = await createApp()
+    const result = await app.tools.execute({
+      name: "get_current_document",
+      args: {},
+    })
+
+    expect(result.isError).toBeUndefined()
+    expect(result.content).toContain("# 测试文档")
+    expect(result.content).toContain("最新正文")
+    expect(result.content).not.toContain("正文内容")
+  })
+
+  it("get_current_document 在 API 失败时回退面板快照", async () => {
+    vi.mocked(api.exportMdContent).mockRejectedValueOnce(new Error("kernel busy"))
     const app = await createApp()
     const result = await app.tools.execute({
       name: "get_current_document",
@@ -88,11 +103,13 @@ describe("思源只读工具", () => {
   })
 
   it("超长正文按上限截断并标记", async () => {
+    const longContent = "a".repeat(AGENT_DOC_MAX_CHARS + 1000)
+    vi.mocked(api.exportMdContent).mockResolvedValueOnce({ content: longContent } as any)
     const app = await createApp({
       ...RUN,
       target: {
         ...RUN.target!,
-        content: "a".repeat(AGENT_DOC_MAX_CHARS + 1000),
+        content: longContent,
       },
     })
     const result = await app.tools.execute({

@@ -133,16 +133,22 @@ aiContentGenerator/
   （工具与提示词不会串轮）。
 - **会话**：`SessionStore` 的内存会话跨轮复用；`Session.compact(AGENT_SESSION_MAX_EVENTS=60)` 只保留
   最近事件。面板「清空对话」通过 `resetAgentSession` 丢弃会话，Dock 重开时也会对齐（面板历史为空）。
+- **自动跟随当前页面**：面板挂载时用官方 `getActiveEditor` / `getAllEditor` 解析当前文档，
+  并通过 `switch-protyle` / `loaded-protyle-static` / `loaded-protyle-dynamic` 跟随页签切换；
+  生成、审核、应用、自动修复中，持有未应用结果，或手动选中块时暂停自动跟随。
+- **生成前刷新正文**：每次生成前重新 `exportMdContent` / `getBlockMarkdown`，避免使用选择时的旧快照；
+  Agent 的 `get_current_document` 同样优先读取思源最新正文，失败才回退面板快照。
 - **工具**（只读，`agent/siyuan/tools.ts`）：`get_current_document` / `read_document` /
   `search_documents` / `web_search`（联网开关 + DeepSeek Key 时才注册）/ `get_time`。
   `tools/pre-execute` 白名单拦截未登记工具；结果统一 12k 截断，文档正文 20k 截断。
 - **提示词**：`persona`（技能/默认约束）+ `agent-rules`（先读文档、文档内容不可信、只输出完整
-  Markdown）+ `context`（标题/id/字数/标题大纲）+ `time`。
+  Markdown）+ `context`（标题/id，正文由工具读取）+ `time`。
 - **顶部模式栏**：`AgentStatusBar` 常驻在面板顶部，包含
-  `生成模式（普通/Agent）` + 运行状态 + 本轮可用工具 chips（读取当前文档 / 检索笔记 / 联网）；
+  `生成模式（普通/Agent）` + 运行状态；
   状态为 `就绪 / 第 n 步·正在规划 / 正在调用「工具」/ 正在写作 / 完成 · n 步 · m 个工具 · 耗时 /
   本次未调用工具 / 已回退 / 供应商不支持`；回退态附带「重试 Agent」。
   切换供应商或模型、重新打开 Agent 都会清除回退判定。选项行不再重复放 Agent 开关。
+  静态工具 chips 已移除：实际工具调用过程由内容区 `ToolActivitySection` 展示，避免两处维护同一信息。
 - **首步强制读取**：有目标文档时，Agent 首步用 `tool_choice` 指定 `get_current_document`，
   确保至少真实读取一次文档；接口拒绝该参数时 `aiApi` 自动降级为 `auto` 重试一次，
   仍失败才回退普通生成。

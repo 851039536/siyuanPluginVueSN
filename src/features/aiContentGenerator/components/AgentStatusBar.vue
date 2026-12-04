@@ -1,4 +1,4 @@
-<!-- Agent 模式与状态条：普通/Agent 切换 + 运行状态 + 本轮可用工具 -->
+<!-- Agent 模式与状态条：普通/Agent 切换 + 运行状态 -->
 <template>
   <div
     class="agent-status-bar"
@@ -61,32 +61,15 @@
       </Button>
     </div>
 
-    <!-- 本轮可用工具：只读展示，实际注册由运行时按配置决定（供应商不支持时隐藏） -->
-    <div
-      v-if="agentMode && supportsAgent"
-      class="agent-tools-row"
-    >
-      <Tag
-        v-for="chip in toolChips"
-        :key="chip.key"
-        size="xsmall"
-        :variant="chip.active ? 'primary' : 'default'"
-        :icon="chip.icon"
-        :title="chip.title"
-      >
-        {{ chip.label }}
-      </Tag>
-    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import type { IconKey } from "@/config/icons"
 import type { AgentPhase, AgentRunStatus } from "../types"
 import { computed } from "vue"
 import Button from "@/components/Button.vue"
-import Tag from "@/components/Tag.vue"
 import { AGENT_TOOL_LABELS } from "../types"
+import { localize } from "../utils"
 
 const props = defineProps<{
   /** 国际化文案 */
@@ -109,25 +92,12 @@ const props = defineProps<{
   agentMode: boolean
   /** 当前供应商是否支持工具调用 */
   supportsAgent: boolean
-  /** 是否已选择目标文档/块 */
-  hasTarget: boolean
-  /** 联网开关值（决定联网工具 chip 是否点亮） */
-  webSearch: boolean
 }>()
 
 defineEmits<{
   (e: "update:agentMode", value: boolean): void
   (e: "retry"): void
 }>()
-
-/** 模板占位符替换（与 localize 同语法 {name}） */
-const fill = (template: string, params: Record<string, string | number>): string => {
-  let text = template || ""
-  for (const [key, value] of Object.entries(params)) {
-    text = text.split(`{${key}}`).join(String(value))
-  }
-  return text
-}
 
 const toolLabel = computed(() => {
   const name = props.currentTool || ""
@@ -142,25 +112,25 @@ const text = computed(() => {
       return props.i18n.agentStatusReady
     case "running": {
       if (props.phase === "tool" && toolLabel.value) {
-        return fill(props.i18n.agentStatusTool, {
+        return localize(props.i18n, "agentStatusTool", {
           n: props.step,
           tool: toolLabel.value,
         })
       }
       if (props.phase === "writing") {
-        return fill(props.i18n.agentStatusWriting, { n: props.step })
+        return localize(props.i18n, "agentStatusWriting", { n: props.step })
       }
-      return fill(props.i18n.agentStatusPlanning, { n: props.step })
+      return localize(props.i18n, "agentStatusPlanning", { n: props.step })
     }
     case "done": {
       if (props.elapsed) {
-        return fill(props.i18n.agentStatusDone, {
+        return localize(props.i18n, "agentStatusDone", {
           steps: props.step,
           tools: props.toolCount,
           elapsed: props.elapsed,
         })
       }
-      return fill(props.i18n.agentStatusDoneNoTime, {
+      return localize(props.i18n, "agentStatusDoneNoTime", {
         steps: props.step,
         tools: props.toolCount,
       })
@@ -181,30 +151,6 @@ const title = computed(() => {
   return props.status === "fallback" && props.reason ? `${base}\n${props.reason}` : base
 })
 
-/** 本轮可用工具（只读展示；实际注册由 AgentRuntime 决定） */
-const toolChips = computed<Array<{ key: string, icon: IconKey, label: string, active: boolean, title: string }>>(() => [
-  {
-    key: "document",
-    icon: "file",
-    label: props.i18n.toolGetCurrentDoc,
-    active: props.hasTarget,
-    title: props.hasTarget ? props.i18n.agentToolDocHint : props.i18n.agentToolDocMissing,
-  },
-  {
-    key: "search",
-    icon: "search",
-    label: props.i18n.toolSearchDocs,
-    active: true,
-    title: props.i18n.agentToolSearchHint,
-  },
-  {
-    key: "web",
-    icon: "browser",
-    label: props.i18n.toolWebSearch,
-    active: props.webSearch,
-    title: props.webSearch ? props.i18n.agentToolWebHint : props.i18n.agentToolWebOff,
-  },
-])
 </script>
 
 <style scoped lang="scss">

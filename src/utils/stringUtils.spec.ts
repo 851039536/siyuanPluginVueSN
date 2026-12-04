@@ -6,6 +6,7 @@ import {
   escapeHtmlFull,
   escapeXml,
   getErrorMessage,
+  stripFrontmatter,
   stripHtml,
   stripHtmlSimple,
 } from "./stringUtils"
@@ -126,6 +127,28 @@ describe("decodeXmlEntities", () => {
     // 输入 "&amp;lt;" 表示字面量 "&lt;"，但 &amp; 先被还原为 &，
     // 于是中间态 "&lt;" 又被 &lt; 规则命中 → 得 "<"，属过度解码
     expect(decodeXmlEntities("&amp;lt;")).toBe("<")
+  })
+})
+
+describe("stripFrontmatter", () => {
+  it("移除 LF frontmatter 并保留正文", () => {
+    expect(stripFrontmatter("---\ntitle: x\n---\n\n正文")).toBe("正文")
+  })
+
+  it("兼容 CRLF frontmatter", () => {
+    expect(stripFrontmatter("---\r\ntitle: x\r\n---\r\n\r\n正文")).toBe("正文")
+  })
+
+  it("没有 frontmatter 时只去除首尾空白", () => {
+    expect(stripFrontmatter("  # 标题\n\n正文  ")).toBe("# 标题\n\n正文")
+  })
+
+  it("空串返回空串", () => {
+    expect(stripFrontmatter("")).toBe("")
+  })
+
+  it("空 frontmatter 也能移除", () => {
+    expect(stripFrontmatter("---\n---\n\n正文")).toBe("正文")
   })
 })
 

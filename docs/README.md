@@ -12,7 +12,7 @@
 > `AGENTS_BUILD.md` / `AGENTS_I18N.md` 是**长期规则**，不适用本索引的归档规则，原地维护。
 > 功能模块的 `src/features/*/README.md` 同样原地维护，不迁入 docs。
 
-**当前 `docs/` 根下的活跃文档**（4 份）：
+**当前 `docs/` 根下的活跃文档**（5 份）：
 
 | 文件 | 主题 | 状态 |
 |---|---|---|
@@ -20,6 +20,7 @@
 | [s3Backup-multipart-parallel-upload-plan.md](s3Backup-multipart-parallel-upload-plan.md) | S3 备份分片并行上传：可行性审查与实施方案（默认并发 3、可调 1–6、并发=1 回退串行） | 未实施（2026-12-03） |
 | [s3Backup-native-sync-check-performance-plan.md](s3Backup-native-sync-check-performance-plan.md) | 思源同步 S3 检查加速与状态栏实时化：问题诊断与分阶段实施方案（云端超时/缓存、本地结论先出、3B） | 未实施（2026-12-03） |
 | [superPanel-ai-integration-plan.md](superPanel-ai-integration-plan.md) | 超级面板 AI 信息生成接入：现状梳理、官方 v3.8.12 能力对照、P0/P1/P2 方案与实施记录 | P0、P1-1/4/6、P2-4 已实施（2026-12-04）；P1-2/3/5、P2-1/2/3 待运行时核实 |
+| [superPanel-ai-stage0-verification.md](superPanel-ai-stage0-verification.md) | Stage 0 运行时核实清单：8 项可执行检查、控制台命令、判定标准与决策映射 | 待执行（2026-12-04） |
 
 ## 一、参考文档（`docs/参考/`，10 份）
 

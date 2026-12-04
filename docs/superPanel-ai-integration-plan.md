@@ -478,7 +478,10 @@
 
 ## 6. 待验证项
 
-以下结论本轮没有做运行时验证，实施前必须逐项确认：
+以下结论本轮没有做运行时验证，实施前必须逐项确认。
+
+> 逐项可执行清单（含可直接粘贴到 F12 控制台的命令、判定标准与决策映射）见
+> [superPanel-ai-stage0-verification.md](./superPanel-ai-stage0-verification.md)。
 
 1. **`/api/ai/editor/chat` 在当前思源 3.8.12 运行时可用性**
    - 源码路由存在（`kernel/api/router.go:164`）；未带鉴权实测。

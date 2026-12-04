@@ -1,7 +1,7 @@
 # 超级面板（superPanel）AI 信息生成接入优化方案
 
 > 日期：2026-12-04
-> 状态：P0 与 P1-1 / P1-4 / P1-6 已实施（2026-12-04），P1-2 / P1-3 / P1-5 与 P2 未实施；§6 运行时验证项部分仍待完成
+> 状态：P0、P1-1 / P1-4 / P1-6、P2-4 已实施（2026-12-04）；P1-2 / P1-3 / P1-5 与 P2-1 / P2-2 / P2-3 未实施；§6 运行时验证项部分仍待完成
 > 分析对象：`src/features/superPanel/**`、`src/features/aiContentGenerator/**`、`src/utils/aiApi.ts`、`src/config/settings.ts`、`src/config/storage/**`
 > 官方基线：[`siyuan-note/siyuan` v3.8.12](https://github.com/siyuan-note/siyuan/tree/v3.8.12)
 > 方式：静态走读；未运行构建 / lint，未做带鉴权的运行时探测。文中行号以当前工作区（2026-12-04）为准。
@@ -715,6 +715,38 @@ pnpm build            # 用户执行
 - 未执行（按仓库规则由用户执行）：`pnpm lint`、`pnpm build`。
 - 待运行时确认：多轮追问的上下文效果与 token 消耗；「应用编辑」后历史中的文档版本是否会造成误解
   （如有需要，后续可只保留最近一轮文档编辑的指令而不保留全文）。
+
+---
+
+## 11. P2-4 实施记录（2026-12-04）
+
+### 11.1 搜索测试的取消与生命周期
+
+`AiSearchSettings.vue`：
+
+- 每次测试新建 `AbortController`，重复点击先中止上一次；`signal` 传给 `searchWeb`。
+- 超时不需要在组件内重复实现：`searchWeb` 内部已有 15s 超时（`SEARCH_TIMEOUT_MS`）并区分
+  `TimeoutError` / 用户取消的 `AbortError`。
+- 组件卸载时 `abort()` 并置 `disposed`；成功/失败/`finally` 都先判断「已卸载或被新请求取代」，
+  不再回写已脱离的 ref，也不会让旧请求清掉新请求的 loading 状态。
+
+### 11.2 设置写入串行化
+
+`SuperPanelManager`：
+
+- 新增 `writeQueue` + `runExclusive()`：防抖 flush、切换供应商、应用档案的写入全部排队执行。
+- `newSettings` 的合并移到排队之后（`{ ...plugin.settings, ...fields }` 在队首计算），
+  避免并发调用都基于同一份旧设置计算、后完成者覆盖先完成者（last-writer-wins）。
+- 队列中某个任务失败不会阻塞后续任务（`run.then(task, task)`）。
+- `AiSettingsPanel` 的防抖与 flush 共用同一上抛通道，flush 会先清掉待执行的防抖定时器，无需第二套队列。
+- 保存失败时管理器保留本地状态并弹错误提示；不会静默丢弃用户刚改的内容。
+
+### 11.3 验证
+
+- `pnpm typecheck` 通过；`superPanel` + `utils` 定向 vitest 共 160 项通过。
+- 未执行（按仓库规则由用户执行）：`pnpm lint`、`pnpm build`。
+- 待运行时确认：关闭 AI 设置面板时若搜索仍在进行，不应再弹出成功/失败结果；
+  连续快速切换供应商与保存档案，最终落盘应为最后一次操作的结果（可对比 `plugin-settings` 内容）。
 
 ---
 

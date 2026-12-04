@@ -219,31 +219,47 @@ export class SuperPanelManager {
     this.reactiveSettings = null
   }
 
-  private async _updatePluginSettings(
+  /**
+   * 设置写入串行化：防抖 flush、切换供应商、应用档案可能并发触发写入。
+   * 若并发执行，各自基于旧的 plugin.settings 计算全量设置再落盘，会互相覆盖（last-writer-wins）。
+   */
+  private writeQueue: Promise<unknown> = Promise.resolve()
+
+  /** 串行执行一次设置写入（队列失败不阻塞后续任务） */
+  private runExclusive<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.writeQueue.then(task, task)
+    this.writeQueue = run.catch(() => undefined)
+    return run
+  }
+
+  private _updatePluginSettings(
     fields: Partial<PluginSettings>,
     successMsg?: string,
   ): Promise<boolean> {
-    const pluginSample = this.plugin as any
-    const newSettings = {
-      ...pluginSample.settings,
-      ...fields,
-    }
-    const success = await pluginSample.updateSettings(newSettings)
-    if (success) {
-      if (this.reactiveSettings) {
-        Object.assign(this.reactiveSettings, fields)
+    // 合并必须发生在排到队首之后：否则并发调用都会基于同一份旧设置计算，先完成的写入被后完成的覆盖
+    return this.runExclusive(async () => {
+      const pluginSample = this.plugin as any
+      const newSettings = {
+        ...pluginSample.settings,
+        ...fields,
       }
-      if (successMsg) {
-        showMessage(successMsg, 2000, "info")
+      const success = await pluginSample.updateSettings(newSettings)
+      if (success) {
+        if (this.reactiveSettings) {
+          Object.assign(this.reactiveSettings, fields)
+        }
+        if (successMsg) {
+          showMessage(successMsg, 2000, "info")
+        }
+      } else {
+        showMessage(
+          (this.plugin.i18n as any).saveFailed || "保存失败",
+          3000,
+          "error",
+        )
       }
-    } else {
-      showMessage(
-        (this.plugin.i18n as any).saveFailed || "保存失败",
-        3000,
-        "error",
-      )
-    }
-    return success
+      return success
+    })
   }
 
   private handleFeatureAction(action: string) {

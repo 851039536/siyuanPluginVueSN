@@ -154,7 +154,7 @@ pnpm audit:storage  # 存储键 ↔ src/config/storage/ 注册表双向核对
 | 场景 | 必须使用的 API | 位置 |
 |------|-------------|----------|
 | 存储 | `PluginStorage` / `TypedStorage<T>` | `@/utils/pluginStorage` / `@/utils/typedStorage` |
-| AI 调用 | `callAI` / `callAIStream` / `callAISmart` / `callAIChat` / `getApiConfigFromPlugin` | `@/utils/aiApi` |
+| AI 调用 | `callAI` / `callAIStream` / `callAISmart` / `getApiConfigFromPlugin` / `resolveAiConfig` | `@/utils/aiApi` / `@/utils/aiConfigSource` |
 | 自定义事件 | `emitCustomEvent` | `@/utils/eventBus` |
 | Dock 面板 | `createVueDockApp` | `@/utils/vueAppHelper` |
 | Modal 弹窗 | `createModalVueApp` | `@/utils/vueAppHelper` |
@@ -402,7 +402,7 @@ async addItem(item: MyItem): Promise<void> {
 - **背景与过渡 gitPush 范式**：弹窗/面板底色 `background` + 卡片 `surface` 凸出；遮罩 `rgba(0,0,0,0.5)` 禁 `backdrop-filter`；过渡统一 0.12s ease（fade + scale 0.98），禁自定义缓动与装饰性 `letter-spacing`；全屏遮罩 `z-index: 10000`。详见 [AGENTS_STYLE.md § 强制规则：背景与过渡对齐 gitPush 范式](./AGENTS_STYLE.md#强制规则背景与过渡对齐-gitpush-范式2026-09-02)
 - **Dock 面板侧边栏间距**：滚动内容不得紧贴侧边栏，根容器必须 `padding-right` ≥ `$spacing-2`。详见 [AGENTS_STYLE.md § 强制规则：Dock 面板侧边栏间距](./AGENTS_STYLE.md#强制规则dock-面板侧边栏间距)
 - **移动端密度与触摸目标**：视觉 28–36px + 40px 伪元素命中区（禁止把带边框的盒子放大到 40px）；同一行相邻控件只做竖向扩展；断点必须带 `(pointer: coarse) and (hover: none)` 兜底；非 scoped 样式禁用 `:deep()`。详见 [AGENTS_STYLE.md § 强制规则：移动端密度与触摸目标](./AGENTS_STYLE.md#强制规则移动端密度与触摸目标2026-11-06)
-- **AI 调用统一入口**：必须走 `@/utils/aiApi` 的 `callAI` / `callAISmart` / `callAIChat`，禁止直接 `fetch` 或硬编码 Key/端点。详见 [AGENTS_API.md § 强制规则：AI 调用](./AGENTS_API.md#强制规则ai-调用) 与 [docs/参考/ai-api-usage.md](./docs/参考/ai-api-usage.md)
+- **AI 调用统一入口**：必须走 `@/utils/aiApi` 的 `callAI` / `callAISmart`（或 `resolveAiConfig` 按用途取配置），禁止直接 `fetch` 或硬编码 Key/端点；多轮用 `history` 传 role/content，禁止拼扁平文本。详见 [AGENTS_API.md § 强制规则：AI 调用](./AGENTS_API.md#强制规则ai-调用) 与 [docs/参考/ai-api-usage.md](./docs/参考/ai-api-usage.md)
 - **定时任务统一入口**：新增定时任务必须走 `@/utils/timerRegistry` 的 `TimerRegistry`（`setInterval` / `setTimeout` / `clear` / `clearAll`），禁止裸 `setInterval` / `setTimeout`；句柄类型统一为 `TimerHandle`（`ReturnType<typeof setInterval>`），动态启停必须通过 `clear(handle)` / `clearAll()`，生命周期随功能实例 destroy/stop 清理。详见 [AGENTS_API.md § 定时器](./AGENTS_API.md#定时器)
 - **Dock 预加载统一入口**：需要启动预载的 Dock 功能必须通过 `@/utils/dockPreload` 的 `registerDockPreload` 注册（labels 从 `plugin.i18n.<feature>` 提取），启动预载由插件启动链路 `runAllDockPreloads()` 统一执行；手动/定时刷新走 `refreshDockPreload(id)`（带状态栏三态与 loading 防重），面板打开用 `getDockPreloadState(id)` 分流（ready→直接用 / loading→等待 / idle|error→兜底刷新），禁止在 register/init 中自行散落预载逻辑或面板打开时重复全量刷新。详见 [AGENTS_API.md § Dock 预加载](./AGENTS_API.md#dock-预加载)
 - **禁止 i18n 硬编码兜底**：`{{ i18n.xxx || '中文兜底' }}` 模式禁止使用。详见 [AGENTS_I18N.md § 强制规则：禁止 i18n 硬编码兜底值](./AGENTS_I18N.md#强制规则禁止-i18n-硬编码兜底值)
@@ -578,7 +578,7 @@ src/
 │   ├── storage/            # 存储槽注册表（元数据单一事实源：JSON/文件/localStorage）
 │   └── icons.ts            # FEATURE_ICONS + COMMON_ICONS
 ├── utils/
-│   ├── aiApi.ts            # callAI / callAISmart / callAIChat — 所有 AI 调用唯一入口
+│   ├── aiApi.ts            # callAI / callAISmart — 所有 AI 调用唯一入口
 │   ├── eventBus.ts         # emitCustomEvent — 所有自定义事件唯一入口
 │   ├── pluginStorage.ts    # PluginStorage — 统一存储抽象层
 │   ├── typedStorage.ts     # TypedStorage<T> — 类型安全存储槽
@@ -632,7 +632,7 @@ src/
 | [AGENTS_ARCH.md](./AGENTS_ARCH.md) | Composable 提取、文件头注释、单文件行数上限、模块提取判定标准、组件文件夹组织标准 | 代码组织、组件拆分、目录结构规划时 |
 | [AGENTS_I18N.md](./AGENTS_I18N.md) | i18n 不生效问题排查、禁止 i18n 硬编码兜底值 | 处理 i18n 文案或排查翻译不生效时 |
 | [AGENTS_BUILD.md](./AGENTS_BUILD.md) | 构建与验证、单元测试（Vitest）、viteStaticCopy stripBase、依赖清单 | 构建配置、静态资源复制、验证流程、编写/维护单元测试时 |
-| [docs/参考/ai-api-usage.md](./docs/参考/ai-api-usage.md) | 完整 AI 调用用法（标准/流式/思考模式/RAG/多轮对话 + 调用方清单） | 需要实现 AI 功能时（唯一 AI 调用参考文档） |
+| [docs/参考/ai-api-usage.md](./docs/参考/ai-api-usage.md) | 完整 AI 调用用法（标准/流式/思考模式/RAG/多轮 history/超时与重试 + 调用方清单） | 需要实现 AI 功能时（唯一 AI 调用参考文档） |
 | [src/features/componentPreview/README.md](./src/features/componentPreview/README.md) | 共享组件预览面板机制（52 个组件的用法快照、受控示例可交互、组件尺寸档位、`sizeable`/`resolveProps`、复合示例 `render`、具名/作用域插槽 `slots`、弹层类沙箱覆盖、清单扩展指南） | 使用共享组件前查用法、或改共享组件 API 后同步预览清单时 |
 
 ## 文档规范（docs，强制，2026-11-01 起生效）

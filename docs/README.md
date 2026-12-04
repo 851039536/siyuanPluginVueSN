@@ -12,19 +12,20 @@
 > `AGENTS_BUILD.md` / `AGENTS_I18N.md` 是**长期规则**，不适用本索引的归档规则，原地维护。
 > 功能模块的 `src/features/*/README.md` 同样原地维护，不迁入 docs。
 
-**当前 `docs/` 根下的活跃文档**（3 份）：
+**当前 `docs/` 根下的活跃文档**（4 份）：
 
 | 文件 | 主题 | 状态 |
 |---|---|---|
 | [everything-search-standalone-plan.md](everything-search-standalone-plan.md) | Everything 搜索去外置程序化：可行性评估与实施计划（内置引擎 + 可选 Everything） | 未实施（2026-12-03） |
 | [s3Backup-multipart-parallel-upload-plan.md](s3Backup-multipart-parallel-upload-plan.md) | S3 备份分片并行上传：可行性审查与实施方案（默认并发 3、可调 1–6、并发=1 回退串行） | 未实施（2026-12-03） |
 | [s3Backup-native-sync-check-performance-plan.md](s3Backup-native-sync-check-performance-plan.md) | 思源同步 S3 检查加速与状态栏实时化：问题诊断与分阶段实施方案（云端超时/缓存、本地结论先出、3B） | 未实施（2026-12-03） |
+| [superPanel-ai-integration-plan.md](superPanel-ai-integration-plan.md) | 超级面板 AI 信息生成接入：现状梳理、官方 v3.8.12 能力对照、P0/P1/P2 方案与实施记录 | P0、P1-1/4/6、P2-4 已实施（2026-12-04）；P1-2/3/5、P2-1/2/3 待运行时核实 |
 
 ## 一、参考文档（`docs/参考/`，10 份）
 
 | 文件 | 主题 | 被谁引用 |
 |---|---|---|
-| [ai-api-usage.md](参考/ai-api-usage.md) | **唯一** AI 调用参考：`aiApi.ts` 入口、标准/流式/思考模式/RAG/多轮、调用方清单 | `AGENTS.md`、`AGENTS_API.md`（共 8 处），强制规则要求新 AI 功能必须遵循 |
+| [ai-api-usage.md](参考/ai-api-usage.md) | **唯一** AI 调用参考：`aiApi.ts` 入口、标准/流式/思考模式/RAG/多轮 history/重试、配置适配层、调用方清单 | `AGENTS.md`、`AGENTS_API.md`（共 8 处），强制规则要求新 AI 功能必须遵循 |
 | [token-shorthand.md](参考/token-shorthand.md) | SCSS 设计 Token **短名体系**（`$s-*`/`$r-*`/`$t-*`…）与旧长名完整映射表 | `src/components/kit/variables.scss` 文件头；迁移旧名的唯一依据 |
 | [mobile-ui-density.md](参考/mobile-ui-density.md) | 移动端密度与触摸目标：GitHub/Primer 依据、桌面→移动数值表、伪元素命中区与断点约束 | `AGENTS_STYLE.md` § 移动端密度与触摸目标；`rssReader/README.md` |
 | [思源笔记 API 使用.md](参考/思源笔记%20API%20使用.md) | 思源内核 API（公开/未公开）、请求响应约定、写入文件等用例 | 功能开发查内核接口时 |

@@ -23,6 +23,8 @@ type NodeStream = typeof import("node:stream")
 type NodeHttp = typeof import("node:http")
 /** Node.js https 模块类型 */
 type NodeHttps = typeof import("node:https")
+/** Node.js process 模块类型 */
+type NodeProcess = typeof import("node:process")
 
 /** Electron shell 最小接口（仅声明本项目用到的方法） */
 interface ElectronShell {
@@ -138,6 +140,24 @@ export function getNodeHttp(): { http: NodeHttp, https: NodeHttps } | null {
     }
   } catch {
     return null
+  }
+}
+
+/**
+ * 读取 Node.js 环境变量。
+ *
+ * 走 `require("node:process")` 而不是全局 `process`：移动端等无 Node 环境里全局
+ * `process` 不存在，直接访问会抛错；这里的 require 由 try/catch 与结构校验双重兜底。
+ * 浏览器构建下 Vite 会把该模块换成空壳对象（`{}`），校验不到 `env` 即返回 undefined。
+ */
+export function getNodeEnv(name: string): string | undefined {
+  try {
+    const proc = require("node:process") as NodeProcess | undefined
+    if (!proc || typeof proc.env !== "object" || proc.env === null) return undefined
+    const value = proc.env[name]
+    return typeof value === "string" && value ? value : undefined
+  } catch {
+    return undefined
   }
 }
 

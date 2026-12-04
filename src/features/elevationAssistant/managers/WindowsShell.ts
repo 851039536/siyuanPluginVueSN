@@ -15,6 +15,7 @@ import type {
   ShortcutFailureKind,
 } from "../types"
 import {
+  getNodeEnv,
   getNodeModules,
   getNodeProcessModules,
 } from "@/utils/nodeModules"
@@ -73,14 +74,13 @@ function asNumberOrNull(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null
 }
 
-/** Windows 安装根目录（走 require 取 process.env，避免依赖全局 process） */
+/**
+ * Windows 安装根目录。
+ * 环境变量读取统一走 `@/utils/nodeModules`（内部 require node:process），
+ * 避免在功能层直接 require Node 内置模块。
+ */
 function systemRoot(): string | null {
-  try {
-    const proc = require("node:process") as { env?: Record<string, string | undefined> }
-    return proc.env?.SystemRoot || proc.env?.WINDIR || null
-  } catch {
-    return null
-  }
+  return getNodeEnv("SystemRoot") ?? getNodeEnv("WINDIR") ?? null
 }
 
 function normalizeFailureKind(value: unknown): ShortcutFailureKind {

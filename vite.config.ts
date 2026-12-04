@@ -236,7 +236,9 @@ export default defineConfig(({
 
         // make sure to externalize deps that shouldn't be bundled
         // into your library
-        external: ["siyuan", "process", "stream", "node:fs", "node:path", "node:child_process", "node:os", "node:util", "node:stream", "node:http", "node:https", "node:crypto"],
+        // 注意带 node: 前缀的 id 与裸名是两个不同的模块 id（"process" 不覆盖 "node:process"），
+        // 漏登记会被 Vite 当成浏览器不兼容模块换成空壳（构建期报 externalized 警告）。
+        external: ["siyuan", "process", "node:process", "stream", "node:fs", "node:path", "node:child_process", "node:os", "node:util", "node:stream", "node:http", "node:https", "node:crypto"],
 
         output: {
           entryFileNames: "[name].js",

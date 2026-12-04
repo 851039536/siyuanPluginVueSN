@@ -1,6 +1,26 @@
 <!-- AI 内容生成面板：编排内容展示区与底部输入区，衔接技能/生成/审核/编辑操作 -->
 <template>
   <div class="ai-content-panel">
+    <!-- Agent 模式与运行状态（顶部常驻：模式切换 / 状态 / 本轮可用工具） -->
+    <AgentStatusBar
+      :i18n="i18n"
+      :status="agentStatus"
+      :phase="agentPhase"
+      :step="agentStep"
+      :tool-count="agentSteps.length"
+      :elapsed="generationElapsed"
+      :reason="agentFallbackReason"
+      :current-tool="currentAgentTool"
+      :provider="provider"
+      :model="effectiveModelInfo.model"
+      :agent-mode="agentMode"
+      :supports-agent="supportsAgent"
+      :has-target="!!editTargetDoc"
+      :web-search="webSearch"
+      @update:agentMode="handleAgentModeChange"
+      @retry="handleAgentRetry"
+    />
+
     <!-- 内容显示区域 -->
     <div class="content-display-section">
       <MainContentArea
@@ -46,21 +66,6 @@
       />
     </div>
 
-    <!-- Agent 运行状态条：就绪 / 第 n 步 / 未调用工具 / 已回退 / 供应商不支持 -->
-    <AgentStatusBar
-      :i18n="i18n"
-      :status="agentStatus"
-      :phase="agentPhase"
-      :step="agentStep"
-      :tool-count="agentSteps.length"
-      :elapsed="generationElapsed"
-      :reason="agentFallbackReason"
-      :current-tool="currentAgentTool"
-      :provider="provider"
-      :model="effectiveModelInfo.model"
-      @retry="handleAgentRetry"
-    />
-
     <!-- 底部输入区域 -->
     <BottomInputArea
       :i18n="i18n"
@@ -97,7 +102,6 @@
       @update:enableThinking="enableThinking = $event"
       @update:reasoningEffort="reasoningEffort = $event"
       @update:enableReview="enableReview = $event"
-      @update:agentMode="handleAgentModeChange"
     />
   </div>
 </template>

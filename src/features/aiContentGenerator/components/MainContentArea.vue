@@ -123,19 +123,19 @@
         @toggle="$emit('toggleReasoning')"
       />
 
-      <!-- RAG 联网搜索结果（可折叠） -->
-      <SearchResultsSection
-        :i18n="i18n"
-        :search-results="searchResults"
-        :search-status="searchStatus"
-      />
-
       <!-- Agent 工具调用过程（可折叠；无工具调用时不渲染） -->
       <ToolActivitySection
         :i18n="i18n"
         :steps="agentSteps"
         :phase="agentPhase"
         :draft="agentDraft"
+      />
+
+      <!-- RAG 联网搜索结果（可折叠） -->
+      <SearchResultsSection
+        :i18n="i18n"
+        :search-results="searchResults"
+        :search-status="searchStatus"
       />
 
       <div class="result-content">

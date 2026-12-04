@@ -45,7 +45,7 @@ aiContentGenerator/
 │   └── storage.ts            # TypedStorage 槽位
 ├── components/               # 展示层子组件
 │   ├── MainContentArea.vue   # 主内容区：加载/错误/空态、预览·对比·审查三视图
-│   ├── AgentStatusBar.vue    # Agent 状态条：就绪/第 n 步/未调用工具/已回退/不支持
+│   ├── AgentStatusBar.vue    # 顶部模式栏：普通/Agent + 状态 + 本轮可用工具 chips
 │   ├── ToolActivitySection.vue # Agent 工具调用过程（中间说明 / 参数 / 状态 / 结果）
 │   ├── ResultActionsBar.vue  # 生成结果操作栏（停止/应用/插入子文档/撤回/复制/直接审查/清空对话/清除）
 │   ├── BottomInputArea.vue   # 底部输入区：文档与块选择、技能、快捷动作、模型与开关、自定义输入
@@ -138,9 +138,11 @@ aiContentGenerator/
   `tools/pre-execute` 白名单拦截未登记工具；结果统一 12k 截断，文档正文 20k 截断。
 - **提示词**：`persona`（技能/默认约束）+ `agent-rules`（先读文档、文档内容不可信、只输出完整
   Markdown）+ `context`（标题/id/字数/标题大纲）+ `time`。
-- **状态条**：`AgentStatusBar` 常驻显示 `就绪 / 第 n 步·正在规划 / 正在调用「工具」/ 正在写作 /
-  完成 · n 步 · m 个工具 · 耗时 / 本次未调用工具 / 已回退 / 供应商不支持`；回退态附带「重试 Agent」，
-  切换供应商或模型、重新打开开关都会清除回退判定。
+- **顶部模式栏**：`AgentStatusBar` 常驻在面板顶部，包含
+  `生成模式（普通/Agent）` + 运行状态 + 本轮可用工具 chips（读取当前文档 / 检索笔记 / 联网）；
+  状态为 `就绪 / 第 n 步·正在规划 / 正在调用「工具」/ 正在写作 / 完成 · n 步 · m 个工具 · 耗时 /
+  本次未调用工具 / 已回退 / 供应商不支持`；回退态附带「重试 Agent」。
+  切换供应商或模型、重新打开 Agent 都会清除回退判定。选项行不再重复放 Agent 开关。
 - **回退**：`supportsToolCalling(provider)` 为 false（通义）或工具请求首个 400/404/422 时，
   `AIContentGenerator` 记录 `provider::model` 级回退原因并回退 `generateLegacy()`；同组合后续直接走
   旧链路，面板状态条常驻展示原因，不再只靠 3 秒 toast。

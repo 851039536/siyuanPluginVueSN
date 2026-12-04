@@ -1,16 +1,40 @@
 @use "@/variables.scss" as *;
 
-// ============ Agent 运行状态条 ============
+// ============ Agent 模式与状态条（顶部常驻） ============
 .agent-status-bar {
   flex-shrink: 0;
   display: flex;
-  align-items: center;
-  gap: $s-1;
+  flex-direction: column;
+  gap: $s-px5;
   padding: $s-px5 $s-px10;
-  border-top: 1px solid var(--b3-theme-surface-lighter);
+  border-bottom: 1px solid var(--b3-theme-surface-lighter);
   font-size: $t-2xs;
   line-height: $lh-normal;
   color: var(--b3-theme-on-surface);
+}
+
+.agent-mode-row {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+}
+
+.agent-mode-label {
+  flex-shrink: 0;
+  opacity: 0.55;
+}
+
+.agent-mode-toggle {
+  display: flex;
+  align-items: center;
+  gap: $s-px2;
+}
+
+.agent-status-row {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  min-width: 0;
 }
 
 .agent-status-dot {
@@ -32,6 +56,12 @@
 
 .agent-status-retry {
   flex-shrink: 0;
+}
+
+.agent-tools-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $s-px3;
 }
 
 .is-running .agent-status-dot {

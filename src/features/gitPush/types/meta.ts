@@ -690,11 +690,14 @@ export interface RepoBlobItem {
   size: number
   /**
    * 锚定来源（BFG 清理后残留诊断）：
-   * undefined = 本地分支/标签可达（正常状态）；
+   * "local" = 本地分支/标签可达（正常状态）；
    * "remote" = 仅被远程跟踪引用（refs/remotes/*）锚定 → 远端仍保留旧历史或存在未重写的远程分支；
    * "other" = 被其他引用（stash 等）锚定
+   *
+   * 三态显式必填：原实现用「不赋值 = local」反推，UI 必须再写一遍 `!anchor` 判定，
+   * 两处各维护一份口径。现在 Ops 赋值、UI 只负责映射文案/样式。
    */
-  anchor?: "remote" | "other"
+  anchor: "local" | "remote" | "other"
   /**
    * 首次引入时间（ISO）。该内容第一次被提交进历史的时间；
    * 时间轴属附加信息，git log 超时/输出超限时会缺失（undefined）。
@@ -808,6 +811,14 @@ export interface BfgOutputWarning {
   count: number
   /** 错误样例（截断到前若干条，供 UI 悬停查看） */
   sample: string[]
+}
+
+/** 强推后收尾阶段单个远程 `fetch --prune` 的失败记录（其余远程与 gc 继续执行） */
+export interface BfgFetchError {
+  /** 远程名（git remote 输出） */
+  remote: string
+  /** 原始错误消息 */
+  error: string
 }
 
 /** BFG 清理结果（前后体积 + 备份路径 + 各阶段耗时） */

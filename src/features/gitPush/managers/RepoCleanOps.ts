@@ -1,51 +1,25 @@
 // 仓库清理编排：体检扫描（纯 git 可达大文件统计）+ BFG mirror 五步清理工作流
-import type { RepoBlobItem, RepoScanResult, BfgCleanPlan, BfgCleanResult, BfgPreflight, BfgRefCoverage, BfgHeadResidue } from "../types/meta"
+import type { RepoBlobItem, RepoScanResult, BfgCleanPlan, BfgCleanResult, BfgPreflight, BfgRefCoverage, BfgHeadResidue, BfgFetchError } from "../types/meta"
 import type { BlobTimeSummary } from "../types/meta"
 import type { GitExecutor } from "./GitExecutor"
 import type { BfgOps } from "./BfgOps"
 import type { BackupOps } from "./BackupOps"
 import type { WorktreeOps } from "./WorktreeOps"
 import { getNodeFsPathOs } from "@/utils/nodeModules"
-import { extractBfgWarnings } from "../utils/bfgOutput"
-import { parseBlobTimes } from "../utils/blobTimes"
+import { createBlobTimeParser } from "../utils/blobTimes"
+import { BlobCandidates, parseBatchCheckLine, parseCountObjects, parseLsTreeLine, parseRevListObjectLine } from "../utils/repoScanParse"
+import type { RepoCleanStep } from "../utils/repoClean"
 
 /** 体检扫描超时（大仓库对象遍历耗时较长） */
 const SCAN_TIMEOUT_MS = 120000
 /** 清理各阶段超时（mirror clone/bundle/gc 视仓库大小，统一放宽） */
 const CLEAN_TIMEOUT_MS = 600000
 
-/** 清理工作流阶段标识（onStep 回传给 UI 步骤条） */
-export type RepoCleanStep = "backup" | "mirror" | "bfg" | "gc" | "sync"
+/** 清理工作流阶段标识（定义在 utils/repoClean，与 UI 的五步清单同源） */
+export type { RepoCleanStep }
 
 /** 体检扫描的真实命令阶段（供操作流水线展示；无大文件时 anchor 不会触发） */
 export type RepoScanStage = "repoPackScan" | "repoObjectScan" | "repoPathScan" | "repoAnchorScan" | "repoTimeScan"
-
-/** "12.50 MiB" / "1.2 MB" 人类可读体积 → 字节（count-objects -vH 输出解析） */
-function parseHumanSizeToBytes(s: string): number {
-  const m = s.match(/([\d.]+)\s*(B|KB?|MB?|GB?|TB?)/i)
-  if (!m) return 0
-  const n = Number(m[1]) || 0
-  const unit = m[2].toUpperCase().replace("B", "")
-  const pow = unit === "" ? 0 : unit === "K" ? 1 : unit === "M" ? 2 : unit === "G" ? 3 : unit === "T" ? 4 : 0
-  return Math.round(n * 1024 ** pow)
-}
-
-/**
- * 解析 `git count-objects -vH` 输出：打包体积 + 对象总数（count + in-pack）。
- *
- * 原先同一段解析在 scan / sizeAfter / measureRepoSize 三处各写一遍（只取字段不同），
- * 抽出来后新增字段只需改这里。
- */
-function parseCountObjects(raw: string): { packSize: number, objectCount: number } {
-  let packSize = 0
-  let objectCount = 0
-  for (const line of raw.split("\n")) {
-    const [k, v] = line.split(":").map((p) => p.trim())
-    if (k === "size-pack") packSize = parseHumanSizeToBytes(v || "")
-    else if (k === "count" || k === "in-pack") objectCount += Number(v) || 0
-  }
-  return { packSize, objectCount }
-}
 
 /**
  * 把清理计划里的 glob 转成正则（只做文件名/目录名匹配，与 BFG 的 `--delete-files` /
@@ -57,6 +31,11 @@ function parseCountObjects(raw: string): { packSize: number, objectCount: number
 function globToRegExp(glob: string): RegExp {
   const escaped = glob.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")
   return new RegExp(`^${escaped}$`, "i")
+}
+
+/** 取消（而非超时/失败）造成的拒绝：体检的附加事实可以降级，但取消必须一路上抛 */
+function isCanceled(error: unknown): boolean {
+  return error instanceof Error && error.message === "操作已取消"
 }
 
 export class RepoCleanOps {
@@ -76,80 +55,90 @@ export class RepoCleanOps {
   // ── 体检扫描（纯 git，零外部依赖）──
 
   /**
-   * 仓库体检：.git 体积汇总 + 可达 blob 大文件 Top N
-   * 三命令 join：count-objects（体积）+ cat-file --batch-check（hash→size）+ rev-list --objects（hash→path）
+   * 仓库体检：.git 体积汇总 + 可达 blob 大文件 Top N。
+   *
+   * 五条命令全部流式消费（`execGitLines`），内存只与「超阈值 blob 数 + Top 8N 候选」有关，
+   * 与对象总数无关——原实现把 `cat-file`/`rev-list`/`log --raw` 的全量输出读成字符串，
+   * 在 >10MB 输出（约 18 万对象）时会被 maxBuffer 直接杀掉，恰好是大仓库场景。
+   *
+   * 口径与旧实现一致：只统计**可达** blob；`oversized*` 只算 `size > threshold` 的可达 blob；
+   * `topBlobs` 降序取前 N；anchor 只用候选集判定。
+   *
+   * @param signal 中止信号（面板切换项目/卸载时取消）；取消会 reject("操作已取消")
    */
   async scan(
     projectPath: string,
     thresholdMb: number,
     onStage?: (stage: RepoScanStage) => void,
     topN = 50,
+    signal?: AbortSignal,
   ): Promise<RepoScanResult> {
     const thresholdBytes = thresholdMb * 1024 * 1024
 
-    // 1. 体积汇总（size-pack / count 为人类可读串）
+    // 1. 体积汇总（size-pack / count 为人类可读串；输出很小，无需流式）
     onStage?.("repoPackScan")
-    const countRaw = await this.executor.execGit(projectPath, ["count-objects", "-vH"], undefined, SCAN_TIMEOUT_MS)
+    const countRaw = await this.executor.execGit(projectPath, ["count-objects", "-vH"], signal, SCAN_TIMEOUT_MS)
     const { packSize, objectCount } = parseCountObjects(countRaw)
 
-    // 2. 全部对象 hash→type+size（--batch-all-objects 无需 stdin；--unordered 提速，顺序无关）
+    // 2. 全部对象 hash→type/size（--batch-all-objects 无需 stdin；--unordered 提速，顺序无关）
+    //    只保留候选：超阈值 blob（精确计数用）+ 体积 Top 8N（列表用），不再建全量表。
     onStage?.("repoObjectScan")
-    const catRaw = await this.executor.execGit(
+    const candidates = new BlobCandidates(topN, thresholdBytes)
+    await this.executor.execGitLines(
       projectPath,
       ["cat-file", "--batch-check", "--batch-all-objects", "--unordered"],
-      undefined, SCAN_TIMEOUT_MS,
+      {
+        signal,
+        timeoutMs: SCAN_TIMEOUT_MS,
+        onLine: (line) => {
+          const parsed = parseBatchCheckLine(line)
+          // 输出格式：<hash> <type> <size>（missing 行无 size）；只关心 blob
+          if (parsed?.type !== "blob") return
+          candidates.add(parsed.hash, parsed.size)
+        },
+      },
     )
-    const blobSizes = new Map<string, number>()
-    for (const line of catRaw.split("\n")) {
-      const parts = line.trim().split(/\s+/)
-      // 输出格式：<hash> <type> <size>（missing 对象无 size，跳过）
-      if (parts.length >= 3 && parts[1] === "blob") {
-        blobSizes.set(parts[0], Number(parts[2]) || 0)
-      }
-    }
 
-    // 3. 可达对象 hash→路径（树对象行无路径；blob 行路径即文件路径；同 blob 多路径时保留最后出现）
+    // 3. 可达对象 hash→路径（树对象行无路径；同一 blob 多路径时保留最后出现）
     onStage?.("repoPathScan")
-    const revRaw = await this.executor.execGit(
-      projectPath,
-      ["rev-list", "--objects", "--all"],
-      undefined, SCAN_TIMEOUT_MS,
-    )
     const pathByHash = new Map<string, string>()
-    for (const line of revRaw.split("\n")) {
-      const idx = line.indexOf(" ")
-      if (idx > 0) {
-        pathByHash.set(line.slice(0, idx), line.slice(idx + 1).trim())
-      }
-    }
+    await this.executor.execGitLines(projectPath, ["rev-list", "--objects", "--all"], {
+      signal,
+      timeoutMs: SCAN_TIMEOUT_MS,
+      onLine: (line) => {
+        const parsed = parseRevListObjectLine(line)
+        if (!parsed || !parsed.path || candidates.sizeOf(parsed.hash) === undefined) return
+        pathByHash.set(parsed.hash, parsed.path)
+      },
+    })
 
     // 4. join：仅统计「可达」blob（不可达对象会在 gc 后消失，纳入统计误导）
     const all: RepoBlobItem[] = []
-    for (const [hash, size] of blobSizes) {
-      const p = pathByHash.get(hash)
-      if (p) all.push({ hash, path: p, size })
+    let oversizedCount = 0
+    let oversizedBytes = 0
+    for (const [hash, size] of candidates.entries()) {
+      const path = pathByHash.get(hash)
+      if (!path) continue
+      all.push({ hash, path, size, anchor: "local" })
+      if (size > thresholdBytes) {
+        oversizedCount++
+        oversizedBytes += size
+      }
     }
     all.sort((a, b) => b.size - a.size)
 
     // 5. 锚定来源分类（BFG 清理后残留诊断）：
-    //    本地分支/标签可达集（--branches --tags）与远程跟踪引用可达集（--glob refs/remotes/*）各跑一遍，
+    //    本地分支/标签可达集与远程跟踪引用可达集各跑一遍；只判定候选 hash，不建全量集合。
     //    仅被远程跟踪引用锚定 → "remote"（远端仍是旧历史）；两者皆非 → "other"（stash 等其他引用）
     if (all.length > 0) {
       onStage?.("repoAnchorScan")
-      const hashSetOf = (raw: string): Set<string> => {
-        const set = new Set<string>()
-        for (const line of raw.split("\n")) {
-          const hash = line.split(" ")[0]
-          if (hash) set.add(hash)
-        }
-        return set
-      }
-      const [localRaw, remoteRaw] = await Promise.all([
-        this.executor.execGit(projectPath, ["rev-list", "--objects", "--branches", "--tags"], undefined, SCAN_TIMEOUT_MS),
-        this.executor.execGit(projectPath, ["rev-list", "--objects", "--glob=refs/remotes/*"], undefined, SCAN_TIMEOUT_MS),
+      const wanted = new Set(all.map((item) => item.hash))
+      const localSet = new Set<string>()
+      const remoteSet = new Set<string>()
+      await Promise.all([
+        this.collectReachableHashes(projectPath, ["rev-list", "--objects", "--branches", "--tags"], wanted, localSet, signal),
+        this.collectReachableHashes(projectPath, ["rev-list", "--objects", "--glob=refs/remotes/*"], wanted, remoteSet, signal),
       ])
-      const localSet = hashSetOf(localRaw)
-      const remoteSet = hashSetOf(remoteRaw)
       for (const item of all) {
         if (localSet.has(item.hash)) continue
         item.anchor = remoteSet.has(item.hash) ? "remote" : "other"
@@ -157,32 +146,53 @@ export class RepoCleanOps {
     }
 
     // 6. 附加事实：Top N 的变更时间线与「是否仍在 HEAD」标记。
-    //    附加信息允许缺失（超大仓库 git log --raw 可能超时/超输出上限），失败只降级不阻断体检。
+    //    附加信息允许缺失（超大仓库 git log --raw 可能超时），失败只降级不阻断体检；取消除外。
     onStage?.("repoTimeScan")
     const topBlobs = all.slice(0, topN)
-    await this.attachBlobFacts(projectPath, topBlobs)
+    await this.attachBlobFacts(projectPath, topBlobs, signal)
 
-    const oversized = all.filter((b) => b.size > thresholdBytes)
     return {
       packSize,
       objectCount,
       topBlobs,
-      oversizedCount: oversized.length,
-      oversizedBytes: oversized.reduce((acc, b) => acc + b.size, 0),
+      oversizedCount,
+      oversizedBytes,
       scannedAt: new Date().toISOString(),
     }
   }
 
+  /** 把某个 rev-list 结果里属于 wanted 的 hash 收进 target（只关心候选，内存有界） */
+  private async collectReachableHashes(
+    projectPath: string,
+    args: string[],
+    wanted: ReadonlySet<string>,
+    target: Set<string>,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await this.executor.execGitLines(projectPath, args, {
+      signal,
+      timeoutMs: SCAN_TIMEOUT_MS,
+      onLine: (line) => {
+        const parsed = parseRevListObjectLine(line)
+        if (parsed && wanted.has(parsed.hash)) target.add(parsed.hash)
+      },
+    })
+  }
+
   /**
    * 给 Top N blob 附加展示用事实：变更时间线（首次/最后/提交数）+ 是否仍在 HEAD。
-   * 两条 git 命令各自独立降级：任一失败只是对应字段缺失，不影响体检主结果。
+   * 两条 git 命令各自独立降级：任一失败只是对应字段缺失，不影响体检主结果；取消则上抛。
    */
-  private async attachBlobFacts(projectPath: string, blobs: RepoBlobItem[]): Promise<void> {
+  private async attachBlobFacts(projectPath: string, blobs: RepoBlobItem[], signal?: AbortSignal): Promise<void> {
     if (blobs.length === 0) return
     const wanted = new Set(blobs.map((b) => b.hash))
+    const degrade = (error: unknown) => {
+      if (isCanceled(error)) throw error
+      return null
+    }
     const [times, headHashes] = await Promise.all([
-      this.readBlobTimes(projectPath, wanted).catch(() => null),
-      this.readHeadBlobHashes(projectPath).catch(() => null),
+      this.readBlobTimes(projectPath, wanted, signal).catch(degrade),
+      this.readHeadBlobHashes(projectPath, wanted, signal).catch(degrade),
     ])
     for (const blob of blobs) {
       const t = times?.get(blob.hash)
@@ -196,24 +206,38 @@ export class RepoCleanOps {
   }
 
   /** 读取 Top N blob 的变更时间线（`git log --raw` 单次扫描，见 utils/blobTimes） */
-  private async readBlobTimes(projectPath: string, wanted: ReadonlySet<string>): Promise<Map<string, BlobTimeSummary>> {
-    const raw = await this.executor.execGit(
+  private async readBlobTimes(
+    projectPath: string,
+    wanted: ReadonlySet<string>,
+    signal?: AbortSignal,
+  ): Promise<Map<string, BlobTimeSummary>> {
+    const parser = createBlobTimeParser(wanted)
+    await this.executor.execGitLines(
       projectPath,
       ["log", "--all", "--raw", "--no-renames", "--no-abbrev", "--format=%ct"],
-      undefined, SCAN_TIMEOUT_MS,
+      { signal, timeoutMs: SCAN_TIMEOUT_MS, onLine: parser.feed },
     )
-    return parseBlobTimes(raw, wanted)
+    return parser.result()
   }
 
-  /** 读取 HEAD 树内全部 blob hash（空仓库 / 无 HEAD 时命令失败，由调用方降级） */
-  private async readHeadBlobHashes(projectPath: string): Promise<Set<string>> {
-    const raw = await this.executor.execGit(projectPath, ["ls-tree", "-r", "HEAD"], undefined, SCAN_TIMEOUT_MS)
+  /** 读取 HEAD 树内、且属于 wanted 的 blob hash（空仓库 / 无 HEAD 时命令失败，由调用方降级） */
+  private async readHeadBlobHashes(
+    projectPath: string,
+    wanted: ReadonlySet<string>,
+    signal?: AbortSignal,
+  ): Promise<Set<string>> {
     const hashes = new Set<string>()
-    for (const line of raw.split("\n")) {
-      // 格式：<mode> <type> <hash>\t<path>（path 可能含空格，故先按 tab 切掉）
-      const meta = (line.split("\t")[0] ?? "").trim().split(/\s+/)
-      if (meta.length >= 3 && meta[1] === "blob") hashes.add(meta[2])
-    }
+    await this.executor.execGitLines(projectPath, ["ls-tree", "-r", "HEAD"], {
+      signal,
+      timeoutMs: SCAN_TIMEOUT_MS,
+      onLine: (line) => {
+        // 格式：<mode> <type> <hash>\t<path>（path 可能含空格，故先按 tab 切掉）
+        const tab = line.indexOf("\t")
+        if (tab < 0) return
+        const meta = line.slice(0, tab).trim().split(/\s+/)
+        if (meta.length >= 3 && meta[1] === "blob" && wanted.has(meta[2])) hashes.add(meta[2])
+      },
+    })
     return hashes
   }
 
@@ -223,7 +247,8 @@ export class RepoCleanOps {
    * BFG 前置检查（向导检查页与 cleanRepo 共用，避免两处判定口径漂移）。
    * 只读：工作区状态 / rebase 残留 / Java / jar 就绪情况一次取齐。
    */
-  async preflight(projectPath: string): Promise<BfgPreflight> {    const [wt, rebaseStuck, java, jar] = await Promise.all([
+  async preflight(projectPath: string): Promise<BfgPreflight> {
+    const [wt, rebaseStuck, java, jar] = await Promise.all([
       this.worktreeOps.getWorkingTreeStatus(projectPath),
       this.worktreeOps.isInRebaseState(projectPath),
       this.bfgOps.detectJava(),
@@ -275,36 +300,34 @@ export class RepoCleanOps {
     const folderMatchers = plan.deleteFolderGlobs.map(globToRegExp)
     if (minBytes <= 0 && fileMatchers.length === 0 && folderMatchers.length === 0) return null
 
-    let raw: string
-    try {
-      // `-l` 带 blob 体积；超大仓库可能触发 maxBuffer，按「无法复查」降级而不是报错
-      raw = await this.executor.execGit(projectPath, ["ls-tree", "-r", "-l", "HEAD"], undefined, SCAN_TIMEOUT_MS)
-    } catch {
-      return null
-    }
-
     const sample: string[] = []
     let count = 0
-    for (const line of raw.split("\n")) {
-      const tab = line.indexOf("\t")
-      if (tab < 0) continue
-      const meta = line.slice(0, tab).split(/\s+/)
-      const path = line.slice(tab + 1)
-      const size = Number(meta[3]) || 0
-      const name = path.slice(path.lastIndexOf("/") + 1)
-      const folders = path.split("/").slice(0, -1)
-      const hit = (minBytes > 0 && size > minBytes)
-        || fileMatchers.some((re) => re.test(name))
-        || folderMatchers.some((re) => folders.some((seg) => re.test(seg)))
-      if (!hit) continue
-      count++
-      if (sample.length < limit) sample.push(path)
+    try {
+      // `-l` 带 blob 体积；流式解析，大仓库也不会撞 maxBuffer
+      await this.executor.execGitLines(projectPath, ["ls-tree", "-r", "-l", "HEAD"], {
+        timeoutMs: SCAN_TIMEOUT_MS,
+        onLine: (line) => {
+          const parsed = parseLsTreeLine(line)
+          if (!parsed || parsed.type !== "blob" || !Number.isFinite(parsed.size)) return
+          const name = parsed.path.slice(parsed.path.lastIndexOf("/") + 1)
+          const folders = parsed.path.split("/").slice(0, -1)
+          const hit = (minBytes > 0 && parsed.size > minBytes)
+            || fileMatchers.some((re) => re.test(name))
+            || folderMatchers.some((re) => folders.some((seg) => re.test(seg)))
+          if (!hit) return
+          count++
+          if (sample.length < limit) sample.push(parsed.path)
+        },
+      })
+    } catch {
+      return null
     }
     return count > 0 ? { count, sample } : null
   }
 
   /** 依据清理计划组装 bfg 命令行参数（多 glob 合并为单值 {g1,g2} — BFG fileMatcher 单值语义） */
-  private buildBfgArgs(plan: BfgCleanPlan, replaceRulesFile?: string): string[] {    const args: string[] = []
+  private buildBfgArgs(plan: BfgCleanPlan, replaceRulesFile?: string): string[] {
+    const args: string[] = []
     if (plan.stripBiggerThanMb > 0) args.push("--strip-blobs-bigger-than", `${plan.stripBiggerThanMb}M`)
     if (plan.deleteFileGlobs.length > 0) args.push("--delete-files", `{${plan.deleteFileGlobs.join(",")}}`)
     if (plan.deleteFolderGlobs.length > 0) args.push("--delete-folders", `{${plan.deleteFolderGlobs.join(",")}}`)
@@ -315,6 +338,9 @@ export class RepoCleanOps {
   /**
    * BFG 清理五步工作流（全程只读原仓库工作区，回写阶段才动引用）：
    * backup(bundle 全量备份) → mirror(clone --mirror) → bfg(重写) → gc(镜像压缩) → sync(CAS 回写引用 + 本地 gc)
+   *
+   * 回写用**单个 `update-ref --stdin` 事务**：任一引用的旧值对不上就整批回滚，
+   * 不会出现「部分分支已重写、标签没重写」的混合状态（原实现逐引用更新，失败即半途）。
    */
   async cleanRepo(
     projectPath: string,
@@ -342,10 +368,11 @@ export class RepoCleanOps {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "gpclean-"))
     const mirrorPath = path.join(tmpDir, "mirror.git")
 
-    // 清理前体积（必须在任何重写/gc 之前测量，否则前后对比失真）
-    const sizeBefore = await this.measureRepoSize(projectPath)
-
     try {
+      // 清理前体积（必须在任何重写/gc 之前测量，否则前后对比失真）。
+      // 放在 try 内：这里抛错时临时目录同样要被 finally 回收（否则每次失败泄漏一个 mirror 目录）。
+      const sizeBefore = await this.measureRepoSize(projectPath)
+
       // ── 步骤 1：bundle 全量备份（单文件可用 git clone 恢复）──
       const stepStart = (name: string) => { durations[name] = Date.now() }
       const stepEnd = (name: string) => { durations[name] = Date.now() - durations[name] }
@@ -377,7 +404,7 @@ export class RepoCleanOps {
       const bfg = await this.bfgOps.runBfg(pre.jarPath, pre.javaPath, [...bfgArgs, mirrorPath], path.dirname(mirrorPath), callbacks.onOutput)
       // BFG 内部错误（典型：杀软占住临时对象导致 jgit 写盘 AccessDenied）不改变退出码，
       // 这里显式提取后带回结果页，避免「日志里有 ERROR 但结果页显示成功」掩盖未完整重写。
-      const bfgWarnings = extractBfgWarnings(`${bfg.stdout}\n${bfg.stderr}`)
+      const bfgWarnings = bfg.warnings
       stepEnd("bfg")
 
       // ── 步骤 4：镜像内 gc 压缩（reflog 过期 + 立即 prune，物理清除被替换 blob）──
@@ -386,7 +413,7 @@ export class RepoCleanOps {
       await this.expireAndGc(mirrorPath, callbacks.onOutput, true)
       stepEnd("gc")
 
-      // ── 步骤 5：回写原仓库（CAS update-ref 逐引用校验，失败即中断保持原状）──
+      // ── 步骤 5：回写原仓库（CAS 事务逐引用校验，任一失败整批不生效）──
       callbacks.onStep?.("sync")
       stepStart("sync")
       await this.executor.execGit(
@@ -394,31 +421,13 @@ export class RepoCleanOps {
         ["fetch", mirrorPath, "+refs/heads/*:refs/bfg-clean/heads/*", "+refs/tags/*:refs/bfg-clean/tags/*"],
         undefined, CLEAN_TIMEOUT_MS,
       )
-
-      // 分支/标签 CAS 回写：旧值校验（期间有其他改动则失败），复制 rebuildHistoryWithNewMessage 的安全模式。
-      // fetch 已将 mirror 分支写入 refs/bfg-clean/heads/<short>、标签写入 refs/bfg-clean/tags/<short>
-      const casUpdate = async (kind: "heads" | "tags") => {
-        const refPrefix = `refs/${kind}`
-        const localRefs = await this.executor.execGit(projectPath, ["for-each-ref", "--format=%(refname)", refPrefix])
-        for (const ref of localRefs.split("\n").filter(Boolean)) {
-          const short = ref.slice(refPrefix.length + 1)
-          const newHash = await this.executor.execGit(projectPath, ["rev-parse", `refs/bfg-clean/${kind}/${short}`])
-          // update-ref 三参形式：<ref> <newvalue> <oldvalue>（旧值不匹配即失败，防覆盖并发改动）
-          const oldHash = await this.executor.execGit(projectPath, ["rev-parse", ref])
-          await this.executor.execGit(projectPath, ["update-ref", ref, newHash, oldHash])
-        }
-      }
-      await casUpdate("heads")
-      await casUpdate("tags")
+      await this.writeBackRefs(projectPath)
 
       // 当前分支 reset 同步 index/worktree（HEAD 受 BFG 保护，内容理论不变；防操作期间有残留差异）
       await this.executor.execGit(projectPath, ["reset", "--hard"], undefined, CLEAN_TIMEOUT_MS)
 
-      // 删除临时命名空间引用
-      const tmpRefs = await this.executor.execGit(projectPath, ["for-each-ref", "--format=%(refname)", "refs/bfg-clean"])
-      for (const ref of tmpRefs.split("\n").filter(Boolean)) {
-        await this.executor.execGit(projectPath, ["update-ref", "-d", ref])
-      }
+      // 删除临时命名空间引用（失败路径由 finally 兜底）
+      await this.removeTempRefs(projectPath)
 
       // 原仓库本地瘦身（不带 --aggressive 提速；远端强推后仍需 fetch --prune 才完全瘦身）
       await this.expireAndGc(projectPath, callbacks.onOutput, false)
@@ -435,8 +444,52 @@ export class RepoCleanOps {
         warnings: bfgWarnings,
       }
     } finally {
+      // 回写失败/取消时也要清掉临时命名空间引用与 mirror 临时目录
+      await this.removeTempRefs(projectPath).catch(() => undefined)
       try { fs.rmSync(tmpDir, { recursive: true, force: true }) } catch { /* 忽略清理失败 */ }
     }
+  }
+
+  /**
+   * CAS 回写分支/标签（`update-ref --stdin` 事务）。
+   *
+   * fetch 已把 mirror 分支写入 `refs/bfg-clean/heads/<short>`、标签写入 `refs/bfg-clean/tags/<short>`；
+   * 这里逐引用带上旧值，配合事务语义做到「要么全改、要么全不改」。
+   */
+  private async writeBackRefs(projectPath: string): Promise<void> {
+    const lines: string[] = ["start"]
+    for (const kind of ["heads", "tags"] as const) {
+      const refPrefix = `refs/${kind}`
+      const localRefs = await this.executor.execGit(projectPath, ["for-each-ref", "--format=%(refname)", refPrefix])
+      for (const ref of localRefs.split("\n").filter(Boolean)) {
+        const short = ref.slice(refPrefix.length + 1)
+        const newHash = await this.executor.execGit(projectPath, ["rev-parse", `refs/bfg-clean/${kind}/${short}`])
+        const oldHash = await this.executor.execGit(projectPath, ["rev-parse", ref])
+        // update-ref --stdin 的 update 三参语义：<ref> <newvalue> <oldvalue>（旧值不匹配即失败）
+        lines.push(`update ${ref} ${newHash} ${oldHash}`)
+      }
+    }
+    if (lines.length === 1) return
+    lines.push("prepare", "commit")
+    await this.executor.execGitStreaming(
+      projectPath,
+      ["update-ref", "--stdin"],
+      `${lines.join("\n")}\n`,
+      { timeoutMs: CLEAN_TIMEOUT_MS },
+    )
+  }
+
+  /** 删除 `refs/bfg-clean/*` 临时引用（幂等：没有就什么都不做） */
+  private async removeTempRefs(projectPath: string): Promise<void> {
+    const raw = await this.executor.execGit(projectPath, ["for-each-ref", "--format=%(refname)", "refs/bfg-clean"])
+    const refs = raw.split("\n").filter(Boolean)
+    if (refs.length === 0) return
+    await this.executor.execGitStreaming(
+      projectPath,
+      ["update-ref", "--stdin"],
+      `${refs.map((ref) => `delete ${ref}`).join("\n")}\n`,
+      { timeoutMs: CLEAN_TIMEOUT_MS },
+    )
   }
 
   /** 测量仓库 .git 打包体积（size-pack，字节）：清理前后对比、强推收尾后刷新结果卡都走这里 */
@@ -475,11 +528,11 @@ export class RepoCleanOps {
   async finalizeBfgClean(
     projectPath: string,
     onOutput?: (chunk: string) => void,
-  ): Promise<{ fetchErrors: { remote: string, error: string }[] }> {
+  ): Promise<{ fetchErrors: BfgFetchError[] }> {
     const remotesRaw = await this.executor.execGit(projectPath, ["remote"])
     const remotes = remotesRaw.split("\n").map((s) => s.trim()).filter(Boolean)
 
-    const fetchErrors: { remote: string, error: string }[] = []
+    const fetchErrors: BfgFetchError[] = []
     for (const remote of remotes) {
       try {
         await this.executor.execGit(projectPath, ["fetch", "--prune", remote], undefined, CLEAN_TIMEOUT_MS, onOutput)

@@ -1,0 +1,24 @@
+// 仓库清理共享常量单测（阈值档位 / 步骤定义 / 下拉补值）
+import { describe, expect, it } from "vitest"
+import { REPO_CLEAN_STEPS, REPO_CLEAN_THRESHOLD_MB, thresholdOptionsOf } from "./repoClean"
+
+describe("仓库清理常量", () => {
+  it("阈值档位递增且无重复", () => {
+    const values = [...REPO_CLEAN_THRESHOLD_MB]
+    expect(values).toEqual([...values].sort((a, b) => a - b))
+    expect(new Set(values).size).toBe(values.length)
+    expect(values.every((v) => v > 0)).toBe(true)
+  })
+
+  it("五步工作流 key 唯一、labelKey 非空、顺序与执行流程一致", () => {
+    expect(REPO_CLEAN_STEPS.map((s) => s.key)).toEqual(["backup", "mirror", "bfg", "gc", "sync"])
+    expect(new Set(REPO_CLEAN_STEPS.map((s) => s.key)).size).toBe(REPO_CLEAN_STEPS.length)
+    expect(REPO_CLEAN_STEPS.every((s) => s.labelKey.startsWith("bfgStep"))).toBe(true)
+  })
+
+  it("thresholdOptionsOf：档位内原样返回，档位外补进当前值并保持升序", () => {
+    expect(thresholdOptionsOf(10)).toEqual([1, 5, 10, 50, 100])
+    expect(thresholdOptionsOf(7)).toEqual([1, 5, 7, 10, 50, 100])
+    expect(thresholdOptionsOf(0)).toEqual([0, 1, 5, 10, 50, 100])
+  })
+})

@@ -1,6 +1,7 @@
 // 大文件时间轴解析单测（纯函数，无 DOM / 无 git）
 import { describe, expect, it } from "vitest"
-import { parseBlobTimes } from "./blobTimes"
+import { createBlobTimeParser, parseBlobTimes } from "./blobTimes"
+import { createLineSplitter } from "./lineSplitter"
 
 /** 构造一段 git log --raw 输出：提交头 + raw diff 行 */
 function commit(epoch: number, ...diffLines: string[]): string {
@@ -52,5 +53,21 @@ describe("parseBlobTimes", () => {
   it("兼容 CRLF 与空行", () => {
     const raw = [String(1700003000), "", rawLine(BLOB), ""].join("\r\n")
     expect(parseBlobTimes(raw, new Set([BLOB])).get(BLOB)?.count).toBe(1)
+  })
+
+  it("流式 feed（经行切分器按块投递）与整段解析结果一致", () => {
+    const raw = [
+      commit(1700000000, rawLine(OTHER)),
+      commit(1700001000, rawLine(BLOB, "docs/中文 🚀.bin")),
+      commit(1700002000, rawLine(BLOB)),
+    ].join("\n")
+
+    const parser = createBlobTimeParser(new Set([BLOB]))
+    const splitter = createLineSplitter(parser.feed)
+    // 故意按 5 字符切块：行、多字节字符都可能跨块
+    for (let i = 0; i < raw.length; i += 5) splitter.push(raw.slice(i, i + 5))
+    splitter.flush()
+
+    expect(parser.result()).toEqual(parseBlobTimes(raw, new Set([BLOB])))
   })
 })

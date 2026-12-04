@@ -1,0 +1,205 @@
+// 仓库体检（流式扫描）与 BFG 回写事务的真实 git 回归
+//
+// 锁住三件事：
+//   A. 流式扫描口径 = 「可达」+「size > 阈值」；不可达 blob 不进统计/列表；anchor 三态可判定；
+//   B. 回写走 update-ref --stdin 事务：成功时引用写到 mirror 的结果、临时命名空间被清空；
+//   C. 回写失败时仓库引用保持原样，且 refs/bfg-clean/* 不残留（finally 兜底）。
+import type { BfgCleanPlan } from "../types/meta"
+import type { GitPushStorage } from "../types/storage"
+import { execFileSync } from "node:child_process"
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { BackupOps } from "./BackupOps"
+import type { BfgOps } from "./BfgOps"
+import { GitExecutor } from "./GitExecutor"
+import { RepoCleanOps } from "./RepoCleanOps"
+import type { WorktreeOps } from "./WorktreeOps"
+
+/** 隔离全局/系统 git 配置（executor 用 process.env，故本文件在 worker 内改环境） */
+const CFG_DIR = mkdtempSync(join(tmpdir(), "gp-repoclean-cfg-"))
+const GLOBAL_CFG = join(CFG_DIR, "gitconfig")
+const SYSTEM_CFG = join(CFG_DIR, "gitsystemconfig")
+writeFileSync(GLOBAL_CFG, "")
+writeFileSync(SYSTEM_CFG, "")
+const PREV_ENV = {
+  GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL,
+  GIT_CONFIG_SYSTEM: process.env.GIT_CONFIG_SYSTEM,
+  GIT_CONFIG_NOSYSTEM: process.env.GIT_CONFIG_NOSYSTEM,
+}
+beforeAll(() => {
+  process.env.GIT_CONFIG_GLOBAL = GLOBAL_CFG
+  process.env.GIT_CONFIG_SYSTEM = SYSTEM_CFG
+  process.env.GIT_CONFIG_NOSYSTEM = "1"
+})
+afterAll(() => {
+  for (const [key, value] of Object.entries(PREV_ENV)) {
+    if (value === undefined) delete process.env[key]
+    else process.env[key] = value
+  }
+})
+
+const ROOT = mkdtempSync(join(tmpdir(), "gp-repoclean-repo-"))
+const BACKUP_ROOT = mkdtempSync(join(tmpdir(), "gp-repoclean-backup-"))
+
+afterAll(() => {
+  rmSync(ROOT, { recursive: true, force: true })
+  rmSync(BACKUP_ROOT, { recursive: true, force: true })
+  rmSync(CFG_DIR, { recursive: true, force: true })
+})
+
+function git(cwd: string, args: string[], input?: Buffer | string): string {
+  return execFileSync("git", args, { cwd, input, encoding: "utf8", env: process.env })
+}
+
+function newRepo(name: string): string {
+  const repo = join(ROOT, name)
+  execFileSync("git", ["init", "-q", "-b", "main", repo], { encoding: "utf8", env: process.env })
+  git(repo, ["config", "user.name", "test"])
+  git(repo, ["config", "user.email", "test@example.com"])
+  return repo
+}
+
+function executor(): GitExecutor {
+  return new GitExecutor({} as GitPushStorage)
+}
+
+function fakeWorktree(dirty = false): WorktreeOps {
+  return {
+    getWorkingTreeStatus: async () => ({ hasChanges: dirty }),
+    isInRebaseState: async () => false,
+  } as unknown as WorktreeOps
+}
+
+function fakeBfg(): BfgOps {
+  return {
+    detectJava: async () => ({ ok: true, version: "openjdk 17", path: "java" }),
+    getJarState: async () => ({ jarPath: "/tmp/bfg.jar", jarOk: true }),
+    runBfg: async () => ({ warnings: null, outputTail: "" }),
+  } as unknown as BfgOps
+}
+
+function ops(projectDirty = false): RepoCleanOps {
+  const exec = executor()
+  return new RepoCleanOps(exec, fakeBfg(), fakeWorktree(projectDirty), new BackupOps(exec, () => BACKUP_ROOT))
+}
+
+const PLAN: BfgCleanPlan = {
+  // 非空策略：cleanRepo 会在 bfg 之后校验「至少配置一项」，bfg 本身是 fake 不执行
+  stripBiggerThanMb: 1,
+  deleteFileGlobs: [],
+  deleteFolderGlobs: [],
+  replaceRules: [],
+}
+
+describe("RepoCleanOps.scan（流式）", () => {
+  it("只统计可达 blob、保留 HEAD/时间标记，并能判定 stash 锚定", async () => {
+    const repo = newRepo("scan")
+
+    writeFileSync(join(repo, "small.txt"), "a".repeat(1024))
+    writeFileSync(join(repo, "medium.bin"), "b".repeat(600 * 1024))
+    writeFileSync(join(repo, "big.bin"), "c".repeat(2 * 1024 * 1024))
+    git(repo, ["add", "-A"])
+    git(repo, ["commit", "-q", "-m", "add all"])
+    // 从 HEAD 删除 big.bin：它只在历史里可达，仍是超阈值大文件
+    git(repo, ["rm", "-q", "big.bin"])
+    git(repo, ["commit", "-q", "-m", "remove big"])
+    // 不可达 blob（不挂在任何引用上）：3MB，必须被排除在统计之外
+    git(repo, ["hash-object", "-w", "--stdin"], Buffer.alloc(3 * 1024 * 1024, 0x45))
+    // stash 里的大文件：只被 refs/stash 锚定 → anchor = other
+    writeFileSync(join(repo, "stashed.bin"), "d".repeat(1500 * 1024))
+    git(repo, ["add", "stashed.bin"])
+    git(repo, ["stash", "push", "-q", "-m", "stash big"])
+
+    const result = await ops().scan(repo, 1)
+
+    // 超阈值（>1MB）只有 2MB 的 big.bin 与 1.5MB 的 stashed.bin；3MB 不可达 blob 不计
+    expect(result.oversizedCount).toBe(2)
+    expect(result.oversizedBytes).toBe(2 * 1024 * 1024 + 1500 * 1024)
+    expect(result.topBlobs[0].path).toBe("big.bin")
+    expect(result.topBlobs[0].size).toBe(2 * 1024 * 1024)
+    expect(result.topBlobs[0].anchor).toBe("local")
+    expect(result.topBlobs[0].inHead).toBe(false)
+
+    const stashed = result.topBlobs.find((blob) => blob.path === "stashed.bin")
+    expect(stashed?.anchor).toBe("other")
+    expect(stashed?.inHead).toBe(false)
+
+    const medium = result.topBlobs.find((blob) => blob.path === "medium.bin")
+    expect(medium?.anchor).toBe("local")
+    expect(medium?.inHead).toBe(true)
+    // 时间线是附加事实：小仓库应能取到
+    expect(result.topBlobs[0].lastChangedAt).toBeTruthy()
+  })
+
+  it("空仓库：objectCount 0、无大文件、不抛错（ls-tree HEAD 失败只降级）", async () => {
+    const repo = newRepo("empty")
+    const result = await ops().scan(repo, 1)
+    expect(result.objectCount).toBe(0)
+    expect(result.packSize).toBe(0)
+    expect(result.topBlobs).toEqual([])
+    expect(result.oversizedCount).toBe(0)
+  })
+
+  it("取消信号：扫描 reject 且不返回半成品", async () => {
+    const repo = newRepo("cancel")
+    writeFileSync(join(repo, "a.bin"), "x".repeat(1024))
+    git(repo, ["add", "-A"])
+    git(repo, ["commit", "-q", "-m", "one"])
+
+    const controller = new AbortController()
+    controller.abort()
+    await expect(ops().scan(repo, 1, undefined, 50, controller.signal)).rejects.toThrow("操作已取消")
+  })
+})
+
+describe("RepoCleanOps.cleanRepo 回写事务", () => {
+  it("成功：引用写到 mirror 结果、临时命名空间清空、bundle 备份存在", async () => {
+    const repo = newRepo("clean-ok")
+    writeFileSync(join(repo, "a.txt"), "hello")
+    git(repo, ["add", "-A"])
+    git(repo, ["commit", "-q", "-m", "one"])
+    const headBefore = git(repo, ["rev-parse", "HEAD"]).trim()
+
+    const result = await ops().cleanRepo(repo, PLAN)
+
+    expect(existsSync(result.backupPath)).toBe(true)
+    expect(git(repo, ["rev-parse", "HEAD"]).trim()).toBe(headBefore)
+    expect(git(repo, ["for-each-ref", "--format=%(refname)", "refs/bfg-clean"]).trim()).toBe("")
+    expect(result.sizeBefore).toBeGreaterThanOrEqual(0)
+    expect(result.sizeAfter).toBeGreaterThanOrEqual(0)
+    // bundle + clone + 两次 gc + fetch + 回写：满负载下 45s 默认超时会假红（本机空载 ~13s）
+  }, 180_000)
+
+  it("回写失败：整批不生效、refs/bfg-clean 不残留、仓库引用保持原样", async () => {
+    const repo = newRepo("clean-fail")
+    writeFileSync(join(repo, "a.txt"), "hello")
+    git(repo, ["add", "-A"])
+    git(repo, ["commit", "-q", "-m", "one"])
+    git(repo, ["branch", "side"])
+    const mainBefore = git(repo, ["rev-parse", "refs/heads/main"]).trim()
+    const sideBefore = git(repo, ["rev-parse", "refs/heads/side"]).trim()
+
+    const cleaner = ops()
+    // 真实 git 走完 backup/mirror/bfg/gc/fetch 后，在回写处注入失败
+    ;(cleaner as unknown as { writeBackRefs: () => Promise<void> }).writeBackRefs = async () => {
+      throw new Error("simulated cas failure")
+    }
+
+    await expect(cleaner.cleanRepo(repo, PLAN)).rejects.toThrow("simulated cas failure")
+    expect(git(repo, ["rev-parse", "refs/heads/main"]).trim()).toBe(mainBefore)
+    expect(git(repo, ["rev-parse", "refs/heads/side"]).trim()).toBe(sideBefore)
+    expect(git(repo, ["for-each-ref", "--format=%(refname)", "refs/bfg-clean"]).trim()).toBe("")
+  }, 180_000)
+
+  it("脏工作区：前置检查直接拒绝，不创建临时目录与备份", async () => {
+    const repo = newRepo("clean-dirty")
+    writeFileSync(join(repo, "a.txt"), "hello")
+    git(repo, ["add", "-A"])
+    git(repo, ["commit", "-q", "-m", "one"])
+    writeFileSync(join(repo, "a.txt"), "changed")
+
+    await expect(ops(true).cleanRepo(repo, PLAN)).rejects.toThrow("工作区存在未提交变更")
+  })
+})

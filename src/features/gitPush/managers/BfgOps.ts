@@ -1,8 +1,11 @@
 // BFG Repo-Cleaner 运行时层：Java 探测 + bfg.jar 下载缓存 + bfg 进程执行
-import type { BfgPrefs } from "../types/meta"
+import type { BfgOutputWarning, BfgPrefs } from "../types/meta"
+import type { ChildProcess } from "node:child_process"
 import { getNodeFsPathOs, getNodeHttp, getNodeProcessModules } from "@/utils/nodeModules"
 import { getWorkspaceDir } from "@/api"
 import type { Plugin } from "siyuan"
+import { createBfgWarningCollector } from "../utils/bfgOutput"
+import { createLineSplitter } from "../utils/lineSplitter"
 
 /** BFG 版本（升级时同步更换下载 URL） */
 const BFG_VERSION = "1.15.0"
@@ -180,6 +183,15 @@ export class BfgOps {
           const total = Number(res.headers["content-length"]) || 0
           let received = 0
           const stream = fs.createWriteStream(destPath)
+          let done = false
+          /** 失败收尾：销毁写流与响应，避免留下半开的 fd 与仍在写盘的临时文件 */
+          const fail = (error: Error) => {
+            if (done) return
+            done = true
+            try { stream.destroy() } catch { /* 忽略 */ }
+            try { res.destroy() } catch { /* 忽略 */ }
+            reject(error)
+          }
           res.on("data", (chunk: { length: number }) => {
             received += chunk.length
             if (onProgress && total > 0) {
@@ -187,9 +199,14 @@ export class BfgOps {
             }
           })
           res.pipe(stream)
-          stream.on("finish", () => resolve())
-          stream.on("error", reject)
-          res.on("error", reject)
+          stream.on("finish", () => {
+            if (done) return
+            done = true
+            resolve()
+          })
+          stream.on("error", (e: Error) => fail(e))
+          res.on("error", (e: Error) => fail(e))
+          res.on("aborted", () => fail(new Error("下载中断")))
         })
         req.on("error", reject)
         req.setTimeout(60000, () => {
@@ -203,13 +220,17 @@ export class BfgOps {
   /**
    * 执行 bfg 进程（java -jar bfg.jar <args> <repo>）
    *
+   * 用 spawn 流式消费而不是 execFile：BFG 在超大仓库会把大量进度/错误写满 stdout，
+   * 10MB maxBuffer 会让 execFile **杀掉一个已经完成重写的进程**并把它报成失败。
+   * 这里逐行喂告警收集器、只保留 8KB 尾部用于错误文案，不保存全文。
+   *
    * 强制 UTF-8 输出：中文 Windows 上 JVM 默认按系统代码页（GBK）写 stdout/stderr，
-   * 被按 UTF-8 解码后含中文的路径/文件名会显示成乱码；同时用 setEncoding 让流按
-   * 多字节边界解码（`String(Buffer)` 在 chunk 边界会把中文截成替换字符）。
+   * 被按 UTF-8 解码后含中文的路径/文件名会显示成乱码；`setEncoding` 让流按多字节边界解码
+   * （`String(Buffer)` 在 chunk 边界会把中文截成替换字符）。
    *
    * @param cwd 工作目录（bfg 对 cwd 敏感度低，传仓库所在目录即可）
    * @param onOutput 流式输出回调（bfg 进度日志走 stdout、SLF4J 错误走 stderr）
-   * @returns stdout 与 stderr 全文（stderr 供 `extractBfgWarnings` 判定是否出现内部错误）
+   * @returns 告警汇总（结果页用）+ 输出尾部（错误文案用）
    */
   async runBfg(
     jarPath: string,
@@ -217,40 +238,81 @@ export class BfgOps {
     args: string[],
     cwd: string,
     onOutput?: (chunk: string) => void,
-  ): Promise<{ stdout: string, stderr: string }> {
+  ): Promise<{ warnings: BfgOutputWarning | null, outputTail: string }> {
     const cp = getNodeProcessModules()?.child_process
     if (!cp) throw new Error("Node 环境不可用")
     return new Promise((resolve, reject) => {
-      const child = cp.execFile(
-        javaPath,
-        [
-          // 必须在 -jar 之前：JVM 参数顺序敏感
-          "-Dfile.encoding=UTF-8",
-          "-Dsun.stdout.encoding=UTF-8",
-          "-Dsun.stderr.encoding=UTF-8",
-          // JDK 19+ 的等价新属性名（旧 JDK 忽略未知属性）
-          "-Dstdout.encoding=UTF-8",
-          "-Dstderr.encoding=UTF-8",
-          "-jar",
-          jarPath,
-          ...args,
-        ],
-        { cwd, timeout: BFG_TIMEOUT_MS, windowsHide: true, maxBuffer: 10 * 1024 * 1024 },
-        (error: (Error & { killed?: boolean }) | null, stdout: string, stderr: string) => {
-          if (error) {
-            const reason = error.killed ? "bfg 执行超时（已终止）" : "bfg 执行失败"
-            reject(new Error(stderr ? `${reason}\n${stderr}` : `${reason}: ${error.message}`))
-          } else {
-            resolve({ stdout, stderr })
-          }
-        },
-      )
-      if (onOutput) {
-        child.stdout?.setEncoding("utf8")
-        child.stderr?.setEncoding("utf8")
-        child.stdout?.on("data", (d: string) => onOutput(d))
-        child.stderr?.on("data", (d: string) => onOutput(d))
+      const collector = createBfgWarningCollector()
+      // BFG 用 \r 原地刷新进度，故把单独 \r 也当行结束
+      const splitter = createLineSplitter((line) => collector.feed(line), { carriageReturn: true })
+      let tail = ""
+      let settled = false
+      let timedOut = false
+
+      let child: ChildProcess
+      try {
+        child = cp.spawn(
+          javaPath,
+          [
+            // 必须在 -jar 之前：JVM 参数顺序敏感
+            "-Dfile.encoding=UTF-8",
+            "-Dsun.stdout.encoding=UTF-8",
+            "-Dsun.stderr.encoding=UTF-8",
+            // JDK 19+ 的等价新属性名（旧 JDK 忽略未知属性）
+            "-Dstdout.encoding=UTF-8",
+            "-Dstderr.encoding=UTF-8",
+            "-jar",
+            jarPath,
+            ...args,
+          ],
+          { cwd, windowsHide: true },
+        )
+      } catch (e: unknown) {
+        reject(new Error(`bfg 启动失败：${e instanceof Error ? e.message : String(e)}`))
+        return
       }
+
+      const timer = setTimeout(() => {
+        timedOut = true
+        try { child.kill("SIGTERM") } catch { /* 忽略 */ }
+      }, BFG_TIMEOUT_MS)
+
+      const finish = (error: Error | null) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        if (error) reject(error)
+        else resolve({ warnings: collector.result(), outputTail: tail })
+      }
+
+      // setEncoding 用 StringDecoder 解码：chunk 边界不会把中文截成替换字符
+      child.stdout?.setEncoding("utf8")
+      child.stdout?.on("data", (chunk: string) => {
+        onOutput?.(chunk)
+        try { splitter.push(chunk) } catch { /* 单行超限：停止喂告警，不影响进程本身 */ }
+      })
+      child.stderr?.setEncoding("utf8")
+      child.stderr?.on("data", (chunk: string) => {
+        tail = (tail + chunk).slice(-8000)
+        onOutput?.(chunk)
+        try { splitter.push(chunk) } catch { /* 同上 */ }
+      })
+
+      child.on("error", (err: Error) => {
+        finish(new Error(`bfg 执行失败: ${err.message}`))
+      })
+      child.on("close", (code: number | null) => {
+        if (timedOut) {
+          finish(new Error(`bfg 执行超时（已终止）${tail ? `\n${tail}` : ""}`))
+          return
+        }
+        if (code !== 0) {
+          finish(new Error(`${tail ? `bfg 执行失败\n${tail}` : `bfg 执行失败（exit code: ${code ?? "未知"}）`}`))
+          return
+        }
+        try { splitter.flush() } catch { /* 忽略尾行解析失败 */ }
+        finish(null)
+      })
     })
   }
 }

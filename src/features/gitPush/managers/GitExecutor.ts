@@ -4,6 +4,7 @@ import { getNodeProcessModules } from "@/utils/nodeModules"
 import type { GitPushStorage } from "../types/storage"
 import { clampGitConcurrency, clampLocalTimeout, clampNetworkTimeout, DEFAULT_GIT_CONCURRENCY, DEFAULT_LOCAL_TIMEOUT, DEFAULT_NETWORK_TIMEOUT } from "../types/storage"
 import { GitBufferOverflowError } from "../utils/errors"
+import { createLineSplitter } from "../utils/lineSplitter"
 import { isNetworkGitCommand } from "../utils/pushProfile"
 
 /** 等待队列条目（本地池/网络池共用结构） */
@@ -696,6 +697,201 @@ export class GitExecutor {
       } else {
         this.gitWaitQueue.push({ run, reject: (e: Error) => { if (!settled) { settled = true; reject(e) } } })
       }
+    })
+
+    return task.then(
+      (out) => {
+        this.recordCall(command, startedAt, true)
+        return out
+      },
+      (e: unknown) => {
+        this.recordCall(command, startedAt, false)
+        throw e
+      },
+    )
+  }
+
+  /**
+   * 执行 git 命令（stdout 逐行回调）：**不缓存全文、没有 maxBuffer 上限**。
+   *
+   * 用途：仓库体检的 `cat-file --batch-all-objects` / `rev-list --objects` / `log --raw`
+   * 在百万对象级仓库上输出可达数十 MB，`execFile` 的 10MB 上限会直接杀掉命令——
+   * 恰恰是本功能最需要工作的场景。这里用 spawn + setEncoding（Node 内部按多字节边界解码）
+   * + 行切分器逐行投递，内存只与单行长度和调用方的聚合状态有关。
+   *
+   * 与 execGitStreaming 的分工：那个需要把全量 stdout 当二进制返回（fast-import 等），
+   * 这个只需要文本行；两者共用本地池、取消与 destroy 生命周期。
+   *
+   * @param options.onLine 每收到一行回调一次（已剥 CRLF；调用方解析抛错会终止命令并 reject）
+   * @param options.signal 中止信号：kill 子进程并拒绝队列中同一 signal 的等待项
+   * @param options.timeoutMs 显式超时（默认走本地命令超时设置）
+   * @param options.maxLineLength 单行上限（默认 1MB，防误用导致无界缓冲）
+   */
+  async execGitLines(
+    cwd: string,
+    args: string[],
+    options: {
+      onLine: (line: string) => void
+      signal?: AbortSignal
+      timeoutMs?: number
+      maxLineLength?: number
+    },
+  ): Promise<{ lineCount: number, bytes: number }> {
+    if (this.destroyed) return Promise.reject(new Error("插件已卸载，git 操作已取消"))
+    const command = gitSubcommand(args)
+    const startedAt = Date.now()
+    const timeoutMs = options.timeoutMs ?? this.localTimeoutMs
+    const signal = options.signal
+    // 账号环境在排队前快照：入队后项目绑定被修改不应影响已提交的命令（与 execGit 一致）
+    const resolverEnv = await this.resolveEnv(cwd, args)
+    const mergedEnv = this.buildEnv(resolverEnv, undefined)
+
+    const task = new Promise<{ lineCount: number, bytes: number }>((resolve, reject) => {
+      let settled = false
+      let killed = false
+      let timedOut = false
+      let callbackError: Error | null = null
+      let lineCount = 0
+      let bytes = 0
+      let stderrTail = ""
+      let child: ChildProcess | null = null
+      let timer: ReturnType<typeof setTimeout> | null = null
+
+      const splitter = createLineSplitter((line) => {
+        lineCount++
+        options.onLine(line)
+      }, { maxLineLength: options.maxLineLength })
+
+      const cleanup = () => {
+        if (timer) {
+          clearTimeout(timer)
+          timer = null
+        }
+        if (signal) signal.removeEventListener("abort", onAbort)
+        if (child) this.activeProcesses.delete(child)
+      }
+
+      /** 子进程启动后的统一收尾：成功/失败/超时/取消都从这里走，保证计数只减一次 */
+      const settle = (error: Error | null) => {
+        if (settled) return
+        settled = true
+        cleanup()
+        this.gitRunning--
+        this.scheduleNext(false)
+        if (error) reject(error)
+        else resolve({ lineCount, bytes })
+      }
+
+      const onAbort = () => {
+        killed = true
+        try { child?.kill("SIGTERM") } catch { /* 忽略 */ }
+        // 拒绝队列里与本次中止关联的等待项，防止取消后还排着队空占槽位
+        const removeFromQueue = (queue: WaitQueueItem[]): WaitQueueItem[] => {
+          const remaining: WaitQueueItem[] = []
+          for (const item of queue) {
+            if (item.signal === signal) item.reject(new Error("操作已取消"))
+            else remaining.push(item)
+          }
+          return remaining
+        }
+        this.gitWaitQueue = removeFromQueue(this.gitWaitQueue)
+        this.networkWaitQueue = removeFromQueue(this.networkWaitQueue)
+      }
+
+      const run = () => {
+        // 排队期间可能已 destroy / 已取消：入口补判定，否则 Promise 永不 settle
+        if (this.destroyed) {
+          reject(new Error("插件已卸载，git 操作已取消"))
+          this.scheduleNext(false)
+          return
+        }
+        if (signal?.aborted) {
+          reject(new Error("操作已取消"))
+          this.scheduleNext(false)
+          return
+        }
+        const cp = this.getProcess()
+        if (!cp) {
+          reject(new Error("Node 环境不可用"))
+          this.scheduleNext(false)
+          return
+        }
+        this.gitRunning++
+
+        // spawn 可能同步抛错（参数非法 / fd 耗尽）：计数已加、回调永不到来，必须回滚并调度下一个
+        let spawned: ChildProcess
+        try {
+          spawned = cp.spawn("git", this.applyDefaultConfig(args), {
+            cwd,
+            windowsHide: true,
+            ...(mergedEnv ? { env: mergedEnv } : {}),
+          })
+        } catch (e: unknown) {
+          this.gitRunning--
+          this.scheduleNext(false)
+          reject(new Error(`git 命令启动失败：${e instanceof Error ? e.message : String(e)}`))
+          return
+        }
+        child = spawned
+        this.activeProcesses.add(spawned)
+        if (signal) signal.addEventListener("abort", onAbort, { once: true })
+
+        timer = setTimeout(() => {
+          timedOut = true
+          killed = true
+          try { spawned.kill("SIGTERM") } catch { /* 忽略 */ }
+        }, timeoutMs)
+
+        // setEncoding 用 StringDecoder 解码：chunk 边界不会把中文/emoji 截成替换字符
+        spawned.stdout?.setEncoding("utf8")
+        spawned.stdout?.on("data", (chunk: string) => {
+          if (settled) return
+          bytes += Buffer.byteLength(chunk)
+          try {
+            splitter.push(chunk)
+          } catch (e: unknown) {
+            // 解析回调抛错或单行超限：必须杀进程，否则它会继续写管道、Promise 悬挂
+            callbackError = e instanceof Error ? e : new Error(String(e))
+            killed = true
+            try { spawned.kill("SIGTERM") } catch { /* 忽略 */ }
+          }
+        })
+        spawned.stderr?.setEncoding("utf8")
+        spawned.stderr?.on("data", (chunk: string) => {
+          stderrTail = (stderrTail + chunk).slice(-8000)
+        })
+
+        spawned.on("error", (err: Error) => {
+          settle(callbackError ?? new Error(killed ? "操作已取消" : `git 命令执行失败: ${err.message}`))
+        })
+        spawned.on("close", (code: number | null) => {
+          if (settled) return
+          if (callbackError) {
+            settle(callbackError)
+            return
+          }
+          if (killed) {
+            settle(new Error(timedOut
+              ? `git 命令超时（timed out, ${timeoutMs}ms，已终止子进程）${stderrTail ? `\n${stderrTail}` : ""}`
+              : "操作已取消"))
+            return
+          }
+          if (code !== 0) {
+            settle(new Error(`git 命令执行失败（exit code: ${code ?? "未知"}）${stderrTail ? `\n${stderrTail}` : ""}`))
+            return
+          }
+          try {
+            splitter.flush()
+          } catch (e: unknown) {
+            settle(e instanceof Error ? e : new Error(String(e)))
+            return
+          }
+          settle(null)
+        })
+      }
+
+      if (this.gitRunning < this.gitMaxConcurrent) run()
+      else this.gitWaitQueue.push({ run, reject, signal })
     })
 
     return task.then(

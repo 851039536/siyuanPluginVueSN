@@ -217,13 +217,12 @@ const pagedRows = computed<BlobRow[]>(() => {
 })
 
 /**
- * 锚定来源分类（与 RepoCleanOps 的赋值口径一一对应）。
+ * 锚定来源三态（与 RepoCleanOps 的赋值一一对应）。
  *
- * `anchor` 仅在**本地不可达**时才被赋值，故 `undefined` 本身即代表"本地分支/标签可达"。
- * 这里补全为显式三态，让最常见的正常态也有标注（否则用户无法判断该文件是否已被本地分支锚定）。
+ * `anchor` 由体检侧显式赋值（local / remote / other），这里只做「类型 → 样式后缀 / i18n 键」
+ * 的映射，不再用 `undefined` 反推本地可达——那会让同一口径散落在两处。
  */
 function anchorKindOf(b: RepoBlobItem): "local" | "remote" | "other" {
-  if (!b.anchor) return "local"
-  return b.anchor === "remote" ? "remote" : "other"
+  return b.anchor
 }
 </script>

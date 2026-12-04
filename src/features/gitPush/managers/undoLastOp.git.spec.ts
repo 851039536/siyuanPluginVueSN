@@ -91,6 +91,11 @@ function entry(overrides: Partial<WriteJournalEntry>): WriteJournalEntry {
   }
 }
 
+async function resetBackupCount(repo: string, backupRoot: string): Promise<number> {
+  // 备份目录名含路径哈希（BackupOps 的隔离规则），断言时按同一规则解析
+  return backupCount(await new BackupOps(new GitExecutor({} as GitPushStorage), () => backupRoot).backupDirOf(repo, "reset"))
+}
+
 function backupCount(dir: string): number {
   return existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".bundle")).length : 0
 }
@@ -101,7 +106,7 @@ describe("UndoOps.undo", () => {
     await undoOps.undo(repo, entry({ op: "commit", headBefore: c2 }))
     expect(git(repo, ["rev-parse", "HEAD"])).toBe(c2)
     expect(git(repo, ["diff", "--cached", "--name-only"]).split("\n")).toContain("a.txt")
-    expect(backupCount(join(backupRoot, "reset-backups", "repo"))).toBe(0)
+    expect(await resetBackupCount(repo, backupRoot)).toBe(0)
     // 被撤销的提交仍可从 reflog 找回
     expect(git(repo, ["reflog", "show", "-1", "--format=%H"])).not.toBe(c3)
   })
@@ -133,7 +138,7 @@ describe("UndoOps.undo", () => {
     await undoOps.undo(repo, entry({ op: "merge", headBefore: c3 }))
     expect(git(repo, ["rev-parse", "HEAD"])).toBe(c3)
     expect(existsSync(join(repo, "b.txt"))).toBe(false)
-    expect(backupCount(join(backupRoot, "reset-backups", "repo"))).toBe(1)
+    expect(await resetBackupCount(repo, backupRoot)).toBe(1)
   })
 
   it("撤销重置：--hard 回到重置前 head，且先生成 bundle 备份", async () => {
@@ -142,7 +147,7 @@ describe("UndoOps.undo", () => {
 
     await undoOps.undo(repo, entry({ op: "reset", headBefore: c3 }))
     expect(git(repo, ["rev-parse", "HEAD"])).toBe(c3)
-    expect(backupCount(join(backupRoot, "reset-backups", "repo"))).toBe(1)
+    expect(await resetBackupCount(repo, backupRoot)).toBe(1)
   })
 
   it("撤销重置：工作区有未提交改动时拒绝（硬回退会永久丢弃）", async () => {
@@ -154,7 +159,7 @@ describe("UndoOps.undo", () => {
       .rejects.toThrow(/未提交改动/)
     expect(git(repo, ["rev-parse", "HEAD"])).toBe(c2)
     expect(git(repo, ["status", "--porcelain"]).trim()).not.toBe("")
-    expect(backupCount(join(backupRoot, "reset-backups", "repo"))).toBe(0)
+    expect(await resetBackupCount(repo, backupRoot)).toBe(0)
   })
 
   it("撤销重置：重置之后又提交过则拒绝（避免连带丢弃新提交）", async () => {

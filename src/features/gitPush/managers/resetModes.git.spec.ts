@@ -78,6 +78,11 @@ function setupRepo() {
   return { root, repo, c1, c2, c3, backupRoot, undoOps: new UndoOps(executor, backupOps) }
 }
 
+async function resetBackupCount(repo: string, backupRoot: string): Promise<number> {
+  // 备份目录名含路径哈希（BackupOps 的隔离规则），断言时按同一规则解析
+  return backupCount(await new BackupOps(new GitExecutor({} as GitPushStorage), () => backupRoot).backupDirOf(repo, "reset"))
+}
+
 function backupCount(dir: string): number {
   return existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".bundle")).length : 0
 }
@@ -89,7 +94,7 @@ describe("UndoOps.reset 三模式", () => {
     expect(git(repo, ["rev-parse", "HEAD"])).toBe(c2)
     expect(git(repo, ["rev-parse", "HEAD@{1}"])).toBe(c3)
     expect(git(repo, ["diff", "--cached", "--name-only"]).split("\n")).toContain("a.txt")
-    expect(backupCount(join(backupRoot, "reset-backups", "repo"))).toBe(0)
+    expect(await resetBackupCount(repo, backupRoot)).toBe(0)
   })
 
   it("mixed：HEAD 回到目标，暂存区清空、工作区保留 c3 内容", async () => {
@@ -107,7 +112,7 @@ describe("UndoOps.reset 三模式", () => {
     expect(git(repo, ["rev-parse", "HEAD"])).toBe(c2)
     expect(git(repo, ["status", "--porcelain"])).toBe("")
     expect(git(repo, ["show", "HEAD:a.txt"])).toBe("two")
-    expect(backupCount(join(backupRoot, "reset-backups", "repo"))).toBe(1)
+    expect(await resetBackupCount(repo, backupRoot)).toBe(1)
   })
 
   it("合并进行中拒绝 reset（任何模式）", async () => {

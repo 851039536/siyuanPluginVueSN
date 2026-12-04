@@ -83,6 +83,8 @@ import Button from "@/components/Button.vue"
 import Select from "@/components/Select.vue"
 import { formatBytes } from "@/utils/format"
 import { relativeTime } from "../../utils"
+import { fmtTemplate } from "../../utils/i18nFormat"
+import { thresholdOptionsOf } from "../../utils/repoClean"
 
 const props = defineProps<{
   i18n: Record<string, any>
@@ -106,17 +108,14 @@ const emit = defineEmits<{
   openWizard: []
 }>()
 
-/** 阈值档位（MB） */
-const THRESHOLD_OPTIONS = [1, 5, 10, 50, 100]
-
 /** 项目下拉选项 */
 const projectOptions = computed(() =>
   props.projects.map((p) => ({ value: p.id, label: p.name })),
 )
 
-/** 阈值下拉选项（"不小于 10 MB"） */
+/** 阈值下拉选项（"≥ 10 MB"；持久化值不在档位内时由 thresholdOptionsOf 补一项） */
 const thresholdOptions = computed(() =>
-  THRESHOLD_OPTIONS.map((mb) => ({ value: mb, label: `≥ ${mb} MB` })),
+  thresholdOptionsOf(props.thresholdMb).map((mb) => ({ value: mb, label: `≥ ${mb} MB` })),
 )
 
 /**
@@ -126,7 +125,7 @@ const thresholdOptions = computed(() =>
 const statusText = computed(() => {
   if (props.scanning) return props.i18n.repoCleanScanning
   const scannedAt = props.result?.scannedAt ?? ""
-  if (scannedAt) return props.i18n.repoCleanLastScan.replace("{0}", relativeTime(scannedAt, props.i18n))
+  if (scannedAt) return fmtTemplate(props.i18n.repoCleanLastScan, relativeTime(scannedAt, props.i18n))
   if (props.scanned) return props.i18n.repoCleanFailed
   return props.i18n.repoCleanNotRun
 })

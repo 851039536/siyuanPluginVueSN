@@ -200,7 +200,7 @@
             <!-- 五步步骤条 -->
             <div class="grcp-steps">
               <div
-                v-for="(step, i) in STEPS"
+                v-for="(step, i) in REPO_CLEAN_STEPS"
                 :key="step.key"
                 class="grcp-step"
                 :class="{ 'is-active': i === stepIndex, 'is-done': i < stepIndex }"
@@ -441,19 +441,11 @@ import { useCloneLog } from "../../composables/useCloneLog"
 import { useDialogClose } from "../../composables/useDialogClose"
 import { useGenericConfirm } from "../../composables/useGenericConfirm"
 import { fmtTemplate } from "../../utils/i18nFormat"
+import { REPO_CLEAN_STEPS, thresholdOptionsOf } from "../../utils/repoClean"
 import { openLocalPath, revealLocalPath } from "../../utils"
 
 /** 清理阶段标识 */
 type Phase = "plan" | "check" | "running" | "result"
-
-/** 五步工作流步骤定义（onStep 只回传 step 标识，序号由本数组推导；新增步骤须与 RepoCleanOps 的阶段顺序一致） */
-const STEPS: { key: string, labelKey: string }[] = [
-  { key: "backup", labelKey: "bfgStepBackup" },
-  { key: "mirror", labelKey: "bfgStepMirror" },
-  { key: "bfg", labelKey: "bfgStepBfg" },
-  { key: "gc", labelKey: "bfgStepGc" },
-  { key: "sync", labelKey: "bfgStepSync" },
-]
 
 const props = defineProps<{
   i18n: Record<string, any>
@@ -495,10 +487,10 @@ const presetFileName = computed(() => {
   return i >= 0 ? p.slice(i + 1) : p
 })
 
-/** 大文件阈值选项（0 = 不启用） */
+/** 大文件阈值选项（0 = 不启用；档位来自共享常量，历史值不在档位内时补一项） */
 const stripOptions = computed(() => [
   { value: 0, label: props.i18n.bfgStripDisabled },
-  ...[1, 5, 10, 50, 100].map((mb) => ({ value: mb, label: `≥ ${mb} MB` })),
+  ...thresholdOptionsOf(stripMb.value).map((mb) => ({ value: mb, label: `≥ ${mb} MB` })),
 ])
 
 /** 拆分逗号分隔 glob（去空 + 去重） */
@@ -653,7 +645,7 @@ function startClean() {
     try {
       const result = await props.manager.runBfgClean(props.project.path, plan, {
         onStep: (step) => {
-          const idx = STEPS.findIndex((s) => s.key === step)
+          const idx = REPO_CLEAN_STEPS.findIndex((s) => s.key === step)
           if (idx >= 0) stepIndex.value = idx
         },
         onOutput: (chunk) => log.append(chunk),

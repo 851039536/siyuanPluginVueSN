@@ -133,10 +133,13 @@
 
 <script setup lang="ts">
 // gitPush 仓库清理视图入口容器（体检扫描 + 大文件列表 + 清理向导入口）
+//
+// 注意：本视图由根组件以 `v-if` 挂载，切换视图即卸载、组件状态必然丢失。
+// 因此卸载时要取消在飞扫描，避免离开后 4 条 120s 超时的 git 命令还在后台跑。
 import type { GitProject, RepoBlobItem, RepoCleanWizardPreset, RepoScanResult } from "../../types"
 import type { GitPushManager } from "../../GitPushManager"
 import type { StatCardItem } from "../common/StatCardGrid.vue"
-import { computed, ref, watch } from "vue"
+import { computed, onBeforeUnmount, ref, watch } from "vue"
 import CleanWizardDialog from "./CleanWizardDialog.vue"
 import EmptyState from "../common/EmptyState.vue"
 import OpPipeline from "../ListView/OpPipeline.vue"
@@ -173,7 +176,7 @@ const pipelineLanes = computed(() =>
   pipelineScope.lanes.value.filter((lane) => lane.op === "repoScan"),
 )
 
-/** 扫描结果（视图本地持有，切换视图保留组件状态即保留结果） */
+/** 单项目扫描结果（视图本地持有；切视图卸载即丢弃） */
 const result = ref<RepoScanResult | null>(null)
 const scanning = ref(false)
 /** 扫描失败原因（非空时展示错误条，替代原 alert —— Electron 下原生 alert 会阻塞渲染进程且与插件对话框体系脱节） */
@@ -246,6 +249,7 @@ watch(
   () => props.projects.map((p) => p.id).join("\n"),
   () => {
     if (props.projects.some((p) => p.id === projectId.value)) return
+    cancelScan()
     projectId.value = resolveRepoCleanProjectId(props.projects, "", props.contextProjectId ?? "")
     result.value = null
     scanError.value = ""
@@ -260,7 +264,21 @@ async function persistPrefs() {
   })
 }
 
+/** 当前扫描的取消句柄与代号：切换项目/阈值、卸载视图时用它作废在飞结果 */
+let scanToken = 0
+let scanController: AbortController | null = null
+
+/** 取消在飞扫描（不改结果，调用方自行决定是否清空） */
+function cancelScan() {
+  scanToken++
+  scanController?.abort()
+  scanController = null
+  scanning.value = false
+}
+
 function updateProject(id: string) {
+  if (id === projectId.value) return
+  cancelScan()
   projectId.value = id
   result.value = null
   scanError.value = ""
@@ -270,7 +288,12 @@ function updateProject(id: string) {
 }
 
 function updateThreshold(mb: number) {
+  if (mb === thresholdMb.value) return
+  cancelScan()
   thresholdMb.value = mb
+  // 阈值变了：旧结果的「超阈值数量/累计体积」口径已不成立，回到未扫描，避免用户按旧口径判断
+  result.value = null
+  scanError.value = ""
   void persistPrefs()
 }
 
@@ -309,34 +332,55 @@ function onDeleteBlob(blob: RepoBlobItem) {
 function onWizardClose(cleaned: boolean) {
   showWizard.value = false
   wizardPreset.value = null
-  if (cleaned) void runScan()
+  if (cleaned) runScan()
 }
 
-/** 执行体检扫描（纯 git 只读，无需写锁） */
-async function runScan() {
+/** 执行体检扫描（纯 git 只读，无需写锁）；切换项目/阈值/卸载时由 signal 取消 */
+function runScan() {
   const project = currentProject.value
   if (!project || scanning.value) return
+  const token = ++scanToken
+  const controller = new AbortController()
+  scanController = controller
   scanning.value = true
   scanError.value = ""
-  try {
-    await pipelineScope.run(
-      "repoScan",
-      props.i18n.pipelineRepoScan,
-      REPO_SCAN_STAGE_PLAN,
-      async (stepper) => {
-        stepper.step("prepare")
-        result.value = await props.manager.scanRepoObjects(
+  void pipelineScope.run(
+    "repoScan",
+    props.i18n.pipelineRepoScan,
+    REPO_SCAN_STAGE_PLAN,
+    async (stepper) => {
+      stepper.step("prepare")
+      try {
+        const scanned = await props.manager.scanRepoObjects(
           project.path,
           thresholdMb.value,
           (stage) => stepper.step(stage),
+          controller.signal,
         )
-      },
-    )
-  } catch (e: unknown) {
+        // 切换项目/阈值/取消后，token 已变：结果作废，不写到新项目的界面上
+        if (token !== scanToken) {
+          stepper.skip()
+          return
+        }
+        result.value = scanned
+      } catch (e: unknown) {
+        if (token !== scanToken || controller.signal.aborted) {
+          stepper.skip()
+          return
+        }
+        throw e
+      }
+    },
+  ).catch((e: unknown) => {
     // 与全站一致：错误经 getErrorMessage 归一后以错误条呈现（原为原生 alert，会阻塞渲染进程）
-    scanError.value = getErrorMessage(e) || String(e)
-  } finally {
+    if (token === scanToken) scanError.value = getErrorMessage(e) || String(e)
+  }).finally(() => {
+    if (token !== scanToken) return
     scanning.value = false
-  }
+    scanController = null
+  })
 }
+
+// 视图卸载（切走）时取消在飞扫描：否则 4 条 120s 超时的 git 命令还会继续跑，结果却已无处安放
+onBeforeUnmount(cancelScan)
 </script>

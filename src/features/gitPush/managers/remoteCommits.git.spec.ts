@@ -57,6 +57,13 @@ describe("远程差异提交与分叉合并（真实 git）", { timeout: 120_000
 
     git(root, ["clone", "-q", remote, peer])
     configure(peer, "peer")
+    /**
+     * 系统级 core.autocrlf=true 时，clone 出来的工作区是 CRLF、仓库 blob 是 LF；
+     * configure() 把 autocrlf 改回 false 后，已有文件会立刻显示为「已修改」，
+     * 之后 commitAll 会把行尾变化混进 remote 提交 —— 文件级归因用例会莫名多出 a.txt。
+     * reset --hard 让工作区按新配置重建（仅测试夹具，不影响被测逻辑）。
+     */
+    git(peer, ["reset", "--hard"])
 
     const fakeStorage = {
       networkTimeout: { loadOrDefault: async () => 240 },
@@ -196,6 +203,111 @@ describe("远程差异提交与分叉合并（真实 git）", { timeout: 120_000
     expect(result.ok).toBe(false)
     expect(result.conflicts).toBeUndefined()
     expect(result.stderr).toContain("feature/no-upstream")
+  })
+
+  /**
+   * 文件级归因（本次新增）：用户原话「看不到具体哪里有差异」。
+   * 下面四段锁住「双方都改 / 各改各的 / 仅一侧 / 无共同祖先」四种形态的归因与提交风险标记。
+   */
+  it("分叉且改同一文件：归入 overlaps，两侧提交标记 risky，统计只算一份", async () => {
+    peerPushes("a.txt", "remote\n", "remote-edit")
+    writeFileSync(join(local, "a.txt"), "local\n")
+    commitAll(local, "local-edit")
+
+    const info = await ops.getDivergedCommits("p1", "github")
+
+    expect(info.error).toBeUndefined()
+    expect(info.noCommonBase).toBeFalsy()
+    expect(info.mergeBase).toBe(git(local, ["merge-base", "HEAD", "origin/main"]))
+    // 同一文件不能在「仅远程」「仅本地」里各出现一次
+    expect(info.remoteChanges).toEqual([])
+    expect(info.localChanges).toEqual([])
+    expect(info.overlaps).toHaveLength(1)
+    expect(info.overlaps[0]).toMatchObject({
+      path: "a.txt",
+      remoteAdd: 1,
+      remoteDel: 1,
+      localAdd: 1,
+      localDel: 1,
+    })
+    expect(info.remoteDiffStat).toEqual({ files: 1, add: 1, del: 1 })
+    expect(info.localDiffStat).toEqual({ files: 1, add: 1, del: 1 })
+
+    // 两侧提交都命中重叠文件 → 合并时可能冲突
+    expect(info.remoteOnly[0]).toMatchObject({ message: "remote-edit", fileCount: 1, add: 1, del: 1, risky: true })
+    expect(info.localOnly[0]).toMatchObject({ message: "local-edit", fileCount: 1, add: 1, del: 1, risky: true })
+  })
+
+  it("分叉但各改各的文件：无 overlaps，提交不标风险", async () => {
+    peerPushes("b.txt", "2\n", "remote-add")
+    writeFileSync(join(local, "local.txt"), "x\n")
+    commitAll(local, "local-add")
+
+    const info = await ops.getDivergedCommits("p1", "github")
+
+    expect(info.overlaps).toEqual([])
+    expect(info.remoteChanges.map((f) => f.path)).toEqual(["b.txt"])
+    expect(info.localChanges.map((f) => f.path)).toEqual(["local.txt"])
+    expect(info.remoteChanges[0]).toMatchObject({ remoteAdd: 1, remoteDel: 0 })
+    expect(info.localChanges[0]).toMatchObject({ localAdd: 1, localDel: 0 })
+    expect(info.remoteOnly[0]?.risky).toBe(false)
+    expect(info.localOnly[0]?.risky).toBe(false)
+  })
+
+  it("仅远程领先：merge-base 就是本地 HEAD，文件归因只出现在远程侧", async () => {
+    peerPushes("b.txt", "2\n", "r1")
+    peerPushes("c.txt", "3\n", "r2")
+
+    const info = await ops.getDivergedCommits("p1", "github")
+
+    expect(info.localTotal).toBe(0)
+    expect(info.mergeBase).toBe(git(local, ["rev-parse", "HEAD"]))
+    expect(info.remoteChanges.map((f) => f.path)).toEqual(["b.txt", "c.txt"])
+    expect(info.localChanges).toEqual([])
+    expect(info.overlaps).toEqual([])
+    expect(info.remoteDiffStat).toEqual({ files: 2, add: 2, del: 0 })
+    expect(info.localOnly).toEqual([])
+    expect(info.remoteOnly.map((c) => c.message)).toEqual(["r2", "r1"])
+  })
+
+  it("二进制文件只标 binary，不把无法按行统计写成具体的增删行", async () => {
+    // 含 NUL 字节，git 会按二进制处理（numstat 输出 `-`）
+    writeFileSync(join(peer, "logo.bin"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x01]))
+    commitAll(peer, "remote-binary")
+    git(peer, ["push", "-q", "origin", "main"])
+    git(local, ["fetch", "-q", "origin"])
+    writeFileSync(join(local, "local.txt"), "x\n")
+    commitAll(local, "local-add")
+
+    const info = await ops.getDivergedCommits("p1", "github")
+
+    const binaryFile = info.remoteChanges.find((f) => f.path === "logo.bin")
+    expect(binaryFile).toMatchObject({ binary: true, remoteAdd: 0, remoteDel: 0 })
+    expect(info.remoteDiffStat).toEqual({ files: 1, add: 0, del: 0 })
+  })
+
+  it("两侧无共同祖先：noCommonBase，文件归因为空但不报错（普通合并会被拒绝）", async () => {
+    // 直接把本地 main 改写成一棵与 origin/main 无关的历史：父提交不同、无 merge-base
+    git(local, ["checkout", "-q", "--orphan", "rewritten"])
+    git(local, ["rm", "-q", "-rf", "."])
+    writeFileSync(join(local, "orphan.txt"), "o\n")
+    commitAll(local, "rewritten-root")
+    git(local, ["branch", "-M", "main"])
+
+    const info = await ops.getDivergedCommits("p1", "github")
+
+    expect(info.error).toBeUndefined()
+    expect(info.branch).toBe("main")
+    expect(info.remoteTotal).toBe(1)
+    expect(info.localTotal).toBe(1)
+    expect(info.noCommonBase).toBe(true)
+    expect(info.compareError).toBeUndefined()
+    expect(info.remoteChanges).toEqual([])
+    expect(info.localChanges).toEqual([])
+    expect(info.overlaps).toEqual([])
+    // 列表本身仍可用：用户至少知道两侧各有哪些提交
+    expect(info.remoteOnly.map((c) => c.message)).toEqual(["c1"])
+    expect(info.localOnly.map((c) => c.message)).toEqual(["rewritten-root"])
   })
 
   /**

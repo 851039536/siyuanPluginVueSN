@@ -19,7 +19,9 @@ import { redactUrlCredentials } from "../utils/redact"
 // 直连纯模块而非 "../utils" 桶：桶会转出依赖运行时 "siyuan" 的模块，
 // 使 RemoteOps 无法在 Node 单测环境加载（fetchBehind.git.spec.ts 需要真实实例）
 import { getProjectRemoteName, getProjectRemoteNames, hasUnpushedCommits, mayAttemptPush, orderRemotesForPullCheck } from "../utils/platform"
-import { parseAheadBehind, parseCommitLog } from "../utils/gitOutput"
+import { parseAheadBehind, parseCommitLog, parseCommitNumstatZ, parseNumstatZ } from "../utils/gitOutput"
+import type { CommitNumstat, NumstatEntry } from "../utils/gitOutput"
+import { attachCommitStats, splitDivergedFiles } from "../utils/remoteCompare"
 import { resolveValidPathWithSource } from "../utils/project"
 import { getErrorMessage } from "@/utils/stringUtils"
 
@@ -604,15 +606,19 @@ export class RemoteOps {
   }
 
   /**
-   * 读取「远程专属 / 本地专属」两侧的提交明细（只读，不联网）。
+   * 读取「远程专属 / 本地专属」两侧的提交明细与文件级差异（只读，不联网）。
    *
    * 为什么要它：卡片徽章只给 ↑N / ↓N，用户无从知道远程到底提交了什么、值不值得合并
-   * （用户原话：「远程：不知道提交了什么」）。弹窗据本结构展开明细，分叉时再提供合并入口。
+   * （用户原话：「看不到具体哪里有差异、该怎么改」）。弹窗据本结构做三件事：
+   *   ① 数量对比（两侧总数）；② 文件归因（仅远程 / 仅本地 / 双方都改）；③ 每条提交的规模与风险。
    *
-   * 计数用一次 `rev-list --left-right --count <ref>...HEAD`（左=远程独有，右=本地独有），
+   * 计数用一次 `for-each-ref` 的 `%(ahead-behind:HEAD)`：左侧 behind = 远程独有，右侧 ahead = 本地独有；
    * 明细条数另由 limit 截断、总数仍取真实值（UI 据此提示「仅显示最近 N 条」）。
    * 远程跟踪 ref 不存在（从未推送 / 从未 fetch）时退化为「本地独有 = 全部本地提交」，
    * 与 `checkPushStatus` 的 noUpstream 口径一致。
+   *
+   * 文件级取数一律**尽力而为**：merge-base / numstat 失败只落 `compareError`，不推翻计数与列表——
+   * 否则一个大仓库的 diff 超时会连带让「远程多了几个提交」都看不到。
    *
    * @param limit 单侧明细条数上限（默认 100）
    */
@@ -629,6 +635,9 @@ export class RemoteOps {
       localOnly: [],
       remoteTotal: 0,
       localTotal: 0,
+      remoteChanges: [],
+      localChanges: [],
+      overlaps: [],
     }
     const project = await this.store.getProjectById(id)
     if (!project) return { ...empty, error: "项目未找到" }
@@ -700,16 +709,124 @@ export class RemoteOps {
       }
     }
 
-    return {
+    // 两侧都没有独有提交：没有任何差异可归因，直接返回（省掉 merge-base / numstat 三次进程）
+    if (remoteTotal === 0 && localTotal === 0) {
+      return {
+        branch,
+        remoteName,
+        remoteRef: ref,
+        remoteSha,
+        remoteOnly: [],
+        localOnly: [],
+        remoteTotal,
+        localTotal,
+        remoteTruncated: false,
+        remoteChanges: [],
+        localChanges: [],
+        overlaps: [],
+      }
+    }
+
+    /**
+     * 第一波：两侧提交明细 + merge-base 并行。
+     * merge-base 的退出码 1 是「没有共同祖先」的**正常**语义（历史被重写 / 仓库重建），
+     * 用 allowExitCodes 白名单把它与真实故障分开：前者得到空串 → noCommonBase，后者抛错 → compareError。
+     */
+    let mergeBase = ""
+    let compareError = ""
+    const [remoteEntries, localEntries] = await Promise.all([
+      remoteTotal > 0 ? this.listCommitRange(cwd, ref, "HEAD", limit) : Promise.resolve([]),
+      localTotal > 0 ? this.listCommitRange(cwd, "HEAD", ref, limit) : Promise.resolve([]),
+      this.executor
+        .execGit(cwd, ["merge-base", "HEAD", ref], undefined, undefined, undefined, { allowExitCodes: [1] })
+        .then((raw) => { mergeBase = raw.trim() })
+        .catch((e: unknown) => {
+          compareError = `读取共同祖先失败：${getErrorMessage(e) || String(e)}`
+        }),
+    ])
+
+    const info: DivergedCommitsInfo = {
       branch,
       remoteName,
       remoteRef: ref,
       remoteSha,
-      remoteOnly: remoteTotal > 0 ? await this.listCommitRange(cwd, ref, "HEAD", limit) : [],
-      localOnly: localTotal > 0 ? await this.listCommitRange(cwd, "HEAD", ref, limit) : [],
+      remoteOnly: remoteEntries,
+      localOnly: localEntries,
       remoteTotal,
       localTotal,
+      remoteTruncated: remoteTotal > limit,
+      remoteChanges: [],
+      localChanges: [],
+      overlaps: [],
     }
+
+    if (compareError) return { ...info, compareError }
+
+    // 无共同祖先：无法按「相对基线」把文件归因到某一侧，普通 merge 也会被 git 拒绝
+    if (!mergeBase) return { ...info, noCommonBase: true }
+
+    info.mergeBase = mergeBase
+
+    /**
+     * 第二波：文件级归因（diff --numstat）+ 每条提交的规模（log --numstat）并行。
+     * 提交规模取数失败只让「规模徽章」缺席，不能让整块归因一起降级——这里单独兜住。
+     */
+    try {
+      const [remoteMap, localMap, remoteStats, localStats] = await Promise.all([
+        remoteTotal > 0 ? this.numstatRange(cwd, mergeBase, ref) : Promise.resolve({}),
+        localTotal > 0 ? this.numstatRange(cwd, mergeBase, "HEAD") : Promise.resolve({}),
+        remoteTotal > 0 ? this.commitNumstatRange(cwd, ref, "HEAD", limit) : Promise.resolve(new Map()),
+        localTotal > 0 ? this.commitNumstatRange(cwd, "HEAD", ref, limit) : Promise.resolve(new Map()),
+      ])
+      const groups = splitDivergedFiles(remoteMap, localMap)
+      info.remoteChanges = groups.remoteOnly
+      info.localChanges = groups.localOnly
+      info.overlaps = groups.overlaps
+      info.remoteDiffStat = groups.remoteStat
+      info.localDiffStat = groups.localStat
+      info.remoteOnly = attachCommitStats(remoteEntries, remoteStats, groups.overlapPaths)
+      info.localOnly = attachCommitStats(localEntries, localStats, groups.overlapPaths)
+    } catch (e: unknown) {
+      info.compareError = `文件级对比失败：${getErrorMessage(e) || String(e)}`
+    }
+    return info
+  }
+
+  /**
+   * 两个 ref 之间的文件级改动（`git diff --numstat -z`）。
+   *
+   * `--no-renames` 是刻意的：重命名表现为「删旧 + 增新」，与提交内文件清单同一口径，
+   * 这样「远程把 a→b、本地改了 a」也能被重叠集合识别出来（保守判冲突，不漏报）。
+   */
+  private async numstatRange(cwd: string, from: string, to: string): Promise<Record<string, NumstatEntry>> {
+    const raw = await this.executor.execGit(cwd, [
+      "diff",
+      "--numstat",
+      "-z",
+      "--no-renames",
+      "--no-color",
+      "--no-ext-diff",
+      "--no-textconv",
+      from,
+      to,
+    ])
+    return parseNumstatZ(raw)
+  }
+
+  /**
+   * 某段提交区间内「每条提交 → 改动文件 + 增删行数」（`git log --numstat -z`）。
+   * 失败/超时返回空 Map：规模徽章缺席不影响列表可用性。
+   */
+  private async commitNumstatRange(
+    cwd: string,
+    include: string,
+    exclude: string,
+    limit: number,
+  ): Promise<Map<string, CommitNumstat>> {
+    const args = ["log", `-${limit}`, "-z", "--no-renames", "--numstat", "--format=%x01%H", include]
+    if (exclude) args.push(`^${exclude}`)
+    const raw = await this.executor.execGit(cwd, args).catch(() => "")
+    return raw ? parseCommitNumstatZ(raw) : new Map()
   }
 
   /**

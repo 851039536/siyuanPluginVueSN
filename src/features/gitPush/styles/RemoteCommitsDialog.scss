@@ -3,8 +3,20 @@
 @use "./mixins" as *;
 
 .gp-dialog.rcd-dialog {
+  // 720px 是两侧共用值：新增的文件面板/总览在该宽度下仍能容纳路径 + 两侧行数，
+  // 不因桌面端更宽而把插件 Dock 的弹窗基线一起抬高（宿主宽度差异不上移）。
   width: 720px;
   max-width: 94vw;
+  // 新增的「总览 + 建议 + 文件面板」会把内容拉长：弹窗整体限高、正文独立滚动，
+  // 保证底部合并入口始终可见（否则窄屏下按钮被挤出视口，用户以为没有合并入口）。
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+
+  .gp-dialog-body {
+    min-height: 0;
+    overflow-y: auto;
+  }
 }
 
 // 标题里的远程名（如 origin），与标题文案区分开
@@ -179,10 +191,318 @@
   white-space: nowrap;
 }
 
+// ── 数量对比总览（两侧独有提交数 + 比例条 + 关系判定 + 文件规模）──
+.rcd-compare {
+  display: flex;
+  flex-direction: column;
+  gap: $s-2;
+  padding: $s-2 $s-3;
+  border: 1px solid var(--b3-border-color);
+  border-radius: $r-base;
+  background: var(--b3-theme-surface);
+}
+
+.rcd-compare-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $s-2;
+  min-width: 0;
+}
+
+.rcd-compare-label {
+  font-size: $t-2xs;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  opacity: 0.55;
+}
+
+// 关系判定：与徽章同一套语义（warning = 远程领先待拉取，primary = 本地领先待推送）
+.rcd-compare-verdict {
+  min-width: 0;
+  font-size: $t-2xs;
+  font-weight: $fw-semibold;
+  text-align: right;
+
+  &.is-ok { color: var(--b3-theme-success); }
+  &.is-info { color: var(--b3-theme-primary); }
+  &.is-warn { color: var(--b3-theme-warning); }
+  &.is-danger { color: var(--b3-theme-error); }
+}
+
+.rcd-compare-counts {
+  display: flex;
+  align-items: baseline;
+  gap: $s-4;
+}
+
+.rcd-compare-cell {
+  display: flex;
+  align-items: baseline;
+  gap: $s-1;
+  min-width: 0;
+}
+
+.rcd-compare-cell-value {
+  font-family: $ff-mono;
+  font-size: $t-lg;
+  font-weight: $fw-bold;
+  font-variant-numeric: tabular-nums;
+  line-height: $lh-tight;
+}
+
+.rcd-compare-cell-label {
+  font-size: $t-2xs;
+  opacity: 0.65;
+}
+
+.rcd-compare-cell--remote .rcd-compare-cell-value { color: var(--b3-theme-warning); }
+.rcd-compare-cell--local .rcd-compare-cell-value { color: var(--b3-theme-primary); }
+
+.rcd-bar {
+  display: flex;
+  height: 6px;
+  border-radius: $r-sm;
+  overflow: hidden;
+  background: var(--b3-theme-surface-lighter);
+}
+
+.rcd-bar-seg {
+  min-width: 2px;
+}
+
+.rcd-bar-seg--remote { background: var(--b3-theme-warning); }
+.rcd-bar-seg--local { background: var(--b3-theme-primary); }
+
+.rcd-compare-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $s-2;
+  margin: 0;
+  font-size: $t-2xs;
+  opacity: 0.75;
+}
+
+// 重叠文件数是最需要被看到的数字：单独着色，不混在灰色的文件规模里
+.rcd-compare-overlap {
+  color: var(--b3-theme-warning);
+  font-weight: $fw-semibold;
+  opacity: 1;
+}
+
+.rcd-compare-note {
+  margin: 0;
+  font-size: $t-2xs;
+  color: var(--b3-theme-warning);
+}
+
+// ── 优化建议 ──
+.rcd-advice {
+  display: flex;
+  flex-direction: column;
+  gap: $s-1;
+}
+
+.rcd-advice-title {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  font-size: $t-2xs;
+  font-weight: $fw-semibold;
+}
+
+.rcd-advice-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: $s-1;
+}
+
+// 左侧色条表示严重度：ok=可放心合并，warn=可能冲突，danger=要先人工确认
+.rcd-advice-item {
+  display: flex;
+  gap: $s-1;
+  padding: $s-1 $s-2;
+  border-left: 2px solid transparent;
+  border-radius: $r-sm;
+  background: var(--b3-theme-surface-lighter);
+  font-size: $t-2xs;
+
+  &.is-ok { border-left-color: var(--b3-theme-success); }
+  &.is-info { border-left-color: var(--b3-theme-primary); }
+  &.is-warn { border-left-color: var(--b3-theme-warning); }
+  &.is-danger { border-left-color: var(--b3-theme-error); }
+}
+
+.rcd-advice-icon {
+  flex: none;
+  margin-top: $s-px1;
+}
+
+.rcd-advice-item.is-ok .rcd-advice-icon { color: var(--b3-theme-success); }
+.rcd-advice-item.is-info .rcd-advice-icon { color: var(--b3-theme-primary); }
+.rcd-advice-item.is-warn .rcd-advice-icon { color: var(--b3-theme-warning); }
+.rcd-advice-item.is-danger .rcd-advice-icon { color: var(--b3-theme-error); }
+
+.rcd-advice-body {
+  display: flex;
+  flex-direction: column;
+  gap: $s-px1;
+  min-width: 0;
+}
+
+.rcd-advice-head {
+  font-weight: $fw-semibold;
+}
+
+.rcd-advice-hint {
+  margin: 0;
+  line-height: $lh-normal;
+  opacity: 0.8;
+  word-break: break-word;
+}
+
+// ── 差异文件面板（三组：双方都改 / 仅远程 / 仅本地）──
+.rcd-filepanel {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--b3-border-color);
+  border-radius: $r-base;
+  overflow: hidden;
+}
+
+.rcd-filepanel-head {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  padding: $s-1 $s-2;
+  background: var(--b3-theme-surface-light);
+  font-size: $t-2xs;
+  font-weight: $fw-semibold;
+  cursor: pointer;
+  user-select: none;
+
+  &:hover {
+    background: var(--b3-theme-surface-lighter);
+  }
+}
+
+.rcd-filepanel-chev {
+  flex: none;
+  transition: transform 0.12s;
+
+  &.is-open {
+    transform: rotate(90deg);
+  }
+}
+
+.rcd-filepanel-body {
+  display: flex;
+  flex-direction: column;
+  gap: $s-1;
+  max-height: 28vh;
+  overflow-y: auto;
+  padding: $s-1 $s-2 $s-2;
+}
+
+.rcd-filegroup {
+  display: flex;
+  flex-direction: column;
+  gap: $s-px1;
+}
+
+.rcd-filegroup-head {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  margin-top: $s-1;
+  font-size: $t-2xs;
+  opacity: 0.9;
+}
+
+.rcd-file-row {
+  display: flex;
+  align-items: center;
+  gap: $s-2;
+  padding: $s-px1 0;
+  border-bottom: 1px dashed var(--b3-border-color);
+  font-size: $t-2xs;
+
+  &:last-child {
+    border-bottom: none;
+  }
+}
+
+.rcd-file-path {
+  flex: 1;
+  min-width: 0;
+  font-family: $ff-mono;
+  @include text-ellipsis;
+}
+
+.rcd-file-stat {
+  flex: none;
+  font-family: $ff-mono;
+  opacity: 0.75;
+  white-space: nowrap;
+}
+
+.rcd-file-stat--remote { color: var(--b3-theme-warning); }
+.rcd-file-stat--local { color: var(--b3-theme-primary); }
+
+.rcd-file-more {
+  align-self: flex-start;
+}
+
+// 提交行：改动规模与「重叠」风险徽章
+.rcd-stat {
+  flex: none;
+  font-family: $ff-mono;
+  font-size: $t-2xs;
+  opacity: 0.6;
+  white-space: nowrap;
+}
+
+.rcd-risk {
+  flex: none;
+  padding: 0 $s-px6;
+  border: 1px solid var(--b3-theme-warning);
+  border-radius: $r-sm;
+  color: var(--b3-theme-warning);
+  font-size: $t-2xs;
+  font-weight: $fw-semibold;
+  white-space: nowrap;
+}
+
+// 两组列表的左侧强调边：远程（待拉取）与本地（待推送）在视觉上必须一眼可分
+.rcd-section--remote .rcd-row {
+  border-left: 2px solid var(--b3-theme-warning);
+}
+
+.rcd-section--local .rcd-row {
+  border-left: 2px solid var(--b3-theme-primary);
+}
+
 // 思源 Dock 常只有 300~400px 宽：窄容器下隐藏作者/时间列，避免提交标题被挤没；
 // 合并说明独占一行，按钮换行不溢出。
 @media (max-width: $bp-mobile), (pointer: coarse) and (hover: none) {
   .rcd-meta {
+    display: none;
+  }
+
+  // 窄容器优先保留「有冲突风险」标记，规模数字可以先让位给提交标题
+  .rcd-stat {
+    display: none;
+  }
+
+  .rcd-compare-counts {
+    flex-direction: column;
+    gap: $s-1;
+  }
+
+  .rcd-file-stat {
     display: none;
   }
 

@@ -53,15 +53,185 @@
           </div>
 
           <template v-else-if="info">
+            <!-- 数量对比总览：两侧独有提交数 + 比例条 + 关系判定 + 文件级规模。
+                 用户最先要回答的是「差多少、要不要合并」，所以放在所有列表之前。 -->
+            <section class="rcd-compare">
+              <div class="rcd-compare-head">
+                <span class="rcd-compare-label">{{ i18n.remoteCommitsBarLabel }}</span>
+                <span
+                  class="rcd-compare-verdict"
+                  :class="`is-${verdict.tone}`"
+                >{{ verdict.text }}</span>
+              </div>
+              <div class="rcd-compare-counts">
+                <div class="rcd-compare-cell rcd-compare-cell--remote">
+                  <span class="rcd-compare-cell-value">{{ info.remoteTotal }}</span>
+                  <span class="rcd-compare-cell-label">{{ i18n.remoteCommitsBehind }}</span>
+                </div>
+                <div class="rcd-compare-cell rcd-compare-cell--local">
+                  <span class="rcd-compare-cell-value">{{ info.localTotal }}</span>
+                  <span class="rcd-compare-cell-label">{{ i18n.remoteCommitsAhead }}</span>
+                </div>
+              </div>
+              <!-- 比例条：flex-grow 用真实计数，0 的一侧不渲染（避免出现空段） -->
+              <div
+                v-if="info.remoteTotal + info.localTotal > 0"
+                class="rcd-bar"
+                role="img"
+                :aria-label="verdict.text"
+              >
+                <span
+                  v-if="info.remoteTotal"
+                  class="rcd-bar-seg rcd-bar-seg--remote"
+                  :style="{ flexGrow: info.remoteTotal }"
+                />
+                <span
+                  v-if="info.localTotal"
+                  class="rcd-bar-seg rcd-bar-seg--local"
+                  :style="{ flexGrow: info.localTotal }"
+                />
+              </div>
+              <p
+                v-if="hasFileCompare"
+                class="rcd-compare-files"
+              >
+                <span>{{ fileSummaryText }}</span>
+                <span
+                  v-if="info.overlaps.length"
+                  class="rcd-compare-overlap"
+                >{{ fmtTemplate(i18n.remoteCommitsOverlapSummary, info.overlaps.length) }}</span>
+              </p>
+              <p
+                v-else-if="compareNote"
+                class="rcd-compare-note"
+              >{{ compareNote }}</p>
+            </section>
+
+            <!-- 优化建议：纯规则映射（拉取/推送/合并/冲突风险/无共同祖先），不联网、不调 AI -->
+            <section
+              v-if="advice.length"
+              class="rcd-advice"
+            >
+              <div class="rcd-advice-title">
+                <Icon
+                  icon="mdi:lightbulb-outline"
+                  height="12"
+                />
+                <span>{{ i18n.remoteCommitsAdviceTitle }}</span>
+              </div>
+              <ul class="rcd-advice-list">
+                <li
+                  v-for="item in advice"
+                  :key="item.id"
+                  class="rcd-advice-item"
+                  :class="`is-${item.tone}`"
+                >
+                  <Icon
+                    :icon="adviceIcon(item.tone)"
+                    height="12"
+                    class="rcd-advice-icon"
+                  />
+                  <div class="rcd-advice-body">
+                    <span class="rcd-advice-head">{{ adviceTitle(item) }}</span>
+                    <p
+                      v-if="adviceHint(item)"
+                      class="rcd-advice-hint"
+                    >{{ adviceHint(item) }}</p>
+                  </div>
+                </li>
+              </ul>
+            </section>
+
             <p
               v-if="!info.remoteRef"
               class="rcd-note"
             >{{ i18n.remoteCommitsNoRemoteRef }}</p>
 
+            <!-- 差异文件：按 merge-base 归到「双方都改 / 仅远程 / 仅本地」三组，
+                 直接回答「具体哪里有差异」；文件多时折叠 + 分组限量渲染。 -->
+            <section
+              v-if="fileGroups.length"
+              class="rcd-filepanel"
+            >
+              <div
+                class="rcd-filepanel-head"
+                role="button"
+                tabindex="0"
+                :aria-expanded="filesOpen"
+                @click="filesOpen = !filesOpen"
+                @keydown.enter.prevent="filesOpen = !filesOpen"
+                @keydown.space.prevent="filesOpen = !filesOpen"
+              >
+                <Icon
+                  icon="mdi:chevron-right"
+                  height="12"
+                  class="rcd-filepanel-chev"
+                  :class="{ 'is-open': filesOpen }"
+                />
+                <span class="rcd-filepanel-title">{{ i18n.remoteCommitsDiffFiles }}</span>
+                <span class="rcd-count">{{ fmtTemplate(i18n.remoteCommitsDiffFilesCount, totalFileCount) }}</span>
+              </div>
+              <div
+                v-if="filesOpen"
+                class="rcd-filepanel-body"
+              >
+                <div
+                  v-for="group in fileGroups"
+                  :key="group.kind"
+                  class="rcd-filegroup"
+                >
+                  <div class="rcd-filegroup-head">
+                    <Icon
+                      :icon="group.icon"
+                      height="11"
+                    />
+                    <span>{{ i18n[group.titleKey] }}</span>
+                    <span class="rcd-count">{{ group.files.length }}</span>
+                  </div>
+                  <div class="rcd-filelist">
+                    <div
+                      v-for="file in visibleFiles(group)"
+                      :key="file.path"
+                      class="rcd-file-row"
+                      :title="file.path"
+                    >
+                      <span class="rcd-file-path">{{ file.path }}</span>
+                      <span
+                        v-if="file.binary"
+                        class="rcd-file-stat"
+                      >{{ i18n.remoteCommitsFileBinary }}</span>
+                      <template v-else>
+                        <span
+                          v-if="file.remoteAdd !== undefined"
+                          class="rcd-file-stat rcd-file-stat--remote"
+                        >{{ fmtTemplate(i18n.remoteCommitsFileRemoteStat, file.remoteAdd, file.remoteDel ?? 0) }}</span>
+                        <span
+                          v-if="file.localAdd !== undefined"
+                          class="rcd-file-stat rcd-file-stat--local"
+                        >{{ fmtTemplate(i18n.remoteCommitsFileLocalStat, file.localAdd, file.localDel ?? 0) }}</span>
+                      </template>
+                    </div>
+                  </div>
+                  <Button
+                    v-if="group.files.length > FILE_RENDER_CAP"
+                    variant="ghost"
+                    size="xsmall"
+                    dense
+                    class="rcd-file-more"
+                    @click="toggleGroup(group.kind)"
+                  >
+                    {{ expandedGroups[group.kind]
+                      ? i18n.remoteCommitsFilesLess
+                      : fmtTemplate(i18n.remoteCommitsFilesMore, group.files.length) }}
+                  </Button>
+                </div>
+              </div>
+            </section>
+
             <!-- 远程新增：远程有、本地没有 —— 「不知道远程提交了什么」的主答案 -->
             <section
               v-if="info.remoteOnly.length"
-              class="rcd-section"
+              class="rcd-section rcd-section--remote"
             >
               <div class="rcd-section-title">
                 <Icon
@@ -96,6 +266,18 @@
                       @keydown.space.stop.prevent="copyHash(entry)"
                     >{{ copiedKey === entry.hash ? i18n.copied : shortHash(entry.hash) }}</span>
                     <span class="rcd-subject">{{ entry.message }}</span>
+                    <!-- 提交自身的改动规模（merge 提交无 numstat，不显示，避免「0 文件」误导） -->
+                    <span
+                      v-if="entry.fileCount !== undefined"
+                      class="rcd-stat"
+                      :title="fmtTemplate(i18n.remoteCommitsCommitStat, entry.fileCount, entry.add ?? 0, entry.del ?? 0)"
+                    >{{ fmtTemplate(i18n.remoteCommitsCommitStat, entry.fileCount, entry.add ?? 0, entry.del ?? 0) }}</span>
+                    <!-- 命中「双方都改」文件：合并时可能冲突，先于作者/时间展示 -->
+                    <span
+                      v-if="entry.risky"
+                      class="rcd-risk"
+                      :title="i18n.remoteCommitsCommitRiskyTip"
+                    >{{ i18n.remoteCommitsCommitRisky }}</span>
                     <span class="rcd-meta">
                       <span class="rcd-author">{{ entry.author }}</span>
                       <span
@@ -124,7 +306,7 @@
             <!-- 本地待推送：本地有、远程没有 -->
             <section
               v-if="info.localOnly.length"
-              class="rcd-section"
+              class="rcd-section rcd-section--local"
             >
               <div class="rcd-section-title">
                 <Icon
@@ -159,6 +341,18 @@
                       @keydown.space.stop.prevent="copyHash(entry)"
                     >{{ copiedKey === entry.hash ? i18n.copied : shortHash(entry.hash) }}</span>
                     <span class="rcd-subject">{{ entry.message }}</span>
+                    <!-- 提交自身的改动规模（merge 提交无 numstat，不显示，避免「0 文件」误导） -->
+                    <span
+                      v-if="entry.fileCount !== undefined"
+                      class="rcd-stat"
+                      :title="fmtTemplate(i18n.remoteCommitsCommitStat, entry.fileCount, entry.add ?? 0, entry.del ?? 0)"
+                    >{{ fmtTemplate(i18n.remoteCommitsCommitStat, entry.fileCount, entry.add ?? 0, entry.del ?? 0) }}</span>
+                    <!-- 命中「双方都改」文件：合并时可能冲突，先于作者/时间展示 -->
+                    <span
+                      v-if="entry.risky"
+                      class="rcd-risk"
+                      :title="i18n.remoteCommitsCommitRiskyTip"
+                    >{{ i18n.remoteCommitsCommitRisky }}</span>
                     <span class="rcd-meta">
                       <span class="rcd-author">{{ entry.author }}</span>
                       <span
@@ -234,9 +428,11 @@
 import type {
   CommitLogEntry,
   DivergedCommitsInfo,
+  DivergedFileChange,
   GitProject,
   PlatformKey,
 } from "../../types"
+import type { RemoteDiffAdvice } from "../../utils"
 import { Icon } from "@iconify/vue"
 import { computed, inject, onMounted, ref } from "vue"
 import Button from "@/components/Button.vue"
@@ -247,6 +443,7 @@ import { useKeyedCopyFeedback } from "../../composables/useCopyFeedback"
 import { useDialogClose } from "../../composables/useDialogClose"
 import { CARD_SERVICES_KEY } from "../../types"
 import {
+  buildRemoteDiffAdvice,
   platformLabel,
   relativeTime,
 } from "../../utils"
@@ -290,6 +487,144 @@ const canMerge = computed(() => {
     && data.remoteTotal > 0 && data.localTotal > 0
 })
 
+/** 建议的 tone → 图标（文案与占位由 i18n / 纯函数共同决定） */
+const ADVICE_ICONS: Record<RemoteDiffAdvice["tone"], string> = {
+  ok: "mdi:check-circle-outline",
+  info: "mdi:information-outline",
+  warn: "mdi:alert-outline",
+  danger: "mdi:alert-octagon-outline",
+}
+
+function adviceIcon(tone: RemoteDiffAdvice["tone"]): string {
+  return ADVICE_ICONS[tone]
+}
+
+/** 文件分组：双方重叠优先（风险最高），其次远程、本地 */
+interface RcdFileGroup {
+  kind: "overlap" | "remote" | "local"
+  files: DivergedFileChange[]
+  titleKey: string
+  icon: string
+}
+
+/** 每组默认渲染的文件行数；超出由「展开全部」按需铺开，避免几百行一次进 DOM */
+const FILE_RENDER_CAP = 20
+/** 文件总数不超过该值时文件面板默认展开（否则先给数量，用户主动点开） */
+const FILE_AUTO_OPEN_LIMIT = 30
+
+/** 当前差异下的处理建议（空数组 = 整窗错误或无数据，由上方状态承接） */
+const advice = computed<RemoteDiffAdvice[]>(() => info.value ? buildRemoteDiffAdvice(info.value) : [])
+
+/** 关系判定：与卡片徽章同一口径（remoteTotal = behind，localTotal = ahead） */
+const verdict = computed<{ text: string, tone: RemoteDiffAdvice["tone"] }>(() => {
+  const data = info.value
+  if (!data) return { text: "", tone: "info" }
+  // 没有远程 ref 时，关系判定退化为「下一步」提示，不再谎称“已同步”
+  if (!data.remoteRef) return { text: props.i18n.remoteCommitsVerdictNoRemoteRef, tone: "info" }
+  if (data.remoteTotal === 0 && data.localTotal === 0) {
+    return { text: props.i18n.remoteCommitsVerdictSynced, tone: "ok" }
+  }
+  if (data.localTotal === 0) {
+    return { text: fmtTemplate(props.i18n.remoteCommitsVerdictBehind, data.remoteTotal), tone: "warn" }
+  }
+  if (data.remoteTotal === 0) {
+    return { text: fmtTemplate(props.i18n.remoteCommitsVerdictAhead, data.localTotal), tone: "info" }
+  }
+  return {
+    text: fmtTemplate(props.i18n.remoteCommitsVerdictDiverged, data.localTotal, data.remoteTotal),
+    tone: "danger",
+  }
+})
+
+/** 是否具备文件级归因（无远程 ref / 无共同祖先 / 对比失败时为 false，显示降级说明） */
+const hasFileCompare = computed(() => {
+  const data = info.value
+  return !!data && !!data.remoteRef && !data.noCommonBase && !data.compareError
+})
+
+/** 文件级对比不可用时的说明（空串 = 不做说明） */
+const compareNote = computed(() => {
+  const data = info.value
+  if (!data || !data.remoteRef) return ""
+  if (data.noCommonBase) return props.i18n.remoteCommitsNoCommonBase
+  if (data.compareError) {
+    return fmtTemplate(props.i18n.remoteCommitsCompareUnavailable, data.compareError)
+  }
+  return ""
+})
+
+/** 两侧文件规模汇总（含重叠文件；没有归因数据时显示 0，与 hasFileCompare 的判定配套） */
+const fileSummaryText = computed(() => {
+  const data = info.value
+  if (!data) return ""
+  return fmtTemplate(
+    props.i18n.remoteCommitsFileSummary,
+    data.remoteDiffStat?.files ?? 0,
+    data.remoteDiffStat?.add ?? 0,
+    data.remoteDiffStat?.del ?? 0,
+    data.localDiffStat?.files ?? 0,
+    data.localDiffStat?.add ?? 0,
+    data.localDiffStat?.del ?? 0,
+  )
+})
+
+const fileGroups = computed<RcdFileGroup[]>(() => {
+  const data = info.value
+  if (!data) return []
+  const groups: RcdFileGroup[] = [
+    {
+      kind: "overlap",
+      files: data.overlaps,
+      titleKey: "remoteCommitsGroupOverlap",
+      icon: "mdi:alert-circle-outline",
+    },
+    {
+      kind: "remote",
+      files: data.remoteChanges,
+      titleKey: "remoteCommitsGroupRemoteOnly",
+      icon: "mdi:arrow-down",
+    },
+    {
+      kind: "local",
+      files: data.localChanges,
+      titleKey: "remoteCommitsGroupLocalOnly",
+      icon: "mdi:arrow-up",
+    },
+  ]
+  return groups.filter((group) => group.files.length > 0)
+})
+
+const totalFileCount = computed(() =>
+  fileGroups.value.reduce((sum, group) => sum + group.files.length, 0),
+)
+
+/** 文件面板是否展开（加载完成后按文件数量决定默认值） */
+const filesOpen = ref(true)
+/** 各分组是否已「展开全部」（key = kind） */
+const expandedGroups = ref<Record<string, boolean>>({})
+
+function visibleFiles(group: RcdFileGroup): DivergedFileChange[] {
+  return expandedGroups.value[group.kind]
+    ? group.files
+    : group.files.slice(0, FILE_RENDER_CAP)
+}
+
+function toggleGroup(kind: string) {
+  expandedGroups.value = { ...expandedGroups.value, [kind]: !expandedGroups.value[kind] }
+}
+
+/** 建议主标题：mergeRisk / truncated 的标题也带 {0} 占位，必须与 hint 用同一组 values */
+function adviceTitle(item: RemoteDiffAdvice): string {
+  const template = props.i18n[item.titleKey]
+  return typeof template === "string" ? fmtTemplate(template, ...item.values) : ""
+}
+
+/** 建议标题下的说明：模板占位按纯函数给的 values 逐个替换 */
+function adviceHint(item: RemoteDiffAdvice): string {
+  const template = props.i18n[item.hintKey]
+  return typeof template === "string" ? fmtTemplate(template, ...item.values) : ""
+}
+
 function shortHash(hash: string): string {
   return hash.slice(0, 7)
 }
@@ -300,6 +635,8 @@ async function load() {
   try {
     info.value = await manager.getDivergedCommits(props.project.id, props.remoteKey)
     if (info.value.error) loadError.value = info.value.error
+    // 文件不多或已存在冲突风险时默认展开（风险必须第一眼看到）；大差异先给数量，避免一屏文件把提交列表挤走
+    filesOpen.value = totalFileCount.value <= FILE_AUTO_OPEN_LIMIT || info.value.overlaps.length > 0
   } catch (e: unknown) {
     loadError.value = fmtTemplate(
       props.i18n.remoteCommitsLoadFailed,

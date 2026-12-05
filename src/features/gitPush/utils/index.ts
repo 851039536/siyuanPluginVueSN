@@ -95,13 +95,17 @@ export {
   parseChangesetDiff,
   parseCommitFiles,
   parseCommitLog,
+  parseCommitNumstatZ,
   parseCommitShortStats,
   parseNumstatZ,
   parseStashList,
   parseWorktreeStatus,
   parseWorktreeStatusV2,
 } from "./gitOutput"
-export type { NumstatEntry, WorktreeStatusParse, WorktreeStatusV2Parse } from "./gitOutput"
+export type { CommitNumstat, NumstatEntry, WorktreeStatusParse, WorktreeStatusV2Parse } from "./gitOutput"
+
+export { attachCommitStats, buildRemoteDiffAdvice, splitDivergedFiles } from "./remoteCompare"
+export type { DivergedFileGroups, RemoteDiffAdvice } from "./remoteCompare"
 
 export { DIFF_AUTO_MAX_CHANGED_LINES, shouldAutoLoadDiff } from "./diffPolicy"
 export { normalizeDiffViewPrefs } from "./diffPrefs"

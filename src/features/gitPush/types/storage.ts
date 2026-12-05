@@ -298,10 +298,59 @@ export interface PushStatusInfo {
 }
 
 /**
- * 「远程差异提交」明细（远程与本地两侧各自独有的提交）。
+ * 「远程差异」中的单个文件（相对 merge-base 归因到远程侧 / 本地侧）。
+ *
+ * 两侧改动的集合来自 `git diff --numstat <merge-base> <tip>`：`remoteAdd/remoteDel` 与
+ * `localAdd/localDel` 互不替代——同一文件可能两侧都改过（`overlaps` 组），此时两组字段都有值。
+ * 行数缺失（undefined）表示该侧确实没改这个文件，而不是「改了 0 行」。
+ */
+export interface DivergedFileChange {
+  /** 相对仓库根的文件路径 */
+  path: string
+  /** 远程侧相对 merge-base 的新增行数（undefined = 远程未改此文件） */
+  remoteAdd?: number
+  /** 远程侧相对 merge-base 的删除行数 */
+  remoteDel?: number
+  /** 本地侧相对 merge-base 的新增行数（undefined = 本地未改此文件） */
+  localAdd?: number
+  /** 本地侧相对 merge-base 的删除行数 */
+  localDel?: number
+  /** 任一侧为二进制（git numstat 输出 `-`），此时行数记 0，不展示假增删 */
+  binary?: boolean
+}
+
+/** 一侧文件级改动的汇总规模（文件数 / 新增行 / 删除行） */
+export interface DivergedDiffStat {
+  files: number
+  add: number
+  del: number
+}
+
+/**
+ * 「远程差异提交」中的一条提交，附带该提交自身的改动规模。
+ *
+ * `risky` 的口径是「该提交改动的文件命中双方都改过的文件集合」，不是「必然冲突」：
+ * 同一文件不同区域改动仍可自动合并，因此 UI 文案固定为「可能冲突」。
+ * merge 提交在 `git log --numstat` 中没有 diff 行，规模字段保持 undefined（宁缺毋滥）。
+ */
+export interface DivergedCommitEntry extends CommitLogEntry {
+  /** 该提交改动的文件数（受 `--no-renames` 影响：重命名按删+增各算一个） */
+  fileCount?: number
+  /** 该提交的新增行数 */
+  add?: number
+  /** 该提交的删除行数 */
+  del?: number
+  /** 改动了双方都修改过的文件：合并时可能冲突 */
+  risky?: boolean
+}
+
+/**
+ * 「远程差异提交」明细（远程与本地两侧各自独有的提交 + 文件级归因）。
  *
  * 数据源是本地 `refs/remotes/*`（上一次 fetch 的结果），**不发网络请求**：
  * 卡片徽章只显示 ↑N / ↓N 时，用户无法知道远程到底提交了什么；本结构交给弹窗展开明细。
+ * 文件级字段（mergeBase / *Changes / *DiffStat）是增量信息：取数失败时降级为空，
+ * 不影响提交列表与计数的可用性。
  */
 export interface DivergedCommitsInfo {
   /** 当前分支名（detached HEAD / 空仓库为空串） */
@@ -316,12 +365,41 @@ export interface DivergedCommitsInfo {
    */
   remoteSha?: string
   /** 远程有、本地 HEAD 没有的提交（新 → 旧，至多 limit 条） */
-  remoteOnly: CommitLogEntry[]
+  remoteOnly: DivergedCommitEntry[]
   /** 本地 HEAD 有、远程没有的提交（新 → 旧，至多 limit 条） */
-  localOnly: CommitLogEntry[]
+  localOnly: DivergedCommitEntry[]
   /** 两侧提交总数（不受明细条数上限影响） */
   remoteTotal: number
   localTotal: number
+  /**
+   * 远程独有提交是否超过明细上限（总数 > limit）。
+   *
+   * 不用 `remoteTotal > remoteOnly.length` 反推：明细取数失败时列表为空，
+   * 会被误判成「被截断」并给出「仅显示最近 0 条」的假建议。
+   */
+  remoteTruncated?: boolean
+  /**
+   * 两侧的最近共同祖先（空串 = 无法取到）。
+   * 仅远程领先时等于本地 HEAD，仅本地领先时等于远程 ref，分叉时才是真正的分叉点。
+   */
+  mergeBase?: string
+  /** 两侧没有共同祖先（历史被重写 / 仓库重建）：普通 merge 会被 git 拒绝 */
+  noCommonBase?: boolean
+  /** 仅远程改动的文件（不包含双方都改的，避免同一文件在两组里各出现一次） */
+  remoteChanges: DivergedFileChange[]
+  /** 仅本地改动的文件 */
+  localChanges: DivergedFileChange[]
+  /** 双方都改动过的文件（合并时可能冲突；按 path 去重，两侧行数都带） */
+  overlaps: DivergedFileChange[]
+  /** 远程侧全部文件改动的汇总（含 overlaps） */
+  remoteDiffStat?: DivergedDiffStat
+  /** 本地侧全部文件改动的汇总（含 overlaps） */
+  localDiffStat?: DivergedDiffStat
+  /**
+   * 文件级对比失败原因（超时 / 仓库损坏 / 缓冲区溢出）。
+   * 与 error 区分：整窗仍可用，只是没有文件归因，UI 显示降级说明而不是空表。
+   */
+  compareError?: string
   /** 读取失败原因（项目不存在 / 无 HEAD / git 报错）；此时列表为空 */
   error?: string
 }

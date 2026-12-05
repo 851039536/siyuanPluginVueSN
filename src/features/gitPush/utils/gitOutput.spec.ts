@@ -10,6 +10,7 @@ import {
   parseChangesetDiff,
   parseCommitFiles,
   parseCommitLog,
+  parseCommitNumstatZ,
   parseCommitShortStats,
   parseNumstatZ,
   parseRefSnapshot,
@@ -850,6 +851,51 @@ describe("parseNumstatZ（--numstat -z）", () => {
   it("空输出与残缺条目安全忽略", () => {
     expect(parseNumstatZ("")).toEqual({})
     expect(parseNumstatZ(`bad-line${NUL}`)).toEqual({})
+  })
+})
+
+describe("parseCommitNumstatZ（git log --numstat -z，提交 → 文件 + 增删行数）", () => {
+  const NUL = "\0"
+  const SOH = "\u0001"
+
+  it("多条提交：hash 切换、每条独立累计、路径可含空格", () => {
+    // `-z` 下格式串的换行会落在下一条记录开头，构造真实形态让解析器负责剥除
+    const raw = [
+      `${SOH}aaa111`,
+      `\n3\t1\tsrc/a.ts`,
+      `2\t0\tmy file.ts`,
+      `${SOH}bbb222`,
+      `\n-\t-\tlogo.png`,
+      `${SOH}ccc333`,
+      "",
+    ].join(NUL)
+    const map = parseCommitNumstatZ(raw)
+    expect(map.size).toBe(3)
+    expect(map.get("aaa111")).toEqual({
+      filePaths: ["src/a.ts", "my file.ts"],
+      add: 5,
+      del: 1,
+    })
+    // 二进制不参与行数累计：显示 0/0 是事实（无法按行统计），不是「没改」
+    expect(map.get("bbb222")).toEqual({ filePaths: ["logo.png"], add: 0, del: 0 })
+    // merge 提交在 git 侧没有 numstat 行：保留空条目，调用方据此不显示规模
+    expect(map.get("ccc333")).toEqual({ filePaths: [], add: 0, del: 0 })
+  })
+
+  it("路径含制表符时只按前两个 tab 切分，不破坏路径", () => {
+    const raw = [`${SOH}f00`, `\n4\t2\tdir/tab\tinside.ts`, ""].join(NUL)
+    expect(parseCommitNumstatZ(raw).get("f00")).toEqual({
+      filePaths: ["dir/tab\tinside.ts"],
+      add: 4,
+      del: 2,
+    })
+  })
+
+  it("空输出、无 hash 标记的残留记录、残缺行都安全忽略", () => {
+    expect(parseCommitNumstatZ("").size).toBe(0)
+    const raw = [`${SOH}d11`, `\nnot-a-numstat-line`, ""].join(NUL)
+    expect(parseCommitNumstatZ(raw).get("d11")).toEqual({ filePaths: [], add: 0, del: 0 })
+    expect(parseCommitNumstatZ(`1\t1\ta.ts${NUL}`).size).toBe(0)
   })
 })
 

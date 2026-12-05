@@ -619,8 +619,62 @@ export function parseNumstatZ(raw: string): Record<string, NumstatEntry> {
   return result
 }
 
-/** 从单个文件补丁块中解析新文件路径（按可靠性依次尝试四种文件头写法） */
-function changesetChunkPath(chunk: string): string | null {
+/** 单条提交的改动规模与文件清单（parseCommitNumstatZ 的产出，供「远程差异」提交行展示） */
+export interface CommitNumstat {
+  /** 该提交改动的文件路径（受 --no-renames 影响：重命名按删旧 + 增新各算一个） */
+  filePaths: string[]
+  /** 新增行数（二进制记 0） */
+  add: number
+  /** 删除行数（二进制记 0） */
+  del: number
+}
+
+/**
+ * 解析 `git log -n N -z --no-renames --numstat --format=%x01%H <range>` 输出。
+ *
+ * 为什么要专用解析而不是复用 parseCommitLog：这里要把「每条提交 → 它改了哪些文件 + 增删行数」
+ * 一次性拿回，用于给提交行打「改动规模 / 是否命中双方重叠文件」标记；逐提交 `git show`
+ * 在 100 条明细下会变成 100 个进程。
+ *
+ * `-z` 下记录以 NUL 分隔，格式串的换行会落在下一个记录开头，故每条记录先剥掉首部换行；
+ * `\x01` 是格式串里的记录标记（路径里不可能出现），hash 取标记后的首个词。
+ * `add\tdel\tpath` 只按前两个 tab 切分：路径本身可以含空格与制表符。
+ * merge 提交默认不输出 numstat，因此 Map 里可能没有该 hash —— 调用方据此保持规模字段为空。
+ */
+export function parseCommitNumstatZ(raw: string): Map<string, CommitNumstat> {
+  const result = new Map<string, CommitNumstat>()
+  if (!raw) return result
+  let current: string | null = null
+  for (const token of raw.split("\0")) {
+    // 格式串的换行紧跟在 NUL 之后，属于下一条记录的噪声；路径本身可以有前导空格，
+    // 因此只剥换行、不 trim 空格。
+    const record = token.replace(/^[\r\n]+/, "")
+    if (!record) continue
+    if (record.startsWith("\u0001")) {
+      const hash = record.slice(1).split(/\s+/)[0] ?? ""
+      current = hash || null
+      if (current) result.set(current, { filePaths: [], add: 0, del: 0 })
+      continue
+    }
+    if (!current) continue
+    const firstTab = record.indexOf("\t")
+    if (firstTab < 0) continue
+    const secondTab = record.indexOf("\t", firstTab + 1)
+    if (secondTab < 0) continue
+    const addRaw = record.slice(0, firstTab)
+    const delRaw = record.slice(firstTab + 1, secondTab)
+    const path = record.slice(secondTab + 1)
+    if (!path) continue
+    const entry = result.get(current)!
+    entry.filePaths.push(path)
+    // 二进制（`-\t-`）不参与行数累计，避免把「无法按行统计」显示成 0 增 0 删的假精确
+    if (addRaw !== "-") entry.add += Number(addRaw) || 0
+    if (delRaw !== "-") entry.del += Number(delRaw) || 0
+  }
+  return result
+}
+
+/** 从单个文件补丁块中解析新文件路径（按可靠性依次尝试四种文件头写法） */function changesetChunkPath(chunk: string): string | null {
   // 正文行可能恰好渲染成 `+++ b/xxx`，故只看首个 hunk 之前的头部区域
   const hunkStart = chunk.indexOf("\n@@ ")
   const header = hunkStart < 0 ? chunk : chunk.slice(0, hunkStart)

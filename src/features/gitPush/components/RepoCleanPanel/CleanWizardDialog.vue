@@ -61,6 +61,58 @@
                 </div>
               </template>
 
+              <!-- 敏感信息扫描带入的规则：只展示脱敏摘要；原文只在 preset 里，执行时才进临时文件 -->
+              <div
+                v-if="secretSummary"
+                class="grcp-wizard-block"
+              >
+                <label class="gp-label">{{ i18n.bfgSecretRulesTitle }}</label>
+                <div class="grcp-wizard-note">
+                  <Icon
+                    icon="mdi:shield-key"
+                    height="12"
+                  />
+                  <span>{{ fmt(i18n.bfgSecretRulesSummary, secretSummary.total, secretSummary.replaceCount, secretSummary.deleteCount) }}</span>
+                </div>
+                <div class="grcp-wizard-note">
+                  <Icon
+                    icon="mdi:lock-outline"
+                    height="12"
+                  />
+                  <span class="grcp-backup-path">{{ secretSamplesText }}</span>
+                </div>
+                <p class="grcp-wizard-recommend-hint">
+                  {{ i18n.bfgSecretRulesNote }}
+                </p>
+                <div class="grcp-wizard-warning grcp-wizard-warning--danger">
+                  <Icon
+                    icon="mdi:alert-circle-outline"
+                    height="12"
+                  />
+                  <span>{{ i18n.bfgSecretWarnRotate }}</span>
+                </div>
+                <div
+                  v-if="secretSummary.inHeadCount > 0"
+                  class="grcp-wizard-warning grcp-wizard-warning--danger"
+                >
+                  <Icon
+                    icon="mdi:alert-circle-outline"
+                    height="12"
+                  />
+                  <span>{{ fmt(i18n.bfgSecretWarnInHead, secretSummary.inHeadCount) }}</span>
+                </div>
+                <div
+                  v-if="secretSummary.deleteCount > 0"
+                  class="grcp-wizard-warning"
+                >
+                  <Icon
+                    icon="mdi:alert-circle-outline"
+                    height="12"
+                  />
+                  <span>{{ i18n.bfgSecretWarnDeleteByName }}</span>
+                </div>
+              </div>
+
               <!-- 推荐计划：按体积清理（默认项，覆盖最常见的「把所有大文件清掉」） -->
               <div class="grcp-wizard-recommend">
                 <div class="grcp-wizard-recommend-title">
@@ -245,6 +297,18 @@
                 />
                 <span>{{ !hasAnyRemote ? i18n.bfgRemoteStateNoRemote : remoteCovered ? i18n.bfgRemoteStateDone : i18n.bfgRemoteStatePending }}</span>
               </span>
+            </div>
+
+            <!-- 敏感信息清理后的硬性提醒：清理不等于吊销，必须让旧密钥失效 -->
+            <div
+              v-if="secretSummary"
+              class="grcp-wizard-note"
+            >
+              <Icon
+                icon="mdi:shield-key"
+                height="12"
+              />
+              <span>{{ fmt(i18n.bfgSecretResultHint, secretSummary.total) }}</span>
             </div>
 
             <!-- 强推覆盖不到的范围：其它本地分支 / 标签（数字来自真实 git 引用） -->
@@ -487,6 +551,18 @@ const presetFileName = computed(() => {
   return i >= 0 ? p.slice(i + 1) : p
 })
 
+/** 敏感信息扫描带入的替换规则（含明文；只并入 plan，不渲染） */
+const presetSecretRules = computed(() => props.preset?.secretReplaceRules ?? [])
+/** 敏感信息扫描摘要（界面只展示脱敏样例与计数） */
+const secretSummary = computed(() => props.preset?.secretSummary ?? null)
+/** 脱敏样例一行展示（最多 5 条，超出用省略号） */
+const secretSamplesText = computed(() => {
+  const summary = secretSummary.value
+  if (!summary || summary.samples.length === 0) return ""
+  const text = summary.samples.map((sample) => `${sample.label} · ${sample.masked}`).join("；")
+  return summary.total > summary.samples.length ? `${text} …` : text
+})
+
 /** 大文件阈值选项（0 = 不启用；档位来自共享常量，历史值不在档位内时补一项） */
 const stripOptions = computed(() => [
   { value: 0, label: props.i18n.bfgStripDisabled },
@@ -498,10 +574,11 @@ function parseGlobs(s: string): string[] {
   return [...new Set(s.split(/[,，]/).map((g) => g.trim()).filter(Boolean))]
 }
 
-/** 是否配置了至少一项策略 */
+/** 是否配置了至少一项策略（含敏感信息扫描带入的规则：此时阈值可能为 0） */
 const hasAnyStrategy = computed(() =>
   stripMb.value > 0 || parseGlobs(deleteFiles.value).length > 0
-  || parseGlobs(deleteFolders.value).length > 0 || replaceText.value.trim().length > 0,
+  || parseGlobs(deleteFolders.value).length > 0 || replaceText.value.trim().length > 0
+  || presetSecretRules.value.length > 0,
 )
 
 // ── 前置检查状态（与 cleanRepo 执行前的判定同源：都走 manager.preflightBfg）──
@@ -633,7 +710,11 @@ function startClean() {
     stripBiggerThanMb: stripMb.value,
     deleteFileGlobs: parseGlobs(deleteFiles.value),
     deleteFolderGlobs: parseGlobs(deleteFolders.value),
-    replaceRules: replaceText.value.split("\n").map((l) => l.trim()).filter(Boolean),
+    // 敏感信息规则由扫描器生成（含明文），放在最前；手动规则追加在后
+    replaceRules: [
+      ...presetSecretRules.value,
+      ...replaceText.value.split("\n").map((l) => l.trim()).filter(Boolean),
+    ],
   }
 
   phase.value = "running"

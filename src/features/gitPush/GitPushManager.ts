@@ -19,6 +19,8 @@ import type {
   BfgRefCoverage,
   PlatformKey,
   RepoScanResult,
+  SecretScanOptions,
+  SecretScanResult,
 } from "./types/meta"
 import type { ProbeConfig } from "./types/probeConfig"
 import type { PushProfileInput, PushProfileView } from "./types/pushProfile"
@@ -77,6 +79,8 @@ import { ProjectWriteLock } from "./managers/ProjectWriteLock"
 import { PushProfileStore } from "./managers/PushProfileStore"
 import { RemoteOps } from "./managers/RemoteOps"
 import { RepoCleanOps } from "./managers/RepoCleanOps"
+import { SecretScanOps } from "./managers/SecretScanOps"
+import type { SecretScanCallbacks } from "./managers/SecretScanOps"
 import { RepoOps } from "./managers/RepoOps"
 import { ReportOps } from "./managers/ReportOps"
 import { BackupOps } from "./managers/BackupOps"
@@ -144,6 +148,8 @@ export class GitPushManager {
   private undoOps: UndoOps
   /** 仓库清理编排（体检扫描 + BFG 五步工作流） */
   private repoCleanOps: RepoCleanOps
+  /** 敏感信息扫描（只读历史遍历，结果不落盘） */
+  private secretScanOps: SecretScanOps
   /** 项目级写锁：git 写操作（本地写 + push/pull）按项目路径串行，防 index.lock 竞争 */
   private writeLock = new ProjectWriteLock()
   /** 独立窗口页签 Vue app 与容器（addTab 承载） */
@@ -216,6 +222,7 @@ export class GitPushManager {
     })
     this.undoOps = new UndoOps(this.executor, this.backupOps)
     this.repoCleanOps = new RepoCleanOps(this.executor, this.bfgOps, this.worktreeOps, this.backupOps)
+    this.secretScanOps = new SecretScanOps(this.executor)
     this.registerTabModel()
   }
 
@@ -1663,6 +1670,23 @@ export class GitPushManager {
   /** 测量仓库 .git 打包体积（强推收尾后刷新结果卡用） */
   async measureRepoSize(projectPath: string): Promise<number> {
     return this.repoCleanOps.measureRepoSize(projectPath)
+  }
+
+  /**
+   * 敏感信息扫描：只读遍历可达提交的新增行（密钥/令牌/账号口令/敏感文件）。
+   *
+   * 与体检一样不取写锁；结果只驻留调用方内存，本方法不写 storage/SQLite。
+   * @param options 范围（全部历史 / 最近 N 个提交）与命中上限
+   * @param callbacks.onProgress 进度（统计范围 → 扫描 → HEAD 复查）
+   * @param signal 取消信号；取消时 reject("操作已取消")
+   */
+  async scanRepoSecrets(
+    projectPath: string,
+    options?: SecretScanOptions,
+    callbacks?: SecretScanCallbacks,
+    signal?: AbortSignal,
+  ): Promise<SecretScanResult> {
+    return this.secretScanOps.scan(projectPath, options, callbacks, signal)
   }
 
   /** 下载 bfg.jar 到插件数据目录（主源失败切备源；进度回调 0~100） */

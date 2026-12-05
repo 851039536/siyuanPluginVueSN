@@ -1,0 +1,481 @@
+<!-- gitPush 仓库清理：敏感信息扫描区块（历史新增行的密钥/口令/敏感文件，结果只驻留内存） -->
+<template>
+  <section class="grcp-secrets">
+    <!-- 标题 + 帮助 + 扫描范围/主操作 -->
+    <div class="grcp-secrets-head">
+      <div class="grcp-secrets-title">
+        <Icon
+          icon="mdi:shield-key"
+          height="14"
+        />
+        <span>{{ i18n.repoCleanSecretTitle }}</span>
+        <span
+          v-if="result"
+          class="grcp-section-count"
+        >{{ findings.length }}</span>
+        <HelpPopover
+          :i18n="i18n"
+          :title="i18n.repoCleanSecretHelpTitle"
+          :items="helpItems"
+          placement="down"
+        />
+      </div>
+
+      <div class="grcp-secrets-controls">
+        <Select
+          :model-value="scope"
+          class="grcp-secrets-scope"
+          size="xsmall"
+          :options="scopeOptions"
+          :disabled="scanning"
+          @change="onScopeChange"
+        />
+        <Button
+          v-if="!scanning"
+          variant="ghost"
+          size="xsmall"
+          dense
+          icon="magnify"
+          :disabled="busy"
+          @click="emit('run', scope)"
+        >{{ result ? i18n.repoCleanSecretRerun : i18n.repoCleanSecretRun }}</Button>
+        <Button
+          v-else
+          variant="ghost"
+          size="xsmall"
+          dense
+          icon="close"
+          @click="emit('cancel')"
+        >{{ i18n.repoCleanSecretCancel }}</Button>
+      </div>
+    </div>
+
+    <p class="grcp-secrets-intro">
+      {{ i18n.repoCleanSecretIntro }}
+    </p>
+
+    <!-- 扫描中：阶段文案 + 进度条 -->
+    <div
+      v-if="scanning"
+      class="grcp-secrets-progress"
+    >
+      <span class="grcp-secrets-progress-text">{{ progressText }}</span>
+      <ProgressBar
+        :value="progressPercent"
+        :mode="progress.totalCommits > 0 ? 'determinate' : 'indeterminate'"
+        :show-value="false"
+        size="xsmall"
+      />
+    </div>
+
+    <!-- 扫描失败 -->
+    <div
+      v-if="error"
+      class="grcp-error"
+    >
+      <Icon
+        icon="mdi:alert-circle-outline"
+        height="12"
+      />
+      <span>{{ error }}</span>
+    </div>
+
+    <template v-if="!scanning">
+      <!-- 结果口径提示（截断/上限/范围不一致/清理后待复查） -->
+      <div
+        v-if="result && result.limitReached"
+        class="grcp-secrets-warning grcp-secrets-warning--danger"
+      >
+        <Icon
+          icon="mdi:alert-circle-outline"
+          height="12"
+        />
+        <span>{{ fmt(i18n.repoCleanSecretLimit, result.findings.length) }}</span>
+      </div>
+      <div
+        v-if="result && result.truncated"
+        class="grcp-secrets-warning"
+      >
+        <Icon
+          icon="mdi:alert-circle-outline"
+          height="12"
+        />
+        <span>{{ fmt(i18n.repoCleanSecretTruncated, result.scannedCommits) }}</span>
+      </div>
+      <div
+        v-if="staleScope"
+        class="grcp-secrets-warning"
+      >
+        <Icon
+          icon="mdi:alert-circle-outline"
+          height="12"
+        />
+        <span>{{ i18n.repoCleanSecretScopeStale }}</span>
+      </div>
+      <div
+        v-if="staleAfterClean"
+        class="grcp-secrets-note"
+      >
+        <Icon
+          icon="mdi:history"
+          height="12"
+        />
+        <span>{{ i18n.repoCleanSecretRescanAfterClean }}</span>
+      </div>
+
+      <!-- 未扫描引导 -->
+      <div
+        v-if="!result && !error"
+        class="grcp-secrets-empty"
+      >
+        <Icon
+          icon="mdi:shield-lock-outline"
+          height="16"
+        />
+        <span>{{ i18n.repoCleanSecretNotRun }}</span>
+      </div>
+
+      <!-- 空仓库 / 无命中 -->
+      <div
+        v-else-if="result && result.empty"
+        class="grcp-secrets-empty"
+      >
+        <Icon
+          icon="mdi:source-commit"
+          height="16"
+        />
+        <span>{{ i18n.repoCleanSecretEmptyRepo }}</span>
+      </div>
+      <div
+        v-else-if="result && result.findings.length === 0"
+        class="grcp-secrets-empty"
+      >
+        <Icon
+          icon="mdi:check-circle-outline"
+          height="16"
+        />
+        <span>{{ i18n.repoCleanSecretNone }}</span>
+      </div>
+
+      <!-- 命中列表 -->
+      <template v-else-if="result">
+        <!-- 全部被忽略：给回退入口，避免用户以为「扫描没结果」 -->
+        <div
+          v-if="findings.length === 0"
+          class="grcp-secrets-empty"
+        >
+          <Icon
+            icon="mdi:eye-off"
+            height="16"
+          />
+          <span>{{ fmt(i18n.repoCleanSecretIgnoredCount, ignoredCount) }}</span>
+          <Button
+            variant="ghost"
+            size="xsmall"
+            dense
+            icon="eye"
+            @click="emit('unignoreAll')"
+          >{{ fmt(i18n.repoCleanSecretUnignoreAll, ignoredCount) }}</Button>
+        </div>
+        <div
+          v-else
+          class="grcp-secret-list"
+        >
+          <div
+            v-for="finding in findings"
+            :key="finding.id"
+            class="grcp-secret-item"
+            :class="{ 'is-expanded': expandedId === finding.id }"
+            @click="toggleExpanded(finding.id)"
+          >
+            <div class="grcp-secret-main">
+              <Tag
+                :variant="severityVariant(finding.severity)"
+                size="xsmall"
+              >{{ severityLabel(finding.severity) }}</Tag>
+              <!-- 分类放 title：规则名已经足够识别，分类只做补充信息 -->
+              <span
+                class="grcp-secret-rule"
+                :title="categoryLabel(finding.category)"
+              >{{ ruleLabel(finding) }}</span>
+              <span
+                class="grcp-secret-value"
+                :title="i18n.repoCleanSecretPrivacy"
+              >{{ finding.masked }}</span>
+              <span class="grcp-secret-count">{{ occurrencesText(finding) }}</span>
+              <span
+                v-if="finding.inHead"
+                class="grcp-secret-head-flag"
+                :title="i18n.repoCleanSecretInHeadTip"
+              >{{ i18n.repoCleanSecretInHead }}</span>
+              <span class="grcp-secret-actions">
+                <span :title="canClean(finding) ? '' : i18n.repoCleanSecretManualTip">
+                  <Button
+                    variant="ghost"
+                    size="xsmall"
+                    dense
+                    icon="databaseRemoveOutline"
+                    :disabled="!canClean(finding)"
+                    @click.stop="emit('addFinding', finding)"
+                  >{{ canClean(finding) ? i18n.repoCleanSecretAddOne : i18n.repoCleanSecretManual }}</Button>
+                </span>
+                <Button
+                  variant="ghost"
+                  size="xsmall"
+                  dense
+                  icon="eyeOff"
+                  @click.stop="emit('ignore', finding.id)"
+                >{{ i18n.repoCleanSecretIgnore }}</Button>
+              </span>
+            </div>
+            <div class="grcp-secret-meta">
+              <span
+                class="grcp-secret-path"
+                :title="pathText(finding)"
+              >{{ pathText(finding) }}</span>
+              <span
+                class="grcp-secret-commit"
+                :title="finding.commitSubject"
+              >{{ shortCommit(finding.commit) }}</span>
+              <span
+                class="grcp-secret-time"
+                :title="formatDateTime(finding.committedAt)"
+              >{{ formatDate(finding.committedAt) }}</span>
+              <!-- 展开指示：点击整行看命中行上下文/提交/其它位置 -->
+              <span
+                class="grcp-secret-expand"
+                :title="expandedId === finding.id ? i18n.repoCleanSecretCollapse : i18n.repoCleanSecretExpand"
+              >
+                <Icon
+                  :icon="expandedId === finding.id ? 'mdi:chevron-up' : 'mdi:chevron-down'"
+                  height="12"
+                />
+              </span>
+            </div>
+
+            <!-- 点开展详情：行内容已把命中值替换为脱敏值，完整密钥不进 DOM -->
+            <div
+              v-if="expandedId === finding.id"
+              class="grcp-secret-detail"
+              @click.stop
+            >
+              <div class="grcp-secret-detail-row">
+                <span class="grcp-secret-detail-label">{{ i18n.repoCleanSecretDetailContext }}</span>
+                <code
+                  v-if="finding.context"
+                  class="grcp-secret-context"
+                >{{ finding.context }}</code>
+                <span
+                  v-else
+                  class="grcp-secret-detail-muted"
+                >{{ i18n.repoCleanSecretDetailNoContext }}</span>
+              </div>
+              <div class="grcp-secret-detail-row">
+                <span class="grcp-secret-detail-label">{{ i18n.repoCleanSecretDetailCommit }}</span>
+                <code class="grcp-secret-detail-mono">{{ finding.commit }}</code>
+                <span class="grcp-secret-detail-muted">{{ finding.commitSubject }}</span>
+              </div>
+              <div class="grcp-secret-detail-row">
+                <span class="grcp-secret-detail-label">{{ i18n.repoCleanSecretDetailAuthor }}</span>
+                <span>{{ finding.author }}</span>
+                <span class="grcp-secret-detail-muted">{{ formatDateTime(finding.committedAt) }}</span>
+              </div>
+              <div
+                v-if="finding.locations.length > 1"
+                class="grcp-secret-detail-row grcp-secret-detail-row--column"
+              >
+                <span class="grcp-secret-detail-label">{{ i18n.repoCleanSecretDetailLocations }}</span>
+                <ul class="grcp-secret-locations">
+                  <li
+                    v-for="loc in finding.locations"
+                    :key="`${loc.commit}:${loc.path}:${loc.line}`"
+                  >
+                    <span class="grcp-secret-location-path">{{ pathText(loc) }}</span>
+                    <span class="grcp-secret-location-commit">{{ shortCommit(loc.commit) }}</span>
+                    <span class="grcp-secret-detail-muted">{{ formatDate(loc.committedAt) }}</span>
+                  </li>
+                </ul>
+              </div>
+              <p class="grcp-secret-detail-hint">
+                {{ i18n.repoCleanSecretDetailHint }}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div class="grcp-secrets-footer">
+          <Button
+            v-if="addable.length > 0"
+            variant="primary"
+            size="xsmall"
+            dense
+            icon="databaseRemoveOutline"
+            @click="emit('addAll')"
+          >{{ fmt(i18n.repoCleanSecretAddAll, addable.length) }}</Button>
+          <Button
+            v-if="ignoredCount > 0"
+            variant="ghost"
+            size="xsmall"
+            dense
+            icon="eye"
+            @click="emit('unignoreAll')"
+          >{{ fmt(i18n.repoCleanSecretUnignoreAll, ignoredCount) }}</Button>
+          <span class="grcp-secrets-privacy">{{ i18n.repoCleanSecretPrivacy }}</span>
+        </div>
+
+        <p
+          v-if="result.scannedAt"
+          class="grcp-secrets-last"
+        >{{ fmt(i18n.repoCleanSecretLastScan, relativeTime(result.scannedAt, i18n)) }}</p>
+      </template>
+    </template>
+  </section>
+</template>
+
+<script setup lang="ts">
+// gitPush 仓库清理：敏感信息扫描区块（只做渲染/转发；扫描状态在 useRepoSecretScan）
+import type {
+  SecretCategory,
+  SecretFinding,
+  SecretScanProgress,
+  SecretScanResult,
+  SecretScanScope,
+  SecretSeverity,
+} from "../../types"
+import { Icon } from "@iconify/vue"
+import { computed, ref, watch } from "vue"
+import { formatDate, formatDateTime, relativeTime } from "../../utils/format"
+import { fmtTemplate } from "../../utils/i18nFormat"
+import {
+  SECRET_SCAN_RECENT_COMMITS,
+  canCleanFinding,
+  secretSeverityVariant,
+} from "../../utils/secretScan"
+import { secretCategoryLabel, secretRuleLabel, secretSeverityLabel } from "../../utils/secretRules"
+import HelpPopover from "../common/HelpPopover.vue"
+import Button from "@/components/Button.vue"
+import ProgressBar from "@/components/ProgressBar.vue"
+import Select from "@/components/Select.vue"
+import Tag from "@/components/Tag.vue"
+
+const props = defineProps<{
+  i18n: Record<string, any>
+  /** 可见命中（已过滤忽略；结果本身按严重度排序） */
+  findings: SecretFinding[]
+  scanning: boolean
+  progress: SecretScanProgress
+  result: SecretScanResult | null
+  error: string
+  /** 大文件体检/批量体检进行中：避免同时压满本地 git 池 */
+  busy: boolean
+  /** 刚跑完 BFG 清理：提示重新扫描 */
+  staleAfterClean: boolean
+  ignoredCount: number
+}>()
+
+const emit = defineEmits<{
+  run: [scope: SecretScanScope]
+  cancel: []
+  addFinding: [finding: SecretFinding]
+  addAll: []
+  ignore: [id: string]
+  unignoreAll: []
+}>()
+
+/** 扫描范围（本地状态；本次会话内保持，不持久化） */
+const scope = ref<SecretScanScope>("all")
+/** 当前展开的命中 id（点击行展开详情；同一时间只展开一条，避免长列表失控） */
+const expandedId = ref<string | null>(null)
+
+/** 新一轮结果回来时收起旧展开项（旧 id 可能已不存在） */
+watch(() => props.result?.scannedAt, () => { expandedId.value = null })
+
+/** 点击行：展开/收起详情（操作按钮 stop 冒泡，不会误触） */
+function toggleExpanded(id: string): void {
+  expandedId.value = expandedId.value === id ? null : id
+}
+
+/** 范围下拉：默认全部历史；快速模式只扫最近 N 个提交 */
+const scopeOptions = computed(() => [
+  { value: "all", label: props.i18n.repoCleanSecretScopeAll },
+  { value: "recent", label: fmtTemplate(props.i18n.repoCleanSecretScopeRecent, SECRET_SCAN_RECENT_COMMITS) },
+])
+
+/** 当前范围与上次结果不一致：提示重扫，避免把旧范围结果当新口径 */
+const staleScope = computed(() => !!props.result && props.result.scope !== scope.value)
+
+/** 可加入清理计划的命中 */
+const addable = computed(() => props.findings.filter((finding) => canCleanFinding(finding)))
+
+/** 进度文案：阶段优先（统计范围 / HEAD 复查），否则报数字 */
+const progressText = computed(() => {
+  if (props.progress.phase === "count") return props.i18n.repoCleanSecretPreparing
+  if (props.progress.phase === "head") return props.i18n.repoCleanSecretHeadCheck
+  return fmtTemplate(
+    props.i18n.repoCleanSecretProgress,
+    props.progress.scannedCommits,
+    props.progress.totalCommits,
+    props.progress.findings,
+  )
+})
+
+/** 进度百分比（总数未知时 0，ProgressBar 仍会显示底部轨道） */
+const progressPercent = computed(() => {
+  const total = props.progress.totalCommits
+  if (total <= 0) return 0
+  return Math.min(100, Math.round((props.progress.scannedCommits / total) * 100))
+})
+
+/** 帮助条目：范围/启发式/处置顺序/隐私，长文案放弹层 */
+const helpItems = computed(() => [
+  { icon: "mdi:shield-lock-outline", text: String(props.i18n.repoCleanSecretHelpScope ?? "") },
+  { icon: "mdi:alert-circle-outline", text: String(props.i18n.repoCleanSecretHelpHeuristic ?? "") },
+  { icon: "mdi:shield-key", text: String(props.i18n.repoCleanSecretHelpRemediate ?? "") },
+  { icon: "mdi:lock-outline", text: String(props.i18n.repoCleanSecretHelpPrivacy ?? "") },
+])
+
+function fmt(template: string, ...args: (string | number)[]): string {
+  return fmtTemplate(template, ...args)
+}
+
+function onScopeChange(value: string | number | boolean | null): void {
+  if (value === "all" || value === "recent") scope.value = value
+}
+
+function canClean(finding: SecretFinding): boolean {
+  return canCleanFinding(finding)
+}
+
+function ruleLabel(finding: SecretFinding): string {
+  return secretRuleLabel(props.i18n, finding.ruleId)
+}
+
+function categoryLabel(category: SecretCategory): string {
+  return secretCategoryLabel(props.i18n, category)
+}
+
+function severityLabel(severity: SecretSeverity): string {
+  return secretSeverityLabel(props.i18n, severity)
+}
+
+function severityVariant(severity: SecretSeverity): "danger" | "warning" | "secondary" {
+  return secretSeverityVariant(severity)
+}
+
+/** 路径 + 行号（文件级规则行号为 0，只显示路径） */
+function pathText(item: { path: string, line: number }): string {
+  return item.line > 0 ? `${item.path}:${item.line}` : item.path
+}
+
+function shortCommit(commit: string): string {
+  return commit.slice(0, 8)
+}
+
+function occurrencesText(finding: SecretFinding): string {
+  return fmtTemplate(props.i18n.repoCleanSecretOccurrences, finding.occurrences)
+}
+</script>
+
+<style lang="scss">
+@use "../../styles/RepoCleanSecrets.scss";
+</style>

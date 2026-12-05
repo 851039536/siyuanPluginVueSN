@@ -766,7 +766,21 @@ export interface BfgCleanPlan {
   replaceRules: string[]
 }
 
-/** 打开 BFG 向导时的预填参数（行内删除 / 推荐计划；缺省沿用向导默认） */
+/** 敏感信息扫描带入向导的脱敏摘要（界面只展示 samples；原文只在 secretReplaceRules 里） */
+export interface RepoCleanWizardSecretSummary {
+  /** 命中总条数 */
+  total: number
+  /** 可自动文本替换的条数 */
+  replaceCount: number
+  /** 按名称删除的敏感文件数 */
+  deleteCount: number
+  /** 仍出现在 HEAD 最新提交里的条数（BFG 保护 HEAD，本轮清不掉） */
+  inHeadCount: number
+  /** 前几条脱敏样例（label = 规则中文名，masked = 脱敏值） */
+  samples: Array<{ label: string, masked: string }>
+}
+
+/** 打开 BFG 向导时的预填参数（行内删除 / 推荐计划 / 敏感信息；缺省沿用向导默认） */
 export interface RepoCleanWizardPreset {
   /** 按名称删除的 glob（行内删除 = 该文件文件名） */
   deleteFileGlobs?: string[]
@@ -774,8 +788,15 @@ export interface RepoCleanWizardPreset {
   fromPath?: string
   /** 来源文件是否仍在 HEAD（提前提示需先删除并提交） */
   fromInHead?: boolean
-  /** 阈值清理档位（0 = 关闭；行内删除时关闭，避免顺带清掉其它大文件） */
+  /** 阈值清理档位（0 = 关闭；行内删除/敏感信息带入时关闭，避免顺带清掉其它大文件） */
   stripBiggerThanMb?: number
+  /**
+   * 敏感信息扫描带入的 BFG `--replace-text` 规则（**含明文**）。
+   * 只允许在 startClean 时并入清理计划，禁止渲染到模板/日志/持久化。
+   */
+  secretReplaceRules?: string[]
+  /** 敏感信息扫描摘要（界面只展示这里的脱敏样例与计数） */
+  secretSummary?: RepoCleanWizardSecretSummary
 }
 
 /** BFG 强推覆盖不到的本地引用统计（结果页「未推送范围」提示用） */
@@ -836,6 +857,114 @@ export interface BfgCleanResult {
    * null = 没有命中错误行。
    */
   warnings: BfgOutputWarning | null
+}
+
+// ── 敏感信息扫描（SecretScanOps 产出 / RepoCleanPanel 消费）──
+
+/** 敏感信息严重度（界面徽章与排序口径） */
+export type SecretSeverity = "critical" | "high" | "medium"
+
+/** 敏感信息分类（界面标签文案的映射键） */
+export type SecretCategory = "cloud" | "vcs" | "ai" | "database" | "privateKey" | "credential" | "sensitiveFile" | "other"
+
+/** 命中项处置方式：文本替换 / 按名删除 / 手动处理 */
+export type SecretFindingAction = "replace" | "deleteFile" | "manual"
+
+/** 扫描范围：全部历史 / 最近 N 个提交 */
+export type SecretScanScope = "all" | "recent"
+
+/** 命中位置（界面最多展示 5 条；完整次数看 occurrences） */
+export interface SecretFindingLocation {
+  path: string
+  /** 新文件行号（文件级规则为 0） */
+  line: number
+  commit: string
+  commitSubject: string
+  /** 提交时间（ISO） */
+  committedAt: string
+}
+
+/**
+ * 单条敏感信息命中。
+ *
+ * 安全约束：`masked` 才是允许渲染的字段。`replaceRule` / `deleteFileGlob` 可能含明文，
+ * 只允许交给 BFG 向导构造清理计划；禁止写进模板、console、storage、SQLite 与导出数据。
+ */
+export interface SecretFinding {
+  /** 去重后的稳定 id（规则 + 原始值的指纹） */
+  id: string
+  /** 规则 id（对应 utils/secretRules 的 SECRET_RULES） */
+  ruleId: string
+  category: SecretCategory
+  severity: SecretSeverity
+  /** 脱敏后的展示值 */
+  masked: string
+  /** 首次命中路径 */
+  path: string
+  /** 首次命中行号（文件级规则为 0） */
+  line: number
+  /** 首次命中提交 hash */
+  commit: string
+  commitSubject: string
+  author: string
+  /** 首次命中提交时间（ISO） */
+  committedAt: string
+  /** 命中次数（提交+路径+行 去重后的总数） */
+  occurrences: number
+  /** 位置样例（最多 5 条，含首次） */
+  locations: SecretFindingLocation[]
+  /**
+   * 首次命中的行内容上下文（命中值已替换为 masked）。
+   * 用于「点开看具体内容」时判断误报，同时不把完整密钥带到界面。
+   */
+  context?: string
+  /** 命中内容仍在 HEAD 最新提交里（BFG 默认保护 HEAD，本轮清不掉） */
+  inHead?: boolean
+  action: SecretFindingAction
+  /** BFG `--replace-text` 规则（含明文；仅允许交给向导） */
+  replaceRule?: string
+  /** BFG `--delete-files` 的按名删除 glob（仅允许交给向导） */
+  deleteFileGlob?: string
+}
+
+/** 敏感信息扫描选项 */
+export interface SecretScanOptions {
+  /** 扫描范围（默认 all） */
+  scope?: SecretScanScope
+  /** recent 范围的提交数（默认 2000） */
+  recentCommits?: number
+  /** 命中上限（默认 300；达到后提前中止并标记 limitReached） */
+  maxFindings?: number
+}
+
+/** 扫描进度（phase 供界面显示「统计范围 / 扫描 / 复查 HEAD」） */
+export interface SecretScanProgress {
+  phase: "count" | "scan" | "head"
+  /** 已扫描提交数 */
+  scannedCommits: number
+  /** 总提交数（0 = 尚未取到） */
+  totalCommits: number
+  /** 已发现条数 */
+  findings: number
+}
+
+/** 敏感信息扫描结果 */
+export interface SecretScanResult {
+  findings: SecretFinding[]
+  scannedCommits: number
+  totalCommits: number
+  /** 本轮扫描范围 */
+  scope: SecretScanScope
+  /** 是否因 recent 范围只扫了部分提交 */
+  truncated: boolean
+  /** 是否因命中上限提前中止 */
+  limitReached: boolean
+  /** 仓库没有任何提交 */
+  empty: boolean
+  /** 耗时（毫秒） */
+  durationMs: number
+  /** 完成时间（ISO） */
+  scannedAt: string
 }
 
 /** BFG 运行时路径覆盖偏好（空串 = 自动探测/默认缓存路径，持久化到 git-push-bfg-prefs） */

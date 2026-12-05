@@ -286,6 +286,46 @@ describe("远程差异提交与分叉合并（真实 git）", { timeout: 120_000
     expect(info.remoteDiffStat).toEqual({ files: 1, add: 0, del: 0 })
   })
 
+  /**
+   * 内容比对（patch-id）：hash 会变，但 cherry-pick 出来的副本改动与原件完全相同。
+   * 这是「一一比对 diff」的核心场景：标题相同且 patch 相同 = 内容一致。
+   */
+  it("cherry-pick 后 hash 不同、patch-id 相同：两侧提交都标记内容等价", async () => {
+    peerPushes("b.txt", "2\n", "same-change")
+    // 本地把远程那笔改动 cherry-pick 回来：内容相同、hash 不同
+    git(local, ["cherry-pick", git(local, ["rev-parse", "origin/main"])])
+
+    const info = await ops.getDivergedCommits("p1", "github")
+
+    expect(info.contentCompareDone).toBe(true)
+    expect(info.remoteOnly[0]?.message).toBe("same-change")
+    expect(info.localOnly[0]?.message).toBe("same-change")
+    expect(info.remoteOnly[0]?.contentEquivalent).toBe(true)
+    expect(info.localOnly[0]?.contentEquivalent).toBe(true)
+  })
+
+  it("标题相同但改动不同：两侧都不标记等价（UI 按内容不同处理）", async () => {
+    peerPushes("b.txt", "2\n", "same-msg")
+    writeFileSync(join(local, "c.txt"), "3\n")
+    commitAll(local, "same-msg")
+
+    const info = await ops.getDivergedCommits("p1", "github")
+
+    expect(info.contentCompareDone).toBe(true)
+    // 已比对且没有等价改动 → false（不是 undefined）
+    expect(info.remoteOnly[0]?.contentEquivalent).toBe(false)
+    expect(info.localOnly[0]?.contentEquivalent).toBe(false)
+  })
+
+  it("仅一侧有独有提交时不跑 patch-id 比对：contentCompareDone 保持未知", async () => {
+    peerPushes("b.txt", "2\n", "remote-only")
+
+    const info = await ops.getDivergedCommits("p1", "github")
+
+    expect(info.contentCompareDone).toBeUndefined()
+    expect(info.remoteOnly[0]?.contentEquivalent).toBeUndefined()
+  })
+
   it("两侧无共同祖先：noCommonBase，文件归因为空但不报错（普通合并会被拒绝）", async () => {
     // 直接把本地 main 改写成一棵与 origin/main 无关的历史：父提交不同、无 merge-base
     git(local, ["checkout", "-q", "--orphan", "rewritten"])

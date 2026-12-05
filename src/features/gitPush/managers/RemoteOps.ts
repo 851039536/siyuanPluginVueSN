@@ -19,9 +19,9 @@ import { redactUrlCredentials } from "../utils/redact"
 // 直连纯模块而非 "../utils" 桶：桶会转出依赖运行时 "siyuan" 的模块，
 // 使 RemoteOps 无法在 Node 单测环境加载（fetchBehind.git.spec.ts 需要真实实例）
 import { getProjectRemoteName, getProjectRemoteNames, hasUnpushedCommits, mayAttemptPush, orderRemotesForPullCheck } from "../utils/platform"
-import { parseAheadBehind, parseCommitLog, parseCommitNumstatZ, parseNumstatZ } from "../utils/gitOutput"
+import { parseAheadBehind, parseCherryMark, parseCommitLog, parseCommitNumstatZ, parseNumstatZ } from "../utils/gitOutput"
 import type { CommitNumstat, NumstatEntry } from "../utils/gitOutput"
-import { attachCommitStats, splitDivergedFiles } from "../utils/remoteCompare"
+import { attachCommitStats, markContentEquivalence, splitDivergedFiles } from "../utils/remoteCompare"
 import { resolveValidPathWithSource } from "../utils/project"
 import { getErrorMessage } from "@/utils/stringUtils"
 
@@ -772,11 +772,13 @@ export class RemoteOps {
      * 提交规模取数失败只让「规模徽章」缺席，不能让整块归因一起降级——这里单独兜住。
      */
     try {
-      const [remoteMap, localMap, remoteStats, localStats] = await Promise.all([
+      const [remoteMap, localMap, remoteStats, localStats, cherryRaw] = await Promise.all([
         remoteTotal > 0 ? this.numstatRange(cwd, mergeBase, ref) : Promise.resolve({}),
         localTotal > 0 ? this.numstatRange(cwd, mergeBase, "HEAD") : Promise.resolve({}),
         remoteTotal > 0 ? this.commitNumstatRange(cwd, ref, "HEAD", limit) : Promise.resolve(new Map()),
         localTotal > 0 ? this.commitNumstatRange(cwd, "HEAD", ref, limit) : Promise.resolve(new Map()),
+        // 只有两侧都有独有提交时才可能「内容等价、hash 不同」
+        remoteTotal > 0 && localTotal > 0 ? this.cherryMarkRange(cwd, ref, limit) : Promise.resolve(null),
       ])
       const groups = splitDivergedFiles(remoteMap, localMap)
       info.remoteChanges = groups.remoteOnly
@@ -786,6 +788,13 @@ export class RemoteOps {
       info.localDiffStat = groups.localStat
       info.remoteOnly = attachCommitStats(remoteEntries, remoteStats, groups.overlapPaths)
       info.localOnly = attachCommitStats(localEntries, localStats, groups.overlapPaths)
+      // patch-id 内容比对：标记「有等价改动 / 已比对但没有」；命令失败保持未知，不冒充内容不同
+      if (cherryRaw !== null) {
+        const { equivalent, checked } = parseCherryMark(cherryRaw)
+        info.remoteOnly = markContentEquivalence(info.remoteOnly, equivalent, checked)
+        info.localOnly = markContentEquivalence(info.localOnly, equivalent, checked)
+        info.contentCompareDone = true
+      }
     } catch (e: unknown) {
       info.compareError = `文件级对比失败：${getErrorMessage(e) || String(e)}`
     }
@@ -827,6 +836,29 @@ export class RemoteOps {
     if (exclude) args.push(`^${exclude}`)
     const raw = await this.executor.execGit(cwd, args).catch(() => "")
     return raw ? parseCommitNumstatZ(raw) : new Map()
+  }
+
+  /**
+   * 两侧独有提交的 patch-id 等价标记（`git log --left-right --cherry-mark`）。
+   *
+   * 由 git 内部按 patch-id 判断「改动内容相同」，忽略 hash 与提交信息——这是 rebase /
+   * cherry-pick 之后唯一可靠的对应依据。上限取 `limit * 2`：对称差集里两侧合计最多这么多条，
+   * 超出部分不在输出里，调用方保持「未知」而不是断言内容不同。
+   * 命令失败返回 null（内容标注整体降级），不影响列表与其它归因。
+   */
+  private async cherryMarkRange(cwd: string, ref: string, limit: number): Promise<string | null> {
+    try {
+      return await this.executor.execGit(cwd, [
+        "log",
+        "--left-right",
+        "--cherry-mark",
+        `-${limit * 2}`,
+        "--format=%m%H",
+        `HEAD...${ref}`,
+      ])
+    } catch {
+      return null
+    }
   }
 
   /**

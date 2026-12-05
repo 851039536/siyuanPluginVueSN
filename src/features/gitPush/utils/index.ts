@@ -33,6 +33,7 @@ export {
   PLATFORM_FLAG_BY_KEY,
   platformLabel,
   PULL_CHECK_REMOTE_ORDER,
+  resolveRemoteMapping,
   resolveRemotePlatform,
 } from "./platform"
 
@@ -93,6 +94,7 @@ export {
   parseAheadBehind,
   parseBranches,
   parseChangesetDiff,
+  parseCherryMark,
   parseCommitFiles,
   parseCommitLog,
   parseCommitNumstatZ,
@@ -102,9 +104,21 @@ export {
   parseWorktreeStatus,
   parseWorktreeStatusV2,
 } from "./gitOutput"
-export type { CommitNumstat, NumstatEntry, WorktreeStatusParse, WorktreeStatusV2Parse } from "./gitOutput"
+export type {
+  CherryMarkParse,
+  CommitNumstat,
+  NumstatEntry,
+  WorktreeStatusParse,
+  WorktreeStatusV2Parse,
+} from "./gitOutput"
 
-export { attachCommitStats, buildRemoteDiffAdvice, pairDivergedCommits, splitDivergedFiles } from "./remoteCompare"
+export {
+  attachCommitStats,
+  buildRemoteDiffAdvice,
+  markContentEquivalence,
+  pairDivergedCommits,
+  splitDivergedFiles,
+} from "./remoteCompare"
 export type { DivergedCommitPairRow, DivergedFileGroups, RemoteDiffAdvice } from "./remoteCompare"
 
 export { DIFF_AUTO_MAX_CHANGED_LINES, shouldAutoLoadDiff } from "./diffPolicy"

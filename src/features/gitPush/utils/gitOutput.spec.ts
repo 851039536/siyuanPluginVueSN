@@ -8,6 +8,7 @@ import {
   parseAheadBehind,
   parseBranches,
   parseChangesetDiff,
+  parseCherryMark,
   parseCommitFiles,
   parseCommitLog,
   parseCommitNumstatZ,
@@ -851,6 +852,26 @@ describe("parseNumstatZ（--numstat -z）", () => {
   it("空输出与残缺条目安全忽略", () => {
     expect(parseNumstatZ("")).toEqual({})
     expect(parseNumstatZ(`bad-line${NUL}`)).toEqual({})
+  })
+})
+
+describe("parseCherryMark（--left-right --cherry-mark）", () => {
+  it("区分内容等价（=）与单侧提交（< / >），三者都算已比对", () => {
+    const raw = [
+      "=a34042ecb1c1b4c10865bc7544bf0266545da6e4",
+      "<84af0d633395166ae40fb85bedba427800c052b1",
+      ">fb43b331444b66dfff1c674868d6591dab5e00b3",
+      "",
+    ].join("\n")
+    const result = parseCherryMark(raw)
+    expect([...result.equivalent]).toEqual(["a34042ecb1c1b4c10865bc7544bf0266545da6e4"])
+    expect(result.checked.size).toBe(3)
+  })
+
+  it("空输出、缺 hash、非标记行都安全忽略（不能把噪声当提交）", () => {
+    expect(parseCherryMark("").checked.size).toBe(0)
+    const result = parseCherryMark(["=", "=not-a-hash", "random line", "  "].join("\n"))
+    expect(result.checked.size).toBe(0)
   })
 })
 

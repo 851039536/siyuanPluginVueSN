@@ -254,12 +254,19 @@
               </div>
               <p class="rcd-cl-hint">{{ i18n.remoteCommitsAlignHint }}</p>
               <p class="rcd-cl-hint">{{ fmtTemplate(i18n.remoteCommitsMatchSummary, matchedCount, unmatchedCount) }}</p>
+              <p
+                v-if="info.contentCompareDone"
+                class="rcd-cl-hint"
+              >{{ fmtTemplate(i18n.remoteCommitsContentSummary, contentSameCount) }}</p>
               <div class="rcd-cl-body">
                 <div
                   v-for="(row, index) in pairedRows"
                   :key="index"
                   class="rcd-cl-item"
-                  :class="{ 'rcd-cl-item--unmatched': !row.matched }"
+                  :class="{
+                    'rcd-cl-item--unmatched': !row.matched,
+                    'rcd-cl-item--content-diff': contentStateFor(row) === 'different',
+                  }"
                 >
                   <div class="rcd-cl-row">
                     <RemoteCommitCell
@@ -267,6 +274,7 @@
                       :i18n="i18n"
                       :entry="row.remote"
                       :matched="row.matched"
+                      :content-state="contentStateFor(row)"
                       side="remote"
                       :expanded="isCellExpanded(row, 'remote')"
                       @toggle="toggleExpand"
@@ -281,6 +289,7 @@
                       :i18n="i18n"
                       :entry="row.local"
                       :matched="row.matched"
+                      :content-state="contentStateFor(row)"
                       side="local"
                       :expanded="isCellExpanded(row, 'local')"
                       @toggle="toggleExpand"
@@ -441,6 +450,28 @@ const pairedRows = computed<CompareRow[]>(() => {
 /** 两侧信息匹配上的行数 / 只有单侧的行数（用于表格上方的口径说明） */
 const matchedCount = computed(() => pairedRows.value.filter((row) => row.matched).length)
 const unmatchedCount = computed(() => pairedRows.value.filter((row) => !row.matched).length)
+
+/**
+ * patch-id 内容比对结论（三态）。
+ *
+ * 只有两侧都明确比对过（contentEquivalent 为 true/false）才下结论：
+ * 任一侧是 undefined（超出比对窗口/命令失败）就保持未知，不把「没比对」说成「内容不同」。
+ */
+function contentStateFor(row: CompareRow): "same" | "different" | "unknown" {
+  const data = info.value
+  if (!data?.contentCompareDone || !row.matched) return "unknown"
+  const remoteEquivalent = row.remote?.contentEquivalent
+  const localEquivalent = row.local?.contentEquivalent
+  if (remoteEquivalent === undefined || localEquivalent === undefined) return "unknown"
+  if (remoteEquivalent && localEquivalent) return "same"
+  if (!remoteEquivalent && !localEquivalent) return "different"
+  return "unknown"
+}
+
+/** 改动内容等价的行数（标题相同且 patch-id 一致；用于上方汇总） */
+const contentSameCount = computed(() =>
+  pairedRows.value.filter((row) => contentStateFor(row) === "same").length,
+)
 
 /** 当前展开文件清单的提交（两侧互斥，先远程后本地） */
 const expandedEntry = computed<DivergedCommitEntry | null>(() => {

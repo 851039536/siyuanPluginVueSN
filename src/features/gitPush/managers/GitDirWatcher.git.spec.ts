@@ -29,7 +29,7 @@ import {
   it,
 } from "vitest"
 import { GitDirWatcher } from "./GitDirWatcher"
-import { classifyGitDirChanges } from "./gitDirDomains"
+import { classifyGitDirChanges, hasGitConfigChange } from "./gitDirDomains"
 
 /** 屏蔽开发者真实 git 配置的隔离环境（与本目录其它 *.git.spec.ts 同策略） */
 const ISOLATED_ENV: NodeJS.ProcessEnv = (() => {
@@ -261,5 +261,24 @@ describe("GitDirWatcher（真实 fs.watch + 真实 git）", () => {
     expect(fired).toBe(true)
     expect(paths.some((p) => p.startsWith("refs/heads/"))).toBe(true)
     expect(classifyGitDirChanges(paths)).toContain("branches")
+  }, 60000)
+
+  /**
+   * 远程映射自愈的触发源：在终端/其它工具里 `git remote add` 只写 `.git/config`，
+   * 监听必须能感知，否则卡片推送会一直是灰的（映射没落库 ⇒ hasAnyRemote=false）。
+   */
+  it("git remote add 被感知：变化路径含 config，且不会误标为 pushStatus", async () => {
+    const { repo, events, paths } = setup("p12", 200)
+
+    git(repo.path, ["remote", "add", "github", "git@github.com:o/r.git"])
+
+    const fired = await waitFor(() => events.length > 0)
+    expect(fired).toBe(true)
+    expect(hasGitConfigChange(paths)).toBe(true)
+    const kinds = classifyGitDirChanges(paths)
+    expect(kinds).toContain("workingTree")
+    expect(kinds).toContain("branches")
+    // pushStatus 由 config 处理器在**重算映射之后**重查，不能在这里先按旧映射查一次
+    expect(kinds).not.toContain("pushStatus")
   }, 60000)
 })

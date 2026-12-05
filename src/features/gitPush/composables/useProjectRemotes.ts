@@ -6,8 +6,10 @@ import { computed, onUnmounted, ref, watch } from "vue"
 import { showMessage } from "siyuan"
 import { copyToClipboard } from "@/utils/domUtils"
 import { getErrorMessage } from "@/utils/stringUtils"
-import { PLATFORM_META } from "../types"
-import { hasPlatformRemote, resolveRemotePlatform, resolveValidPath } from "../utils"
+// 直连 types/meta（纯常量模块）：经 "../types" 桶会拉进 GitPushManager 的运行时依赖，
+// 单测无法在 Node 环境加载本 composable
+import { PLATFORM_META } from "../types/meta"
+import { hasPlatformRemote, resolveRemoteMapping, resolveRemotePlatform, resolveValidPath } from "../utils"
 
 /** 路径变更后重新检测远程的防抖间隔 */
 const DETECT_DEBOUNCE_MS = 500
@@ -24,6 +26,8 @@ export interface UseProjectRemotesOptions {
   pathKey: () => string
   /** 允许自动重新检测（弹窗已初始化完成） */
   enabled: () => boolean
+  /** 检测结果与已存远程映射不一致、自动落库成功后回调（弹窗刷新父列表用） */
+  onApplied?: () => void
 }
 
 export function useProjectRemotes(opts: UseProjectRemotesOptions) {
@@ -85,11 +89,45 @@ export function useProjectRemotes(opts: UseProjectRemotesOptions) {
       remoteList.value = list
       error.value = ""
       lastDetectedPath = path
+      await persistDetectedMapping(path, list, seq)
     } catch (e: unknown) {
       if (seq !== detectSeq || !opts.alive()) {
         return
       }
       error.value = getErrorMessage(e) || opts.i18n().errDetectRemotes
+    }
+  }
+
+  /**
+   * 检测结果与项目已存远程映射不一致时立即落库。
+   *
+   * 为什么不能在「打开弹窗」这一步只显示不落库：映射（`githubRemote` 等）是 `.git/config`
+   * 的派生数据，但在终端/其它工具里执行 `git remote add` 后它不会自己更新。旧行为下，
+   * 弹窗明明检测到了远程并显示在「Git 远程」行，卡片推送却仍是灰的 —— 用户只能删掉远程
+   * 再重加（触发一次 addRemote → applyRemotes），或手动点保存。这里补上「检测到即应用」。
+   *
+   * 只对**项目已保存路径**的检测结果落库：草稿路径（切换设备路径但尚未保存）的远程名
+   * 不能写到另一个仓库上 —— 与 runRemoteOp 的判据一致。
+   */
+  async function persistDetectedMapping(path: string, list: GitRemoteInfo[], seq: number): Promise<void> {
+    const project = opts.project()
+    if (!project || path !== resolveValidPath(project)) {
+      return
+    }
+    const next = resolveRemoteMapping(list)
+    // 映射没变就不落盘、也不通知父层：applyRemotes 内部虽会「未变化不保存」，
+    // 但这里提前判掉可以连写锁与列表重载一起省掉（弹窗每次打开都会走 load）。
+    if (!PLATFORM_META.some((pm) => project[pm.remoteProp] !== next[pm.remoteProp])) {
+      return
+    }
+    try {
+      await opts.manager().applyRemotes(opts.projectId(), list)
+    } catch {
+      // 落盘失败不打断弹窗：保留旧映射，保存或下次打开会再试；错误由保存路径统一提示
+      return
+    }
+    if (seq === detectSeq && opts.alive()) {
+      opts.onApplied?.()
     }
   }
 

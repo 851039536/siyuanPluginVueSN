@@ -205,6 +205,22 @@ export function pairDivergedCommits(
 /** 建议里最多点名的重叠文件数（更多只给数量，完整清单在「差异文件」面板里） */
 const ADVICE_PATH_PREVIEW = 3
 
+/**
+ * 把 patch-id 比对结果写回提交条目（三态：true / false / undefined）。
+ *
+ * 只给 `checked` 里的 hash 落布尔值：比对窗口外的提交保持 undefined，
+ * UI 因此不会把「没轮到比对」当成「内容不同」——错误结论比没有结论更糟。
+ */
+export function markContentEquivalence(
+  entries: DivergedCommitEntry[],
+  equivalent: Set<string>,
+  checked: Set<string>,
+): DivergedCommitEntry[] {
+  return entries.map((entry) => checked.has(entry.hash)
+    ? { ...entry, contentEquivalent: equivalent.has(entry.hash) }
+    : entry)
+}
+
 /** 把重叠文件拼成短清单：前 N 个用「、」连接，超出加省略号 */
 function previewPaths(paths: string[], max = ADVICE_PATH_PREVIEW): string {
   if (!paths.length) return ""

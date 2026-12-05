@@ -67,6 +67,7 @@ export class GitDirWatcher {
    *   refs/remotes    远程跟踪引用目录（fetch / push 产物；注意其下还有一层远程名目录）
    *   refs/tags       Tag 增删
    *   packed-refs     引用被打包后 refs 下的文件会消失，改动落在本文件
+   *   config          远程增删改 / 分支上游配置（`git remote add` 只写这个文件）
    *   FETCH_HEAD      fetch 的落盘痕迹（即使 refs 未变也能标识一次 fetch）
    *   ORIG_HEAD       reset / merge / rebase / pull 的痕迹
    *   MERGE_HEAD      merge 中断状态
@@ -83,6 +84,7 @@ export class GitDirWatcher {
     "refs/remotes",
     "refs/tags",
     "packed-refs",
+    "config",
     "FETCH_HEAD",
     "ORIG_HEAD",
     "MERGE_HEAD",

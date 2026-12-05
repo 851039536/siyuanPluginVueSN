@@ -3,7 +3,7 @@
 // 背景：同一项目常配置多个平台远程（gitee/cnb/github/gitea）互为镜像。
 // 「需拉取」检查按固定优先级逐个 fetch，**确认某远程有更新即停**，
 // 避免为镜像平台重复付网络往返（实测单项目 12.3s → 2.3s）。
-import type { GitProject, RemotePushStatus } from "../types/storage"
+import type { GitProject, GitRemoteInfo, RemotePushStatus } from "../types/storage"
 import { describe, expect, it } from "vitest"
 import {
   buildCompareUrl,
@@ -14,6 +14,7 @@ import {
   mayAttemptPush,
   orderRemotesForPullCheck,
   PULL_CHECK_REMOTE_ORDER,
+  resolveRemoteMapping,
 } from "./platform"
 
 function makeProject(overrides: Partial<GitProject> = {}): GitProject {
@@ -75,6 +76,39 @@ describe("getProjectRemoteNames —— 与短路顺序解耦", () => {
     })
     // PLATFORM_META 顺序：github → gitee → gitea → cnb
     expect(getProjectRemoteNames(project).map((r) => r.key)).toEqual(["github", "gitee", "gitea", "cnb"])
+  })
+})
+
+describe("resolveRemoteMapping —— 检测结果 → 项目映射的唯一口径", () => {
+  function remote(name: string, flags: Partial<GitRemoteInfo> = {}): GitRemoteInfo {
+    return {
+      name,
+      url: `https://example.com/${name}.git`,
+      isGithub: false,
+      isGitee: false,
+      isGitea: false,
+      isCnb: false,
+      ...flags,
+    }
+  }
+
+  it("按平台检测标志取远程名（远程可以叫 github 而不是 origin）", () => {
+    expect(resolveRemoteMapping([
+      remote("github", { isGithub: true }),
+      remote("gitee", { isGitee: true }),
+    ])).toEqual({ githubRemote: "github", giteeRemote: "gitee" })
+  })
+
+  it("同平台多个命中取列表第一个（与 ProjectStore.applyRemotesToProject 同口径）", () => {
+    expect(resolveRemoteMapping([
+      remote("origin", { isGithub: true }),
+      remote("github", { isGithub: true }),
+    ])).toEqual({ githubRemote: "origin" })
+  })
+
+  it("未命中任何平台的远程不产生键（调用方据此判「映射没变」）", () => {
+    expect(resolveRemoteMapping([remote("origin")])).toEqual({})
+    expect(resolveRemoteMapping([])).toEqual({})
   })
 })
 

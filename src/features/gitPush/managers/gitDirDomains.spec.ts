@@ -7,7 +7,7 @@
 // 路径样本全部取自 2026-11-16 在 Windows/git 2.53 上实测的真实事件（含目录事件不带结尾斜杠、
 // 临时 .lock 文件、objects 与 logs 噪音）。
 import { describe, expect, it } from "vitest"
-import { classifyGitDirChanges } from "./gitDirDomains"
+import { classifyGitDirChanges, hasGitConfigChange } from "./gitDirDomains"
 
 describe("classifyGitDirChanges", () => {
   it("首次 fetch 的一整批事件只映射到 pushStatus（不牵动日志/分支/stash）", () => {
@@ -104,11 +104,30 @@ describe("classifyGitDirChanges", () => {
       "hooks/pre-commit.sample",
       "logs/refs/heads/main",
     ])).toEqual([])
-    // 未识别（如 git 新版本新增文件、config 改动）：全标（10 个域），宁可多查不可漏报
-    expect(classifyGitDirChanges(["config"]).length).toBe(10)
+    // 未识别（git 新版本新增的文件）：全标（10 个域），宁可多查不可漏报
+    expect(classifyGitDirChanges(["sequencer"]).length).toBe(10)
     // 平台未给 filename（null → 空串）：同样保守全标
     expect(classifyGitDirChanges([""]).length).toBe(10)
     expect(classifyGitDirChanges([]).length).toBe(10)
+  })
+
+  /**
+   * `.git/config` 是可识别的路径，不再走「未识别即全标」：
+   * 远程映射由 useGitProbe 的 config 处理器在本地探测后重算，pushStatus 由那里
+   * **先重算映射再强制重查**；这里只标可能影响 status 输出与分支上游展示的域。
+   */
+  it(".git/config 只标工作区与分支，不触发全量重载", () => {
+    expect(classifyGitDirChanges(["config"])).toEqual(["workingTree", "branches"])
+    expect(classifyGitDirChanges(["index", "config"])).toEqual(["workingTree", "branches"])
+  })
+
+  it("hasGitConfigChange 识别 config（含 Windows 反斜杠 / ./ 前缀），不误认 config.worktree", () => {
+    expect(hasGitConfigChange(["config"])).toBe(true)
+    expect(hasGitConfigChange([".\\config"])).toBe(true)
+    expect(hasGitConfigChange(["./config"])).toBe(true)
+    expect(hasGitConfigChange(["index", "config"])).toBe(true)
+    expect(hasGitConfigChange(["config.worktree"])).toBe(false)
+    expect(hasGitConfigChange([])).toBe(false)
   })
 
   it("反斜杠与 ./ 前缀被归一（Windows 事件路径）", () => {

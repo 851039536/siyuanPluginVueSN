@@ -674,6 +674,43 @@ export function parseCommitNumstatZ(raw: string): Map<string, CommitNumstat> {
   return result
 }
 
+/** `git log --left-right --cherry-mark --format=%m%H` 的解析结果 */
+export interface CherryMarkParse {
+  /** 与对方存在 patch-id 等价提交的 hash（标记 `=`） */
+  equivalent: Set<string>
+  /** 本次实际比对到的全部 hash（含 `<` / `>` 单侧提交；未出现的 hash = 未覆盖，不能断言内容不同） */
+  checked: Set<string>
+}
+
+/**
+ * 解析 `git log --left-right --cherry-mark --format=%m%H` 输出。
+ *
+ * 标记含义（`%m`）：
+ *   - `=` 与对方存在改动等价（patch-id 相同）的提交；
+ *   - `<` / `>` 只在左/右一侧可达（真正的单侧提交）。
+ * `--cherry-mark` 由 git 内部按 patch-id 计算，等价判断忽略 hash 与提交信息 ——
+ * 正好覆盖 rebase / cherry-pick 后「hash 变了但改动没变」的情况。
+ *
+ * 只接受十六进制 hash，避免把空行/异常输出当成提交；未出现在输出里的 hash 不进 checked，
+ * 调用方据此保留「未知」三态，不会把「没轮到比对」误报成「内容不同」。
+ */
+export function parseCherryMark(raw: string): CherryMarkParse {
+  const equivalent = new Set<string>()
+  const checked = new Set<string>()
+  if (!raw) return { equivalent, checked }
+  for (const line of raw.split("\n")) {
+    const record = line.trim()
+    if (!record) continue
+    const mark = record[0]
+    if (mark !== "=" && mark !== "<" && mark !== ">") continue
+    const hash = record.slice(1).trim()
+    if (!/^[0-9a-f]{7,40}$/i.test(hash)) continue
+    checked.add(hash)
+    if (mark === "=") equivalent.add(hash)
+  }
+  return { equivalent, checked }
+}
+
 /** 从单个文件补丁块中解析新文件路径（按可靠性依次尝试四种文件头写法） */function changesetChunkPath(chunk: string): string | null {
   // 正文行可能恰好渲染成 `+++ b/xxx`，故只看首个 hunk 之前的头部区域
   const hunkStart = chunk.indexOf("\n@@ ")

@@ -32,7 +32,18 @@
       >{{ i18n.remoteCommitsCommitRisky }}</span>
       <!-- 两侧提交信息一致（hash 可能不同）：解释这一行为什么左右各有一条 -->
       <span
-        v-if="matched"
+        v-if="contentState === 'same'"
+        class="rcd-content rcd-content--same"
+        :title="i18n.remoteCommitsContentTip"
+      >{{ i18n.remoteCommitsContentSameChip }}</span>
+      <!-- 标题相同但 patch-id 对不上：伪对应，必须当真实差异处理 -->
+      <span
+        v-else-if="contentState === 'different'"
+        class="rcd-content rcd-content--diff"
+        :title="i18n.remoteCommitsContentTip"
+      >{{ i18n.remoteCommitsContentDiffChip }}</span>
+      <span
+        v-else-if="matched"
         class="rcd-match"
         :title="i18n.remoteCommitsMatchedTip"
       >{{ i18n.remoteCommitsMatchedChip }}</span>
@@ -68,6 +79,8 @@ const props = defineProps<{
   side: "remote" | "local"
   /** 两侧提交信息一致（hash 可能因 rebase/cherry-pick 不同），用于展示「信息一致」标记 */
   matched: boolean
+  /** patch-id 内容比对结论：same / different / unknown（未知时只说「信息一致」） */
+  contentState: "same" | "different" | "unknown"
   /** 是否已展开该提交的文件清单 */
   expanded: boolean
 }>()

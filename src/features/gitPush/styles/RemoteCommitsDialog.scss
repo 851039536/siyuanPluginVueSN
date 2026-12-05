@@ -98,6 +98,11 @@
   .rcd-cell--local { border-color: var(--b3-theme-primary); }
 }
 
+// 标题能配上、但 patch-id 对不上：伪对应，按真实差异处理（错误色整圈描边，优先级高于单侧色）
+.rcd-cl-item--content-diff .rcd-cell {
+  border-color: var(--b3-theme-error);
+}
+
 .rcd-cl-row {
   align-items: stretch;
 }

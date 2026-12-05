@@ -39,6 +39,25 @@ export function hasAnyRemote(project: GitProject): boolean {
   return PLATFORM_META.some((pm) => !!project[pm.remoteProp])
 }
 
+/** 平台对应的项目远程名字段（`githubRemote` / `giteeRemote` …） */
+export type PlatformRemoteProp = typeof PLATFORM_META[number]["remoteProp"]
+
+/**
+ * 检测结果（`git remote -v`）→ 各平台应写入的远程名。
+ *
+ * 与 `ProjectStore.applyRemotesToProject` 同一口径（每个平台取首个检测标志命中的远程）。
+ * 抽成纯函数是为了让「检测结果是否与已存映射一致」可判定：编辑弹窗与 config 监听据此
+ * 决定要不要落盘/重查，避免无变化时白写一次项目 JSON、或每次打开弹窗都重载整个列表。
+ */
+export function resolveRemoteMapping(remotes: GitRemoteInfo[]): Partial<Record<PlatformRemoteProp, string>> {
+  const mapping: Partial<Record<PlatformRemoteProp, string>> = {}
+  for (const pm of PLATFORM_META) {
+    const remote = remotes.find((r) => r[PLATFORM_FLAG_BY_KEY[pm.key]])
+    if (remote) mapping[pm.remoteProp] = remote.name
+  }
+  return mapping
+}
+
 /** 分支名允许包含 `/`：保留分隔符，其余字符按 URL 规则编码（如 `#`、空格） */
 function encodeRef(ref: string): string {
   return encodeURIComponent(ref).replace(/%2F/g, "/")

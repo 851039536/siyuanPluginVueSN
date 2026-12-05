@@ -459,4 +459,85 @@ describe("useGitProbe —— 监听命中与显式写后刷新去重", () => {
     expect(kinds).toContain("branches")
     probe.destroy()
   })
+
+  /**
+   * 新契约：`.git/config` 变化 = 远程可能被终端/其它工具增删改。
+   * 必须先重算映射（本地 `git remote -v`）、替换项目对象，再按新映射 force 重查 pushStatus；
+   * 否则状态查询会用旧映射算出 needsPush=false，卡片推送永远灰。
+   */
+  function makeConfigProbe(updated: GitProject, current: GitProject = updated) {
+    stubWindow()
+    const projects = ref<GitProject[]>([current])
+    const refreshRemotes = vi.fn(async () => updated)
+    const loadPushStatus = vi.fn(async () => {})
+    const loadWorkingTree = vi.fn(async () => {})
+    const invalidate = vi.fn()
+    const scheduler = {
+      workingTrees: ref({}),
+      loadStatus: vi.fn(async () => {}),
+      loadPushStatus,
+      loadWorkingTree,
+      invalidate,
+      isFresh: vi.fn(() => false),
+    } as unknown as ProjectQueryScheduler
+    const probe = useGitProbe({
+      manager: {
+        getGitDir: async () => "/repo/A/.git",
+        refreshRemotes,
+      } as any,
+      projects,
+      scheduler,
+      getConfig: () => makeConfig(),
+      isPaused: () => false,
+      isActive: () => true,
+    })
+    return {
+      probe,
+      projects,
+      refreshRemotes,
+      loadPushStatus,
+      loadWorkingTree,
+      invalidate,
+    }
+  }
+
+  function projectWithRemote(patch: Partial<GitProject> = {}): GitProject {
+    return {
+      id: "A",
+      name: "A",
+      path: "/repo/A",
+      categoryId: "c1",
+      addedAt: 0,
+      ...patch,
+    } as GitProject
+  }
+
+  it(".git/config 变化：重算远程映射并替换项目对象，再按新映射重查 pushStatus", async () => {
+    const updated = projectWithRemote({ githubRemote: "github" })
+    const { probe, projects, refreshRemotes, loadPushStatus } = makeConfigProbe(
+      updated,
+      projectWithRemote(),
+    )
+
+    probe.__testWatchChange("A", ["config"])
+
+    await vi.waitFor(() => expect(loadPushStatus).toHaveBeenCalledWith("A", { force: true }))
+    expect(refreshRemotes).toHaveBeenCalledWith("A")
+    expect(projects.value[0]).toEqual(updated)
+    probe.destroy()
+  })
+
+  it(".git/config 变化但映射未变：只重载工作区，不额外重查 pushStatus", async () => {
+    const same = projectWithRemote({ githubRemote: "github" })
+    const { probe, refreshRemotes, loadPushStatus, loadWorkingTree } = makeConfigProbe(same)
+
+    probe.__testWatchChange("A", ["config"])
+
+    await vi.waitFor(() => expect(refreshRemotes).toHaveBeenCalledWith("A"))
+    // 让 refresh 的后续判据（映射是否变化）跑完再断言「没有重查」
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(loadPushStatus).not.toHaveBeenCalled()
+    expect(loadWorkingTree).toHaveBeenCalledWith("A", { force: true })
+    probe.destroy()
+  })
 })

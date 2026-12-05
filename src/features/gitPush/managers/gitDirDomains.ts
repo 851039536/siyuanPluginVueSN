@@ -81,6 +81,25 @@ const IGNORED_FILES = new Set([
 ])
 
 /**
+ * 归一变化路径：反斜杠 → 正斜杠、去掉 "./" 前缀与结尾斜杠。
+ * 分类与对外的 `hasGitConfigChange` 共用，避免两处归一规则漂移。
+ */
+function normalizeChangePath(raw: string): string {
+  return raw.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "")
+}
+
+/**
+ * 一批变化路径里是否包含 `.git/config`。
+ *
+ * 远程增删改（`git remote add/remove/set-url`）都只写这个文件，而远程映射
+ * （`project.githubRemote` 等）是它的派生数据。监听层据此触发一次**本地**
+ * `git remote -v` 重算（不联网），否则在终端里加了远程后卡片推送会一直灰。
+ */
+export function hasGitConfigChange(changedPaths: string[]): boolean {
+  return changedPaths.some((raw) => normalizeChangePath(raw) === "config")
+}
+
+/**
  * 把一批变化路径映射为待重载的域集合（去重、顺序稳定）。
  *
  * @param changedPaths 相对 gitdir 的路径（`refs/heads/main`、`index`、`HEAD` …）；
@@ -93,7 +112,7 @@ export function classifyGitDirChanges(changedPaths: string[]): ProjectQueryKind[
     // 归一：反斜杠 → 正斜杠、去掉 "./" 前缀与结尾斜杠
     // （递归监听上报目录时**不带**结尾斜杠，例如 `refs/remotes`、`objects/13`，
     //   不能靠「是否以 / 结尾」判断它是目录）
-    const path = raw.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "")
+    const path = normalizeChangePath(raw)
     if (path === "") {
       for (const kind of ALL_KINDS) kinds.add(kind)
       continue
@@ -156,7 +175,15 @@ export function classifyGitDirChanges(changedPaths: string[]): ProjectQueryKind[
       for (const kind of REMOTE_REF_KINDS) kinds.add(kind)
       continue
     }
-    // 未识别路径（git 新版本新增的文件、config 改动等）：保守全标
+    // `.git/config`：远程（remote.*）、分支上游（branch.*）与行为配置（autocrlf 等）都会写它。
+    // pushStatus 刻意不在这里标：useGitProbe 收到 config 事件后先重算远程映射、再强制重查状态，
+    // 否则会先用**旧映射**跑出一份 needsPush=false 的结果（卡片仍然灰）。
+    if (path === "config") {
+      kinds.add("workingTree")
+      kinds.add("branches")
+      continue
+    }
+    // 未识别路径（git 新版本新增的文件等）：保守全标
     for (const kind of ALL_KINDS) kinds.add(kind)
   }
   return [...kinds]

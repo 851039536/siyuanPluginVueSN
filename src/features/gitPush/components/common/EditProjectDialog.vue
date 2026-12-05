@@ -307,6 +307,9 @@ const {
   getPath: strict => resolveValidPathFromPaths(pathCandidates.value, { strict }),
   pathKey: () => pathCandidates.value.join("\n"),
   enabled: () => !!project.value && !isInitializingPaths.value,
+  // 打开弹窗时检测到「仓库里有、项目记录里没有」的远程会立即落库；
+  // 通知父层重载列表，卡片无需关闭弹窗/点保存就能拿到新映射
+  onApplied: () => emit("urlsUpdated"),
 })
 
 // 克隆实时日志（\r 进度行原地刷新由 composable 解析）

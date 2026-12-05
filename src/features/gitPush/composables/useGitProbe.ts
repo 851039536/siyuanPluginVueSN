@@ -21,10 +21,11 @@ import type { TimerHandle } from "@/utils/timerRegistry"
 import { getNodeModules } from "@/utils/nodeModules"
 import { TimerRegistry } from "@/utils/timerRegistry"
 import { GitDirWatcher } from "../managers/GitDirWatcher"
-import { classifyGitDirChanges } from "../managers/gitDirDomains"
+import { classifyGitDirChanges, hasGitConfigChange } from "../managers/gitDirDomains"
 import { nextProbeInterval } from "../types/probeConfig"
 import { resolveValidPath } from "../utils/project"
 import { poolProcess } from "../utils/runtime"
+import { useRemoteMappingRefresh } from "./useRemoteMappingRefresh"
 
 /** 单项目轮询运行态 */
 interface PollEntry {
@@ -61,6 +62,8 @@ export interface GitProbeDeps {
      * 测试桩可不提供，缺失时回退 getGitDir。
      */
     getGitDirCached?: (projectPath: string) => Promise<string>
+    /** 重算项目远程映射（本地 `git remote -v`；`.git/config` 变化时用，不联网） */
+    refreshRemotes: (id: string) => Promise<GitProject | null>
   }
   projects: Ref<GitProject[]>
   scheduler: ProjectQueryScheduler
@@ -169,6 +172,9 @@ export function useGitProbe(deps: GitProbeDeps) {
     isProjectDisplayed,
     onProbeResult,
   } = deps
+
+  /** `.git/config` 变化 → 重算远程映射（本地 `git remote -v`，不联网） */
+  const remoteMapping = useRemoteMappingRefresh({ manager, projects, scheduler })
 
   /** 定时器统一托管（随 destroy 清理，遵循统一入口原则） */
   const timers = new TimerRegistry()
@@ -294,6 +300,13 @@ export function useGitProbe(deps: GitProbeDeps) {
     const kinds = classifyGitDirChanges(changedPaths)
     const entry = pollEntries.get(projectId)
     if (entry) entry.interval = getConfig().poll.intervalMs
+
+    // `.git/config` 变了：远程可能被终端/其它工具增删改。映射不重算的话，状态查询只会
+    // 看到空远程列表（needsPush=false），卡片推送按钮一直灰且**没有任何自救入口**
+    // （拉取/推送/Fetch 全被 hasAnyRemote 禁用）。这里只做本地探测，随后按需强制重查状态。
+    if (hasGitConfigChange(changedPaths)) {
+      void remoteMapping.refresh(projectId)
+    }
 
     // 这两类没有（或不该依赖）卡片侧消费者：徽章与工作区摘要必须在卡片收起时也保持新鲜。
     // 走调度器而非直接调 manager：单飞/代数/迟到结果丢弃都由调度器统一保证。
@@ -833,6 +846,7 @@ export function useGitProbe(deps: GitProbeDeps) {
     window.removeEventListener("blur", handleBlur)
     watcher?.destroy()
     watcher = null
+    remoteMapping.dispose()
     pollEntries.clear()
     gitDirCache.clear()
     // 显式取消待发的重建定时器：只靠 destroyed 守卫会让闭包被钉住到下次触发（最长 5 分钟）

@@ -43,7 +43,6 @@
   gap: $s-2;
   min-width: 0;
   font-size: $t-2xs;
-  opacity: 0.6;
 }
 
 .rcd-hash {
@@ -66,17 +65,20 @@
 
 .rcd-author {
   min-width: 0;
+  opacity: 0.6;
   @include text-ellipsis;
 }
 
 .rcd-date {
   flex: none;
+  opacity: 0.6;
   white-space: nowrap;
 }
 
 .rcd-stat {
   flex: none;
   font-family: $ff-mono;
+  opacity: 0.6;
   white-space: nowrap;
 }
 
@@ -98,6 +100,25 @@
   border-radius: $r-sm;
   background: var(--b3-theme-surface-lighter);
   white-space: nowrap;
+}
+
+// patch-id 内容比对结论：一致 = 可放心对应；不同 = 标题相同但改动不同（伪对应，按真实差异看）
+.rcd-content {
+  flex: none;
+  padding: 0 $s-px6;
+  border-radius: $r-sm;
+  font-weight: $fw-semibold;
+  white-space: nowrap;
+}
+
+.rcd-content--same {
+  background: var(--b3-theme-surface-lighter);
+  color: var(--b3-theme-success);
+}
+
+.rcd-content--diff {
+  border: 1px solid var(--b3-theme-error);
+  color: var(--b3-theme-error);
 }
 
 // 窄容器（思源 Dock 300~400px）：保留最有信息量的 hash/标题/风险，作者时间与规模让位；

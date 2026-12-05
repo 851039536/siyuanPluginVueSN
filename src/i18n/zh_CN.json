@@ -3101,6 +3101,7 @@
     "cardCompact": "紧凑密度",
     "cardCompactTip": "隐藏 Markdown / 标签 / 备注与活动时间等次要信息",
     "pushAllNoPending": "没有待推送的提交",
+    "pushAllNoRemote": "未配置 Git 远程（仓库链接不参与推送）：打开「编辑项目」重新检测远程",
     "compareCreatePr": "创建 PR / Compare",
     "compareHint": "在浏览器打开 Compare 页面（可创建 PR）",
     "compareBaseLabel": "PR 基线分支",
@@ -3449,6 +3450,10 @@
     "remoteAdviceTruncatedHint": "共 {1} 个远程独有提交。合并前建议先「刷新远程状态」，确认远程没有继续新增。",
     "remoteCommitsAlignHint": "两侧提交按信息（标题）配对：rebase / cherry-pick / amend 后 hash 会变，信息一致即视为同一条；未匹配的行高亮，代表单侧独有。",
     "remoteCommitsMatchSummary": "信息匹配：{0} 条两侧对应 · {1} 条仅单侧存在（已高亮）",
+    "remoteCommitsContentSummary": "按 patch-id 比对：{0} 条改动内容一致（hash 可能不同）",
+    "remoteCommitsContentSameChip": "内容一致",
+    "remoteCommitsContentDiffChip": "内容不同",
+    "remoteCommitsContentTip": "按 patch-id 比对改动内容：hash 不同但改动相同 = 内容一致；标题相同但改动不同 = 内容不同（按真实差异处理）",
     "remoteCommitsMatchedChip": "信息一致",
     "remoteCommitsMatchedTip": "两侧提交信息相同；hash 可能因 rebase / cherry-pick / amend 而不同"
   },

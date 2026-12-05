@@ -342,6 +342,13 @@ export interface DivergedCommitEntry extends CommitLogEntry {
   del?: number
   /** 改动了双方都修改过的文件：合并时可能冲突 */
   risky?: boolean
+  /**
+   * 与对方是否存在「改动内容等价」的提交（patch-id 比对，忽略 hash / 提交信息）。
+   *
+   * 三态：true = 有等价改动；false = 已比对且没有；undefined = 未比对或该提交不在
+   * 比对窗口内（此时 UI 不得宣称「内容不同」，宁可不表态）。
+   */
+  contentEquivalent?: boolean
 }
 
 /**
@@ -400,6 +407,11 @@ export interface DivergedCommitsInfo {
    * 与 error 区分：整窗仍可用，只是没有文件归因，UI 显示降级说明而不是空表。
    */
   compareError?: string
+  /**
+   * patch-id 内容比对是否成功执行。
+   * false/undefined 时 UI 不显示「内容一致 / 内容不同」结论（取数失败不等于内容不同）。
+   */
+  contentCompareDone?: boolean
   /** 读取失败原因（项目不存在 / 无 HEAD / git 报错）；此时列表为空 */
   error?: string
 }

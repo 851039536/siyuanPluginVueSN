@@ -57,8 +57,15 @@ async function handlePushAll() {
   }
 }
 
-/** 禁用原因（仅在推送状态已明确且确实无待推送提交时给出，避免「检测中」时误导） */
-const disabledHint = computed(() =>
-  pushStatus.value && !pushStatus.value.needsPush ? i18n.pushAllNoPending : undefined,
-)
+/**
+ * 禁用原因：优先解释「根本没配远程」，其次才是「没有待推送提交」。
+ * 只报后者会让「仓库链接填了、但 Git 远程映射没落库」的项目看起来像已同步，
+ * 这是用户实际踩过的坑（灰按钮 + 没有任何可用操作）。
+ */
+const disabledHint = computed(() => {
+  if (!hasAnyRemote(props.project)) {
+    return i18n.pushAllNoRemote
+  }
+  return pushStatus.value && !pushStatus.value.needsPush ? i18n.pushAllNoPending : undefined
+})
 </script>

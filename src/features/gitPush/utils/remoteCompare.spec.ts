@@ -7,7 +7,13 @@
 import type { DivergedCommitsInfo } from "../types/storage"
 import { describe, expect, it } from "vitest"
 import zhCN from "../../../i18n/zh_CN.json"
-import { attachCommitStats, buildRemoteDiffAdvice, pairDivergedCommits, splitDivergedFiles } from "./remoteCompare"
+import {
+  attachCommitStats,
+  buildRemoteDiffAdvice,
+  markContentEquivalence,
+  pairDivergedCommits,
+  splitDivergedFiles,
+} from "./remoteCompare"
 
 const GIT_PUSH_I18N = zhCN.gitPush as Record<string, string>
 
@@ -192,6 +198,21 @@ describe("pairDivergedCommits —— 按提交信息配对（hash 会变）", ()
     )
     expect(rows[0]?.matched).toBe(false)
     expect(pairDivergedCommits([], [])).toEqual([])
+  })
+})
+
+describe("markContentEquivalence —— patch-id 三态标注", () => {
+  function entry(hash: string) {
+    return { hash, message: "m", author: "a", relativeDate: "", date: "", isMerge: false }
+  }
+
+  it("比对过的提交落 true/false，未覆盖的保持 undefined（不冒充内容不同）", () => {
+    const entries = [entry("eq"), entry("diff"), entry("unknown")]
+    const result = markContentEquivalence(entries, new Set(["eq"]), new Set(["eq", "diff"]))
+    expect(result[0]?.contentEquivalent).toBe(true)
+    expect(result[1]?.contentEquivalent).toBe(false)
+    // 关键：没被比对到 → 不能落 false
+    expect(result[2]).not.toHaveProperty("contentEquivalent")
   })
 })
 

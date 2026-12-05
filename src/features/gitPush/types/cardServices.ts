@@ -89,8 +89,8 @@ export interface CardOps {
   handleGitOp: (label: string, fn: () => Promise<void>, id: string) => Promise<void>
   stageItem: (id: string, file: string) => Promise<void>
   unstageItem: (id: string, file: string) => Promise<void>
-  /** 按代码块操作：patch 由审阅流按当前 diff 重建，丢弃带二次确认 */
-  handleHunkAction: (id: string, file: string, action: DiffHunkAction, patch: string) => Promise<void>
+  /** 按代码块操作：patch 由审阅流按当前 diff 重建，丢弃带二次确认；partial = 仅选中部分行 */
+  handleHunkAction: (id: string, file: string, action: DiffHunkAction, patch: string, partial?: boolean) => Promise<void>
   stageAllItems: (id: string) => Promise<void>
   unstageAllItems: (id: string) => Promise<void>
   handleCommit: (id: string, msg: string) => Promise<void>

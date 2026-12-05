@@ -28,7 +28,7 @@ export function useGitHandlers(deps: {
   /** 批量丢弃（全部 / 选中）：一次写锁 + 分组命令 */
   discardFiles: (id: string, files: DiscardTarget[]) => Promise<void>
   /** 按代码块暂存 / 取消暂存 / 丢弃（patch 由审阅流按当前 diff 重建） */
-  stageHunkItem: (id: string, patch: string) => Promise<void>
+  stageHunkItem: (id: string, patch: string, opts?: { worktreeCheck?: boolean }) => Promise<void>
   unstageHunkItem: (id: string, patch: string) => Promise<void>
   discardHunkItem: (id: string, patch: string) => Promise<void>
   /** 全部暂存 */
@@ -131,8 +131,10 @@ export function useGitHandlers(deps: {
    * 补丁由界面上的 diff 重建，生成到执行之间文件可能被外部修改 —— manager 用
    * `--check` 整段拒绝，错误经 handleGitOp 的 toast + 输出框呈现，用户刷新后重试即可。
    * 丢弃是破坏性的：与整文件丢弃同口径，先二次确认。
+   *
+   * @param partial 行级选择（工作区补丁的子集）：暂存时跳过工作区反向校验，否则必然误判为过期
    */
-  async function handleHunkAction(id: string, file: string, action: DiffHunkAction, patch: string) {
+  async function handleHunkAction(id: string, file: string, action: DiffHunkAction, patch: string, partial = false) {
     if (action === "discard") {
       showConfirm(tf("confirmActionTitle"), tf("hunkDiscardConfirmBody", file), () => {
         void handleGitOp(tf("hunkDiscard"), () => discardHunkItem(id, patch), id)
@@ -140,7 +142,7 @@ export function useGitHandlers(deps: {
       return
     }
     if (action === "stage") {
-      await handleGitOp(tf("hunkStage"), () => stageHunkItem(id, patch), id)
+      await handleGitOp(tf("hunkStage"), () => stageHunkItem(id, patch, { worktreeCheck: !partial }), id)
       return
     }
     await handleGitOp(tf("hunkUnstage"), () => unstageHunkItem(id, patch), id)

@@ -1126,8 +1126,8 @@ export class GitPushManager {
   }
 
   /** 按代码块暂存（hunk/行级补丁由渲染层用 buildHunkPatch 重建后传入） */
-  async stageHunk(projectPath: string, patch: string): Promise<void> {
-    return this.writeLock.runExclusive(projectPath, () => this.worktreeOps.stageHunk(projectPath, patch))
+  async stageHunk(projectPath: string, patch: string, opts?: { worktreeCheck?: boolean }): Promise<void> {
+    return this.writeLock.runExclusive(projectPath, () => this.worktreeOps.stageHunk(projectPath, patch, opts))
   }
 
   /** 按代码块取消暂存（对 index 反向应用） */

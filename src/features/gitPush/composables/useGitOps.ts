@@ -175,8 +175,8 @@ export function useGitOps(manager: GitPushManager, projects: Ref<GitProject[]>, 
    * 这里只负责写后刷新。与整文件操作同样走 `withProjectPath`：
    * 递增写代数 → 中断写前发起的旧查询 → 强制重载工作区，卡片状态才不会停在写之前。
    */
-  async function stageHunkItem(id: string, patch: string) {
-    await withProjectPath(id, (path) => manager.stageHunk(path, patch))
+  async function stageHunkItem(id: string, patch: string, opts?: { worktreeCheck?: boolean }) {
+    await withProjectPath(id, (path) => manager.stageHunk(path, patch, opts))
   }
 
   async function unstageHunkItem(id: string, patch: string) {

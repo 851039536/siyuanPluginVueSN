@@ -3,6 +3,7 @@
 // 覆盖重点：hunk 行号驱动的行分类（首个 hunk 之前与文件头行为 meta）、
 // 行号自增语义、末尾空行剥离、词级高亮的配对与占比阈值、预算采样。
 import { describe, expect, it } from "vitest"
+import { parsePatch } from "./patchModel"
 import {
   buildDiffContext,
   countDiffStats,
@@ -566,5 +567,60 @@ describe("parseDiffLines inlineDiffLimit", () => {
     expect(delIndex).toBeGreaterThan(0)
     const limited = parseDiffLines(raw, { inlineDiffLimit: delIndex + 1 })
     expect(limited[delIndex].segments).toBeDefined()
+  })
+})
+
+describe("parseDiffLines —— 与 parsePatch 的行 id 对齐（行级暂存依赖）", () => {
+  const raw = [
+    "diff --git a/a.txt b/a.txt",
+    "index 1111111..2222222 100644",
+    "--- a/a.txt",
+    "+++ b/a.txt",
+    "@@ -1,4 +1,4 @@",
+    " line-1",
+    "-line-2",
+    "+line-2-edited",
+    " line-3",
+    " line-4",
+    "@@ -20,3 +20,4 @@",
+    " line-20",
+    "+line-21-added",
+    " line-22",
+    " line-23",
+    "",
+  ].join("\n")
+
+  it("同一份补丁下，渲染行的 patchLineId 与补丁行的 id 逐条一致", () => {
+    const patchLines = parsePatch(raw)[0].hunks.flatMap((hunk) => hunk.lines.map((line) => line.id))
+    const renderLines = parseDiffLines(raw)
+      .filter((line) => line.patchLineId !== undefined)
+      .map((line) => line.patchLineId)
+    expect(renderLines).toEqual(patchLines)
+  })
+
+  it("hunk 头不占用行 id（否则后续勾选会整体错位）", () => {
+    const lines = parseDiffLines(raw)
+    expect(lines.filter((line) => line.type === "hunk").every((line) => line.patchLineId === undefined)).toBe(true)
+  })
+
+  it("多文件补丁：每个文件的 id 从 0 重新计数", () => {
+    const multi = `${raw}${[
+      "diff --git a/b.txt b/b.txt",
+      "--- a/b.txt",
+      "+++ b/b.txt",
+      "@@ -1 +1 @@",
+      "-old",
+      "+new",
+      "",
+    ].join("\n")}`
+    const ids = parseDiffLines(multi)
+      .filter((line) => line.patchLineId !== undefined)
+      .map((line) => line.patchLineId)
+    const patches = parsePatch(multi)
+    const expected = patches.flatMap((patch) => patch.hunks.flatMap((hunk) => hunk.lines.map((line) => line.id)))
+    expect(ids).toEqual(expected)
+    expect(ids[0]).toBe(0)
+    // 第二个文件的第一行仍是 0（按文件重置）
+    expect(ids).toContain(0)
   })
 })

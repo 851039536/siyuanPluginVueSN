@@ -44,6 +44,14 @@ export interface DiffLine {
    * 与 `parsePatch` 的 `PatchHunk.index` 同口径，供「按块暂存 / 丢弃」定位补丁。
    */
   hunkIndex?: number
+  /**
+   * 该行在 `parsePatch` 产物里的行 id（仅 ctx/add/del 三类正文行有值）。
+   *
+   * 行级暂存要在渲染模型里勾选、再回到补丁模型里重建 patch，两边必须能对上同一条行；
+   * 两个解析器按**同一份文本、同一顺序**遍历正文行（hunk 头不计数、`\ No newline` 计入），
+   * 因此这里沿用的计数口径必须与 patchModel 的 `nextLineId` 完全一致。
+   */
+  patchLineId?: number
 }
 
 /**
@@ -100,6 +108,8 @@ export function parseDiffLines(diffText: string, opts?: ParseDiffOptions): DiffL
   let prevOldEnd: number | null = null
   /** hunk 序号（按文件重置，与 parsePatch 的 FilePatch.hunks 下标一致） */
   let hunkIndex = 0
+  /** 正文行 id（按文件重置，与 parsePatch 的 PatchLine.id 一致；hunk 头不计数） */
+  let patchLineId = 0
   const result: DiffLine[] = []
   for (const line of diffText.split("\n")) {
     // 首字符分流：hunk 正则只在 '@' 开头时执行（万行级 diff 绝大多数行免付正则开销）
@@ -137,6 +147,7 @@ export function parseDiffLines(diffText: string, opts?: ParseDiffOptions): DiffL
       if (head === 100 /* 'd' */ && line.startsWith("diff --git ")) {
         prevOldEnd = null
         hunkIndex = 0
+        patchLineId = 0
       }
       result.push({
         text: line,
@@ -147,12 +158,14 @@ export function parseDiffLines(diffText: string, opts?: ParseDiffOptions): DiffL
         text: line.slice(1),
         type: "add",
         newNo: newNo++,
+        patchLineId: patchLineId++,
       })
     } else if (line.startsWith("-")) {
       result.push({
         text: line.slice(1),
         type: "del",
         oldNo: oldNo++,
+        patchLineId: patchLineId++,
       })
     } else {
       result.push({
@@ -160,6 +173,7 @@ export function parseDiffLines(diffText: string, opts?: ParseDiffOptions): DiffL
         type: "ctx",
         oldNo: oldNo++,
         newNo: newNo++,
+        patchLineId: patchLineId++,
       })
     }
   }

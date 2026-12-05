@@ -83,6 +83,20 @@
               class="wt-dl-no"
             >{{ row.left?.oldNo ?? "" }}</span>
             <span
+              v-if="lineSelection && row.left"
+              class="wt-dl-check-col"
+            >
+              <input
+                v-if="isLineSelectable(row.left)"
+                type="checkbox"
+                class="wt-dl-check"
+                :checked="selectedLines.has(row.left.patchLineId!)"
+                :aria-label="i18n.diffSelectLine"
+                @click.stop
+                @change="emit('toggleLine', row.left.patchLineId!)"
+              >
+            </span>
+            <span
               v-if="row.left"
               class="wt-dl-text"
             >
@@ -110,6 +124,20 @@
               v-if="showLineNumbers"
               class="wt-dl-no"
             >{{ row.right?.newNo ?? "" }}</span>
+            <span
+              v-if="lineSelection && row.right"
+              class="wt-dl-check-col"
+            >
+              <input
+                v-if="isLineSelectable(row.right)"
+                type="checkbox"
+                class="wt-dl-check"
+                :checked="selectedLines.has(row.right.patchLineId!)"
+                :aria-label="i18n.diffSelectLine"
+                @click.stop
+                @change="emit('toggleLine', row.right.patchLineId!)"
+              >
+            </span>
             <span
               v-if="row.right"
               class="wt-dl-text"
@@ -160,6 +188,21 @@
             v-if="showLineNumbers"
             class="wt-dl-no"
           >{{ line.newNo ?? "" }}</span>
+          <!-- 行级选择：正文行统一留一列（勾选框只出现在 add/del 上），保证纵向对齐 -->
+          <span
+            v-if="lineSelection && isBodyLine(line)"
+            class="wt-dl-check-col"
+          >
+            <input
+              v-if="isLineSelectable(line)"
+              type="checkbox"
+              class="wt-dl-check"
+              :checked="selectedLines.has(line.patchLineId!)"
+              :aria-label="i18n.diffSelectLine"
+              @click.stop
+              @change="emit('toggleLine', line.patchLineId!)"
+            >
+          </span>
           <span class="wt-dl-text">
             <template v-if="line.segments">
               <span
@@ -209,14 +252,26 @@ const props = withDefaults(defineProps<{
   showBar?: boolean
   /** 折叠条是否可点击展开（宿主支持按更大上下文重取时开启） */
   gapsExpandable?: boolean
+  /**
+   * 行级选择的「可勾选集合」（`patchLineId` 集合；null/缺省 = 不启用行级选择）。
+   * 传入后所有正文行都会留出一列勾选位，保证上下文行与增删行纵向对齐；
+   * 只有真正的 add/del 行显示勾选框。
+   */
+  lineSelection?: ReadonlySet<number> | null
+  /** 已勾选的行 id（与 lineSelection 配套） */
+  selectedLines?: ReadonlySet<number>
 }>(), {
   showBar: true,
   gapsExpandable: false,
+  lineSelection: null,
+  selectedLines: () => new Set<number>(),
 })
 
 const emit = defineEmits<{
   /** 点击折叠条：请求更大上下文的 diff（具体档位由宿主决定） */
   expand: []
+  /** 勾选 / 取消勾选一行（行级暂存用） */
+  toggleLine: [id: number]
 }>()
 
 /** 视图布局（自适应 = 按可用宽度在统一 / 并排之间切换） */
@@ -306,6 +361,18 @@ function cellClasses(line: DiffLine | undefined): Record<string, boolean> {
 /** 该行是否构成一次改动（改动跳转定位用，与统一视图的 data-chg 同口径） */
 function isChangeRow(row: DiffSplitRow): boolean {
   return isChangeLine(row.left) || isChangeLine(row.right)
+}
+
+/** 正文行（ctx/add/del）：只有它们参与行级选择；hunk/meta/gap 不占勾选列 */
+function isBodyLine(line: DiffLine | undefined): boolean {
+  return !!line && line.patchLineId !== undefined
+}
+
+/** 是否给该行渲染勾选框：属于当前 hunk 的可勾选集合，且是真正的 add/del */
+function isLineSelectable(line: DiffLine | undefined): boolean {
+  if (!line || line.patchLineId === undefined) return false
+  if (line.type !== "add" && line.type !== "del") return false
+  return props.lineSelection?.has(line.patchLineId) === true
 }
 </script>
 

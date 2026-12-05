@@ -263,7 +263,7 @@ const emit = defineEmits<{
   stageToggle: [file: FileChange]
   discard: [file: FileChange]
   /** 按代码块操作（暂存 / 取消暂存 / 丢弃），patch 已由文件段重建 */
-  hunkAction: [file: FileChange, action: DiffHunkAction, patch: string]
+  hunkAction: [file: FileChange, action: DiffHunkAction, patch: string, partial: boolean]
   /** 单文件差异取数（未跟踪 / 变更集缺失时的回退） */
   loadDiff: [file: string, staged: boolean, opts?: { force?: boolean, status?: string, context?: number }]
 }>()
@@ -836,12 +836,12 @@ function handleSectionDiscard(file: FileChange) {
  * `scopeOf` 跟随 `file.staged` 会把用户正看着的剩余 hunk 藏到另一侧去；
  * 逐块处理的目标就是留在原侧继续操作，所以这里不复用整文件暂存的「跟随文件状态」策略。
  */
-function handleSectionHunkAction(file: FileChange, action: DiffHunkAction, patch: string) {
+function handleSectionHunkAction(file: FileChange, action: DiffHunkAction, patch: string, partial: boolean) {
   scopeOverride.value = {
     ...scopeOverride.value,
     [file.path]: action === "unstage",
   }
-  emit("hunkAction", file, action, patch)
+  emit("hunkAction", file, action, patch, partial)
 }
 </script>
 

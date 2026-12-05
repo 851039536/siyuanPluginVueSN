@@ -439,9 +439,15 @@ export class WorktreeOps {
     }
   }
 
-  /** 暂存单个 hunk：只改 index，工作区内容保持不变 */
-  async stageHunk(projectPath: string, patch: string): Promise<void> {
-    await this.applyPatch(projectPath, patch, ["--cached"], { worktreeCheck: true })
+  /**
+   * 暂存单个 hunk：只改 index，工作区内容保持不变。
+   *
+   * `worktreeCheck` 默认开启（整块暂存时反向 check 能命中，说明工作区仍是那段改动）；
+   * 行级选择生成的是**工作区补丁的子集**（未选中的 `-` 被降为上下文），反向 check 必然失败，
+   * 此时由调用方传 false 跳过——补丁本身的正确性仍由 `--cached --check` 保证。
+   */
+  async stageHunk(projectPath: string, patch: string, opts?: { worktreeCheck?: boolean }): Promise<void> {
+    await this.applyPatch(projectPath, patch, ["--cached"], { worktreeCheck: opts?.worktreeCheck !== false })
   }
 
   /** 取消暂存单个 hunk：对 index 反向应用，改动回到工作区 */

@@ -252,6 +252,21 @@
 
 .wt-dl-hunk:hover .wt-hunk-actions { opacity: 1; }
 
+// 行级选择列：所有正文行都留出同宽一列，保证勾选列与上下文行纵向对齐
+.wt-dl-check-col {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 18px;
+  width: 18px;
+}
+
+.wt-dl-check {
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--b3-theme-primary);
+}
+
 // 文件头行（diff --git / index / --- / +++）：弱化为背景信息
 .wt-dl-meta { opacity: 0.42; }
 

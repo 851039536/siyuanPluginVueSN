@@ -23,7 +23,7 @@ import {
   expect,
   it,
 } from "vitest"
-import { buildHunkPatch } from "../utils/hunkPatch"
+import { buildHunkPatch, buildSelectedPatch } from "../utils/hunkPatch"
 import { parsePatch } from "../utils/patchModel"
 import { GitExecutor } from "./GitExecutor"
 import { WorktreeOps } from "./WorktreeOps"
@@ -172,5 +172,24 @@ describe("按代码块暂存 / 取消暂存 / 丢弃", () => {
 
     await expect(createOps().stageHunk(repo, patch)).rejects.toThrow("代码块无法应用")
     expect(diffOf(repo, true)).toBe("")
+  })
+
+  it("只暂存选中的新增行：未选中的删除行降为上下文，原文保留在 index", async () => {
+    writeFileSync(join(repo, "a.txt"), withLine(BASE_TEXT, 2, "line-2-edited"))
+    const patches = parsePatch(diffOf(repo))
+    const addLine = patches[0].hunks[0].lines.find((line) => line.kind === "add" && line.text === "line-2-edited")
+    expect(addLine).toBeDefined()
+
+    // 只选「+」行：`-line-2` 未选中 ⇒ 降级为上下文，等价于「只加不删」
+    const patch = buildSelectedPatch(patches[0], new Set([addLine!.id]), new Set([0]))
+    // 子集补丁无法通过工作区反向校验（工作区已删旧行），这正是 partial 跳过该校验的场景
+    await createOps().stageHunk(repo, patch, { worktreeCheck: false })
+
+    const staged = git(repo, ["show", ":a.txt"])
+    expect(staged).toContain("line-2-edited")
+    // 旧行仍在 index 里（删除没被暂存）
+    expect(staged).toContain("line-2\n")
+    // 工作区保持用户改后的样子
+    expect(readFileSync(join(repo, "a.txt"), "utf8")).toContain("line-2-edited")
   })
 })

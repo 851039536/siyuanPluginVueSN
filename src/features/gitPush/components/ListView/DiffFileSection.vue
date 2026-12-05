@@ -194,43 +194,99 @@
           :lines="visibleLines"
           :show-bar="false"
           :gaps-expandable="canExpandGap"
+          :line-selection="selectableLineIds"
+          :selected-lines="lineSelected"
           @expand="emit('expandContext')"
+          @toggle-line="toggleLine"
         >
-          <!-- 按代码块操作：入口挂在 hunk 行尾，避免每个文件再占一条工具栏 -->
+          <!-- 按代码块 / 按行操作：入口挂在 hunk 行尾，避免每个文件再占一条工具栏 -->
           <template #hunk-actions="{ hunkIndex }">
             <span
-              v-if="hunkActionable && typeof hunkIndex === 'number'"
+              v-if="hunkActionable && typeof hunkIndex === 'number' && (lineSelectHunk === null || lineSelectHunk === hunkIndex)"
               class="wt-hunk-actions"
             >
-              <Button
-                v-if="scope === 'staged'"
-                variant="ghost"
-                size="xsmall"
-                dense
-                icon="minusBoxOutline"
-                :disabled="gitOpLoading"
-                :title="i18n.hunkUnstage"
-                @click.stop="handleHunkAction(hunkIndex, 'unstage')"
-              />
+              <!-- 行级选择模式：只对当前 hunk 生效，按钮改为「所选」语义 -->
+              <template v-if="lineSelectHunk === hunkIndex">
+                <Button
+                  v-if="scope === 'staged'"
+                  variant="ghost"
+                  size="xsmall"
+                  dense
+                  icon="minusBoxOutline"
+                  :disabled="gitOpLoading || selectedCount === 0"
+                  :title="unstageSelectedTitle"
+                  @click.stop="applySelected(hunkIndex, 'unstage')"
+                />
+                <template v-else>
+                  <Button
+                    variant="ghost"
+                    size="xsmall"
+                    dense
+                    icon="plusBoxOutline"
+                    :disabled="gitOpLoading || selectedCount === 0"
+                    :title="stageSelectedTitle"
+                    @click.stop="applySelected(hunkIndex, 'stage')"
+                  />
+                  <Button
+                    variant="ghost"
+                    size="xsmall"
+                    dense
+                    severity="danger"
+                    icon="undoVariant"
+                    :disabled="gitOpLoading || selectedCount === 0"
+                    :title="discardSelectedTitle"
+                    @click.stop="applySelected(hunkIndex, 'discard')"
+                  />
+                </template>
+                <Button
+                  variant="ghost"
+                  size="xsmall"
+                  dense
+                  icon="close"
+                  :title="i18n.hunkSelectCancel"
+                  @click.stop="cancelLineSelect"
+                />
+              </template>
               <template v-else>
                 <Button
+                  v-if="scope === 'staged'"
                   variant="ghost"
                   size="xsmall"
                   dense
-                  icon="plusBoxOutline"
+                  icon="minusBoxOutline"
                   :disabled="gitOpLoading"
-                  :title="i18n.hunkStage"
-                  @click.stop="handleHunkAction(hunkIndex, 'stage')"
+                  :title="i18n.hunkUnstage"
+                  @click.stop="handleHunkAction(hunkIndex, 'unstage')"
                 />
+                <template v-else>
+                  <Button
+                    variant="ghost"
+                    size="xsmall"
+                    dense
+                    icon="plusBoxOutline"
+                    :disabled="gitOpLoading"
+                    :title="i18n.hunkStage"
+                    @click.stop="handleHunkAction(hunkIndex, 'stage')"
+                  />
+                  <Button
+                    variant="ghost"
+                    size="xsmall"
+                    dense
+                    severity="danger"
+                    icon="undoVariant"
+                    :disabled="gitOpLoading"
+                    :title="i18n.hunkDiscard"
+                    @click.stop="handleHunkAction(hunkIndex, 'discard')"
+                  />
+                </template>
                 <Button
                   variant="ghost"
                   size="xsmall"
                   dense
-                  severity="danger"
-                  icon="undoVariant"
+                  icon="checkboxMultipleOutline"
                   :disabled="gitOpLoading"
-                  :title="i18n.hunkDiscard"
-                  @click.stop="handleHunkAction(hunkIndex, 'discard')"
+                  :title="i18n.hunkSelectLines"
+                  @click.stop="startLineSelect(hunkIndex)"
                 />
               </template>
             </span>
@@ -284,7 +340,7 @@ import {
   nextDiffContext,
   parseDiffLines,
 } from "../../utils"
-import { buildHunkPatch } from "../../utils/hunkPatch"
+import { buildHunkPatch, buildSelectedPatch } from "../../utils/hunkPatch"
 import { parsePatch } from "../../utils/patchModel"
 import DiffLines from "../common/DiffLines.vue"
 
@@ -321,9 +377,9 @@ const emit = defineEmits<{
   retry: [file: FileChange]
   /**
    * 按代码块操作：patch 已按当前展示的 diff 重建（含文件头与重算后的行号），
-   * 父层直接交给 manager，不需要再解析。
+   * 父层直接交给 manager，不需要再解析。`partial` 表示只选了部分行。
    */
-  hunkAction: [file: FileChange, action: DiffHunkAction, patch: string]
+  hunkAction: [file: FileChange, action: DiffHunkAction, patch: string, partial: boolean]
 }>()
 
 /** 视图偏好由弹窗统一持有，逐段透传（一条工具条控制所有文件段） */
@@ -464,8 +520,73 @@ const hunkActionable = computed(() =>
 function handleHunkAction(hunkIndex: number, action: DiffHunkAction) {
   const patch = filePatch.value ? buildHunkPatch(filePatch.value, hunkIndex) : ""
   if (!patch) return
-  emit("hunkAction", props.file, action, patch)
+  emit("hunkAction", props.file, action, patch, false)
 }
+
+// ── 行级选择 ──
+//
+// 选择状态按「当前 hunk」隔离：跨 hunk 勾选后再暂存，用户很难预期哪些行被带走；
+// 一次只处理一个 hunk 的选择，语义与 git 的「按 hunk 应用」一致。
+
+/** 正在行级选择的 hunk（null = 未进入行级选择） */
+const lineSelectHunk = ref<number | null>(null)
+/** 行级选择中已勾选的行 id（与 patchModel 的 PatchLine.id 同口径） */
+const lineSelected = ref<ReadonlySet<number>>(new Set())
+
+/** 当前 hunk 里允许勾选的行 id（只有 add / del 可选） */
+const selectableLineIds = computed<ReadonlySet<number>>(() => {
+  const hunkIndex = lineSelectHunk.value
+  const patch = filePatch.value
+  if (hunkIndex === null || !patch) return new Set()
+  const hunk = patch.hunks[hunkIndex]
+  if (!hunk) return new Set()
+  return new Set(
+    hunk.lines
+      .filter((line) => line.kind === "add" || line.kind === "del")
+      .map((line) => line.id),
+  )
+})
+
+const selectedCount = computed(() => lineSelected.value.size)
+
+/** 选择模式的按钮标题带上已选行数，避免「以为全选了」的误操作 */
+function selectedTitle(key: string): string {
+  return String(props.i18n[key] ?? "").replace("{0}", String(selectedCount.value))
+}
+const stageSelectedTitle = computed(() => selectedTitle("hunkStageSelected"))
+const unstageSelectedTitle = computed(() => selectedTitle("hunkUnstageSelected"))
+const discardSelectedTitle = computed(() => selectedTitle("hunkDiscardSelected"))
+
+function startLineSelect(hunkIndex: number) {
+  lineSelectHunk.value = hunkIndex
+  lineSelected.value = new Set()
+}
+
+function cancelLineSelect() {
+  lineSelectHunk.value = null
+  lineSelected.value = new Set()
+}
+
+function toggleLine(id: number) {
+  const next = new Set(lineSelected.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  lineSelected.value = next
+}
+
+/** 用「选中行」重建补丁：未选中的 + 丢弃、未选中的 - 降为上下文（见 hunkPatch） */
+function applySelected(hunkIndex: number, action: DiffHunkAction) {
+  const patch = filePatch.value
+  if (!patch || lineSelected.value.size === 0) return
+  const text = buildSelectedPatch(patch, lineSelected.value, new Set([hunkIndex]))
+  if (!text) return
+  emit("hunkAction", props.file, action, text, true)
+}
+
+// diff 内容 / 范围 / 文件变化后旧的行 id 全部失效：退出选择，避免拿过期 id 重建补丁
+watch([() => props.diffText, () => props.scope, () => props.file.path], () => {
+  if (lineSelectHunk.value !== null) cancelLineSelect()
+})
 
 /** 丢弃按钮提示：按暂存/未跟踪状态区分文案 */
 const discardTitle = computed(() =>

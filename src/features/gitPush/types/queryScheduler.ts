@@ -64,6 +64,34 @@ export interface RunQueryOptions {
 }
 
 /**
+ * 后台远程检查的新鲜度窗口（ms）。
+ *
+ * 「需同步」视图与探测层共用：同一项目 5 分钟内只做一轮 fetch，避免切视图/轮询反复
+ * 打同一批远程。手动「刷新远程」不读本值，始终全量刷新。
+ * 取值介于 GitHub Desktop（30 分钟）与 lazygit（60 秒）之间。
+ */
+export const REMOTE_CHECK_FRESH_MS = 5 * 60 * 1000
+
+/** `refreshRemote` 选项 */
+export interface RemoteRefreshOptions {
+  /** true 时强制重新解析分支名，并穿透非 force 的在飞刷新 */
+  force?: boolean
+  /** 单远程 fetch 超时（ms）；后台批量检测传短超时 */
+  timeoutMs?: number
+  /** true 时按平台优先级短路 fetch：确认无需拉取才停 */
+  shortCircuit?: boolean
+  /** true 时跳过 `git remote -v`（自动/后台路径用） */
+  skipRemoteDetection?: boolean
+  /**
+   * true 时只 fetch 当前分支（后台「需同步」检查用）：
+   * 不传 `--prune`、不拉 tag/子模块，只更新 `refs/remotes/<remote>/<branch>`。
+   */
+  branchOnly?: boolean
+  /** 取消信号（切视图/暂停/卸载时中止在飞 fetch）；中止后不写新鲜度 */
+  signal?: AbortSignal
+}
+
+/**
  * 项目查询调度器。三档职责：
  *   ① 单飞     — run/branch/pushStatus/workingTree/remoteRefresh 同键共享在飞 Promise
  *   ② 新鲜度   — lastLoadedAt 支撑 ensure 模式与 minIntervalMs 节流
@@ -131,10 +159,11 @@ export interface ProjectQueryScheduler {
    *  `skipRemoteDetection` 为 true 时跳过 `git remote -v`（自动/后台路径用）：项目已有远程名时
    *  不再每轮付一次本地进程；项目尚无远程名时仍会探测，保证首次发现。远程配置外部变更后
    *  由手动刷新或下次手动路径兜底。
+   *  `branchOnly` / `signal` 供后台「需同步」检查使用；中止后不写新鲜度（下次仍会重试）。
    *  返回 fetch 失败/无法判定的平台数（供调用方做「部分项目查不到」提示）；完整刷新路径返回 null。 */
   refreshRemote: (
     id: string,
-    opts?: { force?: boolean, timeoutMs?: number, shortCircuit?: boolean, skipRemoteDetection?: boolean },
+    opts?: RemoteRefreshOptions,
   ) => Promise<{ failures: number, unknown: number } | null>
 
   // ── 缓存清理 ──

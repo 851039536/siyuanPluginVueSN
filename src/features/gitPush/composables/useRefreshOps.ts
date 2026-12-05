@@ -230,7 +230,7 @@ export function useRefreshOps(deps: {
    *
    * 为什么不只刷当前列表：「需同步」的判据是 `refs/remotes/*`，只有 fetch 才会更新。
    * 远端被回退时，一个本来不在「需同步」列表里的项目会变成领先；只刷列表就永远看不到它。
-   * 因此与「需同步」视图的后台检查（startNeedsSyncRemoteCheck）同口径：覆盖调用方给出的全量项目。
+   * 因此与「需同步」视图的后台检查（useNeedsSyncCheck）同口径：覆盖调用方给出的全量项目。
    *
    * 为什么不传 force：fetch 不会改 HEAD / 分支名，缓存的分支名仍然可信；
    * 省掉的那次 rev-parse 在 N 个项目上是 N 次进程。单项目级「刷新远程状态」仍用 force

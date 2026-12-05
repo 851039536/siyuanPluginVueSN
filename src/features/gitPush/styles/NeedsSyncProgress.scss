@@ -1,0 +1,49 @@
+// 「需同步」检查进度条（ListViewToolbar 下方、列表上方，单行紧凑）
+@use "@/variables.scss" as *;
+
+.gp-needs-sync-progress {
+  display: flex;
+  align-items: center;
+  gap: $s-px6;
+  margin: 0 0 $s-px6;
+  padding: $s-px2 $s-2;
+  border: 1px solid var(--b3-border-color);
+  border-radius: $r-sm;
+  background: var(--b3-theme-surface);
+  color: var(--b3-theme-on-surface-light);
+  font-size: $t-2xs;
+  min-width: 0;
+}
+
+.gp-needs-sync-progress-icon {
+  flex-shrink: 0;
+  color: var(--b3-theme-primary);
+}
+
+.gp-needs-sync-progress-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// 进度条吃掉剩余宽度；轨道很短时也不挤压文字（min-width 允许收缩）
+.gp-needs-sync-progress-bar {
+  flex: 1 1 120px;
+  min-width: 60px;
+}
+
+.gp-needs-sync-progress-failed {
+  flex-shrink: 0;
+  color: var(--b3-theme-error);
+}
+
+.gp-needs-sync-progress-elapsed {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.gp-needs-sync-progress .si-button {
+  flex-shrink: 0;
+}

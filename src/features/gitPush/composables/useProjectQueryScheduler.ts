@@ -8,6 +8,7 @@ import type {
   ProjectQueryKind,
   ProjectQueryScheduler,
   PushStatusInfo,
+  RemoteRefreshOptions,
   RunQueryOptions,
   WorkingTreeInfo,
 } from "../types"
@@ -337,11 +338,17 @@ export function useProjectQueryScheduler(
    *   完整刷新（用户点 Fetch/刷新）仍需更新全部远程。
    * @returns 远程检查结果摘要（fetch 失败/无法判定的平台数），供调用方累计失败提示。
    *          完整刷新路径返回 `null`（其语义是「更新全部远程」，不参与拉取检测的成败统计）。
+   * @param opts.branchOnly 后台「需同步」检查用：只 fetch 当前分支（见 RemoteOps.fetchUntilMoved）。
+   * @param opts.signal 取消信号；中止后抛错，使 `run` 不写新鲜度（下次进入仍会重试）。
    */
   async function refreshRemote(
     id: string,
-    opts?: { force?: boolean, timeoutMs?: number, shortCircuit?: boolean, skipRemoteDetection?: boolean },
+    opts?: RemoteRefreshOptions,
   ): Promise<{ failures: number, unknown: number } | null> {
+    /** 中止即抛错：`run` 只在 load 正常返回后写 lastLoadedAt，抛错可避免把「没查完」记成「已查」 */
+    const throwIfAborted = (): void => {
+      if (opts?.signal?.aborted) throw new Error("操作已取消")
+    }
     return run(id, "remoteRefresh", async (isLatest) => {
       const gen = generationOf(id)
       const project = findProject(projects, id)
@@ -371,12 +378,20 @@ export function useProjectQueryScheduler(
       let outcome: { failures: number, unknown: number } | null = null
       if (opts?.shortCircuit) {
         // 短路 fetch：无需拉取即停（需拉取则继续下一个平台），并把失败/未知数带回给调用方
-        const result = await manager.fetchUntilMoved(id, { timeoutMs: opts.timeoutMs })
+        const result = await manager.fetchUntilMoved(id, {
+          timeoutMs: opts.timeoutMs,
+          signal: opts.signal,
+          branchOnly: opts.branchOnly,
+        })
         outcome = { failures: result.failures, unknown: result.unknown }
       } else {
         // 完整刷新：一次网络 fetch 更新全部跟踪分支（失败已在内部收集，此处不透出）
-        await manager.fetchAllForProject(id, { timeoutMs: opts?.timeoutMs })
+        await manager.fetchAllForProject(id, {
+          timeoutMs: opts?.timeoutMs,
+          signal: opts?.signal,
+        })
       }
+      throwIfAborted()
       // fetch 只会更新 refs/remotes，**不会改变 HEAD/当前分支名**，故无需在 fetch 后
       // 强制 rev-parse（旧实现每次付一次进程，本机实测 0.6~1.3s）。这里复用
       // 「显式入参 > 工作区缓存 > resolveBranch 兜底」三级取值：正常情况缓存已命中，
@@ -395,6 +410,8 @@ export function useProjectQueryScheduler(
           force: true,
         })
       }
+      // 收尾再验一次：中止的那一轮不得把项目标成「新鲜」，否则下次进入不会重查
+      throwIfAborted()
       return outcome
     }, opts?.force ? { force: true } : undefined)
   }

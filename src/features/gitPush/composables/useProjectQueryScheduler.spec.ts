@@ -431,6 +431,85 @@ describe("useProjectQueryScheduler —— 并发顺序守卫（run token）", ()
   })
 })
 
+describe("useProjectQueryScheduler —— 后台单分支检查（branchOnly / signal）", () => {
+  let projects: Ref<GitProject[]>
+
+  beforeEach(() => {
+    projects = ref<GitProject[]>([{ ...makeProject(), githubRemote: "origin" } as GitProject])
+  })
+
+  function makeBranchOnlyManager() {
+    const manager = {
+      getBranch: vi.fn(async () => "main"),
+      getWorkingTreeStatus: vi.fn(),
+      checkPushStatus: vi.fn(async () => ({ branch: "main", remotes: {}, needsPush: false })),
+      refreshRemotes: vi.fn(async () => makeProject()),
+      fetchUntilMoved: vi.fn(async () => ({ moved: false, attempted: 1, failures: 0, unknown: 0 })),
+    }
+    return { manager }
+  }
+
+  it("shortCircuit 路径把 branchOnly / signal / 短超时透传给 fetchUntilMoved", async () => {
+    const { manager } = makeBranchOnlyManager()
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+    const controller = new AbortController()
+
+    const outcome = await scheduler.refreshRemote("P1", {
+      shortCircuit: true,
+      skipRemoteDetection: true,
+      branchOnly: true,
+      timeoutMs: 20000,
+      signal: controller.signal,
+    })
+
+    expect(manager.fetchUntilMoved).toHaveBeenCalledWith("P1", {
+      timeoutMs: 20000,
+      signal: controller.signal,
+      branchOnly: true,
+    })
+    expect(outcome).toEqual({ failures: 0, unknown: 0 })
+  })
+
+  it("fetch 完成后 signal 已中止：抛错且不写新鲜度（下次仍会重试）", async () => {
+    const controller = new AbortController()
+    const manager = {
+      getBranch: vi.fn(async () => "main"),
+      getWorkingTreeStatus: vi.fn(),
+      checkPushStatus: vi.fn(),
+      refreshRemotes: vi.fn(async () => makeProject()),
+      // 模拟「fetch 期间被取消」：命令抛错前 signal 已置位
+      fetchUntilMoved: vi.fn(async () => {
+        controller.abort()
+        return { moved: false, attempted: 1, failures: 0, unknown: 0 }
+      }),
+    }
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    await expect(scheduler.refreshRemote("P1", {
+      shortCircuit: true,
+      skipRemoteDetection: true,
+      branchOnly: true,
+      signal: controller.signal,
+    })).rejects.toThrow("操作已取消")
+
+    // 中止的一轮不得把项目标成「刚查过」，否则 5 分钟内不会补查
+    expect(scheduler.isFresh("P1", "remoteRefresh", 5 * 60 * 1000)).toBe(false)
+    // 也不得派生 fetch 后的状态重查
+    expect(manager.checkPushStatus).not.toHaveBeenCalled()
+  })
+
+  it("正常完成写新鲜度；clearProject 后失效", async () => {
+    const { manager } = makeBranchOnlyManager()
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    await scheduler.refreshRemote("P1", { shortCircuit: true, skipRemoteDetection: true })
+    expect(scheduler.isFresh("P1", "remoteRefresh", 5 * 60 * 1000)).toBe(true)
+
+    scheduler.clearProject("P1")
+    expect(scheduler.isFresh("P1", "remoteRefresh", 5 * 60 * 1000)).toBe(false)
+  })
+})
+
 // P1-5：无变化轮次不得替换状态对象
 //
 // 后台探测每轮都会重查，但仓库没变时「写入新对象」会让所有按引用判变化的消费者白跑：

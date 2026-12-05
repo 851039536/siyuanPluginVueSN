@@ -17,7 +17,9 @@ import {
   execFileSync,
 } from "node:child_process"
 import {
+  existsSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs"
@@ -262,6 +264,157 @@ describe("需拉取判据链路（真实 git + 真实 GitExecutor）", () => {
     expect(result.attempted).toBe(2)
     expect(result.unknown).toBe(2)
     // 未知不得被当成「有更新」
+    expect(result.moved).toBe(false)
+  }, 120000)
+})
+
+/**
+ * 后台「需同步」检查的单分支 fetch（branchOnly）—— 真实 git 回归。
+ *
+ * 目标取舍（计划文档 §5.2）：只更新当前分支的跟踪 ref，不传 `--prune`、
+ * 不拉 tag、不递归子模块、不写 FETCH_HEAD；手动刷新仍是全量更新。
+ */
+describe("后台单分支 fetch（branchOnly）", () => {
+  let root = ""
+  let remote = ""
+  let local = ""
+  let peer = ""
+  let executor: GitExecutor
+
+  const revParse = (cwd: string, ref: string): string => git(cwd, ["rev-parse", ref])
+
+  beforeAll(async () => {
+    root = mkdtempSync(join(tmpdir(), "gp-branch-only-"))
+    remote = join(root, "remote.git")
+    local = join(root, "local")
+    peer = join(root, "peer")
+
+    // 建远程：main + feature 两个分支
+    git(root, ["init", "-q", "--bare", "-b", "main", remote])
+    const seed = join(root, "seed")
+    git(root, ["clone", "-q", remote, seed])
+    git(seed, ["config", "user.email", "seed@test"])
+    git(seed, ["config", "user.name", "seed"])
+    git(seed, ["checkout", "-q", "-b", "main"])
+    writeFileSync(join(seed, "main.txt"), "1")
+    git(seed, ["add", "-A"])
+    git(seed, ["commit", "-qm", "main-1"])
+    git(seed, ["push", "-q", "-u", "origin", "main"])
+    git(seed, ["checkout", "-q", "-b", "feature"])
+    writeFileSync(join(seed, "feature.txt"), "1")
+    git(seed, ["add", "-A"])
+    git(seed, ["commit", "-qm", "feature-1"])
+    git(seed, ["push", "-q", "-u", "origin", "feature"])
+
+    // 本地 clone：两条跟踪 ref 都是旧值
+    git(root, ["clone", "-q", remote, local])
+    git(local, ["config", "user.email", "local@test"])
+    git(local, ["config", "user.name", "local"])
+
+    // 另一端把 main 与 feature 都推进，并推一个 tag（验证后台不拉 tag）
+    git(root, ["clone", "-q", remote, peer])
+    git(peer, ["config", "user.email", "peer@test"])
+    git(peer, ["config", "user.name", "peer"])
+    writeFileSync(join(peer, "main.txt"), "2")
+    git(peer, ["commit", "-qam", "main-2"])
+    git(peer, ["push", "-q", "origin", "main"])
+    git(peer, ["checkout", "-q", "-b", "feature", "origin/feature"])
+    writeFileSync(join(peer, "feature.txt"), "2")
+    git(peer, ["commit", "-qam", "feature-2"])
+    git(peer, ["push", "-q", "origin", "feature"])
+    git(peer, ["tag", "v1"])
+    git(peer, ["push", "-q", "origin", "v1"])
+
+    const fakeStorage = {
+      networkTimeout: { loadOrDefault: async () => 240 },
+      gitConcurrency: { loadOrDefault: async () => 10 },
+    } as never
+    const { GitExecutor: ExecutorClass } = await import("./GitExecutor")
+    executor = new ExecutorClass(fakeStorage)
+  }, 120000)
+
+  afterAll(() => {
+    try { rmSync(root, { recursive: true, force: true }) } catch { /* 清理失败不掩盖断言 */ }
+  })
+
+  it("branchOnly：只更新当前分支的跟踪 ref，其他分支保持旧值", async () => {
+    const { RemoteOps } = await import("./RemoteOps")
+    const { ProjectWriteLock } = await import("./ProjectWriteLock")
+
+    const oldFeature = revParse(local, "refs/remotes/origin/feature")
+    const oldMain = revParse(local, "refs/remotes/origin/main")
+    const fetchHead = join(local, ".git", "FETCH_HEAD")
+    const fetchHeadBefore = existsSync(fetchHead) ? readFileSync(fetchHead, "utf8") : null
+
+    const project = {
+      id: "b1",
+      name: "b1",
+      path: local,
+      categoryId: "c1",
+      addedAt: 0,
+      giteeRemote: "origin",
+    }
+    const store = { getProjectById: async () => project } as never
+    const ops = new RemoteOps(executor, store, {} as never, new ProjectWriteLock())
+
+    const result = await ops.fetchUntilMoved("b1", { timeoutMs: 30000, branchOnly: true })
+
+    // 当前分支（main）更新到远端最新
+    expect(revParse(local, "refs/remotes/origin/main")).toBe(revParse(peer, "main"))
+    expect(revParse(local, "refs/remotes/origin/main")).not.toBe(oldMain)
+    // 其他分支（feature）刻意保持旧值：后台检查不负责全量更新
+    expect(revParse(local, "refs/remotes/origin/feature")).toBe(oldFeature)
+    // 不写 FETCH_HEAD
+    const fetchHeadAfter = existsSync(fetchHead) ? readFileSync(fetchHead, "utf8") : null
+    expect(fetchHeadAfter).toBe(fetchHeadBefore)
+    // 不拉 tag
+    expect(git(local, ["tag"]).trim()).toBe("")
+    expect(result.attempted).toBe(1)
+  }, 120000)
+
+  it("手动全量 fetchAllForProject 仍更新全部分支", async () => {
+    const { RemoteOps } = await import("./RemoteOps")
+    const { ProjectWriteLock } = await import("./ProjectWriteLock")
+
+    const project = {
+      id: "b2",
+      name: "b2",
+      path: local,
+      categoryId: "c1",
+      addedAt: 0,
+      giteeRemote: "origin",
+    }
+    const store = { getProjectById: async () => project } as never
+    const ops = new RemoteOps(executor, store, {} as never, new ProjectWriteLock())
+
+    await ops.fetchAllForProject("b2", { timeoutMs: 30000 })
+
+    expect(revParse(local, "refs/remotes/origin/feature")).toBe(revParse(peer, "feature"))
+  }, 120000)
+
+  it("detached HEAD：branchOnly 不发网络请求，按「无法判定」上报", async () => {
+    const { RemoteOps } = await import("./RemoteOps")
+    const { ProjectWriteLock } = await import("./ProjectWriteLock")
+
+    const detached = join(root, "detached")
+    git(root, ["clone", "-q", remote, detached])
+    git(detached, ["checkout", "-q", "--detach"])
+
+    const project = {
+      id: "b3",
+      name: "b3",
+      path: detached,
+      categoryId: "c1",
+      addedAt: 0,
+      giteeRemote: "origin",
+    }
+    const store = { getProjectById: async () => project } as never
+    const ops = new RemoteOps(executor, store, {} as never, new ProjectWriteLock())
+
+    const result = await ops.fetchUntilMoved("b3", { timeoutMs: 30000, branchOnly: true })
+    expect(result.attempted).toBe(0)
+    expect(result.unknown).toBe(1)
+    expect(result.failures).toBe(0)
     expect(result.moved).toBe(false)
   }, 120000)
 })

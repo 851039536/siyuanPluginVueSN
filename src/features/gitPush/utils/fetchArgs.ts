@@ -1,0 +1,44 @@
+// 后台「需同步」检查的 fetch 参数构造（纯函数，便于单测）
+//
+// 为什么不直接沿用 `fetch --prune <remote>`：
+//   1. `--prune` 会拉全部 heads/tags/submodules，而判定 ahead/behind 只需要当前分支；
+//      多分支/多 tag 仓库会白拉大量对象。
+//   2. `--prune` 与单分支 refspec 组合时容易误删其他跟踪 ref —— 手动「刷新远程」
+//      仍走 `fetch --prune <remote>` 负责清理，后台检查刻意不传。
+//   3. `--no-write-fetch-head` / `--no-auto-gc` 避免后台检查改写 FETCH_HEAD 与触发 gc
+//      （二者分别需要 Git 2.29+ / 2.23+，调用方按「失败回退」处理）。
+
+/** 基础开关：不拉 tag、不递归子模块（所有支持的 git 版本都有） */
+const BASE_FLAGS = ["--no-tags", "--no-recurse-submodules"]
+
+/** 可选开关：老版本 git 可能报 unknown option，需回退到只带 BASE_FLAGS */
+const OPTIONAL_FLAGS = ["--no-write-fetch-head", "--no-auto-gc"]
+
+/**
+ * 构造后台检查的单分支 fetch 参数。
+ *
+ * 结果形如：
+ *   ["fetch", "--no-tags", "--no-recurse-submodules", "--no-write-fetch-head",
+ *    "--no-auto-gc", "origin", "+refs/heads/main:refs/remotes/origin/main"]
+ *
+ * @param opts.optionalFlags 是否带可选开关（默认 true；已知 git 版本不支持时传 false）
+ */
+export function buildBranchFetchArgs(
+  remote: string,
+  branch: string,
+  opts?: { optionalFlags?: boolean },
+): string[] {
+  const optionalFlags = opts?.optionalFlags ?? true
+  return [
+    "fetch",
+    ...BASE_FLAGS,
+    ...(optionalFlags ? OPTIONAL_FLAGS : []),
+    remote,
+    `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`,
+  ]
+}
+
+/** git 对未知开关的报错（大小写与措辞随版本略有差异，统一按子串判定） */
+export function isUnknownOptionError(message: string): boolean {
+  return /unknown option|unrecognized option/i.test(message)
+}

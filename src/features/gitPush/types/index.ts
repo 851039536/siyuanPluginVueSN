@@ -133,8 +133,10 @@ export type {
   ProjectQueryKind,
   ProjectQueryScheduler,
   ProjectStatusMode,
+  RemoteRefreshOptions,
   RunQueryOptions,
 } from "./queryScheduler"
+export { REMOTE_CHECK_FRESH_MS } from "./queryScheduler"
 
 // ── 重导出撤销 / reset / reflog 类型（undo.ts / reflog.ts）──
 export type { ResetMode, UndoOutcome, UndoResult } from "./undo"

@@ -21,6 +21,7 @@ import { redactUrlCredentials } from "../utils/redact"
 import { getProjectRemoteName, getProjectRemoteNames, hasUnpushedCommits, mayAttemptPush, orderRemotesForPullCheck } from "../utils/platform"
 import { parseAheadBehind, parseCherryMark, parseCommitLog, parseCommitNumstatZ, parseNumstatZ } from "../utils/gitOutput"
 import type { CommitNumstat, NumstatEntry } from "../utils/gitOutput"
+import { buildBranchFetchArgs, isUnknownOptionError } from "../utils/fetchArgs"
 import { attachCommitStats, markContentEquivalence, splitDivergedFiles } from "../utils/remoteCompare"
 import { resolveValidPathWithSource } from "../utils/project"
 import { getErrorMessage } from "@/utils/stringUtils"
@@ -218,6 +219,15 @@ export class RemoteOps {
 
   /** 智能跳过的缓存有效期（ms） */
   private static readonly PUSH_STATUS_CACHE_TTL_MS = 30_000
+
+  /**
+   * 当前 git 是否不支持后台单分支 fetch 的可选开关。
+   *
+   * `--no-write-fetch-head`（2.29+）与 `--no-auto-gc`（2.23+）在更老的 git 上会报
+   * unknown option。首次带开关失败后置 true，本实例后续直接走基础参数，
+   * 避免每个项目都白试一次、也避免把「不支持」误判成网络失败。
+   */
+  private branchFetchOptionalFlagsUnsupported = false
 
   constructor(executor: GitExecutor, store: ProjectStore, storage: GitPushStorage, writeLock: ProjectWriteLock) {
     this.executor = executor
@@ -997,10 +1007,12 @@ export class RemoteOps {
    *
    * @returns `moved` 至少一个平台确认有更新；`attempted` 尝试的平台数；
    *          `failures` fetch 失败的平台数；`unknown` 成功 fetch 但无法判定 behind 的平台数。
+   * @param opts.branchOnly 后台「需同步」检查用：只 fetch 当前分支的跟踪 ref
+   *   （不传 `--prune`、不拉 tag/子模块）。detached / 空仓库直接返回 unknown，不发网络请求。
    */
   async fetchUntilMoved(
     id: string,
-    opts?: { timeoutMs?: number, signal?: AbortSignal },
+    opts?: { timeoutMs?: number, signal?: AbortSignal, branchOnly?: boolean },
   ): Promise<{ moved: boolean, attempted: number, failures: number, unknown: number }> {
     const project = await this.store.getProjectById(id)
     if (!project) return { moved: false, attempted: 0, failures: 0, unknown: 0 }
@@ -1011,6 +1023,8 @@ export class RemoteOps {
 
     // 分支名只解析一次（原来每个平台都调一次 getCurrentBranch = N 次 rev-parse）
     const branch = await this.executor.getCurrentBranch(cwd)
+    // 单分支模式必须先知道分支：detached / unborn 无法构造 refspec，直接按「无法判定」上报
+    if (opts?.branchOnly && !branch) return { moved: false, attempted: 0, failures: 0, unknown: 1 }
     let attempted = 0
     let failures = 0
     let unknown = 0
@@ -1020,7 +1034,11 @@ export class RemoteOps {
       attempted++
       try {
         // 短超时 fetch：不可达远程快速失败，不拖住整批
-        await this.executor.execGit(cwd, ["fetch", "--prune", name], opts?.signal, opts?.timeoutMs)
+        if (opts?.branchOnly) {
+          await this.fetchCurrentBranchOnly(cwd, name, branch, opts)
+        } else {
+          await this.executor.execGit(cwd, ["fetch", "--prune", name], opts?.signal, opts?.timeoutMs)
+        }
       } catch {
         // 该平台不可用（已失效/网络不通/无权限）：视为「未知」，继续尝试下一个平台
         failures++
@@ -1043,6 +1061,41 @@ export class RemoteOps {
       break
     }
     return { moved, attempted, failures, unknown }
+  }
+
+  /**
+   * 单分支 fetch（后台「需同步」检查专用）。
+   *
+   * 只更新 `refs/remotes/<remote>/<branch>`：其他远程分支的跟踪 ref 保持旧值，
+   * 由手动「刷新远程」或探测层全量更新。这是本轮刻意取舍（见计划文档 §5.2）。
+   *
+   * 可选开关在首次失败（unknown option）时回退到基础参数并记住结果，
+   * 兼容老版本 git（`--no-write-fetch-head` 需 2.29+、`--no-auto-gc` 需 2.23+）。
+   */
+  private async fetchCurrentBranchOnly(
+    cwd: string,
+    remoteName: string,
+    branch: string,
+    opts?: { timeoutMs?: number, signal?: AbortSignal },
+  ): Promise<void> {
+    const withOptional = !this.branchFetchOptionalFlagsUnsupported
+    try {
+      await this.executor.execGit(
+        cwd,
+        buildBranchFetchArgs(remoteName, branch, { optionalFlags: withOptional }),
+        opts?.signal,
+        opts?.timeoutMs,
+      )
+    } catch (e) {
+      if (!withOptional || !isUnknownOptionError(getErrorMessage(e))) throw e
+      this.branchFetchOptionalFlagsUnsupported = true
+      await this.executor.execGit(
+        cwd,
+        buildBranchFetchArgs(remoteName, branch, { optionalFlags: false }),
+        opts?.signal,
+        opts?.timeoutMs,
+      )
+    }
   }
 
   /**
@@ -1077,8 +1130,9 @@ export class RemoteOps {
    *
    * @param timeoutMs 单远程 fetch 超时（ms）；缺省走 GitExecutor 的网络超时设置。
    *   后台检测路径应传短超时，避免不可达远程挂满默认 240s。
+   * @param signal 取消信号（暂停 / 卸载时中止在飞 fetch）
    */
-  async fetchAllForProject(id: string, opts?: { timeoutMs?: number }): Promise<{ fetched: string[]; errors: string[] }> {
+  async fetchAllForProject(id: string, opts?: { timeoutMs?: number, signal?: AbortSignal }): Promise<{ fetched: string[]; errors: string[] }> {
     const project = await this.store.getProjectById(id)
     if (!project) return { fetched: [], errors: [] }
 
@@ -1094,7 +1148,7 @@ export class RemoteOps {
     const errors: string[] = []
     const results = await Promise.allSettled(
       remotesToFetch.map((name) => this.executor
-        .execGit(cwd, ["fetch", "--prune", name], undefined, opts?.timeoutMs)
+        .execGit(cwd, ["fetch", "--prune", name], opts?.signal, opts?.timeoutMs)
         .then(() => name)),
     )
 

@@ -25,6 +25,14 @@
     @refresh-remotes="emit('refreshRemotes')"
   />
 
+  <!-- 「需同步」检查进度：阶段 + 计数 + 进度条 + 停止（数据由根组件的 useNeedsSyncCheck 提供） -->
+  <NeedsSyncProgress
+    v-if="syncProgress.phase !== 'idle'"
+    :i18n="i18n"
+    :progress="syncProgress"
+    @cancel="emit('cancelSyncCheck')"
+  />
+
   <!-- 全局搜索提示条：说明搜索已忽略当前视图/分类，并给出命中数与清除入口 -->
   <div
     v-if="searchActive"
@@ -61,6 +69,7 @@
     v-if="emptyHint"
     :icon="searchActive ? 'mdi:file-search-outline' : 'mdi:folder-multiple-outline'"
     :text="emptyHint"
+    :spin="syncActive"
   >
     <!-- 搜索零命中时提供一键清除（其余空态不需要操作） -->
     <template
@@ -115,11 +124,13 @@
 <script setup lang="ts">
 // 列表视图容器（纯渲染，卡片数据与操作全部经 useCardServices 注入，无领域状态）
 import type { CardLayout, GroupedProject, ViewMode } from "../../types"
-import { watch } from "vue"
+import type { NeedsSyncProgressView } from "../../types/syncProgress"
+import { computed, watch } from "vue"
 import { Icon } from "@iconify/vue"
 import Button from "@/components/Button.vue"
 import EmptyState from "../common/EmptyState.vue"
 import ListViewToolbar from "./ListViewToolbar.vue"
+import NeedsSyncProgress from "./NeedsSyncProgress.vue"
 import ProjectCard from "./ProjectCard.vue"
 import { provideCardAccordion } from "../../composables/useCardAccordion"
 
@@ -146,6 +157,8 @@ const props = defineProps<{
   remoteRefreshing: boolean
   /** 「刷新远程」目标项目数（0 = 禁用按钮） */
   remoteRefreshTargets: number
+  /** 「需同步」检查进度（idle 时组件不渲染；空态图标据此旋转） */
+  syncProgress: NeedsSyncProgressView
 }>()
 
 const emit = defineEmits<{
@@ -155,9 +168,18 @@ const emit = defineEmits<{
   batchPush: []
   cancelBatchPush: []
   refreshRemotes: []
+  /** 手动停止「需同步」的后台远程检查 */
+  cancelSyncCheck: []
   /** 手风琴展开的项目上报给根组件（跨视图「当前项目」，单项目视图据此默认定位） */
   focusProject: [projectId: string]
 }>()
+
+/** 空态图标旋转：只在检查进行中（准备/本地/远程）转，完成后停 */
+const syncActive = computed(() =>
+  props.syncProgress.phase === "preparing"
+  || props.syncProgress.phase === "local"
+  || props.syncProgress.phase === "remote",
+)
 
 const viewMode = defineModel<ViewMode>("viewMode", { required: true })
 const activeCategory = defineModel<string>("activeCategory", { required: true })

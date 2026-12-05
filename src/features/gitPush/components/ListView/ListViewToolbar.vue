@@ -19,7 +19,7 @@
         :title="i18n[VIEW_MODE_META[vm].labelKey]"
         @click="viewMode = vm"
       >
-        <!-- 视图模式标签："全部 / 需推送 / 有变更 / 收藏 / 归档" -->
+        <!-- 视图模式标签："全部 / 需同步 / 有变更 / 收藏 / 归档" -->
         {{ i18n[VIEW_MODE_META[vm].labelKey] }}
       </Button>
     </div>
@@ -71,9 +71,9 @@
         :aria-label="i18n.cardCompact"
         :title="i18n.cardCompactTip"
       />
-      <!-- 批量推送：只在「需推送」视图出现，避免在其他视图占用工具栏；运行中切换为取消 -->
+      <!-- 批量推送：只在「需同步」视图出现，避免在其他视图占用工具栏；运行中切换为取消 -->
       <div
-        v-if="viewMode === 'needsPush'"
+        v-if="viewMode === 'needsSync'"
         class="gp-batch-push"
       >
         <span
@@ -206,8 +206,7 @@ import ToggleButton from "@/components/ToggleButton.vue"
 /** 视图模式 → IconKey 投影（共享 Button 的 icon 只接受已注册 IconKey，不接受任意 Iconify 名） */
 const VIEW_MODE_ICONS: Record<ViewMode, IconKey> = {
   all: "layoutGrid",
-  needsPush: "cloudUpload",
-  needsPull: "downloadOutline",
+  needsSync: "swapVertical",
   uncommitted: "sourceBranch",
   starred: "star",
   archived: "archiveOutline",

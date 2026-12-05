@@ -6,8 +6,6 @@ import { computed, ref } from "vue"
 // Node 单测环境加载（useGitStats.spec.ts 会直接报 siyuan 包导出错误）。与 useProjectQueryScheduler /
 // useGitProbe 的既有做法一致。storage.ts / meta.ts 均无运行时依赖。
 import type {
-  NeedsPullItem,
-  NeedsPushItem,
   PendingProjectItem,
   PlatformStatusItem,
   RemoteAheadCount,
@@ -77,6 +75,10 @@ export function useGitStats(
    * 「待处理项目」的三路来源（待推送 / 待拉取 / 未提交）本就在同一个循环内逐项目判定，
    * 故在此用同一张 pendingMap 直接累积合并条目 —— 原实现先用三个数组分别收集、
    * 再在 pendingProjects computed 里二次遍历合并（3 次多余遍历 + Map 重建）。
+   *
+   * 列表视图的「需同步」不再单独累积数组：它只是 pendingMap 中「有远程差异」的子集，
+   * 由下游 computed 过滤得到。既省掉一份数组与一次排序，也避免同一份 ahead/behind
+   * 在两个集合里各存一遍。
    */
   const projectStats = computed(() => {
     const groupedMap = new Map<string, { category: ProjectCategory; projects: GitProject[] }>()
@@ -94,8 +96,6 @@ export function useGitStats(
     let synced = 0
     let noRemote = 0
     const pendingMap = new Map<string, PendingProjectItem>()
-    const needsPush: NeedsPushItem[] = []
-    const needsPull: NeedsPullItem[] = []
     const uncommitted: UncommittedItem[] = []
     const platformMissing: PlatformStatusItem[] = []
     const starred: GitProject[] = []
@@ -174,12 +174,10 @@ export function useGitStats(
           // 跨远程求和：列语义是「各远程待补提交合计」，镜像到多个远程时同一批提交会重复计入。
           // 逐远程明细在 tooltip 中保留；若未来改为「唯一提交数」，需同步调整列名与排序口径。
           const totalAhead = aheadByRemote.reduce((s, r) => s + r.ahead, 0)
-          needsPush.push({ project: p, aheadByRemote, totalAhead })
           Object.assign(pendingEntry(p), { aheadByRemote, totalAhead })
         }
         if (behindByRemote.length > 0) {
           const totalBehind = behindByRemote.reduce((s, r) => s + r.behind, 0)
-          needsPull.push({ project: p, behindByRemote, totalBehind })
           Object.assign(pendingEntry(p), { behindByRemote, totalBehind })
         }
       }
@@ -218,7 +216,12 @@ export function useGitStats(
       .sort((a, b) => a.category.order - b.category.order)
 
     // 待处理项目排序：totalAhead 降序 → totalBehind 降序 → 变更总数降序
-    const pending = [...pendingMap.values()].sort((a, b) => {
+    const pendingAll = [...pendingMap.values()]
+    // 「需同步」= 有远程差异的子集。这里**不排序**：列表视图的 pickByIds + sortProjects
+    // 会统一按「收藏优先 → 名称」重排，生产集合里排一次只会被丢弃（原 needsPush.sort 即是）。
+    // 必须先用 pendingAll 过滤再原地排序 pending：两者共享元素引用，但 needsSync 数组本身不受影响。
+    const needsSync = pendingAll.filter((i) => i.totalAhead > 0 || i.totalBehind > 0)
+    const pending = pendingAll.sort((a, b) => {
       if (a.totalAhead !== b.totalAhead) return b.totalAhead - a.totalAhead
       if (a.totalBehind !== b.totalBehind) return b.totalBehind - a.totalBehind
       const aTotal = a.staged + a.unstaged + a.untracked
@@ -231,8 +234,7 @@ export function useGitStats(
       count: projects.value.length,
       remoteCoverage: { github, gitee, gitea, cnb, multiple: multipleRemote },
       pushStatusStats: { ahead, behind, synced, noRemote },
-      needsPush: needsPush.sort((a, b) => b.totalAhead - a.totalAhead),
-      needsPull,
+      needsSync,
       uncommitted,
       pending,
       platformMissing: platformMissing.sort((a, b) => b.missingCount - a.missingCount),
@@ -244,8 +246,8 @@ export function useGitStats(
   /** 按分类分组后的项目列表 */
   const groupedProjects = computed(() => projectStats.value.grouped)
   const projectCount = computed(() => projectStats.value.count)
-  const needsPushProjects = computed(() => projectStats.value.needsPush)
-  const needsPullProjects = computed(() => projectStats.value.needsPull)
+  /** 需同步项目：有推送或拉取任一方向差异（列表视图按 sortProjects 重排，此处顺序非契约） */
+  const needsSyncProjects = computed(() => projectStats.value.needsSync)
   const uncommittedProjects = computed(() => projectStats.value.uncommitted)
   const starredProjects = computed(() => projectStats.value.starred)
 
@@ -276,8 +278,7 @@ export function useGitStats(
     setLocalTimeout,
     groupedProjects,
     projectCount,
-    needsPushProjects,
-    needsPullProjects,
+    needsSyncProjects,
     uncommittedProjects,
     starredProjects,
     statsView,

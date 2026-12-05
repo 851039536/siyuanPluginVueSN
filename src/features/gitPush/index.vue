@@ -475,8 +475,7 @@ const {
   loadCommitTemplates,
   // 统计视图数据
   projectCount,
-  needsPushProjects,
-  needsPullProjects,
+  needsSyncProjects,
   uncommittedProjects,
   statsView,
   // 项目聚合管理
@@ -724,8 +723,7 @@ const {
   gitOpsPausedStorage: props.manager.storage.gitOpsPaused,
   showArchivedStorage: props.manager.storage.showArchived,
   projects,
-  needsPushProjects,
-  needsPullProjects,
+  needsSyncProjects,
   uncommittedProjects,
   starredProjects,
   visibleGroups,
@@ -757,9 +755,9 @@ const batchPushEligible = computed(() => collectBatchPushTargets().length)
 /**
  * 「刷新远程」的目标集合：全部项目，而不是当前列表。
  *
- * 需推送 / 需拉取的判据来自 `refs/remotes/*`，只有 fetch 才更新；
- * 远端被回退时，原本不在「需推送」列表里的项目会变成领先，只刷列表就永远看不到它。
- * 与「需拉取」视图的后台检查（startNeedsPullRemoteCheck）同一口径。
+ * 「需同步」的判据来自 `refs/remotes/*`，只有 fetch 才更新；
+ * 远端被回退时，原本不在「需同步」列表里的项目会变成领先，只刷列表就永远看不到它。
+ * 与「需同步」视图的后台检查（startNeedsSyncRemoteCheck）同一口径。
  */
 const remoteRefreshTargets = computed(() => projects.value)
 
@@ -775,11 +773,12 @@ const { compareBaseBranch, loadCompareBaseBranch, setCompareBaseBranch } = useCo
 )
 
 /**
- * 「需拉取」视图的专用补载。
+ * 「需同步」视图的专用补载。
  *
- * 与 ensureSmartViewData 的差异：behind 的比较基准是 `refs/remotes/*`，
- * **只有 fetch 才会更新**（checkPushStatus 是纯本地比对，见 RemoteOps 注释）。
- * 因此仅加载本地状态不够：远程有新提交但本地从未 fetch 时，behind 恒为 0，视图会永远空。
+ * 视图把「需推送 / 需拉取」合并为一个入口：ahead 可由本地状态直接判定，
+ * 但 behind 的比较基准是 `refs/remotes/*`，**只有 fetch 才会更新**
+ * （checkPushStatus 是纯本地比对，见 RemoteOps 注释）。因此仅加载本地状态不够：
+ * 远程有新提交但本地从未 fetch 时，behind 恒为 0，视图会永远空。
  *
  * ⚠️ 性能红线（两次事故后固化，勿回退）：
  *   1. **绝不能在 await 链里做全量 fetch**。fetch 是网络往返（单项目超时上限 240s），
@@ -795,46 +794,46 @@ const { compareBaseBranch, loadCompareBaseBranch, setCompareBaseBranch } = useCo
  *   ② 远程检查（后台、独立池、单飞）→ 每个项目做一轮 fetch 并顺带回填 pushStatus；
  *   ③ 全程不并行跑第 ①② 步的全量。
  */
-/** 本会话是否已经**确认**检查过远程（含「确实无 upstream」的项目，见 startNeedsPullRemoteCheck） */
-let needsPullCheckedThisSession = false
+/** 本会话是否已经**确认**检查过远程（含「确实无 upstream」的项目，见 startNeedsSyncRemoteCheck） */
+let needsSyncCheckedThisSession = false
 /** 在途检查的 Promise（同一时刻只允许一轮，重复进入直接复用） */
-let needsPullCheckPromise: Promise<void> | null = null
+let needsSyncCheckPromise: Promise<void> | null = null
 
 /** 远程检查进行中（空态提示用） */
-const needsPullChecking = ref(false)
+const needsSyncChecking = ref(false)
 
 /**
  * 远程检查中「结果不可信」的项目数（fetch 全失败，或成功但无法判定 behind）。
  *
- * 用途：空态要区分「确实没有需拉取」与「有项目没查成功」——
- * 后者显示「暂无需拉取」会把「查不到」伪装成「没有」，是本功能最早的用户困惑来源。
+ * 用途：空态要区分「确实没有需同步」与「有项目没查成功」——
+ * 后者显示「暂无需同步」会把「查不到」伪装成「没有」，是本功能最早的用户困惑来源。
  *
  * ⚠️ 必须来自 `refreshRemote` 的返回值（`{ failures, unknown }`），不能靠 catch：
  *   fetchUntilMoved 内部把单个平台的失败吞进 failures 并正常返回，**不会抛错**，
- *   早期实现依赖 catch 计数导致该计数恒为 0、`needsPullPartialFailed` 成了死代码。
+ *   早期实现依赖 catch 计数导致该计数恒为 0、`needsSyncPartialFailed` 成了死代码。
  */
-const needsPullUnverifiedCount = ref(0)
+const needsSyncUnverifiedCount = ref(0)
 
-/** 单次「需拉取」远程检查的并发上限（网络命令走 GitExecutor 独立网络池，此处再限一层避免一次性打满远程） */
-const NEEDS_PULL_FETCH_CONCURRENCY = 4
+/** 单次「需同步」远程检查的并发上限（网络命令走 GitExecutor 独立网络池，此处再限一层避免一次性打满远程） */
+const NEEDS_SYNC_FETCH_CONCURRENCY = 4
 
 /**
- * 「需拉取」后台检查的单项目 fetch 超时（ms）。
+ * 「需同步」后台检查的单项目 fetch 超时（ms）。
  *
  * 用户手动 Fetch 可以等（网络慢是预期）；但后台检测若有不可达远程（已失效地址/防火墙），
  * 用默认 240s 会对每个项目挂满 4 分钟，整批表现为「永远没结果」。
  * 20s 足够正常网络完成一次 fetch，超时则快速失败并计入失败提示。
  */
-const NEEDS_PULL_FETCH_TIMEOUT_MS = 20000
+const NEEDS_SYNC_FETCH_TIMEOUT_MS = 20000
 
 /**
- * 「需拉取」视图首屏渲染预算（ms）。
+ * 「需同步」视图首屏渲染预算（ms）。
  *
  * 这一步只做**本地** git 查询（`status`/`for-each-ref`，不联网），单项目 0.25~1s。
  * 预算内完成的先渲染，其余转后台增量补——否则 64 个项目会让人误以为「卡住」。
  * 之所以能从 2500ms 收紧到 800ms：视图现在先出本地结果，网络检查完全在后台。
  */
-const NEEDS_PULL_RENDER_BUDGET_MS = 800
+const NEEDS_SYNC_RENDER_BUDGET_MS = 800
 
 /**
  * 智能视图补载的令牌与卸载标记。
@@ -849,14 +848,14 @@ let smartViewAborted = false
 /**
  * 智能视图首屏渲染预算（ms）。
  *
- * 与「需拉取」同一个取舍：命中判定需要全量状态，但全量在无缓存时是 N×2 个 git 进程，
+ * 与「需同步」同一个取舍：命中判定需要全量状态，但全量在无缓存时是 N×2 个 git 进程，
  * 等完成才渲染会让切视图像卡死；完全不等又会「先空态、后突然冒卡片」。
  * 预算内完成的先渲染，其余在后台增量补（Vue 自然增量渲染）。
  */
 const SMART_VIEW_RENDER_BUDGET_MS = 800
 
 /**
- * 进入「需拉取」视图：先按本地缓存渲染，再**后台**发起一轮远程检查。
+ * 进入「需同步」视图：先按本地缓存渲染，再**后台**发起一轮远程检查。
  *
  * 返回值为「本地状态已就绪」——调用方（viewMode watch）只为它 await，
  * 远程检查不参与 await，避免阻塞首屏。
@@ -867,20 +866,20 @@ const SMART_VIEW_RENDER_BUDGET_MS = 800
  *   2) 再发起后台网络检查逐项目刷新，结果到了自然增量更新。
  *   早期实现把 1 和 2 混在一起（都走 refreshRemote），导致「不 fetch 就没有数据 + 等很久」。
  */
-async function ensureNeedsPullData(): Promise<void> {
+async function ensureNeedsSyncData(): Promise<void> {
   if (gitOpsPaused.value) return
   // 只补 pushStatus 一个域：本视图判据只看 ahead/behind，workingTree 与它无关
   //（`checkPushStatus` 是纯本地比对 refs/remotes，不联网，用户之前 fetch 过就立刻有值）。
   await ensureSmartViewData(projects.value, {
-    budgetMs: NEEDS_PULL_RENDER_BUDGET_MS,
+    budgetMs: NEEDS_SYNC_RENDER_BUDGET_MS,
     statusOnly: true,
   })
   // 后台补一轮远程检查：不进 await 链，失败不影响渲染
-  if (!needsPullCheckedThisSession) void startNeedsPullRemoteCheck()
+  if (!needsSyncCheckedThisSession) void startNeedsSyncRemoteCheck()
 }
 
 /**
- * 智能视图补载池（需推送 / 需拉取 / 有变更 / 收藏 / 归档共用）。
+ * 智能视图补载池（需同步 / 有变更 / 收藏 / 归档共用）。
  *
  * 目标：切视图只做「一次、非阻塞、可中断」的补齐，**绝不重复扫全量**。
  *
@@ -895,7 +894,7 @@ async function ensureNeedsPullData(): Promise<void> {
  * 等待策略：只 await 一个渲染预算（默认 800ms），超时即返回，其余在后台继续，
  * 完成后由 Vue 增量渲染。既不「等全量才渲染」，也不「完全不等」。
  *
- * @param opts.statusOnly 只补 pushStatus（需推送 / 需拉取的判据只需 ahead/behind）
+ * @param opts.statusOnly 只补 pushStatus（需同步的判据只需 ahead/behind）
  * @param opts.workingTreeOnly 只补 workingTree（有变更的判据只需文件状态；省掉一次 for-each-ref）
  */
 async function ensureSmartViewData(
@@ -949,6 +948,8 @@ async function ensureSmartViewData(
 /**
  * 后台远程检查（独立并发池 + 单飞）。
  *
+ * 「需同步」合并了推送与拉取：ahead 由本地状态即可判定，这里只为发现 behind 而 fetch。
+ *
  * ⚠️ 单飞 + 可中断：切走/暂停/卸载后剩余项目直接跳过（不发无谓网络请求），
  * 已完成的项目结果仍然有效。
  *
@@ -956,19 +957,19 @@ async function ensureSmartViewData(
  * 吞进 `failures` 并正常 resolve（不抛错），因此靠 `catch` 计数会恒为 0，
  * 「部分项目查不到」的提示永远不出现——早期实现即栽在这里。
  */
-function startNeedsPullRemoteCheck(): Promise<void> {
-  if (needsPullCheckPromise) return needsPullCheckPromise
+function startNeedsSyncRemoteCheck(): Promise<void> {
+  if (needsSyncCheckPromise) return needsSyncCheckPromise
   if (projects.value.length === 0) return Promise.resolve()
-  needsPullChecking.value = true
-  needsPullUnverifiedCount.value = 0
-  // 「已展示」由 ensureNeedsPullData 里的 ensureSmartViewData(projects.value) 统一标记；
+  needsSyncChecking.value = true
+  needsSyncUnverifiedCount.value = 0
+  // 「已展示」由 ensureNeedsSyncData 里的 ensureSmartViewData(projects.value) 统一标记；
   // 这里不再重复 map 一遍（同一批项目，纯冗余）。
   // 复制快照：检查期间项目增删不影响本轮遍历
   const queue = [...projects.value]
   let attempted = 0
-  needsPullCheckPromise = poolProcess(queue, NEEDS_PULL_FETCH_CONCURRENCY, async (p) => {
+  needsSyncCheckPromise = poolProcess(queue, NEEDS_SYNC_FETCH_CONCURRENCY, async (p) => {
     // 暂停中或已卸载：跳过剩余项目（已完成的结果仍会体现在 pushStatuses 里）
-    if (gitOpsPaused.value || needsPullAborted) return
+    if (gitOpsPaused.value || needsSyncAborted) return
     attempted++
     try {
       // ⚠️ 不用 force：fetch 后 `refreshRemote` 内部本来就会 force 重查 loadPushStatus，
@@ -977,39 +978,39 @@ function startNeedsPullRemoteCheck(): Promise<void> {
       // ⚠️ shortCircuit 语义（见 RemoteOps.fetchUntilMoved）：
       //    某平台需拉取 ⇒ 后续平台照常执行；某平台无需拉取 ⇒ 跳过后面平台。
       const outcome = await scheduler.refreshRemote(p.id, {
-        timeoutMs: NEEDS_PULL_FETCH_TIMEOUT_MS,
+        timeoutMs: NEEDS_SYNC_FETCH_TIMEOUT_MS,
         shortCircuit: true,
         // 后台扫描不逐项目重探远程配置：已有远程名时 `git remote -v` 纯属 N 个多余进程
         skipRemoteDetection: true,
       })
       // 有平台 fetch 失败或无法判定 ⇒ 该项目的 behind 不完全可信，计入「未验证」
-      if (outcome && outcome.failures + outcome.unknown > 0) needsPullUnverifiedCount.value++
+      if (outcome && outcome.failures + outcome.unknown > 0) needsSyncUnverifiedCount.value++
     } catch {
       // 整体失败（如项目路径失效导致 refreshRemotes 抛错）：同样计入未验证
-      needsPullUnverifiedCount.value++
+      needsSyncUnverifiedCount.value++
     }
   }).then(() => {
     // 只要尝试过就标记已检查（失败项目由空态文案单独提示，不再整轮重试——
     // 否则每次进入视图都会对全量项目重发 N 次网络请求，正是「时间特别久」的放大器）
-    if (attempted > 0) needsPullCheckedThisSession = true
+    if (attempted > 0) needsSyncCheckedThisSession = true
   }).catch((e: unknown) => {
-    console.warn("[gitPush] 需拉取视图的远程检查失败（不影响本地状态展示）", e)
+    console.warn("[gitPush] 需同步视图的远程检查失败（不影响本地状态展示）", e)
   }).finally(() => {
-    needsPullChecking.value = false
-    needsPullCheckPromise = null
+    needsSyncChecking.value = false
+    needsSyncCheckPromise = null
   })
-  return needsPullCheckPromise
+  return needsSyncCheckPromise
 }
 
 /** 面板卸载标记：阻止后台检查继续发网络请求 */
-let needsPullAborted = false
+let needsSyncAborted = false
 
 /**
  * 列表视图空态文案（null = 渲染卡片列表）。
  *
  * ⚠️ 本值同时充当「是否渲染列表」的开关（ListView 用 v-if="emptyHint" / v-else）：
  *   只要它非 null，**卡片列表整体不渲染**。因此这里必须先判断「是否真的没有命中项目」——
- *   历史 bug：needsPull 一进入就返回「正在检查…」，导致检查期间即便已有 behind>0 的项目
+ *   历史 bug：合并前的「需拉取」视图一进入就返回「正在检查…」，导致检查期间即便已有 behind>0 的项目
  *   也被整块遮住，表现为「等很久、什么都没有」（用户实际反馈）。
  *
  * 规则：只有 `filteredGroups` 为空时才给提示；有数据就返回 null 让列表正常渲染。
@@ -1020,14 +1021,14 @@ const listEmptyHint = computed(() => {
   if (filteredGroups.value.length > 0) return null
   // 搜索态零命中：给出明确空态，而不是让列表区空白（历史 bug）
   if (searchActive.value) return tf("searchNoMatch", activeQuery.value)
-  if (viewMode.value === "needsPull") {
+  if (viewMode.value === "needsSync") {
     // 四态：正在后台查远程 / 有项目结果不可信 / 已查完且确实为空 / 还没查过
-    if (needsPullChecking.value) return tf("needsPullChecking")
-    if (needsPullCheckedThisSession && needsPullUnverifiedCount.value > 0) {
-      return tf("needsPullPartialFailed", needsPullUnverifiedCount.value)
+    if (needsSyncChecking.value) return tf("needsSyncChecking")
+    if (needsSyncCheckedThisSession && needsSyncUnverifiedCount.value > 0) {
+      return tf("needsSyncPartialFailed", needsSyncUnverifiedCount.value)
     }
-    if (needsPullCheckedThisSession) return tf("needsPullEmpty")
-    return tf("needsPullNotFetched")
+    if (needsSyncCheckedThisSession) return tf("needsSyncEmpty")
+    return tf("needsSyncNotFetched")
   }
   if (viewMode.value !== "all") return null
   if (activeCategory.value) return null
@@ -1551,7 +1552,7 @@ onUnmounted(() => {
   panelVisibilityObserver?.disconnect()
   panelVisibilityObserver = null
   // 后台远程检查：置中断标记，剩余项目不再发网络请求
-  needsPullAborted = true
+  needsSyncAborted = true
   // 智能视图补载：置中断标记，池内剩余项目不再 spawn 本地 git（在飞的几条自然结束）
   smartViewAborted = true
   smartViewLoadToken++
@@ -1577,10 +1578,10 @@ watch(projectProbeSignature, () => {
   pruneDisplayedProjects()
   gitProbe.syncProjects()
   // 项目集合/路径变化后，「本会话已检查过」不再成立：新项目的 behind 尚未拉取。
-  // 不清会导致新增项目永远进不了「需拉取」列表（直到面板重挂载）。
-  needsPullCheckedThisSession = false
-  needsPullUnverifiedCount.value = 0
-  if (viewMode.value === "needsPull") void ensureNeedsPullData()
+  // 不清会导致新增项目永远进不了「需同步」列表（直到面板重挂载）。
+  needsSyncCheckedThisSession = false
+  needsSyncUnverifiedCount.value = 0
+  if (viewMode.value === "needsSync") void ensureNeedsSyncData()
 })
 
 /** 暂停期间探测不执行（isPaused 已由 getConfig/isPaused 注入），恢复时立即补一轮并重排定时器 */
@@ -1605,7 +1606,7 @@ function closeIdeMenuOnOutside(e: MouseEvent) {
  * 分支名由调度器解析一次并缓存分发给两个查询；在途与已加载均由调度器去重。
  *
  * ⚠️ 只给「点分类 TAB」这类**显式、一次性、用户盯着进度**的场景用。
- * 智能视图（收藏 / 归档 / 需推送 / 有变更 / 需拉取）一律走 `ensureSmartViewData`：
+ * 智能视图（收藏 / 归档 / 需同步 / 有变更）一律走 `ensureSmartViewData`：
  * 本函数经 `runProjectLoadBatch` → `useBatchProgress.runChain` 全局串行，
  * 一批长任务会把后续视图切换的补载堵在队列里，且切走不会停手。
  */
@@ -1638,7 +1639,7 @@ watch(activeCategory, async (catId) => {
 
 /**
  * 统计页首屏渲染预算（ms）。
- * 与「需拉取」视图同一取舍：全量 await 会让人误以为切视图卡死；
+ * 与「需同步」视图同一取舍：全量 await 会让人误以为切视图卡死；
  * 而完全不加载又会让统计数字明显偏低。折中是预算内完成的先参与渲染，其余后台补齐。
  */
 const STATS_RENDER_BUDGET_MS = 800
@@ -1859,8 +1860,8 @@ async function refreshStatsData() {
 /** 切换视图时按目标视图补齐数据：列表→当前分类状态；统计→不自动加载（由用户点击）；分析→复用缓存或首次自动分析；行数统计→复用缓存（无缓存需手动分析）；报告→自动生成一次 */
 watch(currentView, async (view) => {
   if (view === "list") {
-    // 按当前 viewMode 补载：智能视图（需推送/需拉取/有变更/收藏/归档）各有自己的命中域，
-    // 不能一律回落到「当前分类」—— 否则从统计页切回列表时，需推送/需拉取/有变更可能只加载
+    // 按当前 viewMode 补载：智能视图（需同步 / 有变更 / 收藏 / 归档）各有自己的命中域，
+    // 不能一律回落到「当前分类」—— 否则从统计页切回列表时，需同步/有变更可能只加载
     // 了分类项目，甚至打断还在后台跑的智能补载池。
     await ensureListViewData()
   }
@@ -1895,8 +1896,7 @@ function viewModeStatusProjects(mode: ViewMode): GitProject[] | null {
  * 当前列表视图应做的补载（currentView 切回列表 / viewMode 切换 / 解除暂停三处共用）。
  *
  * 各智能视图的命中判据不同，不能共用一份「全量双域」：
- *   - needsPull：先本地 ensure（0 网络），再后台远程检查；
- *   - needsPush：只需 pushStatus（ahead/behind）；
+ *   - needsSync：先本地 ensure（0 网络），再后台远程检查；
  *   - uncommitted：只需 workingTree（文件状态）；
  *   - starred/archived：按项目集补双域（卡片摘要要同时显示变更与远程徽章）；
  *   - all：按当前分类懒加载。
@@ -1906,12 +1906,8 @@ function viewModeStatusProjects(mode: ViewMode): GitProject[] | null {
  */
 async function ensureListViewData(): Promise<void> {
   const mode = viewMode.value
-  if (mode === "needsPull") {
-    await ensureNeedsPullData()
-    return
-  }
-  if (mode === "needsPush") {
-    await ensureSmartViewData(projects.value, { statusOnly: true })
+  if (mode === "needsSync") {
+    await ensureNeedsSyncData()
     return
   }
   if (mode === "uncommitted") {
@@ -1927,10 +1923,11 @@ async function ensureListViewData(): Promise<void> {
 }
 
 /**
- * 切换到智能视图（需推送 / 需拉取 / 有变更 / 收藏 / 归档）时，补齐命中判定所需的状态数据。
+ * 切换到智能视图（需同步 / 有变更 / 收藏 / 归档）时，补齐命中判定所需的状态数据。
  *
- * ⚠️ `needsPull` 必须在此列：它的命中判据是 `pushStatuses[id].remotes[*].behind > 0`，
- * 而 behind 只有跑过 loadStatus/checkPushStatus 才有值。历史实现漏了 needsPull，
+ * ⚠️ `needsSync` 必须在此列：它的命中判据是
+ * `pushStatuses[id].remotes[*].ahead > 0 || behind > 0`，而 ahead/behind 只有跑过
+ * loadStatus/checkPushStatus 才有值。历史实现漏了「需拉取」的补载，
  * 导致「刚进面板就直接点需拉取」时 pushStatuses 为空 → 列表空白。
  *
  * ⚠️ 性能（本轮修复的核心）：一律走 `ensureSmartViewData`，**不再用 `ensureStatusFor`**。
@@ -1967,7 +1964,7 @@ watch(gitOpsPaused, async (paused) => {
   if (currentView.value === "stats") return
   // 其余非列表视图没有需要补载的状态数据
   if (currentView.value !== "list") return
-  // 列表视图按当前 viewMode 补载（需拉取会顺带发起首次远程检查，其余走各自命中域）
+  // 列表视图按当前 viewMode 补载（需同步会顺带发起首次远程检查，其余走各自命中域）
   await ensureListViewData()
 })
 
@@ -2020,7 +2017,7 @@ async function handleBatchPush() {
 /**
  * 批量刷新远程状态（「刷新远程」按钮）。
  *
- * 覆盖全部项目：需推送的判断依赖 `refs/remotes/*`，只有 fetch 才会更新，
+ * 覆盖全部项目：「需同步」的判断依赖 `refs/remotes/*`，只有 fetch 才会更新，
  * 所以刷的是「所有项目的远端快照」，不是当前列表（详见 remoteRefreshTargets 注释）。
  * 单项目失败不打断整批，结束后按成功 / 失败数给一条汇总提示。
  */

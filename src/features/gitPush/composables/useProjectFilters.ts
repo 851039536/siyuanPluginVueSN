@@ -16,7 +16,7 @@ import type { TypedStorage } from "@/utils/typedStorage"
 /** 分类分组结构（与 useGitStats.groupedProjects 元素结构一致） */
 type ProjectGroup = { category: { id: string, name: string, color: string, order: number }, projects: GitProject[] }
 
-/** 「命中项目集合」响应式引用（needsPush / needsPull / uncommitted 等共用：项只需含 project 字段） */
+/** 「命中项目集合」响应式引用（needsSync / uncommitted 等共用：项只需含 project 字段） */
 type ProjectItemListRef = Ref<{ project: GitProject }[]>
 
 interface UseProjectFiltersOptions {
@@ -25,8 +25,7 @@ interface UseProjectFiltersOptions {
   /** 显示已归档项目持久化槽位（由 GitPushStorage 提供） */
   showArchivedStorage: TypedStorage<boolean>
   projects: Ref<GitProject[]>
-  needsPushProjects: ProjectItemListRef
-  needsPullProjects: ProjectItemListRef
+  needsSyncProjects: ProjectItemListRef
   uncommittedProjects: ProjectItemListRef
   starredProjects: Ref<GitProject[]>
   /** 按分类 TAB 过滤后的分组（无搜索词时的数据源） */
@@ -40,8 +39,7 @@ export function useProjectFilters(options: UseProjectFiltersOptions) {
     gitOpsPausedStorage,
     showArchivedStorage,
     projects,
-    needsPushProjects,
-    needsPullProjects,
+    needsSyncProjects,
     uncommittedProjects,
     starredProjects,
     visibleGroups,
@@ -88,7 +86,7 @@ export function useProjectFilters(options: UseProjectFiltersOptions) {
   const searchActive = computed(() => activeQuery.value.length > 0)
 
   /**
-   * 按【命中项目集合】筛选并排序（needsPush / needsPull 等共用）。
+   * 按【命中项目集合】筛选并排序（needsSync / uncommitted 等共用）。
    * 集合项只需含 project 字段，故对 GitProject 之外的项目项类型同样适用。
    */
   function pickByIds(source: ProjectItemListRef): GitProject[] {
@@ -102,8 +100,7 @@ export function useProjectFilters(options: UseProjectFiltersOptions) {
    * 提前排一次只会把同一批项目排两遍（原实现即如此）。
    */
   const smartViewProjects = computed<GitProject[]>(() => {
-    if (viewMode.value === "needsPush") return pickByIds(needsPushProjects)
-    if (viewMode.value === "needsPull") return pickByIds(needsPullProjects)
+    if (viewMode.value === "needsSync") return pickByIds(needsSyncProjects)
     if (viewMode.value === "uncommitted") return uncommittedProjects.value.map((u) => u.project)
     if (viewMode.value === "starred") return starredProjects.value
     if (viewMode.value === "archived") return projects.value.filter((p) => p.archived)

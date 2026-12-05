@@ -88,13 +88,6 @@ export interface RemoteBehindCount {
   behind: number
 }
 
-/** 需要推送的项目项 */
-export interface NeedsPushItem {
-  project: GitProject
-  aheadByRemote: RemoteAheadCount[]
-  totalAhead: number
-}
-
 /** 有未提交变更的项目项 */
 export interface UncommittedItem {
   project: GitProject
@@ -103,14 +96,12 @@ export interface UncommittedItem {
   untracked: number
 }
 
-/** 需要拉取的项目项 */
-export interface NeedsPullItem {
-  project: GitProject
-  behindByRemote: RemoteBehindCount[]
-  totalBehind: number
-}
-
-/** 待处理项目（需要推送 + 需要拉取 + 有未提交变更 的合并视图） */
+/**
+ * 待处理项目（需要推送 + 需要拉取 + 有未提交变更 的合并视图）。
+ *
+ * 「需同步」列表视图直接取其中 `totalAhead > 0 || totalBehind > 0` 的子集，
+ * 不再维护独立的待推送 / 待拉取集合与类型，避免同一批 ahead/behind 被两个数组各存一份。
+ */
 export interface PendingProjectItem {
   project: GitProject
   aheadByRemote: RemoteAheadCount[]
@@ -215,7 +206,7 @@ export interface StatsView {
 
 /** 面板头部视图（列表/统计/提交分析/统计报告/仓库清理/流水线关系图）。
  * 规则检查与行数排行已合并为「提交分析」视图的内部 Tab（三者同属一次 git 抓取的不同切面），故不再是独立面板视图。
- * 与 ViewMode（列表内筛选模式 all/needsPush/...）语义不同 */
+ * 与 ViewMode（列表内筛选模式 all/needsSync/...）语义不同 */
 export type PanelView = "list" | "stats" | "analysis" | "report" | "repoclean" | "pipeline"
 
 // ── 提交分析视图（useCommitAnalysis 产出 / CommitAnalysisPanel 消费）──
@@ -652,7 +643,7 @@ export const ANALYSIS_MONTH_KEYS = [
 ] as const
 
 /** 项目列表视图模式（单一事实源，ViewMode 联合类型由此推导） */
-export const VIEW_MODES = ["all", "needsPush", "needsPull", "uncommitted", "starred", "archived"] as const
+export const VIEW_MODES = ["all", "needsSync", "uncommitted", "starred", "archived"] as const
 export type ViewMode = typeof VIEW_MODES[number]
 
 /** 卡片布局：detailed = 全部展开（现状）；accordion = 手风琴（一次只展开一张） */
@@ -671,8 +662,8 @@ export const REMOTE_SYNC_VARIANT: Record<Exclude<RemoteSyncKind, "">, "primary" 
 /** 智能视图模式元数据（i18n 标签键 + 图标），Record<ViewMode> 保证键与联合类型编译期对齐 */
 export const VIEW_MODE_META: Record<ViewMode, { labelKey: string, icon: string }> = {
   all: { labelKey: "viewModeAll", icon: "mdi:view-grid-outline" },
-  needsPush: { labelKey: "viewModeNeedsPush", icon: "mdi:cloud-upload-outline" },
-  needsPull: { labelKey: "viewModeNeedsPull", icon: "mdi:cloud-download-outline" },
+  // 推送与拉取合并为一个入口：只要有任一方向差异即命中，方向由卡片 ↑/↓ 徽章表达
+  needsSync: { labelKey: "viewModeNeedsSync", icon: "mdi:swap-vertical" },
   uncommitted: { labelKey: "viewModeUncommitted", icon: "mdi:source-branch" },
   starred: { labelKey: "viewModeStarred", icon: "mdi:star" },
   archived: { labelKey: "viewModeArchived", icon: "mdi:archive-outline" },

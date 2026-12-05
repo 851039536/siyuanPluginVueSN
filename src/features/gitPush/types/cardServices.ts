@@ -1,6 +1,7 @@
 // gitPush 卡片依赖注入契约（index.vue provide，ListView/卡片 inject，消除中间人 props/emits）
 import type { InjectionKey, Ref } from "vue"
 import type { GitPushManager } from "../GitPushManager"
+import type { DiffHunkAction } from "./diff"
 import type { PlatformKey } from "./meta"
 import type { OpPipelineLane } from "./pipeline"
 import type { ProjectQueryScheduler } from "./queryScheduler"
@@ -88,6 +89,8 @@ export interface CardOps {
   handleGitOp: (label: string, fn: () => Promise<void>, id: string) => Promise<void>
   stageItem: (id: string, file: string) => Promise<void>
   unstageItem: (id: string, file: string) => Promise<void>
+  /** 按代码块操作：patch 由审阅流按当前 diff 重建，丢弃带二次确认 */
+  handleHunkAction: (id: string, file: string, action: DiffHunkAction, patch: string) => Promise<void>
   stageAllItems: (id: string) => Promise<void>
   unstageAllItems: (id: string) => Promise<void>
   handleCommit: (id: string, msg: string) => Promise<void>

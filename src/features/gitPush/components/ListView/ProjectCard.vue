@@ -158,6 +158,7 @@
           @load-diff="loadDiff"
           @clear-output="ops.clearOutput(project.id)"
           @discard-file="(file: string, staged: boolean, status: string) => ops.handleDiscard(project.id, file, staged, status)"
+          @hunk-action="(file: FileChange, action: DiffHunkAction, patch: string) => ops.handleHunkAction(project.id, file.path, action, patch)"
           @discard-many="(files: DiscardTarget[]) => ops.handleDiscardMany(project.id, files)"
           @refresh-working-tree="ops.handleRefreshWorkingTree(project.id)"
           @auto-refresh-working-tree="ops.handleRefreshWorkingTree(project.id, { force: false })"
@@ -302,6 +303,8 @@ import type {
   CommitTemplate,
   ConflictOpType,
   DiscardTarget,
+  DiffHunkAction,
+  FileChange,
   GitProject,
   PlatformKey,
   RefLogEntry,

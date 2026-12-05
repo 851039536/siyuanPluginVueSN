@@ -176,6 +176,7 @@
             :auto-load="shouldAutoLoad(file)"
             @stage-toggle="handleSectionStageToggle"
             @discard="handleSectionDiscard"
+            @hunk-action="handleSectionHunkAction"
             @scope-change="handleScopeChange"
             @expand-context="expandContext(file)"
             @retry="handleSectionRetry(file)"
@@ -197,7 +198,7 @@
 <script setup lang="ts">
 // gitPush 改动审阅流（自含：changeset 取数、侧栏联动、滚动定位、关键字导航；
 // 单文件操作仍 emit 回工作区面板，复用既有的暂存/丢弃确认链路）
-import type { DiffStatus, FileChange } from "../../types"
+import type { DiffHunkAction, DiffStatus, FileChange } from "../../types"
 import type { DiffLayout } from "../../utils"
 import { Icon } from "@iconify/vue"
 import {
@@ -261,6 +262,8 @@ const emit = defineEmits<{
   unstageAll: []
   stageToggle: [file: FileChange]
   discard: [file: FileChange]
+  /** 按代码块操作（暂存 / 取消暂存 / 丢弃），patch 已由文件段重建 */
+  hunkAction: [file: FileChange, action: DiffHunkAction, patch: string]
   /** 单文件差异取数（未跟踪 / 变更集缺失时的回退） */
   loadDiff: [file: string, staged: boolean, opts?: { force?: boolean, status?: string, context?: number }]
 }>()
@@ -823,6 +826,22 @@ function handleSectionStageToggle(file: FileChange) {
 
 function handleSectionDiscard(file: FileChange) {
   emit("discard", file)
+}
+
+/**
+ * 按代码块操作：本层不碰 git，也不改本地缓存 —— 写成功后工作区重载会推高 treeVersion，
+ * 下方 `watch(treeVersion)` 会重取变更集，补丁自然按新内容刷新。
+ *
+ * 但**当前范围要钉住**：按块暂存后文件会变成「已暂存 + 工作区仍有改动」，
+ * `scopeOf` 跟随 `file.staged` 会把用户正看着的剩余 hunk 藏到另一侧去；
+ * 逐块处理的目标就是留在原侧继续操作，所以这里不复用整文件暂存的「跟随文件状态」策略。
+ */
+function handleSectionHunkAction(file: FileChange, action: DiffHunkAction, patch: string) {
+  scopeOverride.value = {
+    ...scopeOverride.value,
+    [file.path]: action === "unstage",
+  }
+  emit("hunkAction", file, action, patch)
 }
 </script>
 

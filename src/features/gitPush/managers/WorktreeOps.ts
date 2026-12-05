@@ -45,6 +45,9 @@ import { HistoryRewriter } from "./HistoryRewriter"
  */
 const LOG_STAT_LIMIT = 500
 
+/** hunk 补丁应用超时：纯本地对象库操作，60s 足够，超时按失败呈现而非无限等待 */
+const PATCH_APPLY_TIMEOUT_MS = 60_000
+
 export class WorktreeOps {
   private executor: GitExecutor
   /** 提交历史 DAG 重建器（消息改写 / 提交删除共享骨架） */
@@ -394,6 +397,61 @@ export class WorktreeOps {
       // -d：目录型新增（整目录未跟踪）也能一并清掉；不带它时 git 会跳过这些路径而不报错
       await this.executor.execGit(projectPath, ["clean", "-f", "-d", "--", ...cleanPaths])
     }
+  }
+
+  /**
+   * hunk 级补丁操作（暂存 / 取消暂存 / 丢弃单个代码块）。
+   *
+   * 补丁由调用方用 `buildHunkPatch` 从**界面上当前展示的 diff** 重建，行号已按选择重算；
+   * 这里只负责「先 `--check` 再 apply」，不做解析、不静默重试：
+   *   · 生成补丁到执行之间文件被外部修改时，`--check` 必然失败 —— 整段拒绝比 apply 出一半安全；
+   *   · `--cached` 忽略工作区，故暂存时额外做一次工作区反向 check（见 worktreeCheck）；
+   *   · 三个方向共用同一条命令骨架，只有 mode 不同，避免三份近似实现各自漂移。
+   *
+   * `--recount` 允许调用方不做精确计数；`--whitespace=nowarn` 避免空白告警把成功当失败。
+   */
+  private async applyPatch(
+    projectPath: string,
+    patch: string,
+    mode: string[],
+    opts?: { worktreeCheck?: boolean },
+  ): Promise<void> {
+    if (!patch.trim()) throw new Error("补丁为空，无法应用")
+    const args = ["apply", ...mode, "--recount", "--whitespace=nowarn"]
+    const execOpts = { timeoutMs: PATCH_APPLY_TIMEOUT_MS }
+    try {
+      // --cached 只校验 index、完全不看工作区；暂存未暂存改动时要额外确认
+      // 「工作区里仍然是这段改动」—— 反向 check 能命中，说明补丁与工作区内容一致。
+      if (opts?.worktreeCheck) {
+        await this.executor.execGitStreaming(
+          projectPath,
+          ["apply", "--reverse", "--check", "--recount", "--whitespace=nowarn", "-"],
+          patch,
+          execOpts,
+        )
+      }
+      // --check 先算一遍：失败时 index / 工作区完全没被改动，用户重试不会踩到半应用状态
+      await this.executor.execGitStreaming(projectPath, [...args, "--check", "-"], patch, execOpts)
+      await this.executor.execGitStreaming(projectPath, [...args, "-"], patch, execOpts)
+    } catch (e: unknown) {
+      const detail = e instanceof Error ? e.message : String(e)
+      throw new Error(`代码块无法应用（文件可能已被修改），请刷新差异后重试：${detail}`)
+    }
+  }
+
+  /** 暂存单个 hunk：只改 index，工作区内容保持不变 */
+  async stageHunk(projectPath: string, patch: string): Promise<void> {
+    await this.applyPatch(projectPath, patch, ["--cached"], { worktreeCheck: true })
+  }
+
+  /** 取消暂存单个 hunk：对 index 反向应用，改动回到工作区 */
+  async unstageHunk(projectPath: string, patch: string): Promise<void> {
+    await this.applyPatch(projectPath, patch, ["--cached", "--reverse"])
+  }
+
+  /** 丢弃未暂存的单个 hunk：只反向应用到工作区，index 不受影响 */
+  async discardHunk(projectPath: string, patch: string): Promise<void> {
+    await this.applyPatch(projectPath, patch, ["--reverse"])
   }
 
   async commit(projectPath: string, message: string): Promise<string> {

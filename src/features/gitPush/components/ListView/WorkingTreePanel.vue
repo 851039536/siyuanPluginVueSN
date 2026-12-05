@@ -260,6 +260,7 @@
         @unstage-all="emit('unstageAll')"
         @stage-toggle="handleStreamStageToggle"
         @discard="handleStreamDiscard"
+        @hunk-action="(file: FileChange, action: DiffHunkAction, patch: string) => emit('hunkAction', file, action, patch)"
         @load-diff="(file: string, staged: boolean, opts?: { force?: boolean, status?: string, context?: number }) => emit('loadDiff', file, staged, opts)"
       />
 
@@ -388,6 +389,7 @@
 import type {
   CommitType,
   DiscardTarget,
+  DiffHunkAction,
   FileChange,
   WorkingTreeInfo,
 } from "../../types"
@@ -491,6 +493,8 @@ const emit = defineEmits<{
   loadDiff: [file: string, staged: boolean, opts?: { force?: boolean, status?: string, context?: number }]
   clearOutput: []
   discardFile: [file: string, staged: boolean, status: string]
+  /** 按代码块操作（暂存 / 取消暂存 / 丢弃）：patch 由审阅流的文件段重建后原样上抛 */
+  hunkAction: [file: FileChange, action: DiffHunkAction, patch: string]
   /** 批量丢弃（摘要条的「全部丢弃」/「丢弃所选」）：确认与冲突过滤由父层 handler 完成 */
   discardMany: [files: DiscardTarget[]]
   /** 手动刷新工作区（顶部刷新按钮，force 语义：必须重查，不复用在飞结果） */

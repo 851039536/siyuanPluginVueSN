@@ -39,6 +39,11 @@ export interface DiffLine {
   scope?: string
   /** 折叠条覆盖的未变行数；仅 gap 行有值 */
   gapCount?: number
+  /**
+   * 该 hunk 在本文件补丁内的序号（0 起）；仅 hunk 行有值。
+   * 与 `parsePatch` 的 `PatchHunk.index` 同口径，供「按块暂存 / 丢弃」定位补丁。
+   */
+  hunkIndex?: number
 }
 
 /**
@@ -93,6 +98,8 @@ export function parseDiffLines(diffText: string, opts?: ParseDiffOptions): DiffL
   let newNo = 0
   /** 上一个 hunk 覆盖到的旧文件行号（null = 当前文件还没有出现 hunk） */
   let prevOldEnd: number | null = null
+  /** hunk 序号（按文件重置，与 parsePatch 的 FilePatch.hunks 下标一致） */
+  let hunkIndex = 0
   const result: DiffLine[] = []
   for (const line of diffText.split("\n")) {
     // 首字符分流：hunk 正则只在 '@' 开头时执行（万行级 diff 绝大多数行免付正则开销）
@@ -120,13 +127,17 @@ export function parseDiffLines(diffText: string, opts?: ParseDiffOptions): DiffL
         text: line.slice(0, line.length - (hunk[5]?.length ?? 0)).trimEnd(),
         type: "hunk",
         scope: scope || undefined,
+        hunkIndex: hunkIndex++,
       })
       // 旧行数为 0（`-a,0`，纯插入）时该 hunk 不覆盖任何旧行，末行即插入点 a 本身
       prevOldEnd = oldCount === 0 ? oldStart : oldStart + oldCount - 1
     } else if ((oldNo === 0 && newNo === 0) || DIFF_META_RE.test(line)) {
       // 首个 hunk 之前的所有行、以及多文件 diff 中间的文件头行均为 meta
       // 新文件头重置折叠基准，避免把上一个文件的末行算进本文件的首个 hunk
-      if (head === 100 /* 'd' */ && line.startsWith("diff --git ")) prevOldEnd = null
+      if (head === 100 /* 'd' */ && line.startsWith("diff --git ")) {
+        prevOldEnd = null
+        hunkIndex = 0
+      }
       result.push({
         text: line,
         type: "meta",

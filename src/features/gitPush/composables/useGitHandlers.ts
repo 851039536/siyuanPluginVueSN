@@ -4,6 +4,7 @@ import { ref } from "vue"
 import { showMessage } from "siyuan"
 import { showUndoMessage } from "../notify"
 import type { GitProject, ProjectQueryKind, UndoOutcome } from "../types"
+import type { DiffHunkAction } from "../types/diff"
 import type { PipelineOp, PipelineStageKey } from "../types/pipeline"
 import type { DiscardTarget } from "../types/storage"
 import type { LocalPipelineStepper } from "./useOpPipeline"
@@ -26,6 +27,10 @@ export function useGitHandlers(deps: {
   discardFile: (id: string, file: string, staged: boolean, status: string) => Promise<void>
   /** 批量丢弃（全部 / 选中）：一次写锁 + 分组命令 */
   discardFiles: (id: string, files: DiscardTarget[]) => Promise<void>
+  /** 按代码块暂存 / 取消暂存 / 丢弃（patch 由审阅流按当前 diff 重建） */
+  stageHunkItem: (id: string, patch: string) => Promise<void>
+  unstageHunkItem: (id: string, patch: string) => Promise<void>
+  discardHunkItem: (id: string, patch: string) => Promise<void>
   /** 全部暂存 */
   stageAllItems: (id: string) => Promise<void>
   /** 暂存区变更规模（numstat）：一键提交据此选择简单/深度生成 */
@@ -62,6 +67,7 @@ export function useGitHandlers(deps: {
   const {
     projects, showConfirm, safeGitOp, tf,
     discardFile, discardFiles, stageAllItems, getStagedOverview, doCommit, undoLastOp, generateCommitMsg, deepGenerateCommitMsg,
+    stageHunkItem, unstageHunkItem, discardHunkItem,
     doStashSave, doStashPop, doStashApply, doStashDrop, generateStashDesc,
     createTagOp, deleteTagOp, pushTagOp,
     abortMergeOp, resolveConflictOp,
@@ -117,6 +123,27 @@ export function useGitHandlers(deps: {
     showConfirm(tf("confirmActionTitle"), tf("discardConfirmBody", label, file), () => {
       doDiscard(id, file, staged, status, label)
     })
+  }
+
+  /**
+   * 按代码块操作入口（暂存 / 取消暂存 / 丢弃）。
+   *
+   * 补丁由界面上的 diff 重建，生成到执行之间文件可能被外部修改 —— manager 用
+   * `--check` 整段拒绝，错误经 handleGitOp 的 toast + 输出框呈现，用户刷新后重试即可。
+   * 丢弃是破坏性的：与整文件丢弃同口径，先二次确认。
+   */
+  async function handleHunkAction(id: string, file: string, action: DiffHunkAction, patch: string) {
+    if (action === "discard") {
+      showConfirm(tf("confirmActionTitle"), tf("hunkDiscardConfirmBody", file), () => {
+        void handleGitOp(tf("hunkDiscard"), () => discardHunkItem(id, patch), id)
+      })
+      return
+    }
+    if (action === "stage") {
+      await handleGitOp(tf("hunkStage"), () => stageHunkItem(id, patch), id)
+      return
+    }
+    await handleGitOp(tf("hunkUnstage"), () => unstageHunkItem(id, patch), id)
   }
 
   async function doDiscard(id: string, file: string, staged: boolean, status: string, label: string) {
@@ -446,6 +473,7 @@ export function useGitHandlers(deps: {
     tagPushLoading,
     handleGitOp,
     handleDiscard,
+    handleHunkAction,
     handleDiscardMany,
     handleGenStashDesc,
     handleStashConfirmMsg,

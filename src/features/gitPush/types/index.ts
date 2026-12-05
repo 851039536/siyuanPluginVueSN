@@ -67,7 +67,7 @@ export {
 } from "./storage"
 
 // ── 差异取数结果（二进制 / 超限 / 失败与「无差异」区分）──
-export type { DiffStatus, FileDiffResult } from "./diff"
+export type { DiffHunkAction, DiffStatus, FileDiffResult } from "./diff"
 
 // ── 推送账号（多账号认证 + 提交身份覆盖）──
 export {

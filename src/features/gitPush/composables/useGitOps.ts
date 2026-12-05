@@ -170,6 +170,23 @@ export function useGitOps(manager: GitPushManager, projects: Ref<GitProject[]>, 
     await withProjectPath(id, (path) => manager.unstageAll(path))
   }
 
+  /**
+   * hunk 级操作：补丁由渲染层按**当前展示的 diff** 重建（`buildHunkPatch`），
+   * 这里只负责写后刷新。与整文件操作同样走 `withProjectPath`：
+   * 递增写代数 → 中断写前发起的旧查询 → 强制重载工作区，卡片状态才不会停在写之前。
+   */
+  async function stageHunkItem(id: string, patch: string) {
+    await withProjectPath(id, (path) => manager.stageHunk(path, patch))
+  }
+
+  async function unstageHunkItem(id: string, patch: string) {
+    await withProjectPath(id, (path) => manager.unstageHunk(path, patch))
+  }
+
+  async function discardHunkItem(id: string, patch: string) {
+    await withProjectPath(id, (path) => manager.discardHunk(path, patch))
+  }
+
   async function discardFile(id: string, file: string, staged: boolean, status: string) {
     const project = requireProject(projects, id)
     await manager.discardFile(resolveValidPath(project), file, staged, status)
@@ -379,6 +396,9 @@ export function useGitOps(manager: GitPushManager, projects: Ref<GitProject[]>, 
     getStagedOverview,
     unstageItem,
     unstageAllItems,
+    stageHunkItem,
+    unstageHunkItem,
+    discardHunkItem,
     discardFile,
     discardFiles,
     doCommit,

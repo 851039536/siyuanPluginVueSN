@@ -64,6 +64,12 @@
                 :title="row.full.scope"
               >{{ row.full.scope }}</span>
             </span>
+            <!-- 宿主扩展点：hunk 行尾的操作按钮（如按块暂存）；未提供插槽时什么都不渲染 -->
+            <slot
+              v-if="row.full.type === 'hunk'"
+              name="hunk-actions"
+              :hunk-index="row.full.hunkIndex"
+            />
           </template>
         </template>
         <template v-else>
@@ -169,6 +175,12 @@
               :title="line.scope"
             >{{ line.scope }}</span>
           </span>
+          <!-- 宿主扩展点：hunk 行尾的操作按钮（如按块暂存）；未提供插槽时什么都不渲染 -->
+          <slot
+            v-if="line.type === 'hunk'"
+            name="hunk-actions"
+            :hunk-index="line.hunkIndex"
+          />
         </template>
       </div>
     </template>

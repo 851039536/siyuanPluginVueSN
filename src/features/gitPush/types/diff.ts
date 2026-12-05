@@ -14,3 +14,11 @@ export interface FileDiffResult {
   status: DiffStatus
   text: string
 }
+
+/**
+ * diff 内单个代码块（hunk）可执行的写操作：
+ * - stage：暂存到 index（未暂存范围）
+ * - unstage：从 index 撤下（已暂存范围）
+ * - discard：丢弃工作区改动（未暂存范围，破坏性）
+ */
+export type DiffHunkAction = "stage" | "unstage" | "discard"

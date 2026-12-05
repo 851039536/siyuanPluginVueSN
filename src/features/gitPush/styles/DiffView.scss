@@ -237,6 +237,21 @@
 
 .wt-dl-ctx { opacity: 0.72; }
 
+// hunk 行尾的按块操作按钮：平时隐藏，悬停 / 键盘聚焦时出现，
+// 避免整屏 diff 每一段都挂两颗按钮打断阅读（GitHub Desktop 同款交互）
+.wt-hunk-actions {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  padding-left: $s-2;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+
+  &:focus-within { opacity: 1; }
+}
+
+.wt-dl-hunk:hover .wt-hunk-actions { opacity: 1; }
+
 // 文件头行（diff --git / index / --- / +++）：弱化为背景信息
 .wt-dl-meta { opacity: 0.42; }
 

@@ -1125,6 +1125,21 @@ export class GitPushManager {
     return this.writeLock.runExclusive(projectPath, () => this.worktreeOps.discardFiles(projectPath, files))
   }
 
+  /** 按代码块暂存（hunk/行级补丁由渲染层用 buildHunkPatch 重建后传入） */
+  async stageHunk(projectPath: string, patch: string): Promise<void> {
+    return this.writeLock.runExclusive(projectPath, () => this.worktreeOps.stageHunk(projectPath, patch))
+  }
+
+  /** 按代码块取消暂存（对 index 反向应用） */
+  async unstageHunk(projectPath: string, patch: string): Promise<void> {
+    return this.writeLock.runExclusive(projectPath, () => this.worktreeOps.unstageHunk(projectPath, patch))
+  }
+
+  /** 按代码块丢弃未暂存改动（只动工作区，不动 index） */
+  async discardHunk(projectPath: string, patch: string): Promise<void> {
+    return this.writeLock.runExclusive(projectPath, () => this.worktreeOps.discardHunk(projectPath, patch))
+  }
+
   /**
    * 提交，并在提交成功后补一条写操作日志（撤销提交用，见 F6）。
    *

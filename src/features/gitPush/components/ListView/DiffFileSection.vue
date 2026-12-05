@@ -195,7 +195,47 @@
           :show-bar="false"
           :gaps-expandable="canExpandGap"
           @expand="emit('expandContext')"
-        />
+        >
+          <!-- 按代码块操作：入口挂在 hunk 行尾，避免每个文件再占一条工具栏 -->
+          <template #hunk-actions="{ hunkIndex }">
+            <span
+              v-if="hunkActionable && typeof hunkIndex === 'number'"
+              class="wt-hunk-actions"
+            >
+              <Button
+                v-if="scope === 'staged'"
+                variant="ghost"
+                size="xsmall"
+                dense
+                icon="minusBoxOutline"
+                :disabled="gitOpLoading"
+                :title="i18n.hunkUnstage"
+                @click.stop="handleHunkAction(hunkIndex, 'unstage')"
+              />
+              <template v-else>
+                <Button
+                  variant="ghost"
+                  size="xsmall"
+                  dense
+                  icon="plusBoxOutline"
+                  :disabled="gitOpLoading"
+                  :title="i18n.hunkStage"
+                  @click.stop="handleHunkAction(hunkIndex, 'stage')"
+                />
+                <Button
+                  variant="ghost"
+                  size="xsmall"
+                  dense
+                  severity="danger"
+                  icon="undoVariant"
+                  :disabled="gitOpLoading"
+                  :title="i18n.hunkDiscard"
+                  @click.stop="handleHunkAction(hunkIndex, 'discard')"
+                />
+              </template>
+            </span>
+          </template>
+        </DiffLines>
         <!-- 单文件行数上限：超长 diff 先渲染前 N 行，其余按需增量展开（避免一屏几千行卡住滚动） -->
         <div
           v-if="hiddenCount > 0"
@@ -217,7 +257,7 @@
 
 <script setup lang="ts">
 // gitPush 审阅流单文件段（自含折叠 / 范围切换 / 复制；行解析与渲染交给共享 DiffLines）
-import type { DiffStatus, FileChange } from "../../types"
+import type { DiffHunkAction, DiffStatus, FileChange } from "../../types"
 import type { DiffLayout } from "../../utils"
 import { Icon } from "@iconify/vue"
 import { showMessage } from "siyuan"
@@ -244,6 +284,8 @@ import {
   nextDiffContext,
   parseDiffLines,
 } from "../../utils"
+import { buildHunkPatch } from "../../utils/hunkPatch"
+import { parsePatch } from "../../utils/patchModel"
 import DiffLines from "../common/DiffLines.vue"
 
 const props = defineProps<{
@@ -277,6 +319,11 @@ const emit = defineEmits<{
   expandContext: []
   /** 取数失败/超限后重试（force 重取该文件当前范围） */
   retry: [file: FileChange]
+  /**
+   * 按代码块操作：patch 已按当前展示的 diff 重建（含文件头与重算后的行号），
+   * 父层直接交给 manager，不需要再解析。
+   */
+  hunkAction: [file: FileChange, action: DiffHunkAction, patch: string]
 }>()
 
 /** 视图偏好由弹窗统一持有，逐段透传（一条工具条控制所有文件段） */
@@ -388,6 +435,37 @@ const noticeText = computed(() => {
   if (effectiveStatus.value === "tooLarge") return props.i18n.diffTooLargeNotice
   return props.i18n.diffLoadFailed
 })
+
+/**
+ * 当前段的单文件补丁模型（按块操作的补丁源）。
+ * 只在「恰好一个 diff 块」时启用：变更集按路径下发，正常就是一块；
+ * 出现多块时按块序号定位容易错，宁可不开入口。
+ */
+const filePatch = computed(() => {
+  const patches = parsePatch(props.diffText)
+  return patches.length === 1 ? patches[0] : null
+})
+
+/**
+ * 是否提供按块操作入口：
+ * - 未跟踪文件没有 index 侧补丁（`git diff` 走 --no-index 合成），apply 不成立；
+ * - 二进制 / 超限 / 取数失败没有可应用的补丁；
+ * - 已折叠时行还没建，插槽本来也不会渲染。
+ */
+const hunkActionable = computed(() =>
+  !!filePatch.value
+  && !filePatch.value.binary
+  && filePatch.value.hunks.length > 0
+  && props.file.status !== "untracked"
+  && effectiveStatus.value === "ok",
+)
+
+/** 按块操作：补丁在这里重建（父层不再持有 diff 文本），空补丁直接忽略 */
+function handleHunkAction(hunkIndex: number, action: DiffHunkAction) {
+  const patch = filePatch.value ? buildHunkPatch(filePatch.value, hunkIndex) : ""
+  if (!patch) return
+  emit("hunkAction", props.file, action, patch)
+}
 
 /** 丢弃按钮提示：按暂存/未跟踪状态区分文案 */
 const discardTitle = computed(() =>

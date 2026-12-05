@@ -318,9 +318,11 @@ onUnmounted(() => elapsedTimer.clearAll())
 /** AI 分析弹窗开关 */
 const showAiDialog = ref(false)
 
-/** 截断超长 stdout 预览 */
+/** 截断超长输出预览：头尾各留一段——长日志/进度会把结论挤到末尾，只留头会丢掉失败原因 */
 function truncate(text: string): string {
-  return text.length > MAX_STDOUT_PREVIEW ? `${text.slice(0, MAX_STDOUT_PREVIEW)}...` : text
+  if (text.length <= MAX_STDOUT_PREVIEW) return text
+  const head = Math.floor(MAX_STDOUT_PREVIEW * 0.4)
+  return `${text.slice(0, head)}…\n…${text.slice(-(MAX_STDOUT_PREVIEW - head))}`
 }
 
 /** 与整体结论重复的兜底摘要（如「推送完成」）：逐行复述只会制造噪音 */

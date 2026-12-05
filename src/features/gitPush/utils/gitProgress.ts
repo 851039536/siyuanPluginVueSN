@@ -8,6 +8,25 @@ export interface GitProgressLineEvent {
   detail: string
 }
 
+/** --progress 进度行（含远端 sideband 转发的 remote: 前缀） */
+const PROGRESS_LINE_RE = /^(?:remote:\s*)?(?:enumerating objects|counting objects|compressing objects|writing objects|receiving objects|unpacking objects|resolving deltas|delta compression using)\b/i
+
+/**
+ * 从 git 输出中剔除 --progress 进度行，保留其余原文。
+ *
+ * 为什么需要：进度行会按对象数刷出成百上千条，而失败原因总在其后；错误展示有长度
+ * 上限时（如输出面板只渲染前 500 字符），进度会把 `fatal:` / `error:` 整段挤掉，
+ * 用户只能看到 "Counting objects: 13%" 却看不到根因。
+ */
+export function stripGitProgress(text: string): string {
+  if (!text) return ""
+  return text
+    .split(/\r\n|\r|\n/)
+    .filter((line) => !PROGRESS_LINE_RE.test(line.trim()))
+    .join("\n")
+    .trim()
+}
+
 /** 阶段识别：顺序即优先级，先匹配到的生效 */
 const STAGE_RULES: { re: RegExp, stage: GitProgressStage }[] = [
   { re: /^enumerating objects/i, stage: "enumerating" },

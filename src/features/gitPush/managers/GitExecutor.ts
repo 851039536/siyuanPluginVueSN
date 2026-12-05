@@ -4,6 +4,7 @@ import { getNodeProcessModules } from "@/utils/nodeModules"
 import type { GitPushStorage } from "../types/storage"
 import { clampGitConcurrency, clampLocalTimeout, clampNetworkTimeout, DEFAULT_GIT_CONCURRENCY, DEFAULT_LOCAL_TIMEOUT, DEFAULT_NETWORK_TIMEOUT } from "../types/storage"
 import { GitBufferOverflowError } from "../utils/errors"
+import { stripGitProgress } from "../utils/gitProgress"
 import { createLineSplitter } from "../utils/lineSplitter"
 import { isNetworkGitCommand } from "../utils/pushProfile"
 
@@ -440,7 +441,9 @@ export class GitExecutor {
             const timeoutHint = error.killed
               ? "\n推送/拉取大仓库时网络较慢易超时，可在 gitPush 设置中调大「网络超时」后重试"
               : ""
-            reject(new Error((stderr ? `${reason}\n${stderr}` : `${reason}: ${error.message}`) + lockHint + timeoutHint))
+            // 进度行会成百上千条写进 stderr，把真正的失败原因挤到展示上限之外，先剔除
+            const detail = stripGitProgress(stderr)
+            reject(new Error((detail ? `${reason}\n${detail}` : `${reason}: ${error.message}`) + lockHint + timeoutHint))
           } else {
             resolve(stdout.replace(/[\r\n]+$/, ""))
           }
@@ -679,10 +682,11 @@ export class GitExecutor {
           this.gitRunning--
           this.scheduleNext(false)
           const stdout = Buffer.concat(stdoutChunks)
+          const detail = stripGitProgress(stderrTail)
           if (killed) {
-            reject(new Error(`git 命令超时（timed out, ${timeoutMs}ms，已终止子进程）${stderrTail ? `\n${stderrTail}` : ""}`))
+            reject(new Error(`git 命令超时（timed out, ${timeoutMs}ms，已终止子进程）${detail ? `\n${detail}` : ""}`))
           } else if (code !== 0) {
-            reject(new Error(`git 命令执行失败（exit code: ${code ?? "未知"}）${stderrTail ? `\n${stderrTail}` : ""}`))
+            reject(new Error(`git 命令执行失败（exit code: ${code ?? "未知"}）${detail ? `\n${detail}` : ""}`))
           } else {
             resolve(stdout)
           }
@@ -870,14 +874,15 @@ export class GitExecutor {
             settle(callbackError)
             return
           }
+          const detail = stripGitProgress(stderrTail)
           if (killed) {
             settle(new Error(timedOut
-              ? `git 命令超时（timed out, ${timeoutMs}ms，已终止子进程）${stderrTail ? `\n${stderrTail}` : ""}`
+              ? `git 命令超时（timed out, ${timeoutMs}ms，已终止子进程）${detail ? `\n${detail}` : ""}`
               : "操作已取消"))
             return
           }
           if (code !== 0) {
-            settle(new Error(`git 命令执行失败（exit code: ${code ?? "未知"}）${stderrTail ? `\n${stderrTail}` : ""}`))
+            settle(new Error(`git 命令执行失败（exit code: ${code ?? "未知"}）${detail ? `\n${detail}` : ""}`))
             return
           }
           try {

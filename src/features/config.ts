@@ -218,7 +218,7 @@ export const FEATURE_CONFIG = [
   {
     id: "resourceManager",
     defaultTitle: "资源管理",
-    defaultDesc: "管理思源笔记资源文件：查看、分类、移动、清理资源",
+    defaultDesc: "管理思源笔记资源文件：搜索排序、重命名、回收站删除、上传导出、压缩与清理",
     titleI18nKey: "resourceManager.panelTitle",
     descI18nKey: "resourceManager.description",
   },

@@ -1,0 +1,75 @@
+// 多选操作条样式：左侧全选/统计，右侧批量动作。
+@use "@/variables.scss" as *;
+
+.rm-selection {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: $s-1;
+  padding: $s-1 $s-3;
+  border-bottom: 1px solid var(--b3-border-color);
+
+  &__toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: $s-1;
+    padding: $s-px2 $s-1;
+    border: none;
+    border-radius: $r-sm;
+    background: transparent;
+    color: var(--b3-theme-on-surface-light);
+    font-size: $t-2xs;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--b3-list-hover);
+      color: var(--b3-theme-on-surface);
+    }
+  }
+
+  &__count {
+    font-size: $t-2xs;
+    color: var(--b3-theme-on-surface-light);
+    white-space: nowrap;
+  }
+
+  &__actions {
+    display: flex;
+    align-items: center;
+    gap: $s-1;
+    margin-left: auto;
+    flex-wrap: wrap;
+  }
+
+  // 子组件内不能复用 index.scss 的 .rm-btn（父级 scoped 样式不作用到子组件内部）
+  &__btn {
+    padding: $s-px2 $s-1;
+    border: 1px solid var(--b3-border-color);
+    border-radius: $r-sm;
+    background: var(--b3-theme-surface);
+    color: var(--b3-theme-on-surface);
+    font-size: $t-2xs;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background 0.12s, opacity 0.12s;
+
+    &:hover:not(:disabled) {
+      background: var(--b3-list-hover);
+    }
+
+    &:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    &--danger {
+      border-color: $c-danger;
+      background: $c-danger;
+      color: $c-bg;
+
+      &:hover:not(:disabled) {
+        opacity: 0.88;
+      }
+    }
+  }
+}

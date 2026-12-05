@@ -1,3 +1,4 @@
+@use "./_mixins.scss" as *;
 @use "@/variables.scss" as *;
 
 // 分类筛选栏：chips 横向流式排布，末尾「分类设置」按钮
@@ -8,7 +9,7 @@
   gap: $s-1;
   margin-bottom: $s-2;
 
-  // 激活态高亮（主题主色，与 .rm-filter-bar .rm-btn.active 一致）
+  // 激活态高亮（主题主色，与工具栏 chip 激活态一致）
   .rm-btn.active {
     background: var(--b3-theme-primary);
     color: var(--b3-theme-on-primary);
@@ -23,4 +24,9 @@
     color: var(--b3-theme-secondary);
     margin-left: $s-1;
   }
+}
+
+// 子组件内的通用按钮（不能依赖 index.scss 的父级 scoped 样式）
+.rm-btn {
+  @include rm-button;
 }

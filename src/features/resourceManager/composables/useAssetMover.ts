@@ -6,29 +6,21 @@ import { ref } from "vue"
 import {
   putFile,
   renameFile,
-  updateBlock,
 } from "@/api"
 import { copyToClipboard } from "@/utils/domUtils"
+import { relinkAssetReferences } from "../services/assetReferences"
 import {
-  buildVariantPairs,
-  escapeRegExp,
   fillTemplate,
   isValidAssetMovePath,
   normalizeCategoryKey,
-  queryBlocksByMarkdown,
   resolveDiskPath,
   safeDecodeURI,
 } from "../utils"
 
-/** 引用更新分批并发大小 */
-const UPDATE_BATCH_SIZE = 10
-/** 单次引用查询返回的块数上限 */
-const REF_QUERY_LIMIT = 1000
-
 /**
  * 资源移动逻辑（表单状态 + 磁盘操作 + 引用更新），供 useResourceManager 组合复用。
  *
- * 依赖全部经 deps 注入：`showMsg` 复用统一提示封装，三个路径列表 ref 供移动后原地同步，
+ * 依赖全部经 deps 注入：`showMsg` 复用统一提示封装，`onMoved` 由父层同步目录/选中态，
  * `addCustomCategory` 供自定义分类移动成功后落盘。
  */
 export function useAssetMover(deps: {
@@ -37,12 +29,8 @@ export function useAssetMover(deps: {
   showMsg: (msg: string) => void
   /** 面板挂载状态：卸载后不再触碰编辑器与剪贴板 */
   isMounted: Ref<boolean>
-  /** 全量资源路径缓存 */
-  allAssetPaths: Ref<string[]>
-  /** 丢失资源列表 */
-  missingAssets: Ref<string[]>
-  /** 未使用资源列表 */
-  unusedAssets: Ref<string[]>
+  /** 移动成功：父层同步列表路径与缓存 */
+  onMoved: (oldPath: string, newPath: string) => void
   /** 记录自定义分类（仅移动成功后调用） */
   addCustomCategory: (key: string) => Promise<void>
 }) {
@@ -50,9 +38,7 @@ export function useAssetMover(deps: {
     i18n,
     showMsg,
     isMounted,
-    allAssetPaths,
-    missingAssets,
-    unusedAssets,
+    onMoved,
     addCustomCategory,
   } = deps
 
@@ -92,85 +78,6 @@ export function useAssetMover(deps: {
     customCategory.value = ""
   }
 
-  function updateAssetPathAfterMove(oldPath: string, newPath: string) {
-    allAssetPaths.value = allAssetPaths.value
-      .map((p) => (p === oldPath ? newPath : p))
-      .sort()
-    // 丢失/未使用列表中的旧路径同步失效
-    missingAssets.value = missingAssets.value.map((p) => (p === oldPath ? newPath : p))
-    unusedAssets.value = unusedAssets.value.filter((p) => p !== oldPath)
-  }
-
-  /**
-   * 更新全库中对资源的引用，两级匹配：
-   * 1. 全路径（原文/仅空格编码/全量编码三形态）精确替换
-   * 2. 文件名兜底——引用可能指向历史旧目录（此前移动时引用未同步），
-   *    按文件名查块并用正则将 assets/任意目录/文件名 整体替换为新路径，实现引用自愈
-   * @returns 成功更新的块数量
-   */
-  async function updateAssetReferences(oldPath: string, newPath: string): Promise<number> {
-    const oldBase = safeDecodeURI(oldPath)
-    const newBase = safeDecodeURI(newPath)
-    const variants = buildVariantPairs(oldBase, newBase)
-
-    // 各形态分别查询，按块 id 去重
-    const blockMap = new Map<string, string>()
-    for (const variant of variants) {
-      const rows = await queryBlocksByMarkdown(variant.from, REF_QUERY_LIMIT)
-      if (!rows) {
-        // sql 静默失败返回 null：文件已移动但引用未更新，明确提示用户
-        showMsg(i18n.refUpdateFailed)
-        return 0
-      }
-      for (const row of rows) {
-        if (!blockMap.has(row.id)) blockMap.set(row.id, row.markdown)
-      }
-    }
-
-    // 文件名兜底：按【旧路径】文件名（含编码形态）补查引用了旧目录路径的块；
-    // 每个 pair 的 to 为同编码形态的新完整路径，替换时保持形态一致
-    const baseName = oldBase.split("/").pop() ?? ""
-    const namePairs = baseName ? buildVariantPairs(baseName, newBase) : []
-    for (const pair of namePairs) {
-      const rows = await queryBlocksByMarkdown(`/${pair.from}`, REF_QUERY_LIMIT)
-      if (!rows) continue
-      for (const row of rows) {
-        if (!blockMap.has(row.id)) blockMap.set(row.id, row.markdown)
-      }
-    }
-
-    const updates = [...blockMap.entries()]
-      .map(([id, markdown]) => {
-        let next = markdown
-        for (const variant of variants) next = next.split(variant.from).join(variant.to)
-        // 兜底替换：assets/ 下任意目录 + 该文件名 → 同形态新路径（跳过已是新路径的引用）
-        for (const pair of namePairs) {
-          const pattern = new RegExp(`assets/(?:[^)\\s"']*/)?${escapeRegExp(pair.from)}`, "g")
-          next = next.replace(pattern, (match) => (match === pair.to ? match : pair.to))
-        }
-        return { id, next, changed: next !== markdown }
-      })
-      .filter((u) => u.changed)
-
-    // 分批并行更新，避免串行等待与瞬时请求风暴
-    let updatedCount = 0
-    for (let i = 0; i < updates.length; i += UPDATE_BATCH_SIZE) {
-      const batch = updates.slice(i, i + UPDATE_BATCH_SIZE)
-      const results = await Promise.all(batch.map(async (u) => {
-        try {
-          const res = await updateBlock("markdown", u.next, u.id)
-          // 内核失败时可能返回空数组而非 null，须按"有操作结果"判定成功
-          return Array.isArray(res) && res.length > 0
-        }
-        catch {
-          return false
-        }
-      }))
-      updatedCount += results.filter(Boolean).length
-    }
-    return updatedCount
-  }
-
   async function handleMoveAsset(oldPath: string): Promise<boolean> {
     const newPath = moveNewPath.value.trim()
     if (!newPath) {
@@ -199,7 +106,12 @@ export function useAssetMover(deps: {
       }
 
       await renameFile(`/data/${diskOldPath}`, `/data/${diskNewPath}`)
-      const updatedCount = await updateAssetReferences(oldPath, newPath)
+      // 引用改写：官方 relinkAsset 优先（覆盖块属性/数据库/PDF 标注），老内核回退正则
+      const updated = await relinkAssetReferences(oldPath, newPath)
+      if (updated === null) {
+        showMsg(i18n.refUpdateFailed)
+      }
+      const updatedCount = updated ?? 0
 
       // 移动后不自动全量重建索引（思源按需维护资源索引，耗时操作留待「重建索引」页签手动触发）
       // 面板已卸载时不再触碰编辑器与剪贴板（避免对已销毁的 Dock 做无意义副作用）
@@ -216,7 +128,7 @@ export function useAssetMover(deps: {
       const refMsg = updatedCount > 0 ? `（${fillTemplate(i18n.updatedRefs, { count: updatedCount })}）` : ""
       const copyMsg = copied ? `（${fillTemplate(i18n.pathCopied)}）` : ""
       showMsg(`${fillTemplate(i18n.moveSuccess)}${refMsg}（${fillTemplate(i18n.newPath)}: ${newPath}）${copyMsg}`)
-      updateAssetPathAfterMove(oldPath, newPath)
+      onMoved(oldPath, newPath)
       cancelMove()
       return true
     }

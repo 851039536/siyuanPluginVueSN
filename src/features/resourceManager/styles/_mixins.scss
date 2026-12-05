@@ -99,3 +99,134 @@
     }
   }
 }
+
+// ==================== 通用弹窗骨架 ====================
+// 重命名 / 删除确认 / 引用详情 / 删除历史共用，避免每个弹窗重复写一遍几何与边框。
+
+/// 弹窗面板：宽度上限、纵向三段布局、表面底色
+@mixin rm-dialog-panel($max-width: 520px) {
+  display: flex;
+  flex-direction: column;
+  width: min(92vw, $max-width);
+  max-height: 82vh;
+  overflow: hidden;
+  border: 1px solid var(--b3-border-color);
+  border-radius: $r-base;
+  background: var(--b3-theme-surface);
+}
+
+/// 弹窗头部：标题 + 关闭按钮
+@mixin rm-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $s-2;
+  flex-shrink: 0;
+  padding: $s-2 $s-3;
+  border-bottom: 1px solid var(--b3-border-color);
+}
+
+/// 弹窗标题文字
+@mixin rm-dialog-title {
+  font-size: $t-xs;
+  font-weight: $fw-semibold;
+  color: var(--b3-theme-on-surface);
+}
+
+/// 弹窗内容区：可滚动
+@mixin rm-dialog-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: $s-3;
+  @include custom-scrollbar;
+}
+
+/// 弹窗底部操作栏
+@mixin rm-dialog-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: $s-1;
+  flex-shrink: 0;
+  padding: $s-2 $s-3;
+  border-top: 1px solid var(--b3-border-color);
+}
+
+/// 弹窗按钮（默认次要样式）
+@mixin rm-dialog-btn {
+  padding: $s-1 $s-2;
+  border: 1px solid var(--b3-border-color);
+  border-radius: $r-sm;
+  background: var(--b3-theme-surface);
+  color: var(--b3-theme-on-surface);
+  font-size: $t-xs;
+  cursor: pointer;
+  transition: background 0.12s, opacity 0.12s;
+
+  &:hover:not(:disabled) {
+    background: var(--b3-list-hover);
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+}
+
+// ==================== 通用按钮 ====================
+/// 资源管理面板通用按钮（主面板与子组件共用，避免子组件依赖 index.scss 的父级 scoped 样式）
+@mixin rm-button {
+  display: inline-flex;
+  align-items: center;
+  gap: $s-1;
+  padding: $s-1 $s-2;
+  border: 1px solid var(--b3-border-color);
+  border-radius: $r-sm;
+  background: var(--b3-theme-surface);
+  color: var(--b3-theme-on-surface);
+  font-size: $t-xs;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.12s, opacity 0.12s, border-color 0.12s;
+  user-select: none;
+
+  &:hover:not(:disabled) {
+    background: var(--b3-list-hover);
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  &.primary {
+    padding: $s-2 $s-3;
+    border-color: var(--b3-theme-primary);
+    background: var(--b3-theme-primary);
+    color: var(--b3-theme-on-primary);
+
+    &:hover:not(:disabled) {
+      opacity: 0.88;
+    }
+  }
+
+  &.danger {
+    border-color: $c-danger;
+    background: $c-danger;
+    color: $c-bg;
+
+    &:hover:not(:disabled) {
+      opacity: 0.88;
+    }
+  }
+
+  &.small {
+    padding: $s-px2 $s-2;
+    font-size: $t-xs;
+  }
+
+  .iconify {
+    flex-shrink: 0;
+  }
+}

@@ -1,0 +1,30 @@
+// 虚拟滚动网格容器（VirtualAssetGrid.vue）。行高由 JS 计算，SCSS 中的 gap 必须与 GRID_GAP 一致。
+@use "../styles/_mixins.scss" as *;
+@use "@/variables.scss" as *;
+
+.rm-vgrid {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  contain: layout paint;
+  @include custom-scrollbar;
+
+  &__spacer {
+    position: relative;
+    width: 100%;
+  }
+
+  &__list {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    display: grid;
+    // 8px 必须与 VirtualAssetGrid.vue 的 GRID_GAP 保持一致
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+}

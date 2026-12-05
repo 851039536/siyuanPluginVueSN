@@ -136,9 +136,18 @@ export const JSON_SLOTS = [
     notes: "AK/SK 经 AES-GCM 加密；s3FileManager 只读共享",
   }),
   jsonSlot("s3Backup.settings", ["s3Backup"], "s3-backup-settings", "S3 备份设置"),
-  jsonSlot("s3Backup.history", ["s3Backup"], "s3-backup-history", "本地备份历史", { growth: true, notes: "上限 50" }),
-  jsonSlot("s3Backup.log", ["s3Backup"], "s3-backup-log", "S3 备份日志", { growth: true, notes: "上限 200" }),
-  jsonSlot("s3Backup.checksums", ["s3Backup"], "s3-backup-checksums", "备份校验值", { growth: true, notes: "上限 100" }),
+  jsonSlot("s3Backup.history", ["s3Backup"], "s3-backup-history", "本地备份历史", {
+    growth: true,
+    notes: "上限 50",
+  }),
+  jsonSlot("s3Backup.log", ["s3Backup"], "s3-backup-log", "S3 备份日志", {
+    growth: true,
+    notes: "上限 200",
+  }),
+  jsonSlot("s3Backup.checksums", ["s3Backup"], "s3-backup-checksums", "备份校验值", {
+    growth: true,
+    notes: "上限 100",
+  }),
   jsonSlot("s3Backup.uploadHostMap", ["s3Backup"], "s3-backup-upload-host-map", "备份上传设备映射", {
     growth: true,
     notes: "上限 200",
@@ -156,7 +165,10 @@ export const JSON_SLOTS = [
 
   // ==================== rssReader ====================
   jsonSlot("rssReader.settings", ["rssReader"], "rssReader-settings", "RSS 设置", { legacyName: true }),
-  jsonSlot("rssReader.feeds", ["rssReader"], "rssReader-feeds", "RSS 订阅源", { growth: true, legacyName: true }),
+  jsonSlot("rssReader.feeds", ["rssReader"], "rssReader-feeds", "RSS 订阅源", {
+    growth: true,
+    legacyName: true,
+  }),
   jsonSlot("rssReader.items", ["rssReader"], "rssReader-items", "RSS 文章", {
     growth: true,
     legacyName: true,
@@ -168,7 +180,10 @@ export const JSON_SLOTS = [
   jsonSlot("htmlViewer.categories", ["htmlViewer"], "html-viewer-categories", "HTML 片段分类"),
 
   // ==================== prompts ====================
-  jsonSlot("prompts.prompts", ["prompts"], "siyuan-prompts", "提示词", { growth: true, legacyName: true }),
+  jsonSlot("prompts.prompts", ["prompts"], "siyuan-prompts", "提示词", {
+    growth: true,
+    legacyName: true,
+  }),
   jsonSlot("prompts.categories", ["prompts"], "siyuan-categories", "提示词分类", { legacyName: true }),
   jsonSlot("prompts.legacySkills", ["prompts"], "siyuan-skills", "旧版技能（已迁移）", {
     legacyName: true,
@@ -307,5 +322,9 @@ export const JSON_SLOTS = [
   }),
   jsonSlot("resourceManager.hiddenBuiltIn", ["resourceManager"], "resourceManager-hiddenBuiltIn", "隐藏的内置分类", {
     legacyName: true,
+  }),
+  jsonSlot("resourceManager.deletionHistory", ["resourceManager"], "resource-manager-deletion-history", "删除审计历史", {
+    growth: true,
+    notes: "FIFO 保留最近 20 批；仅记录路径/体积/引用数，不含文件内容",
   }),
 ] as const

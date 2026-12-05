@@ -5,6 +5,7 @@
 // 故不再需要 scanner / 分页 / 缩略图 blob URL 管理这三块逻辑。
 import type { Ref } from "vue"
 import type {
+  AssetSelection,
   CompressOptions,
   CompressResult,
   ResourceManagerI18n,
@@ -35,7 +36,7 @@ const EMPTY_STATS = Object.freeze(getCompressStats([]))
  * 图片压缩逻辑，供 useResourceManager 组合复用。
  *
  * 依赖全部经 deps 注入：`imagePaths` 为页签已加载的图片资源（全量，非分页切片），
- * `showMsg` 复用统一提示封装。
+ * `showMsg` 复用统一提示封装，`selection` 为面板级统一多选（与删除/导出共用）。
  */
 export function useImageCompress(deps: {
   /** 当前页签已加载的图片资源路径（全量，非分页切片） */
@@ -43,15 +44,16 @@ export function useImageCompress(deps: {
   i18n: ResourceManagerI18n
   /** 统一提示出口（由 useResourceManager 注入） */
   showMsg: (msg: string) => void
+  /** 面板级统一多选状态（由 useAssetCatalog 提供） */
+  selection: AssetSelection
 }) {
   const {
     imagePaths,
     i18n,
     showMsg,
+    selection,
   } = deps
 
-  /** 选中压缩的资源路径集合（跨筛选保留，便于「筛选后批量选」） */
-  const selectedPaths = ref<Set<string>>(new Set())
   const compressing = ref(false)
   const replacing = ref(false)
   const compressDialogOpen = ref(false)
@@ -60,11 +62,11 @@ export function useImageCompress(deps: {
   /**
    * 缩略图缓存破坏版本表：路径 → 版本号。
    * 覆盖写回后资源 URL 不变，浏览器会命中旧图缓存，故对已替换路径自增版本，
-   * 由 AssetGridList 附加为 `?v=N` 强制重取（未替换路径不追加，正常缓存不受影响）。
+   * 由 AssetCard 附加为 `?v=N` 强制重取（未替换路径不追加，正常缓存不受影响）。
    */
   const srcVersions = ref<Map<string, number>>(new Map())
 
-  const selectedCount = computed(() => selectedPaths.value.size)
+  const selectedCount = computed(() => selection.selected.value.size)
 
   const hasResult = computed(() => compressResults.value.length > 0)
 
@@ -72,45 +74,31 @@ export function useImageCompress(deps: {
     compressResults.value.length === 0 ? { ...EMPTY_STATS } : getCompressStats(compressResults.value),
   )
 
-  /**
-   * 选中集合变更须整体替换引用：
-   * `Set` 的原地增删不会触发 Vue 的响应式更新（`ref` 对集合只做浅层代理）。
-   */
-  function mutateSelection(operation: (set: Set<string>) => void) {
-    const next = new Set(selectedPaths.value)
-    operation(next)
-    selectedPaths.value = next
-  }
-
+  /** 切换选中：直接复用面板级选择态，避免压缩与删除各存一套 */
   function toggleSelect(path: string) {
-    mutateSelection((set) => {
-      if (set.has(path)) set.delete(path)
-      else set.add(path)
-    })
+    selection.toggle(path)
   }
 
   /**
    * 全选**当前可见**的图片。
    *
-   * ⚠️ 必须由调用方传入可见列表（`currentAssetList`：已按分类筛选并受「加载数量」截断），
-   * 不能遍历 `imagePaths`（全量图片）——否则分类筛选/加载数量生效时，
-   * 「全选」会选中屏幕上并不存在的项，压缩后连同写回一起覆盖用户没看到的图片。
+   * ⚠️ 必须由调用方传入可见列表（已按分类/搜索筛选），
+   * 不能遍历 `imagePaths`（全量图片）——否则「全选」会选中屏幕上并不存在的项，
+   * 压缩后连同写回一起覆盖用户没看到的图片。
    */
   function selectAll(visiblePaths: string[]) {
-    mutateSelection((set) => {
-      visiblePaths.forEach((path) => set.add(path))
-    })
+    selection.addMany(visiblePaths)
   }
 
   function deselectAll() {
-    selectedPaths.value = new Set()
+    selection.clear()
   }
 
   /** 批量压缩选中的资源（弹窗确认参数后调用） */
   async function runCompress(options: CompressOptions) {
     compressDialogOpen.value = false
 
-    const targets = imagePaths.value.filter((path) => selectedPaths.value.has(path))
+    const targets = imagePaths.value.filter((path) => selection.selected.value.has(path))
     if (targets.length === 0) {
       showMsg(i18n.selectHint)
       return
@@ -160,7 +148,10 @@ export function useImageCompress(deps: {
 
     replacing.value = true
     try {
-      const { success, failed } = await batchReplaceImages(
+      const {
+        success,
+        failed,
+      } = await batchReplaceImages(
         compressResults.value,
         (current, total) => {
           compressProgressText.value = `${i18n.replacing} ${current}/${total}`
@@ -175,14 +166,14 @@ export function useImageCompress(deps: {
       if (replacedPaths.length > 0) {
         // 磁盘内容已变但 URL 未变，须让缩略图绕过旧缓存
         bumpSrcVersions(replacedPaths)
-        // 已替换的路径不再需要保留选中态：选中集合由本 composable 内部释放
-        const replaced = new Set(replacedPaths)
-        mutateSelection((set) => {
-          for (const path of replaced) set.delete(path)
-        })
+        // 已替换的路径不再需要保留选中态
+        selection.removeMany(replacedPaths)
       }
 
-      showMsg(fillTemplate(i18n.replaceDoneDetail, { success, failed }))
+      showMsg(fillTemplate(i18n.replaceDoneDetail, {
+        success,
+        failed,
+      }))
     }
     catch (e: unknown) {
       // 保留 compressResults 不清空：写回中途失败时用户可修复后重试
@@ -208,7 +199,7 @@ export function useImageCompress(deps: {
   }
 
   return {
-    selectedPaths,
+    selectedPaths: selection.selected,
     selectedCount,
     compressing,
     replacing,

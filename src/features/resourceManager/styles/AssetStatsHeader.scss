@@ -1,0 +1,54 @@
+// 资源统计头样式：3 列 × 2 行的大类统计块。
+@use "@/variables.scss" as *;
+
+.rm-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: $s-1;
+  padding: $s-2 $s-3 0;
+
+  &__item {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    grid-template-rows: auto auto;
+    align-items: center;
+    gap: 0 $s-1;
+    padding: $s-1;
+    border: 1px solid var(--b3-border-color);
+    border-radius: $r-sm;
+    background: var(--b3-theme-surface);
+    color: var(--b3-theme-on-surface-light);
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.12s, background 0.12s;
+
+    &:hover {
+      background: var(--b3-list-hover);
+    }
+
+    &.is-active {
+      border-color: var(--b3-theme-primary);
+      background: var(--b3-theme-primary-lightest, var(--b3-theme-surface-lighter));
+    }
+
+    .iconify {
+      grid-row: span 2;
+    }
+  }
+
+  &__count {
+    font-size: $t-xs;
+    font-weight: $fw-semibold;
+    color: var(--b3-theme-on-surface);
+    line-height: $lh-tight;
+  }
+
+  &__size {
+    font-size: $t-2xs;
+    color: var(--b3-theme-on-surface-light);
+    line-height: $lh-tight;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}

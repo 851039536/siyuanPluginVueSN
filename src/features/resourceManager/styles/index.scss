@@ -18,10 +18,10 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: $s-2 $s-3;
-    border-bottom: 1px solid var(--b3-border-color);
     flex-shrink: 0;
     gap: $s-2;
+    padding: $s-2 $s-3;
+    border-bottom: 1px solid var(--b3-border-color);
 
     &__title {
       font-size: $t-xs;
@@ -30,37 +30,66 @@
 
     &__actions {
       display: flex;
-      gap: $s-1;
+      align-items: center;
       flex-shrink: 0;
+      gap: $s-1;
     }
+  }
+
+  // 头部图标按钮（上传 / 删除历史）
+  .rm-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: $s-6;
+    height: $s-6;
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: $r-sm;
+    background: transparent;
+    color: var(--b3-theme-on-surface-light);
+    cursor: pointer;
+    transition: background 0.12s, color 0.12s;
+
+    &:hover:not(:disabled) {
+      background: var(--b3-list-hover);
+      color: var(--b3-theme-on-surface);
+    }
+
+    &:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+  }
+
+  // 隐藏的原生文件选择器（由「上传」按钮触发）
+  .rm-hidden-input {
+    display: none;
   }
 
   // ── 页签栏 ──
   .rm-tabs {
     display: flex;
-    gap: 0;
-    border-bottom: 1px solid var(--b3-border-color);
     flex-shrink: 0;
-    // 等分收缩：6 个页签在窄栏下均分整行，避免横向滚动与文字挤压
+    border-bottom: 1px solid var(--b3-border-color);
     overflow-x: hidden;
 
     &__item {
       flex: 1 1 0;
       min-width: 0;
       padding: $s-2 $s-1;
+      overflow: hidden;
       font-size: $t-xs;
       text-align: center;
-      cursor: pointer;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
       color: var(--b3-theme-on-surface);
+      white-space: nowrap;
+      text-overflow: ellipsis;
       border-bottom: 2px solid transparent;
+      cursor: pointer;
       transition: color 0.12s, border-color 0.12s, background 0.12s;
       user-select: none;
 
       &:hover {
-        color: var(--b3-theme-on-surface);
         background: var(--b3-list-hover);
       }
 
@@ -72,184 +101,89 @@
     }
   }
 
-  // ── 内容区 ──
-  .rm-content {
+  // 固定高度区块不参与压缩，保证虚拟网格始终拿到剩余空间
+  .rm-stats,
+  .rm-toolbar,
+  .rm-category-bar,
+  .rm-selection {
+    flex-shrink: 0;
+  }
+
+  // 固定高度区块不参与压缩，保证虚拟网格始终拿到剩余空间
+  .rm-stats,
+  .rm-toolbar,
+  .rm-category-bar,
+  .rm-selection {
+    flex-shrink: 0;
+  }
+
+  // ── 浏览页签网格区（虚拟滚动容器 + 拖拽上传）──
+  .rm-browse {
+    position: relative;
+    display: flex;
     flex: 1;
-    overflow-y: auto;
-    // 水平 12px / 垂直 8px：列表等滚动内容不紧贴侧边栏（≥ $s-2）
-    padding: $s-2 $s-3 $s-3;
-    @include custom-scrollbar;
-  }
-
-  // ── 区域 ──
-  .rm-section {
-    &__title {
-      font-size: $t-xs;
-      font-weight: $fw-semibold;
-      color: var(--b3-theme-on-surface-light);
-      text-transform: uppercase;
-      margin-bottom: $s-2;
-      padding: 0 $s-px2;
+    flex-direction: column;
+    min-height: 0;
+    padding: 0 $s-3 $s-3;
+    // 空状态在可视区内居中
+    .rm-empty {
+      margin: auto;
     }
 
-    &__actions {
-      display: flex;
-      gap: $s-1;
-      margin-bottom: $s-2;
-      flex-wrap: wrap;
+    &.is-dragging {
+      outline: 1px dashed var(--b3-theme-primary);
+      outline-offset: -4px;
+      border-radius: $r-sm;
     }
   }
 
-  // ── 空状态 ──
-  // 空/加载占位样式已随 EmptyState 子组件迁移至 EmptyState.scss
-
-  // ── 资源列表 ──
-  .rm-asset-list {
-    list-style: none;
-    padding: 0;
-    margin: 0;
-  }
-
-  // 资源卡片网格样式已随 AssetGridList 子组件迁移至 AssetGridList.scss
-
-  .rm-asset-item {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: $s-2 $s-1;
-    border-radius: $r-sm;
-    font-size: $t-xs;
-    gap: $s-2;
-    transition: background 0.12s;
-    flex-wrap: wrap;
-
-    &:hover {
-      background: var(--b3-list-hover);
-    }
-
-    &__info {
-      flex: 1;
-      min-width: 0;
-      overflow: hidden;
-    }
-
-    &__name {
-      font-weight: $fw-medium;
-      @include text-ellipsis;
-      line-height: $lh-tight;
-    }
-
-    &__actions {
-      display: flex;
-      gap: $s-1;
-      flex-shrink: 0;
-    }
-
-    // 两段式变体（文档资源页签等）：信息行（缩略图/名称）+ 操作行纵向分区，
-    // 操作按钮按「次要组 / 主操作」两端对齐，长路径下信息行不再被按钮挤压换行
-    &--panel {
-      flex-direction: column;
-      align-items: stretch;
-      justify-content: flex-start;
-      gap: $s-1;
-
-      .rm-asset-item__main {
-        display: flex;
-        align-items: center;
-        gap: $s-2;
-        min-width: 0;
-      }
-
-      .rm-asset-item__actions {
-        justify-content: space-between;
-      }
-
-      .rm-asset-item__action-group {
-        display: flex;
-        align-items: center;
-        gap: $s-1;
-        flex-wrap: wrap;
-      }
-    }
-  }
-
-  // ── 过滤栏 ──
-  .rm-filter-bar {
-    display: flex;
-    gap: $s-1;
-    margin-bottom: $s-2;
-    flex-wrap: wrap;
-
-    &--limit {
-      align-items: center;
-      gap: $s-2;
-
-      .rm-filter-bar__label {
-        font-size: $t-xs;
-        color: var(--b3-theme-on-surface-light);
-        white-space: nowrap;
-      }
-
-      .rm-limit-input {
-        @include form-input;
-        // 宽度复用 $s-16(64px)：Dock 面板窄栏下足够容纳 4 位数字
-        width: $s-16;
-        text-align: center;
-      }
-    }
-
-    // 分类筛选栏样式已随 CategoryFilterBar 子组件迁移至 CategoryFilterBar.scss
-  }
-
-  // ── 资源统计 ──
-  .rm-asset-count {
-    font-size: $t-xs;
-    color: var(--b3-theme-on-surface-light);
-    // 细分隔线将统计行与列表分区，避免直接贴列表
-    border-top: 1px solid var(--b3-border-color);
-    padding: $s-2 $s-px2 0;
-    margin-bottom: $s-2;
-  }
-
-  // 移动弹窗表单样式已随 MoveAssetDialog 子组件迁移至 MoveAssetDialog.scss
-
-  // ── 图片压缩操作条（仅图片页签）──
-  .rm-compress-bar {
-    display: flex;
-    align-items: center;
-    gap: $s-1;
-    margin-bottom: $s-2;
-    flex-wrap: wrap;
-
-    // 主操作（压缩）推到行尾，与全选/取消全选分组
-    .rm-btn.primary {
-      margin-left: auto;
-    }
-
-    .iconify {
-      flex-shrink: 0;
-    }
-  }
-
-  // 压缩/替换进度提示
-  .rm-compress-progress {
-    font-size: $t-2xs;
-    line-height: $lh-normal;
-    color: var(--b3-theme-primary);
+  // 拖拽/上传中的提示条（覆盖在网格底部）
+  .rm-drop-hint,
+  .rm-upload-hint {
+    position: absolute;
+    right: $s-3;
+    bottom: $s-3;
+    left: $s-3;
     padding: $s-1 $s-2;
-    margin-bottom: $s-2;
     border-radius: $r-sm;
-    background: var(--b3-theme-surface-light);
+    background: var(--b3-theme-primary);
+    color: var(--b3-theme-on-primary);
+    font-size: $t-2xs;
+    text-align: center;
+    pointer-events: none;
     @include text-ellipsis;
   }
 
-  // 压缩结果统计面板
+  // 引用/未使用阶段降级提示
+  .rm-degraded {
+    flex-shrink: 0;
+    padding: $s-1 $s-3;
+    background: rgba(245, 158, 11, 0.1);
+    color: $c-warning;
+    font-size: $t-2xs;
+    line-height: $lh-normal;
+  }
+
+  // ── 压缩进度 / 统计 ──
+  .rm-compress-progress {
+    flex-shrink: 0;
+    margin: 0 $s-3 $s-1;
+    padding: $s-1 $s-2;
+    border-radius: $r-sm;
+    background: var(--b3-theme-surface-light);
+    color: var(--b3-theme-primary);
+    font-size: $t-2xs;
+    line-height: $lh-normal;
+    @include text-ellipsis;
+  }
+
   .rm-compress-result {
     display: flex;
+    flex-shrink: 0;
     flex-direction: column;
     gap: $s-2;
+    margin: 0 $s-3 $s-2;
     padding: $s-2;
-    margin-bottom: $s-2;
     border: 1px solid var(--b3-border-color);
     border-radius: $r-sm;
     background: var(--b3-theme-surface-light);
@@ -262,17 +196,17 @@
     }
 
     &__title {
+      color: var(--b3-theme-on-surface);
       font-size: $t-xs;
       font-weight: $fw-semibold;
-      color: var(--b3-theme-on-surface);
     }
 
     &__stats {
       display: flex;
       flex-wrap: wrap;
       gap: $s-1 $s-3;
-      font-size: $t-2xs;
       color: var(--b3-theme-on-surface-light);
+      font-size: $t-2xs;
 
       .success {
         color: $c-success;
@@ -286,135 +220,7 @@
 
   // ── 按钮 ──
   .rm-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: $s-1;
-    padding: $s-1 $s-2;
-    border: 1px solid var(--b3-border-color);
-    border-radius: $r-sm;
-    font-size: $t-xs;
-    cursor: pointer;
-    background: var(--b3-theme-surface);
-    color: var(--b3-theme-on-surface);
-    white-space: nowrap;
-    transition: background 0.12s, opacity 0.12s, border-color 0.12s;
-    user-select: none;
-
-    &:hover {
-      background: var(--b3-list-hover);
-    }
-
-    &:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-    }
-
-    // 主操作（与全仓 20+ 处 feature 一致：用主题主色而非 $c-primary，
-    // 后者是暖黑中性色，配 --b3-theme-on-primary 在深色主题下对比度不足）
-    &.primary {
-      background: var(--b3-theme-primary);
-      color: var(--b3-theme-on-primary);
-      border-color: var(--b3-theme-primary);
-      padding: $s-2 $s-3;
-
-      &:hover:not(:disabled) {
-        opacity: 0.88;
-      }
-    }
-
-    // 危险操作（$c-danger 为固定红，文字用纯白保证对比度）
-    &.danger {
-      background: $c-danger;
-      color: $c-bg;
-      border-color: $c-danger;
-
-      &:hover:not(:disabled) {
-        opacity: 0.88;
-      }
-    }
-
-    // 小号按钮（列表项）
-    &.small {
-      padding: $s-px2 $s-2;
-      font-size: $t-xs;
-    }
-
-    // 带图标按钮
-    :deep(.iconify) {
-      flex-shrink: 0;
-    }
+    @include rm-button;
   }
 
-  // ── 结果展示 ──
-  .rm-result {
-    padding: $s-2;
-    background: var(--b3-theme-surface-light);
-    border-radius: $r-sm;
-    margin-top: $s-2;
-    font-size: $t-xs;
-    word-break: break-all;
-    line-height: $lh-normal;
-    max-height: $s-16 + $s-8;
-    overflow-y: auto;
-    border: 1px solid var(--b3-border-color);
-  }
-}
-
-// 图片放大预览弹层（Teleport 至 body，顶层规则）
-.rm-preview-mask {
-  @include dialog-mask;
-}
-.rm-preview-panel {
-  display: flex;
-  flex-direction: column;
-  width: min(86vw, 640px);
-  max-height: 86vh;
-  background: var(--b3-theme-surface);
-  border: 1px solid var(--b3-border-color);
-  border-radius: $r-base;
-  overflow: hidden;
-  &__header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: $s-2;
-    padding: $s-2 $s-3;
-    border-bottom: 1px solid var(--b3-border-color);
-    flex-shrink: 0;
-  }
-
-  &__name {
-    flex: 1;
-    min-width: 0;
-    font-size: $t-xs;
-    color: var(--b3-theme-on-background);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  &__close {
-    @include dialog-close-btn;
-  }
-
-  &__body {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    overflow: auto;
-    padding: $s-2;
-    background: var(--b3-theme-background);
-    img {
-      display: block;
-      max-width: 100%;
-      max-height: calc(86vh - #{$s-16});
-      object-fit: contain;
-      border-radius: $r-sm;
-    }
-  }
-}
-
-// 过渡：淡入淡出 0.12s + 轻微缩放（对齐 gitPush 范式）
-.rm-preview-fade {
-  @include dialog-fade(".rm-preview-panel");
 }

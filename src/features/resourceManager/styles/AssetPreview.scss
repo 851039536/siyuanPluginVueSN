@@ -1,0 +1,116 @@
+// 资源预览浮层样式（图片/视频/音频/PDF）。
+@use "../styles/_mixins.scss" as *;
+@use "@/variables.scss" as *;
+
+.rm-preview {
+  @include dialog-mask;
+
+  &__panel {
+    display: flex;
+    flex-direction: column;
+    width: min(90vw, 760px);
+    max-height: 88vh;
+    overflow: hidden;
+    border: 1px solid var(--b3-border-color);
+    border-radius: $r-base;
+    background: var(--b3-theme-surface);
+  }
+
+  &__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $s-2;
+    flex-shrink: 0;
+    padding: $s-2 $s-3;
+    border-bottom: 1px solid var(--b3-border-color);
+  }
+
+  &__name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--b3-theme-on-background);
+    font-size: $t-xs;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  &__close {
+    @include dialog-close-btn;
+  }
+
+  &__body {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    min-height: $s-16 * 4;
+    overflow: auto;
+    padding: $s-2;
+    background: var(--b3-theme-background);
+
+    img {
+      display: block;
+      max-width: 100%;
+      max-height: calc(88vh - #{$s-16});
+      object-fit: contain;
+      border-radius: $r-sm;
+    }
+
+    video {
+      max-width: 100%;
+      max-height: calc(88vh - #{$s-16});
+      border-radius: $r-sm;
+    }
+
+    iframe {
+      width: 100%;
+      height: 70vh;
+      border: none;
+      background: #fff;
+    }
+  }
+
+  &__fallback {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: $s-2;
+    color: var(--b3-theme-on-surface-light);
+    font-size: $t-xs;
+  }
+
+  &__footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $s-2;
+    flex-shrink: 0;
+    padding: $s-2 $s-3;
+    border-top: 1px solid var(--b3-border-color);
+  }
+
+  &__meta {
+    font-size: $t-2xs;
+    color: var(--b3-theme-on-surface-light);
+  }
+
+  &__btn {
+    padding: $s-px2 $s-2;
+    border: 1px solid var(--b3-border-color);
+    border-radius: $r-sm;
+    background: var(--b3-theme-surface);
+    color: var(--b3-theme-on-surface);
+    font-size: $t-2xs;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--b3-list-hover);
+    }
+  }
+}
+
+.rm-preview-fade {
+  @include dialog-fade(".rm-preview__panel");
+}

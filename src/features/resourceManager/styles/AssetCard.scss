@@ -1,0 +1,163 @@
+// 资源卡片样式（AssetCard.vue）。卡片高度由父层通过 --rm-card-w 注入，保证虚拟滚动行高精确对齐。
+@use "@/variables.scss" as *;
+
+.rm-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  // 媒体区为正方形（宽度 = --rm-card-w），页脚固定 40px
+  height: calc(var(--rm-card-w, 104px) + 40px);
+  overflow: hidden;
+  border: 1px solid var(--b3-border-color);
+  border-radius: $r-sm;
+  background: var(--b3-theme-surface);
+  transition: border-color 0.12s, background 0.12s;
+
+  &:hover {
+    border-color: var(--b3-theme-primary);
+    background: var(--b3-theme-surface-lighter);
+  }
+
+  &--selected {
+    border-color: var(--b3-theme-primary);
+    background: var(--b3-theme-primary-lightest, var(--b3-theme-surface-lighter));
+  }
+
+  &__check {
+    position: absolute;
+    top: $s-1;
+    left: $s-1;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: $s-4;
+    height: $s-4;
+    border: 1px solid var(--b3-border-color);
+    border-radius: $r-sm;
+    background: var(--b3-theme-surface);
+    cursor: pointer;
+
+    input {
+      margin: 0;
+      cursor: pointer;
+    }
+  }
+
+  &__media {
+    position: relative;
+    flex: 0 0 auto;
+    height: var(--rm-card-w, 104px);
+    overflow: hidden;
+    background: var(--b3-theme-surface-light);
+
+    img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      cursor: zoom-in;
+    }
+  }
+
+  &__fallback {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: $s-1;
+    width: 100%;
+    height: 100%;
+    font-family: $ff-mono;
+    font-size: $t-2xs;
+    font-weight: $fw-semibold;
+    color: var(--b3-theme-on-surface-light);
+    cursor: zoom-in;
+  }
+
+  &__badge {
+    position: absolute;
+    top: $s-1;
+    right: $s-1;
+    z-index: 1;
+    padding: 0 $s-1;
+    border-radius: $r-sm;
+    background: rgba(0, 0, 0, 0.6);
+    color: #fff;
+    font-size: $t-2xs;
+    line-height: $lh-normal;
+  }
+
+  // 操作浮层：铺满媒体区，网格排布 8 个动作，不挤占卡片高度
+  &__overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    grid-auto-rows: 1fr;
+    place-items: center;
+    background: rgba(0, 0, 0, 0.55);
+    opacity: 0;
+    // 未 hover 时必须让出点击：否则缩略图的「点击预览」会被透明浮层吃掉
+    pointer-events: none;
+    transition: opacity 0.12s;
+  }
+
+  &:hover &__overlay {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  &__action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: $s-5;
+    height: $s-5;
+    padding: 0;
+    border: none;
+    border-radius: $r-sm;
+    background: transparent;
+    color: #fff;
+    cursor: pointer;
+    transition: background 0.12s, color 0.12s;
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.2);
+    }
+
+    &.is-danger:hover {
+      background: $c-danger;
+    }
+  }
+
+  &__footer {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    justify-content: center;
+    gap: $s-px2;
+    min-height: 0;
+    padding: $s-px2 $s-1;
+  }
+
+  &__name {
+    overflow: hidden;
+    font-size: $t-2xs;
+    line-height: $lh-tight;
+    color: var(--b3-theme-on-surface);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  &__meta {
+    display: flex;
+    gap: $s-2;
+    font-size: $t-2xs;
+    color: var(--b3-theme-on-surface-light);
+    // 引用数为 0 时不渲染，元信息行仍保持单行高度
+    white-space: nowrap;
+    overflow: hidden;
+  }
+}

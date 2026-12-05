@@ -129,3 +129,8 @@
 .rm-settings-fade {
   @include dialog-fade(".rm-settings-dialog");
 }
+
+// 子组件内的通用按钮（不能依赖 index.scss 的父级 scoped 样式）
+.rm-btn {
+  @include rm-button;
+}

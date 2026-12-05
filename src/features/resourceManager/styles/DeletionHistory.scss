@@ -1,0 +1,120 @@
+// 删除历史弹窗样式：批次卡片 + 文件清单 + 复制按钮。
+@use "../styles/_mixins.scss" as *;
+@use "@/variables.scss" as *;
+
+.rm-history {
+  @include dialog-mask;
+
+  &__panel {
+    @include rm-dialog-panel(560px);
+  }
+
+  &__header {
+    @include rm-dialog-header;
+  }
+
+  &__title {
+    @include rm-dialog-title;
+  }
+
+  &__close {
+    @include dialog-close-btn;
+  }
+
+  &__body {
+    @include rm-dialog-body;
+    display: flex;
+    flex-direction: column;
+    gap: $s-2;
+  }
+
+  &__empty {
+    padding: $s-4 0;
+    text-align: center;
+    font-size: $t-xs;
+    color: var(--b3-theme-on-surface-light);
+  }
+
+  &__batch {
+    display: flex;
+    flex-direction: column;
+    gap: $s-1;
+    padding: $s-2;
+    border: 1px solid var(--b3-border-color);
+    border-radius: $r-sm;
+    background: var(--b3-theme-surface-light);
+  }
+
+  &__batch-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $s-2;
+  }
+
+  &__time {
+    font-size: $t-2xs;
+    color: var(--b3-theme-on-surface);
+  }
+
+  &__meta {
+    font-size: $t-2xs;
+    color: var(--b3-theme-on-surface-light);
+  }
+
+  &__list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  &__item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $s-2;
+    padding: $s-px2 0;
+    font-size: $t-2xs;
+  }
+
+  &__path {
+    @include text-ellipsis;
+    color: var(--b3-theme-on-surface-light);
+  }
+
+  &__size {
+    flex-shrink: 0;
+    color: var(--b3-theme-on-surface-light);
+  }
+
+  &__more {
+    padding: $s-px2 0;
+    font-size: $t-2xs;
+    color: var(--b3-theme-on-surface-light);
+  }
+
+  &__copy {
+    align-self: flex-start;
+    padding: $s-px2 $s-1;
+    border: 1px solid var(--b3-border-color);
+    border-radius: $r-sm;
+    background: var(--b3-theme-surface);
+    color: var(--b3-theme-on-surface);
+    font-size: $t-2xs;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--b3-list-hover);
+    }
+  }
+
+  &__footer {
+    @include rm-dialog-footer;
+    justify-content: space-between;
+  }
+
+  &__btn {
+    @include rm-dialog-btn;
+  }
+}
+

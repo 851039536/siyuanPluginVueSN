@@ -1,0 +1,108 @@
+// 删除确认弹窗样式：统计摘要 + 断链警告列表 + 回收站说明。
+@use "../styles/_mixins.scss" as *;
+@use "@/variables.scss" as *;
+
+.rm-delete {
+  @include dialog-mask;
+
+  &__panel {
+    @include rm-dialog-panel(520px);
+  }
+
+  &__header {
+    @include rm-dialog-header;
+  }
+
+  &__title {
+    @include rm-dialog-title;
+  }
+
+  &__close {
+    @include dialog-close-btn;
+  }
+
+  &__body {
+    display: flex;
+    flex-direction: column;
+    gap: $s-2;
+    padding: $s-3;
+  }
+
+  &__summary {
+    font-size: $t-xs;
+    color: var(--b3-theme-on-surface);
+    line-height: $lh-normal;
+  }
+
+  &__warning {
+    padding: $s-2;
+    border: 1px solid $c-warning;
+    border-radius: $r-sm;
+    background: rgba(245, 158, 11, 0.08);
+  }
+
+  &__warning-title {
+    font-size: $t-2xs;
+    line-height: $lh-normal;
+    color: var(--b3-theme-on-surface);
+  }
+
+  &__list {
+    max-height: $s-16 * 2;
+    margin: $s-1 0 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+  }
+
+  &__item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: $s-2;
+    padding: $s-px2 0;
+    font-size: $t-2xs;
+  }
+
+  &__item-path {
+    @include text-ellipsis;
+    color: var(--b3-theme-on-surface-light);
+  }
+
+  &__item-ref {
+    flex-shrink: 0;
+    color: $c-warning;
+  }
+
+  &__more {
+    padding: $s-px2 0;
+    font-size: $t-2xs;
+    color: var(--b3-theme-on-surface-light);
+  }
+
+  &__hint {
+    font-size: $t-2xs;
+    line-height: $lh-normal;
+    color: var(--b3-theme-on-surface-light);
+  }
+
+  &__error {
+    font-size: $t-2xs;
+    color: $c-danger;
+  }
+
+  &__footer {
+    @include rm-dialog-footer;
+  }
+
+  &__btn {
+    @include rm-dialog-btn;
+
+    &.is-danger {
+      border-color: $c-danger;
+      background: $c-danger;
+      color: $c-bg;
+    }
+  }
+}
+

@@ -102,9 +102,9 @@
 import type { ResourceManagerI18n } from "../types"
 import { onMounted } from "vue"
 import { formatFileSize } from "@/utils/format"
-import EmptyState from "./EmptyState.vue"
 import { useDocAssets } from "../composables/useDocAssets"
 import { isImagePath } from "../utils"
+import EmptyState from "./EmptyState.vue"
 
 interface Props {
   i18n: ResourceManagerI18n
@@ -116,7 +116,14 @@ interface Props {
 defineProps<Props>()
 
 // 自包含加载：页签切入（组件挂载）时读取活动文档资源
-const { docAssets, loading, noActiveDoc, loadError, docTitle, loadDocAssets } = useDocAssets()
+const {
+  docAssets,
+  loading,
+  noActiveDoc,
+  loadError,
+  docTitle,
+  loadDocAssets,
+} = useDocAssets()
 
 onMounted(() => {
   loadDocAssets()
@@ -125,5 +132,4 @@ onMounted(() => {
 
 <style scoped lang="scss">
 @use "../styles/DocAssetsSection.scss";
-@use "../styles/index.scss";
 </style>

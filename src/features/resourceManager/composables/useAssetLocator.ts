@@ -1,8 +1,19 @@
-// 资源定位 composable：查询引用资源的块并以 siyuan:// 协议跳转（assets 等值 → blocks 全路径 → 文件名兜底）
+// 资源定位 composable：基于 assets 索引表快速定位，blocks 全路径/文件名兜底。
+//
+// ⚠️ 刻意不使用内核 /api/asset/findAssetReferences：该接口内部是 assetRelinkPlan.scan()，
+// 会递归遍历所有笔记本、逐个读取并解析 .sy 文件（另加 storage/av 全扫），
+// 万级文档的库上要几十秒；而「定位」只需要找到第一个引用块，一条索引查询就够。
+// 需要完整引用清单（含块属性/数据库/PDF 标注）时，由用户显式打开「引用详情」再走全量扫描。
+
 import type { ResourceManagerI18n } from "../types"
 import { sql } from "@/api"
 import { openBlock } from "@/utils/domUtils"
-import { buildPathVariants, escapeSqlString, fillTemplate, queryBlocksByMarkdown } from "../utils"
+import {
+  buildPathVariants,
+  escapeSqlString,
+  fillTemplate,
+  queryBlocksByMarkdown,
+} from "../utils"
 
 /** assets 表单资源引用查询上限 */
 const ASSET_REF_LIMIT = 32
@@ -10,8 +21,8 @@ const ASSET_REF_LIMIT = 32
 const BLOCK_REF_LIMIT = 5
 
 /**
- * assets 表按 path 等值查询引用块 id；
- * 返回 null 表示查询失败（内核/数据库异常），空 Set 表示查询成功但无引用
+ * assets 表按 path 等值查询引用块 id（走内核索引，毫秒级）；
+ * 返回 null 表示查询失败（内核/数据库异常），空 Set 表示查询成功但无引用。
  */
 async function queryAssetRefs(path: string): Promise<Set<string> | null> {
   const ids = new Set<string>()
@@ -56,10 +67,12 @@ export function useAssetLocator(deps: {
   } = deps
 
   /**
-   * 定位资源引用并跳转：assets 等值 → blocks 全路径 → 文件名兜底
-   * 文件名兜底覆盖"移动后思源索引异步刷新、旧路径尚未更新"的窗口期
-   * （移动仅改目录不改文件名，旧索引行仍含同名文件名可命中）
-   * 任一层查询失败（返回 null）即中止并提示定位失败，不降级为"未找到"
+   * 定位资源引用并跳转（三级快查，全部基于索引，不读 .sy 文件）：
+   * 1. assets 表 path 等值（原文/仅空格编码/全量编码三形态）
+   * 2. blocks 全路径模糊匹配
+   * 3. 文件名模糊匹配（覆盖移动后思源索引异步刷新的窗口期）
+   *
+   * 任一层查询失败（返回 null）即中止并提示定位失败，不降级为"未找到"。
    */
   async function handleLocateAsset(path: string) {
     const queries: (() => Promise<Set<string> | null>)[] = [() => queryAssetRefs(path)]

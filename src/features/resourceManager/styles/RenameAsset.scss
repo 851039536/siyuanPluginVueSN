@@ -1,0 +1,66 @@
+// 重命名弹窗样式：标题 + 路径预览 + 文件名输入 + 错误提示。
+@use "../styles/_mixins.scss" as *;
+@use "@/variables.scss" as *;
+
+.rm-rename {
+  @include dialog-mask;
+
+  &__panel {
+    @include rm-dialog-panel(460px);
+  }
+
+  &__header {
+    @include rm-dialog-header;
+  }
+
+  &__title {
+    @include rm-dialog-title;
+  }
+
+  &__close {
+    @include dialog-close-btn;
+  }
+
+  &__body {
+    display: flex;
+    flex-direction: column;
+    gap: $s-2;
+    padding: $s-3;
+  }
+
+  &__path {
+    @include text-ellipsis;
+    font-size: $t-2xs;
+    color: var(--b3-theme-on-surface-light);
+  }
+
+  &__input {
+    @include form-input;
+    width: 100%;
+  }
+
+  &__hint {
+    font-size: $t-2xs;
+    color: var(--b3-theme-on-surface-light);
+  }
+
+  &__error {
+    font-size: $t-2xs;
+    color: $c-danger;
+  }
+
+  &__footer {
+    @include rm-dialog-footer;
+  }
+
+  &__btn {
+    @include rm-dialog-btn;
+
+    &.is-primary {
+      border-color: var(--b3-theme-primary);
+      background: var(--b3-theme-primary);
+      color: var(--b3-theme-on-primary);
+    }
+  }
+}
+

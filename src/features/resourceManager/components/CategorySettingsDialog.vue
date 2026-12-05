@@ -104,7 +104,10 @@
 </template>
 
 <script setup lang="ts">
-import type { CategoryItem, ResourceManagerI18n } from "../types"
+import type {
+  CategoryItem,
+  ResourceManagerI18n,
+} from "../types"
 import IconWrapper from "@/components/IconWrapper.vue"
 
 interface Props {
@@ -130,5 +133,4 @@ const emit = defineEmits<Emits>()
 
 <style scoped lang="scss">
 @use "../styles/CategorySettingsDialog.scss";
-@use "../styles/index.scss";
 </style>

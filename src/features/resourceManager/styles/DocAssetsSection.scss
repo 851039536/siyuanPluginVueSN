@@ -1,3 +1,4 @@
+@use "./_mixins.scss" as *;
 @use "@/variables.scss" as *;
 
 // 当前文档信息栏
@@ -32,4 +33,9 @@
   line-height: $lh-tight;
   // 与上方文件名保持轻微间距，形成「文件名 + 元信息」层级
   margin-top: $s-px2;
+}
+
+// 子组件内的通用按钮（不能依赖 index.scss 的父级 scoped 样式）
+.rm-btn {
+  @include rm-button;
 }

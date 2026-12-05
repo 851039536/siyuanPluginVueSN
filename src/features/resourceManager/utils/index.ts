@@ -1,6 +1,9 @@
 // 资源管理模块纯工具函数与共享常量：文案占位符、路径过滤、SQL 转义、目录扫描
-import type { ResourceManagerI18n } from "./types"
-import { readDir, sql } from "@/api"
+import type { ResourceManagerI18n } from "../types"
+import {
+  readDir,
+  sql,
+} from "@/api"
 
 /**
  * i18n 文案占位符替换（`{key}` 形态）：缺失文案时返回空串，调用方无需二次判空。
@@ -22,10 +25,22 @@ const IMAGE_EXT = /\.(?:png|jpg|jpeg|gif|svg|webp|bmp|ico|tiff|avif)$/i
 
 /** 内置快速分类元数据：key 对应磁盘目录名（统一小写），i18nKey 对应 ResourceManagerI18n 文案键 */
 export const BUILT_IN_CATEGORY_DEFS = [
-  { key: "images", i18nKey: "categoryImages" },
-  { key: "net", i18nKey: "categoryNet" },
-  { key: "tool", i18nKey: "categoryTool" },
-  { key: "other", i18nKey: "categoryOther" },
+  {
+    key: "images",
+    i18nKey: "categoryImages",
+  },
+  {
+    key: "net",
+    i18nKey: "categoryNet",
+  },
+  {
+    key: "tool",
+    i18nKey: "categoryTool",
+  },
+  {
+    key: "other",
+    i18nKey: "categoryOther",
+  },
 ] as const
 
 /** 内置快速分类 key 集合 */
@@ -100,15 +115,14 @@ export function isImagePath(path: string): boolean {
   return IMAGE_EXT.test(path)
 }
 
-/** 按图片/非图片扩展名过滤路径列表 */
-export function buildAssetList(paths: string[], isImage: boolean): string[] {
-  return paths.filter((p) => isImagePath(p) === isImage)
-}
-
 /** 安全解码 URL 编码路径（非法编码时原样返回） */
 export function safeDecodeURI(path: string): string {
-  try { return decodeURI(path) }
-  catch { return path }
+  try {
+    return decodeURI(path)
+  }
+  catch {
+    return path
+  }
 }
 
 /** 图片扩展名 → MIME 类型映射（未知扩展名回落 image/jpeg） */
@@ -186,7 +200,10 @@ export function buildVariantPairs(from: string, to: string): { from: string, to:
     const f = transform(from)
     if (seen.has(f)) continue
     seen.add(f)
-    pairs.push({ from: f, to: transform(to) })
+    pairs.push({
+      from: f,
+      to: transform(to),
+    })
   }
   return pairs
 }

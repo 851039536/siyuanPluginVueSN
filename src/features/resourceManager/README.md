@@ -1,73 +1,124 @@
 # 资源管理
 
-管理思源笔记资源文件：图片/文件资源浏览与分类筛选、定位资源引用文档并跳转、移动资源并同步更新文档引用、批量压缩图片、检测丢失/未使用资源、批量清理与重建索引。
+管理思源笔记资源文件：资源浏览/搜索/排序/统计、重命名、移入回收站删除、上传导出、图片压缩、引用定位、分类整理、丢失/未使用资源检测与索引重建。
 
-> **平台支持：仅桌面端**。核心面向桌面文件资源管理（定位 / 移动 / 打开系统目录），已登记在
-> `src/features/config.ts` 的 `DESKTOP_ONLY_FEATURE_IDS`，移动端不注册。
+> **平台支持：仅桌面端**（`DESKTOP_ONLY_FEATURE_IDS`）。文件枚举与回收站依赖 Electron/Node 能力。
 
-行内快捷操作：复制路径 / 复制 Markdown 引用（空格编码形态，图片用 `![]()` 语法）/ 在系统文件管理器中打开资源目录（`resolveAssetPath` 解析 OS 绝对路径 + Electron shell，非桌面端静默跳过该操作）；丢失资源页签同样支持定位引用文档以修复断链。
+## 数据层（两阶段加载）
 
-图片资源页签行首显示缩略图（`/assets/` 相对 URL 直出 + `loading="lazy"`），hover 弹出放大预览（与缩略图同 URL 命中缓存，加载失败自动隐藏；可见列表变化时重置失败缓存）。
+```
+阶段一 文件清单（services/assetFs.ts）
+  Node fs 递归 readdir + stat（并发 32）→ 立即可渲染，带 size/mtime/kind
+  失败回退内核 /api/file/readDir（无 size，按 0 展示）
+        ↓
+阶段二 引用索引（services/assetCatalog.ts）
+  一条聚合 SQL：SELECT path, COUNT(DISTINCT block_id), COUNT(DISTINCT root_id)
+                FROM assets WHERE path LIKE 'assets/%' GROUP BY path
+  ⚠️ 不再调用内核 getUnusedAssets：它需要全库扫描，面板每次打开都跑会明显拖慢首屏；
+     权威未使用清单由「未使用资源」页签在用户主动打开时单独获取
+        ↓
+合并（utils/assetList.ts buildAssetItems）
+  以 safeDecodeURI 后的路径为键：磁盘名与 assets 表编码路径对齐
+  只在索引中出现的路径保留为占位条目（size=0），交给「丢失资源」页签判定
+```
 
-图片/文件页签资源以**卡片网格**展示（`AssetGridList`，图库式）：自适应列网格（列最小 104px），每张卡片 = 正方形媒体区（图片缩略图 cover、**点击弹出放大预览**；文件页/加载失败回退扩展名或文件图标占位）+ 底部单行路径名 + **hover 显现的图标操作条**（复制路径 / 复制MD / 打开目录 / 定位 / 移动置亮）。点击「移动」弹出**居中移动弹窗**（`MoveAssetDialog`）：当前/新路径、快捷分类 chips 与自定义输入分行。移动为**即时动作**——选择分类、自定义应用或输入新路径回车即执行并自动关闭（弹窗内说明提示避免误触），仅保留关闭/取消；失败时弹窗保留并提示原因。丢失/未使用/文档资源页签沿用行式列表（文档资源为两段式 `rm-asset-item--panel`）。空/加载占位统一 `EmptyState`（居中图标 + 文案，加载态图标旋转）。
+- **缓存**：90s TTL + 单飞（并发调用复用同一轮扫描）；上传/删除/重命名/压缩写回/重建索引后调用 `invalidateAssetCatalog()`。
+- **降级**：引用查询失败时 `degraded=true`，列表仍可用，且不会把「引用未知」误标成「未引用」。
+- **未引用标记**：「仅未引用」与卡片角标使用索引引用计数为 0 的近似判定；需要权威结果时打开「未使用资源」页签。
+- **为什么用 fs 而不是 readDir**：内核 `IResReadDir` 只有 `name/isDir/isSymlink/updated`，没有体积；按体积排序、容量统计、大文件筛选都依赖 size。
 
-「文档资源」页签展示当前活动文档引用的全部资源（`getDocAssets`，含文件大小），支持定位/复制路径/复制 MD 引用。
+## 浏览体验
 
-## 图片压缩（自 imageCompressor 功能块迁入）
+- **搜索**：关键词匹配文件名与完整路径，空格分词按 AND 组合。
+- **筛选**：6 大类（图片/文档/音频/视频/压缩包/其他）、分类目录、仅未引用、大于 1MB。
+- **排序**：名称/大小/引用数/修改时间，双向；同值按路径兜底保证稳定。
+- **虚拟滚动**：`VirtualAssetGrid` 只渲染可视区 ±2 行，数万资源下 DOM 节点数恒定。
+- **统计头**：6 类数量与体积，点击 chip 直接切换大类筛选。
+- **统一多选**：压缩/删除/导出共用同一份 `selection`（`useAssetCatalog`）。
 
-压缩不再是独立功能/独立弹窗，而是「图片资源」页签的批量操作（原有 `imageCompressor` 功能块、`enableImageCompressor` 开关、`Ctrl+Alt+C` 快捷键、`openImageCompressor` 事件与状态栏/超级面板入口均已移除）。
+## 操作能力
 
-- **入口**：图片资源页签的分类筛选栏下方「压缩操作条」——全选 / 取消全选 / 压缩 (N)。卡片左上角勾选框为多选控件（**仅图片页签渲染**，文件资源不参与图片压缩）。
-- **参数**：点击「压缩」弹出 `CompressDialog`，含质量（0.1–1，默认 0.8）、最大体积（0.1–10 MB，默认 1）、最大宽高（500–4000 px，默认 1920）三项滑块与 Web Worker 开关，并预览已选数量与预计耗时。参数即 `browser-image-compression` 的调用选项。
-- **流程**：压缩（逐张串行，避免多张图同时解码的内存峰值）→ 展示统计（总数/成功/失败/平均压缩率/共节省）→ 二次确认后「替换原图」写回磁盘。压缩与写回是**两个独立步骤**，未点替换前不动原文件。
-- **与独立功能块的差异**：目标列表直接取自页签已加载的资源路径，因此不再需要全盘扫描 `assets` 目录、分页与缩略图 blob URL 管理三块逻辑；缩略图沿用页签既有的 `/assets/` 相对 URL 直出。
-- **路径形态**：列表路径为 assets 表形态（URL 编码、无前导斜杠，如 `assets/a%20b.png`），而 `/api/file/getFile` 与 `/api/file/putFile` 要求 `/data/` 前缀的**解码**路径，统一经 `toDiskAssetPath` 归一（同时处理前缀补全与编码还原）。写回覆盖同名文件；`putFile` 第二参数是 `isDir` 而非「是否覆盖」，故传 `false`。
+| 操作 | 实现 |
+|---|---|
+| 复制路径 / 复制 Markdown 引用 | `useAssetActions` |
+| 打开所在目录 | `resolveAssetPath` + Electron shell |
+| 定位引用 | **`assets` 索引等值查询**（毫秒级）→ blocks 全路径 → 文件名兜底 |
+| 引用详情 | 默认索引快查；用户点「深度扫描」才调用内核 `findAssetReferences`（全库读 `.sy`） |
+| 移动 | 磁盘 `renameFile` + **索引级 markdown 改写**（快）；仅索引查询失败时才用内核 `relinkAsset` 兜底 |
+| 重命名 | 同目录改名，内核 `renameAsset`（同时携带 `name` 与 `newPath`，兼容新老内核），失败回退文件改名 + 索引改写 |
+| 删除 | **移入系统回收站**（`trashToRecycleBin`），写审计批次；被引用资源在确认弹窗中提示断链数，不自动改文档 |
+| 上传 | 工具栏按钮 + 网格拖拽，`/api/asset/upload`；分类视图下优先传子目录，失败回落 `/assets/` |
+| 导出 | 选中项打包 zip 下载（jszip，单次上限 300MB） |
+| 压缩 | 图片页签批量压缩 → 统计 → 二次确认写回原图（`services/compressor.ts`） |
+| 删除历史 | `services/deletionLog.ts`，FIFO 20 批，可复制待恢复清单 |
 
-定位查询三级兜底：assets 表 path 等值匹配（原文/仅空格编码/全量编码三形态）→ blocks 表全路径模糊匹配 → 文件名模糊匹配（覆盖移动后思源索引异步刷新的窗口期）。任一层查询失败（内核/数据库异常）即中止并提示定位失败，不再降级为「未找到引用该资源的文档」。
+## 官方接口能力探测与性能边界
 
-移动时引用更新两级匹配：全路径三形态精确替换 → 文件名兜底（正则将 `assets/任意目录/文件名` 整体替换为新路径，自愈历史移动遗留的失效引用；兜底的 from 为**旧**文件名、to 为同编码形态的新完整路径，二者共用 `buildVariantPairs`——同一编码变换施加到两个入参，与全路径替换同构）。磁盘操作前通过 `resolveDiskPath`（内部 `assetFileExists` 先探原样形态、再探解码形态）解析真实文件路径（assets 表存储 URL 编码形态、磁盘为解码文件名）。引用更新成功后调用 `getAllEditor().reload()` 重载打开中的编辑器，避免 protyle 渲染缓存仍显示旧路径。移动链路由 `useAssetMover` 独立承载。
+`services/assetReferences.ts` 按会话缓存 `findAssetReferences` / `relinkAsset` 可用性，**不提升 `plugin.json` 的 `minAppVersion`**：老内核自动降级到 `assets` 表 + `blocks.markdown` 正则改写，失败时明确提示「引用更新失败」而非静默成功。
 
-分类目录名与筛选前缀统一小写（`normalizeCategoryKey`）：自定义分类输入 `Photos` 会落盘为 `assets/photos/`，与筛选前缀一致，避免「分类筛选结果恒为空」。
+⚠️ **这两个接口内部是 `assetRelinkPlan.scan()`**：递归遍历所有笔记本、逐个读取并解析 `.sy`，再扫 `storage/av`。万级文档的库上一次要几十秒，因此：
 
-**分类可删除（仅空分类）**：分类筛选栏末尾「分类设置」按钮打开集中管理弹窗（`CategorySettingsDialog`），可见分类列表每行提供删除入口，仅当该分类目录下无资源时允许删除（内存缓存前缀 + 磁盘 `readDir` 双重校验，有资源的分类提示先移动/删除）。内置分类 images/net/tool/other 删除 = 隐藏并持久化（`resourceManager-hiddenBuiltIn`），分类栏不再显示，可在弹窗「已隐藏」区一键恢复；自定义分类删除后从存储（`resourceManager-customCategories`）移除，磁盘空目录一并清理。
+- 「定位引用」只用 `assets` 索引，**不调用**它们；
+- 「引用详情」默认用索引快查，用户显式点「深度扫描」才调用 `findAssetReferences`；
+- 移动/重命名的引用改写以索引级 markdown 改写为主，只有索引查询失败时才用 `relinkAsset` 兜底。
 
 ## 文件结构
 
 ```
 resourceManager/
 ├── index.ts                          # registerResourceManager — 创建 Dock 面板
-├── index.vue                         # 主面板：页签切换、资源列表、压缩操作条、移动表单、缩略图预览
-├── utils.ts                          # 纯函数与共享常量：文案占位符、SQL 转义、路径形态变换、目录扫描、磁盘路径归一
-├── types/index.ts                    # ResourceManagerI18n 文案接口 + CategoryItem + 压缩相关类型
+├── index.vue                         # 主面板：页签、工具栏、统计、虚拟网格、弹窗编排
+├── types/index.ts                    # ResourceManagerI18n + 资源模型 + 删除审计类型
+├── utils/
+│   ├── index.ts                      # 路径形态变换、SQL 转义、目录扫描、磁盘路径归一
+│   ├── assetList.ts                  # 纯函数：kind 判定、合并、筛选/排序、统计、虚拟范围、重命名校验
+│   └── assetList.spec.ts             # 上述纯函数的单测
 ├── services/
-│   └── compressor.ts                 # 图片压缩：单张/批量压缩、写回原图、统计汇总
-├── components/
-│   ├── AssetGridList.vue             # 图片/文件页签资源卡片网格（缩略图/占位 + hover 操作条 + 压缩多选框）
-│   ├── CategoryFilterBar.vue         # 分类筛选栏：chip 切换 + 「分类设置」入口
-│   ├── CategorySettingsDialog.vue    # 分类设置弹窗：删除空分类、恢复隐藏的内置分类
-│   ├── CompressDialog.vue            # 压缩参数弹窗：质量/最大体积/最大宽高/Web Worker
-│   ├── EmptyState.vue                # 空/加载占位：居中图标 + 文案（加载态图标旋转）
-│   ├── MoveAssetDialog.vue           # 移动资源弹窗：当前/新路径、快捷分类、确认/取消
-│   └── DocAssetsSection.vue          # 「文档资源」页签（自包含加载活动文档资源）
+│   ├── assetFs.ts                    # 文件枚举（Node fs 快路径 + readDir 回退）
+│   ├── assetCatalog.ts               # 两阶段加载 + 单飞 + TTL 缓存
+│   ├── assetReferences.ts            # 反向引用查询与引用改写（官方接口 + 回退）
+│   ├── assetExport.ts                # zip 导出
+│   ├── deletionLog.ts                # 删除审计持久化
+│   └── compressor.ts                 # 图片压缩/写回/统计
 ├── composables/
-│   ├── useResourceManager.ts         # 聚合入口：资源加载与缓存、分类筛选、删除、重建索引、压缩编排
-│   ├── useAssetMover.ts              # 资源移动：表单状态、磁盘重命名、全库引用更新、成功后路径同步
-│   ├── useCategoryManager.ts         # 分类可见性组装、空分类删除、内置分类隐藏/恢复与持久化
-│   ├── useAssetLocator.ts            # 引用定位三级兜底（assets → blocks 全路径 → 文件名）
-│   ├── useAssetActions.ts            # 复制 MD 引用、文件管理器中打开目录
-│   ├── useImageCompress.ts           # 压缩选中集合、批量压缩、写回原图（含选中态释放）
-│   └── useDocAssets.ts               # 活动文档资源加载（含请求代际令牌）
-└── styles/                           # _mixins.scss（纯 mixin 载体）+ index.scss + 各组件专属 SCSS
+│   ├── useResourceManager.ts         # 编排入口（对外暴露面板所需状态与动作）
+│   ├── useAssetCatalog.ts            # 目录加载 + 搜索/筛选/排序/多选
+│   ├── useAssetPanelUi.ts            # 预览/引用详情/删除历史/上传拖拽等纯交互状态
+│   ├── useAssetMaintenance.ts        # 丢失/未使用列表 + 回收站删除入口 + 重建索引
+│   ├── useAssetRename.ts             # 重命名
+│   ├── useAssetDelete.ts             # 回收站删除 + 审计
+│   ├── useAssetUpload.ts             # 上传
+│   ├── useAssetExport.ts             # 导出
+│   ├── useAssetMover.ts              # 移动 + 引用改写
+│   ├── useAssetLocator.ts            # 引用定位
+│   ├── useAssetActions.ts            # 复制 MD / 打开目录
+│   ├── useCategoryManager.ts         # 分类可见性、空分类删除、持久化
+│   ├── useImageCompress.ts           # 压缩选中集合与写回
+│   └── useDocAssets.ts               # 当前文档资源
+└── components/
+    ├── AssetStatsHeader.vue          # 6 类统计头
+    ├── AssetToolbar.vue              # 搜索/筛选/排序
+    ├── AssetSelectionBar.vue         # 全选与批量操作
+    ├── VirtualAssetGrid.vue          # 窗口化网格
+    ├── AssetCard.vue                 # 资源卡片（缩略图 + 操作浮层）
+    ├── AssetMaintenanceTabs.vue      # 文档资源 / 丢失 / 未使用 / 重建索引
+    ├── AssetPreviewOverlay.vue       # 图片/视频/音频/PDF 预览
+    ├── RenameAssetDialog.vue         # 重命名
+    ├── DeleteAssetDialog.vue         # 删除确认（含断链提示）
+    ├── AssetReferencesDialog.vue     # 引用详情（按文档分组）
+    ├── DeletionHistoryDialog.vue     # 删除历史
+    ├── CategoryFilterBar.vue         # 分类 chips + 分类设置入口
+    ├── CategorySettingsDialog.vue    # 删除空分类 / 恢复隐藏内置分类
+    ├── CompressDialog.vue            # 压缩参数
+    ├── MoveAssetDialog.vue           # 移动
+    ├── DocAssetsSection.vue          # 文档资源页签
+    └── EmptyState.vue                # 空/加载占位
 ```
 
-> composable 均按 `AGENTS_ARCH.md § Composable 模式要求` 使用 **deps 对象注入**；`useResourceManager` 是聚合入口，按职责组合 5 个领域 composable。
+## 关键实现约束
 
-## 关键实现说明
-
-- **资源加载**：`sql(assets)` 与 `scanAssetDir("/data/assets")` 并行，合并去重排序后存入 `shallowRef`；同一时刻的重复请求复用进行中的 Promise，避免快速切换页签触发多次全量扫描。`assets` 表查询上限 102400 行。
-- **目录扫描**：递归分批（每批 8 个条目）并发读取，避免大树下瞬时打出大量内核请求；单目录失败记录日志并跳过，不中断整体扫描。
-- **缓存失效**：删除/移动成功后同步剔除 `allAssetPaths` / `missingAssets` / `unusedAssets` 中的失效路径，避免其它页签残留幽灵条目。
-- **移动目标校验**：`isValidAssetMovePath` 先解码再校验，拦截路径穿越、反斜杠、NUL、空目录段与目录结尾。
-- **文案占位符**：`fillTemplate(template?, values)` 统一处理 `{key}` 替换与缺失文案兜底（`split/join` 实现，构建 target 不支持 `replaceAll`）；不要再手写 `.replace("{x}", ...)`。
-- **样式基座**：`styles/_mixins.scss` 是**纯 mixin 载体**（遮罩 / 关闭按钮 / 表单输入 / fade+scale 过渡），三个弹窗与主面板共用；`styles/index.scss` 只服务 `index.vue`，子组件按需 `@use "./_mixins.scss" as *` 而非整套面板样式。
-
+- composable 一律 **deps 对象注入**（`AGENTS_ARCH.md § Composable 模式要求`），`useResourceManager` 只做编排。
+- 子组件**不得** `@use "../styles/index.scss"`（该文件含真实选择器且只服务 `index.vue`）；共享 mixin 走 `styles/_mixins.scss`，按钮样式用 `@include rm-button`。
+- 文案键三处同步：`types/index.ts`、`i18n/zh_CN/resourceManager.json`、`i18n/en_US/resourceManager.json`，改动后跑 `pnpm i18n:verify`。
+- 路径合并键用 `safeDecodeURI`，**不做大小写折叠**（Linux 下 `A.png` 与 `a.png` 是两个文件）。
+- 删除被引用资源时**不自动删图/删块**：只提示断链数，把正文改写权留给用户。

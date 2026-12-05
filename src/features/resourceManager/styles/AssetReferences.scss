@@ -1,0 +1,134 @@
+// 引用详情弹窗样式：文档分组 + 命中片段列表。
+@use "../styles/_mixins.scss" as *;
+@use "@/variables.scss" as *;
+
+.rm-refs {
+  @include dialog-mask;
+
+  &__panel {
+    @include rm-dialog-panel(560px);
+  }
+
+  &__header {
+    @include rm-dialog-header;
+  }
+
+  &__titles {
+    display: flex;
+    flex-direction: column;
+    gap: $s-px2;
+    min-width: 0;
+  }
+
+  &__title {
+    @include rm-dialog-title;
+  }
+
+  &__path {
+    @include text-ellipsis;
+    font-size: $t-2xs;
+    color: var(--b3-theme-on-surface-light);
+  }
+
+  &__close {
+    @include dialog-close-btn;
+  }
+
+  &__body {
+    @include rm-dialog-body;
+    display: flex;
+    flex-direction: column;
+    gap: $s-2;
+  }
+
+  &__empty {
+    padding: $s-4 0;
+    text-align: center;
+    font-size: $t-xs;
+    color: var(--b3-theme-on-surface-light);
+  }
+
+  &__degraded {
+    padding: $s-1 $s-2;
+    border-radius: $r-sm;
+    background: var(--b3-theme-surface-light);
+    font-size: $t-2xs;
+    color: $c-warning;
+  }
+
+  &__group {
+    display: flex;
+    flex-direction: column;
+    gap: $s-px2;
+  }
+
+  &__doc {
+    display: flex;
+    align-items: center;
+    gap: $s-1;
+    @include text-ellipsis;
+    font-size: $t-xs;
+    font-weight: $fw-semibold;
+    color: var(--b3-theme-on-surface);
+  }
+
+  &__doc-count {
+    flex-shrink: 0;
+    padding: 0 $s-1;
+    border-radius: $r-sm;
+    background: var(--b3-theme-surface-light);
+    font-size: $t-2xs;
+    font-weight: $fw-normal;
+    color: var(--b3-theme-on-surface-light);
+  }
+
+  &__item {
+    display: flex;
+    align-items: flex-start;
+    gap: $s-1;
+    padding: $s-1;
+    border: 1px solid transparent;
+    border-radius: $r-sm;
+    background: transparent;
+    color: var(--b3-theme-on-surface-light);
+    font-size: $t-2xs;
+    text-align: left;
+    cursor: pointer;
+
+    &:hover {
+      border-color: var(--b3-border-color);
+      background: var(--b3-list-hover);
+      color: var(--b3-theme-on-surface);
+    }
+  }
+
+  &__type {
+    flex-shrink: 0;
+    color: var(--b3-theme-primary);
+  }
+
+  &__snippet {
+    @include text-ellipsis;
+  }
+
+  &__footer {
+    @include rm-dialog-footer;
+    justify-content: space-between;
+  }
+
+  &__actions {
+    display: flex;
+    align-items: center;
+    gap: $s-1;
+  }
+
+  &__count {
+    font-size: $t-2xs;
+    color: var(--b3-theme-on-surface-light);
+  }
+
+  &__btn {
+    @include rm-dialog-btn;
+  }
+}
+

@@ -452,14 +452,19 @@ export async function getDocImageAssets(id: string): Promise<string[]> {
 
 /**
  * 重命名资源文件（自动更新所有引用）
+ *
+ * 内核接口在新版本把第二个参数改为 `name`（仅文件名），旧版本是 `newPath`（完整相对路径）。
+ * 这里同时携带两者：Gin 绑定会忽略多余字段，新老内核都能取到自己需要的参数。
  * @param oldPath 旧路径
- * @param newPath 新路径
+ * @param newPath 新路径（同目录改名场景，`name` 取最后一段）
  */
 export async function renameAsset(oldPath: string, newPath: string): Promise<null> {
   const url = "/api/asset/renameAsset"
+  const name = newPath.split("/").pop() || newPath
   const response = await fetchSyncPost(url, {
     oldPath,
     newPath,
+    name,
   })
   if (response.code !== 0) {
     throw new Error(response.msg || `renameAsset failed (code: ${response.code})`)

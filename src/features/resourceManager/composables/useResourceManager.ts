@@ -1,6 +1,9 @@
-// 资源管理业务逻辑 composable：资源加载与缓存、分类筛选、移动/删除/重建索引
+// 资源管理业务逻辑聚合入口：目录浏览、分类、移动/重命名/删除、上传导出、压缩与索引维护。
+//
+// 各领域逻辑拆在独立 composable 中，本文件只做编排与对外暴露，
+// 并保留既有返回键名以减少主面板改动面。
+
 import type { Plugin } from "siyuan"
-import type { Ref } from "vue"
 import type { ResourceManagerI18n } from "../types"
 import { showMessage } from "siyuan"
 import {
@@ -8,102 +11,43 @@ import {
   onMounted,
   onUnmounted,
   ref,
-  shallowRef,
   watch,
+  watchEffect,
 } from "vue"
-import {
-  fullReindexAssetContent,
-  getMissingAssets,
-  getUnusedAssets,
-  removeUnusedAsset,
-  removeUnusedAssets,
-  sql,
-} from "@/api"
 import { copyToClipboard } from "@/utils/domUtils"
 import {
-  buildAssetList,
   categoryDirPrefix,
   fillTemplate,
-  scanAssetDir,
 } from "../utils"
+import { canonicalAssetPath } from "../utils/assetList"
 import { useAssetActions } from "./useAssetActions"
+import { useAssetCatalog } from "./useAssetCatalog"
+import { useAssetDelete } from "./useAssetDelete"
+import { useAssetExport } from "./useAssetExport"
 import { useAssetLocator } from "./useAssetLocator"
+import { useAssetMaintenance } from "./useAssetMaintenance"
 import { useAssetMover } from "./useAssetMover"
+import { useAssetRename } from "./useAssetRename"
+import { useAssetUpload } from "./useAssetUpload"
 import { useCategoryManager } from "./useCategoryManager"
 import { useImageCompress } from "./useImageCompress"
 
 /** 轻提示展示时长（毫秒） */
 const MESSAGE_TIMEOUT_MS = 3000
-/** 加载数量输入非法时的默认值 */
-const DEFAULT_LOAD_LIMIT = 30
-/** assets 表资源路径查询行数上限（超出部分不进入列表） */
-const MAX_ASSET_QUERY_ROWS = 102400
 
 export function useResourceManager(plugin: Plugin, i18n: ResourceManagerI18n) {
   const isMounted = ref(false)
   const activeTab = ref("imageAssets")
-  const loading = ref(false)
-  const rebuildingIndex = ref(false)
-  // 图片/文件页签共享的全量资源路径缓存（大数组无需深层响应式）
-  const allAssetPaths = shallowRef<string[]>([])
-  const missingAssets = ref<string[]>([])
-  const unusedAssets = ref<string[]>([])
 
-  const categoryFilter = ref("")
-  const loadLimit = ref<number | string>(DEFAULT_LOAD_LIMIT)
+  // 分类目录前缀由分类管理器产出；用独立 ref 中转，避免 catalog ←→ categoryManager 的初始化循环
+  const categoryPrefixes = ref<string[]>([])
 
-  const rebuildResult = ref("")
-
-  // 请求代际令牌：快速切换页签时丢弃过期响应
-  let requestToken = 0
-
-  // 分类管理（可见性组装/空分类删除/内置隐藏恢复/持久化）；注入全量路径读取用于空分类判定
-  const {
-    quickCategories,
-    hiddenBuiltInCategories,
-    isCategoryEmpty,
-    deleteCategory,
-    restoreBuiltIn,
-    addCustomCategory,
-  } = useCategoryManager({
-    plugin,
+  const catalog = useAssetCatalog({
     i18n,
-    getAssetPaths: () => allAssetPaths.value,
+    showMsg,
+    isMounted,
+    getCategoryPrefixes: () => categoryPrefixes.value,
   })
-
-  const imageAssets = computed(() => buildAssetList(allAssetPaths.value, true))
-  const fileAssets = computed(() => buildAssetList(allAssetPaths.value, false))
-
-  // 加载数量兜底：空串/NaN/小于 1 时回退默认值
-  const effectiveLimit = computed(() => {
-    const n = Number(loadLimit.value)
-    return Number.isFinite(n) && n >= 1 ? Math.floor(n) : DEFAULT_LOAD_LIMIT
-  })
-
-  // 单次过滤同时产出总数与截断列表，避免重复遍历
-  const filteredAssets = computed(() => {
-    const list = activeTab.value === "fileAssets" ? fileAssets.value : imageAssets.value
-    let matched: string[]
-    if (!categoryFilter.value) {
-      // 空筛选 = 待分类视图：排除所有已归入分类目录的资源
-      const prefixes = quickCategories.value.map((c) => categoryDirPrefix(c.key))
-      matched = list.filter((path) => {
-        const lower = path.toLowerCase()
-        return !prefixes.some((prefix) => lower.startsWith(prefix))
-      })
-    }
-    else {
-      const prefix = categoryDirPrefix(categoryFilter.value)
-      matched = list.filter((path) => path.toLowerCase().startsWith(prefix))
-    }
-    return {
-      total: matched.length,
-      list: matched.slice(0, effectiveLimit.value),
-    }
-  })
-
-  const totalAssetCount = computed(() => filteredAssets.value.total)
-  const currentAssetList = computed(() => filteredAssets.value.list)
 
   // ── Helpers ──
 
@@ -119,24 +63,36 @@ export function useResourceManager(plugin: Plugin, i18n: ResourceManagerI18n) {
     showMsg(ok ? fillTemplate(i18n.pathCopied) : fillTemplate(i18n.copyFailed))
   }
 
-  // 资源定位逻辑（含索引滞后兜底）抽离到独立 composable，复用本文件的 showMsg
+  // ── 分类管理（依赖目录列表判定空分类）──
+
   const {
-    handleLocateAsset,
-  } = useAssetLocator({
+    quickCategories,
+    hiddenBuiltInCategories,
+    isCategoryEmpty,
+    deleteCategory,
+    restoreBuiltIn,
+    addCustomCategory,
+  } = useCategoryManager({
+    plugin,
     i18n,
-    showMsg,
+    getAssetPaths: () => catalog.assets.value.map((item) => item.path),
   })
 
-  // 行内快捷操作（复制 MD 引用 / 文件管理器打开）抽离到独立 composable
-  const {
-    copyMarkdownRef,
-    openAssetInExplorer,
-  } = useAssetActions({
-    i18n,
-    showMsg,
+  watchEffect(() => {
+    categoryPrefixes.value = quickCategories.value.map((item) => categoryDirPrefix(item.key))
   })
 
-  // ── 资源移动（移动表单状态 + 磁盘重命名 + 全库引用更新）──
+  // ── 行内快捷操作与引用定位 ──
+
+  const { handleLocateAsset } = useAssetLocator({ i18n, showMsg })
+  const { copyMarkdownRef, openAssetInExplorer } = useAssetActions({ i18n, showMsg })
+
+  // ── 移动/删除后的列表同步（维护 composable 稍后创建，先用占位函数）──
+
+  let syncMovedPath: (oldPath: string, newPath: string) => void = () => {}
+  let syncDeletedPaths: (paths: string[]) => void = () => {}
+
+  // ── 移动 / 重命名 ──
 
   const {
     movingAsset,
@@ -151,18 +107,102 @@ export function useResourceManager(plugin: Plugin, i18n: ResourceManagerI18n) {
     i18n,
     showMsg,
     isMounted,
-    allAssetPaths,
-    missingAssets,
-    unusedAssets,
+    onMoved: (oldPath, newPath) => {
+      catalog.replacePath(oldPath, newPath)
+      syncMovedPath(oldPath, newPath)
+    },
     addCustomCategory,
   })
 
-  // ── 图片压缩（自 imageCompressor 功能块迁入「图片资源」页签）──
-
-  // 压缩目标为「当前页签已加载的图片资源」，故依赖 imageAssets 计算属性（而非全量路径）
   const {
-    selectedPaths: selectedCompressPaths,
-    selectedCount: selectedCompressCount,
+    renameTarget,
+    renameError,
+    startRename,
+    cancelRename,
+    confirmRename,
+  } = useAssetRename({
+    i18n,
+    showMsg,
+    isMounted,
+    exists: (path) => catalog.assets.value.some(
+      (item) => canonicalAssetPath(item.path) === canonicalAssetPath(path),
+    ),
+    onRenamed: (oldPath, newPath) => catalog.replacePath(oldPath, newPath),
+  })
+
+  // ── 删除（回收站 + 审计）──
+
+  const {
+    deleteTargets,
+    deleting,
+    deleteError,
+    requestDelete,
+    cancelDelete,
+    confirmDelete,
+  } = useAssetDelete({
+    i18n,
+    showMsg,
+    plugin,
+    onDeleted: (paths) => {
+      catalog.removePaths(paths)
+      syncDeletedPaths(paths)
+    },
+  })
+
+  // ── 丢失 / 未使用 / 重建索引 ──
+
+  const {
+    missingAssets,
+    unusedAssets,
+    listLoading,
+    rebuildingIndex,
+    rebuildResult,
+    loadMissingList,
+    loadUnusedList,
+    handleDeleteUnused,
+    handleDeleteAllUnused,
+    handleRebuildIndex,
+    forgetPaths,
+    replacePath: replaceMaintenancePath,
+  } = useAssetMaintenance({
+    i18n,
+    showMsg,
+    isMounted,
+    getAssets: () => catalog.assets.value,
+    requestDelete,
+    onRebuilt: () => {
+      void catalog.reload(true)
+    },
+  })
+
+  syncMovedPath = replaceMaintenancePath
+  syncDeletedPaths = forgetPaths
+
+  // ── 上传 / 导出 ──
+
+  const {
+    uploading,
+    uploadProgressText,
+    uploadFiles,
+  } = useAssetUpload({
+    i18n,
+    showMsg,
+    categoryFilter: catalog.categoryFilter,
+    onUploaded: () => {
+      catalog.invalidate()
+      void catalog.reload(true)
+    },
+  })
+
+  const { exporting, exportItems } = useAssetExport({ i18n, showMsg })
+
+  // ── 图片压缩（与删除/导出共用同一份多选）──
+
+  const imagePaths = computed(() =>
+    catalog.assets.value.filter((item) => item.kind === "image").map((item) => item.path),
+  )
+
+  const {
     compressing,
     replacing,
     compressDialogOpen,
@@ -170,27 +210,27 @@ export function useResourceManager(plugin: Plugin, i18n: ResourceManagerI18n) {
     hasResult: hasCompressResult,
     stats: compressStats,
     srcVersions: compressSrcVersions,
-    toggleSelect: toggleCompressSelect,
     selectAll: selectAllForCompress,
-    deselectAll: deselectAllForCompress,
     runCompress,
     replaceOriginals,
     clearResults: clearCompressResults,
   } = useImageCompress({
-    imagePaths: imageAssets,
+    imagePaths,
     i18n,
     showMsg,
+    selection: catalog.selection,
   })
 
-  /**
-   * 全选当前**可见**图片（已按分类筛选并受加载数量截断）。
-   * 不能直接用全量 `imageAssets`：那会选中屏幕上不存在的项并连带覆盖写回。
-   */
+  /** 选中项中的图片数量（压缩按钮只关心图片） */
+  const selectedCompressCount = computed(() =>
+    catalog.selectedAssets.value.filter((item) => item.kind === "image").length,
+  )
+
+  /** 全选当前**可见**图片（已按搜索/分类筛选） */
   function selectAllVisibleForCompress() {
-    selectAllForCompress(currentAssetList.value)
+    selectAllForCompress(catalog.visibleImagePaths.value)
   }
 
-  /** 打开压缩参数弹窗（未选中时直接提示，不弹空弹窗） */
   function openCompressDialog() {
     if (selectedCompressCount.value === 0) {
       showMsg(fillTemplate(i18n.selectHint))
@@ -199,124 +239,16 @@ export function useResourceManager(plugin: Plugin, i18n: ResourceManagerI18n) {
     compressDialogOpen.value = true
   }
 
-  /** 写回原图（覆盖前二次确认，操作不可撤销）；选中态由 useImageCompress 内部释放 */
   async function handleReplaceOriginals() {
     if (!window.confirm(fillTemplate(i18n.replaceConfirmMessage))) return
     await replaceOriginals()
+    catalog.invalidate()
+    // 写回后体积已变，重新扫描一次让统计与排序反映真实大小（走缓存失效，不阻塞本次渲染）
+    void catalog.reload(false)
   }
 
-  // ── Data Loading ──
+  // ── 分类删除 / 恢复 ──
 
-  /** 全量资源加载的进行中 Promise：同代际重复请求复用同一次扫描，避免请求风暴 */
-  let assetLoadPromise: Promise<void> | null = null
-
-  async function loadAssets() {
-    if (assetLoadPromise) return assetLoadPromise
-    assetLoadPromise = (async () => {
-      try {
-        // 两个数据源相互独立，并行请求；磁盘扫描已覆盖未使用资源（其本质是磁盘上无引用的文件）
-        const [referenced, fsPaths] = await Promise.all([
-          sql(`SELECT DISTINCT path FROM assets WHERE path LIKE 'assets/%' LIMIT ${MAX_ASSET_QUERY_ROWS}`),
-          scanAssetDir("/data/assets"),
-        ])
-        const refPaths = (referenced || [])
-          .map((r: { path: string }) => r.path)
-          .filter((p: unknown): p is string => typeof p === "string")
-
-        if (!isMounted.value) return
-        allAssetPaths.value = [...new Set([...refPaths, ...fsPaths])].sort()
-      }
-      catch (e: unknown) {
-        console.error("加载资源列表失败:", e)
-        showMsg(fillTemplate(i18n.loadFailed))
-      }
-      finally {
-        assetLoadPromise = null
-      }
-    })()
-    return assetLoadPromise
-  }
-
-  /**
-   * 加载一类资源列表（丢失/未使用）：isMounted 与代际 token 双校验后写入目标 ref，
-   * 失败时统一提示并留痕。
-   */
-  async function loadAssetList(
-    token: number,
-    fetcher: () => Promise<string[]>,
-    target: Ref<string[]>,
-    logLabel: string,
-  ) {
-    try {
-      const result = await fetcher()
-      if (isMounted.value && token === requestToken) target.value = result || []
-    }
-    catch (e: unknown) {
-      console.error(logLabel, e)
-      showMsg(fillTemplate(i18n.loadFailed))
-    }
-  }
-
-  async function refresh() {
-    const token = ++requestToken
-    loading.value = true
-    try {
-      if (activeTab.value === "imageAssets" || activeTab.value === "fileAssets") {
-        await loadAssets()
-      }
-      else if (activeTab.value === "missingAssets") {
-        await loadAssetList(token, getMissingAssets, missingAssets, "加载丢失资源失败:")
-      }
-      else if (activeTab.value === "unusedAssets") {
-        await loadAssetList(token, getUnusedAssets, unusedAssets, "加载未使用资源失败:")
-      }
-    }
-    finally {
-      if (isMounted.value && token === requestToken) loading.value = false
-    }
-  }
-
-  // ── Delete ──
-
-  /** 删除成功后同步剔除已失效路径，避免图片/文件页签残留幽灵条目 */
-  function forgetAssetPaths(paths: string[]) {
-    const removed = new Set(paths)
-    allAssetPaths.value = allAssetPaths.value.filter((p) => !removed.has(p))
-    missingAssets.value = missingAssets.value.filter((p) => !removed.has(p))
-  }
-
-  async function handleDeleteUnused(path: string) {
-    if (!window.confirm(`${fillTemplate(i18n.deleteConfirm)} ${path}?`)) return
-    try {
-      await removeUnusedAsset(path)
-      if (!isMounted.value) return
-      showMsg(fillTemplate(i18n.deleteSuccess))
-      forgetAssetPaths([path])
-      await loadAssetList(requestToken, getUnusedAssets, unusedAssets, "加载未使用资源失败:")
-    }
-    catch {
-      if (isMounted.value) showMsg(fillTemplate(i18n.deleteFailed))
-    }
-  }
-
-  async function handleDeleteAllUnused() {
-    if (!window.confirm(`${fillTemplate(i18n.deleteConfirm)} (${unusedAssets.value.length})?`)) return
-    const pending = [...unusedAssets.value]
-    try {
-      await removeUnusedAssets()
-      if (!isMounted.value) return
-      showMsg(fillTemplate(i18n.deleteSuccess))
-      forgetAssetPaths(pending)
-      await loadAssetList(requestToken, getUnusedAssets, unusedAssets, "加载未使用资源失败:")
-    }
-    catch {
-      if (isMounted.value) showMsg(fillTemplate(i18n.deleteFailed))
-    }
-  }
-
-  // ── Category ──
-
-  /** 删除空分类（内置=隐藏）：先预检空分类拦截不可删，再确认后执行；筛选正指向该分类时复位 */
   async function handleDeleteCategory(key: string, label: string) {
     const empty = await isCategoryEmpty(key)
     if (!isMounted.value) return
@@ -336,42 +268,30 @@ export function useResourceManager(plugin: Plugin, i18n: ResourceManagerI18n) {
       showMsg(fillTemplate(i18n.deleteFailed))
       return
     }
-    if (categoryFilter.value === key) categoryFilter.value = ""
+    if (catalog.categoryFilter.value === key) catalog.categoryFilter.value = ""
     showMsg(fillTemplate(i18n.deleteCategorySuccess))
   }
 
-  /** 恢复被隐藏的内置分类（快捷分类栏重新出现） */
   async function handleRestoreBuiltIn(key: string) {
     await restoreBuiltIn(key)
     if (isMounted.value) showMsg(fillTemplate(i18n.restoreSuccess))
   }
 
-  // ── Rebuild Index ──
+  // ── 刷新 ──
 
-  async function handleRebuildIndex() {
-    if (rebuildingIndex.value) return
-    rebuildingIndex.value = true
-    rebuildResult.value = fillTemplate(i18n.rebuildIndexStart)
-    try {
-      await fullReindexAssetContent()
-      if (isMounted.value) {
-        rebuildResult.value = fillTemplate(i18n.rebuildIndexSuccess)
-        showMsg(fillTemplate(i18n.rebuildIndexSuccess))
-      }
+  async function refresh() {
+    if (activeTab.value === "imageAssets" || activeTab.value === "fileAssets") {
+      await catalog.reload(true)
     }
-    catch (e: unknown) {
-      if (isMounted.value) {
-        const msg = e instanceof Error ? e.message : String(e)
-        rebuildResult.value = `${fillTemplate(i18n.rebuildIndexFailed)}: ${msg}`
-        showMsg(fillTemplate(i18n.rebuildIndexFailed))
-      }
+    else if (activeTab.value === "missingAssets") {
+      await loadMissingList()
     }
-    finally {
-      if (isMounted.value) rebuildingIndex.value = false
+    else if (activeTab.value === "unusedAssets") {
+      await loadUnusedList()
     }
   }
 
-  // ── Lifecycle ──
+  // ── 生命周期 ──
 
   onMounted(() => {
     isMounted.value = true
@@ -381,39 +301,68 @@ export function useResourceManager(plugin: Plugin, i18n: ResourceManagerI18n) {
     isMounted.value = false
   })
 
-  watch(activeTab, (tab, prevTab) => {
-    categoryFilter.value = ""
-    // 图片/文件页签共享同一份资源缓存，互切时无需重新加载
-    const assetTabs = ["imageAssets", "fileAssets"]
-    if (
-      prevTab !== undefined
-      && assetTabs.includes(tab) && assetTabs.includes(prevTab)
-      && allAssetPaths.value.length > 0
-    ) {
+  watch(activeTab, (tab) => {
+    catalog.categoryFilter.value = ""
+    catalog.clearSelection()
+    if (tab === "imageAssets" || tab === "fileAssets") {
+      void catalog.reload(false)
       return
     }
-    refresh()
+    if (tab === "missingAssets") {
+      void loadMissingList()
+      return
+    }
+    if (tab === "unusedAssets") {
+      void loadUnusedList()
+    }
   }, { immediate: true })
+
+  const loading = computed(() => catalog.loading.value || listLoading.value)
 
   // ── Public API ──
 
   return {
+    // 提示
+    showMsg,
+    // 页签与加载
     activeTab,
     loading,
+    listLoading,
+    degraded: catalog.degraded,
+    catalogSource: catalog.source,
     rebuildingIndex,
     missingAssets,
     unusedAssets,
-    categoryFilter,
-    loadLimit,
-    movingAsset,
-    moveNewPath,
-    customCategory,
     rebuildResult,
-    quickCategories,
-    hiddenBuiltInCategories,
-    totalAssetCount,
-    currentAssetList,
+    // 目录
+    assets: catalog.assets,
+    visibleAssets: catalog.visibleAssets,
+    totalAssetCount: catalog.totalAssetCount,
+    totalBytes: catalog.totalBytes,
+    filteredBytes: catalog.filteredBytes,
+    stats: catalog.stats,
+    categoryFilter: catalog.categoryFilter,
+    // 浏览状态
+    query: catalog.query,
+    kindFilter: catalog.kindFilter,
+    onlyUnreferenced: catalog.onlyUnreferenced,
+    onlyLarge: catalog.onlyLarge,
+    sortBy: catalog.sortBy,
+    sortDir: catalog.sortDir,
+    clearFilters: catalog.clearFilters,
+    // 多选
+    selection: catalog.selection,
+    selectedPaths: catalog.selectedPaths,
+    selectedAssets: catalog.selectedAssets,
+    selectedCount: catalog.selectedCount,
+    selectedBytes: catalog.selectedBytes,
+    allVisibleSelected: catalog.allVisibleSelected,
+    toggleSelect: catalog.toggleSelect,
+    selectAllVisible: catalog.selectAllVisible,
+    clearSelection: catalog.clearSelection,
+    // 刷新与基础操作
     refresh,
+    reloadCatalog: catalog.reload,
     copyPathToClipboard,
     copyMarkdownRef,
     openAssetInExplorer,
@@ -422,14 +371,38 @@ export function useResourceManager(plugin: Plugin, i18n: ResourceManagerI18n) {
     handleDeleteAllUnused,
     handleDeleteCategory,
     handleRestoreBuiltIn,
+    quickCategories,
+    hiddenBuiltInCategories,
+    handleRebuildIndex,
+    // 移动
+    movingAsset,
+    moveNewPath,
+    customCategory,
     startMoveAsset,
     cancelMove,
     applyCategory,
     applyCustomCategory,
     handleMoveAsset,
-    handleRebuildIndex,
-    // 图片压缩（「图片资源」页签）
-    selectedCompressPaths,
+    // 重命名
+    renameTarget,
+    renameError,
+    startRename,
+    cancelRename,
+    confirmRename,
+    // 删除
+    deleteTargets,
+    deleting,
+    deleteError,
+    requestDelete,
+    cancelDelete,
+    confirmDelete,
+    // 上传 / 导出
+    uploading,
+    uploadProgressText,
+    uploadFiles,
+    exporting,
+    exportItems,
+    // 压缩
     selectedCompressCount,
     compressing,
     replacing,
@@ -438,9 +411,7 @@ export function useResourceManager(plugin: Plugin, i18n: ResourceManagerI18n) {
     hasCompressResult,
     compressStats,
     compressSrcVersions,
-    toggleCompressSelect,
     selectAllVisibleForCompress,
-    deselectAllForCompress,
     openCompressDialog,
     runCompress,
     handleReplaceOriginals,

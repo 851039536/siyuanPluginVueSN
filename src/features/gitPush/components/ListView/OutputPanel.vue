@@ -9,6 +9,7 @@
       <OpPipeline
         :lanes="lanes"
         :i18n="i18n"
+        :scope="projectId"
       />
       <div class="gp-console-line gp-console-line--run gp-pipeline-elapsed">
         <span class="gp-console-action">{{ runningText }}</span>
@@ -203,6 +204,8 @@ const props = defineProps<{
   i18n: Record<string, any>
   /** 当前项目名（AI 分析上下文） */
   projectName: string
+  /** 当前项目 id（流水线联动高亮的 scope；缺省不参与联动） */
+  projectId?: string
   /** 操作类型：推送或拉取（AI 分析上下文 + 弹窗徽标 + 进行中文案选择） */
   action: "push" | "pull"
   /** 运行中的平台实时状态（非空 = 操作进行中，渲染过程视图替代旧结果） */

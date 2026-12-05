@@ -6,7 +6,10 @@ import {
   capStageHistory,
   createLane,
   finalizeLane,
+  groupHighlightKey,
+  isLaneHighlighted,
   isLaneTerminal,
+  laneHighlightKey,
   laneRunTimings,
   markRetry,
   markSkip,
@@ -160,5 +163,32 @@ describe("opPipeline", () => {
         expect(PIPELINE_STAGE_LABEL_KEY[key]).toBeTruthy()
       }
     }
+  })
+})
+
+describe("lane 联动高亮", () => {
+  it("键由 scope + lane id 组成；无 scope（全局 lane）不产生键", () => {
+    expect(laneHighlightKey("p1", "lane-1")).toBe("p1::lane-1")
+    expect(laneHighlightKey(undefined, "lane-1")).toBe("")
+  })
+
+  it("精确命中同一条 lane 才点亮；同项目其它 lane 不亮", () => {
+    const focused = laneHighlightKey("p1", "lane-1")
+    expect(isLaneHighlighted(focused, "p1", "lane-1")).toBe(true)
+    expect(isLaneHighlighted(focused, "p1", "lane-2")).toBe(false)
+  })
+
+  it("跨项目同名 lane id 不互相点亮", () => {
+    const focused = laneHighlightKey("p1", "lane-1")
+    expect(isLaneHighlighted(focused, "p2", "lane-1")).toBe(false)
+  })
+
+  it("组头通配键点亮同项目全部 lane，未聚焦与无 scope 时不亮", () => {
+    const group = groupHighlightKey("p1")
+    expect(isLaneHighlighted(group, "p1", "lane-1")).toBe(true)
+    expect(isLaneHighlighted(group, "p1", "lane-2")).toBe(true)
+    expect(isLaneHighlighted(group, "p2", "lane-1")).toBe(false)
+    expect(isLaneHighlighted("", "p1", "lane-1")).toBe(false)
+    expect(isLaneHighlighted(group, undefined, "lane-1")).toBe(false)
   })
 })

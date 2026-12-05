@@ -147,6 +147,32 @@ export function isLaneTerminal(status: PipelineStatus): boolean {
   return status === "done" || status === "skipped" || status === "fail" || status === "canceled"
 }
 
+/**
+ * lane 联动高亮键：scope 为项目 id。全局 lane（无 scope）不参与联动，
+ * 因为卡片内不会出现同一条全局 lane，点亮了也没有对应对象。
+ */
+export function laneHighlightKey(scope: string | undefined, laneId: string): string {
+  return scope ? `${scope}::${laneId}` : ""
+}
+
+/** Dock 折叠组头的高亮键：代表「该项目任一 lane」，用于未展开时也能联动 */
+export function groupHighlightKey(scope: string): string {
+  return `${scope}::*`
+}
+
+/**
+ * 判断某条 lane 是否应联动高亮：
+ * 精确命中同一条 lane，或命中所在项目的组头通配键（折叠态悬停组头时点亮卡片内全部 lane）。
+ */
+export function isLaneHighlighted(
+  focusedKey: string,
+  scope: string | undefined,
+  laneId: string,
+): boolean {
+  if (!scope || !focusedKey) return false
+  return focusedKey === laneHighlightKey(scope, laneId) || focusedKey === groupHighlightKey(scope)
+}
+
 /** 创建一条流水线（所有阶段 pending） */
 export function createLane(params: {
   id: string

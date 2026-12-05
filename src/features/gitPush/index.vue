@@ -354,6 +354,7 @@ import { useCommitAnalysis } from "./composables/useCommitAnalysis"
 import { useCodeReport } from "./composables/useCodeReport"
 import { useReportExport } from "./composables/useReportExport"
 import { PIPELINE_SCOPE_KEY } from "./composables/usePipelineScope"
+import { PIPELINE_HIGHLIGHT_KEY } from "./composables/usePipelineHighlight"
 import { CARD_SERVICES_KEY, PLATFORM_META } from "./types"
 import { GLOBAL_PIPELINE_SCOPE } from "./types/pipeline"
 import type { OpPipelineGroup, OpPipelineLane } from "./types/pipeline"
@@ -495,7 +496,18 @@ provide(PIPELINE_SCOPE_KEY, {
   run: runGlobalPipeline,
 })
 
-/** 项目 id → 名称（Dock 里给卡片 lane 加项目前缀，避免同名平台分不清） */
+// 卡片 ↔ Dock 联动高亮：只保存当前悬停的 lane 键，匹配逻辑在各组件按 scope 计算
+const focusedPipelineLane = ref("")
+provide(PIPELINE_HIGHLIGHT_KEY, {
+  focused: focusedPipelineLane,
+  focus: (key: string) => { focusedPipelineLane.value = key },
+  blur: (key: string) => {
+    // 快速移出时可能已进入另一条 lane，只清自己
+    if (focusedPipelineLane.value === key) focusedPipelineLane.value = ""
+  },
+})
+
+/** 项目 id → 名称（Dock 分组标题与平铺前缀用） */
 const projectNameById = computed(() => new Map(projects.value.map((p) => [p.id, p.name])))
 
 /** 当前视图自己负责展示的全局任务：不再进 Dock，避免同一条 lane 渲染两遍 */
@@ -528,7 +540,7 @@ const dockGlobalLanes = computed<OpPipelineLane[]>(() => {
 
 /**
  * Dock 项目 lane 分组：多项目并发时按项目折叠（Dock 内只报计数），单项目仍平铺。
- * lane 的 id 加项目前缀保证跨项目唯一；label 不带项目名，前缀由 Dock 按是否折叠补。
+ * lane 保持原 id，跨项目唯一性由 OpPipeline 的 scope 前缀保证（同时供联动高亮使用）。
  */
 const dockProjectGroups = computed<OpPipelineGroup[]>(() => {
   if (currentView.value === "pipeline") return []
@@ -538,7 +550,6 @@ const dockProjectGroups = computed<OpPipelineGroup[]>(() => {
     // Dock 只表达「正在跑」；终态 lane 由各视图自身短暂展示后清理
     const running = lanes
       .filter((lane) => lane.visible && !isLaneTerminal(lane.status))
-      .map((lane) => ({ ...lane, id: `${projectId}:${lane.id}` }))
       .sort((a, b) => a.label.localeCompare(b.label))
     if (running.length === 0) continue
     groups.push({

@@ -63,6 +63,7 @@
         <OpPipeline
           :lanes="localLanes"
           :i18n="i18n"
+          :scope="project.id"
         />
       </div>
     </div>
@@ -75,6 +76,7 @@
       :lanes="pullLanes"
       :i18n="i18n"
       :project-name="project.name"
+      :project-id="project.id"
       action="pull"
       @clear="ops.clearRemoteOutput(project.id, 'pull')"
     />
@@ -85,6 +87,7 @@
       :lanes="pushLanes"
       :i18n="i18n"
       :project-name="project.name"
+      :project-id="project.id"
       action="push"
       @clear="ops.clearRemoteOutput(project.id, 'push')"
       @retry-stale="ops.retryStaleRemotes(project.id, $event)"

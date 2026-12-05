@@ -19,6 +19,12 @@
   min-width: 0;
 }
 
+// 联动高亮：同一条 lane 在卡片与 Dock 同时可见时，悬停任一侧都点亮另一侧
+.gp-pipeline-lane.is-linked {
+  border-radius: $r-sm;
+  background: var(--b3-theme-primary-lightest);
+}
+
 .gp-pipeline-head {
   display: flex;
   align-items: center;

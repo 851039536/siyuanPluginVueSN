@@ -9,9 +9,11 @@
   >
     <div
       v-for="lane in lanes"
-      :key="lane.id"
+      :key="laneKey(lane)"
       class="gp-pipeline-lane"
-      :class="`gp-pipeline-lane--${lane.status}`"
+      :class="[`gp-pipeline-lane--${lane.status}`, { 'is-linked': isLinked(lane) }]"
+      @mouseenter="enterLane(lane)"
+      @mouseleave="leaveLane(lane)"
     >
       <div class="gp-pipeline-head">
         <Icon
@@ -74,7 +76,13 @@ import type { OpPipelineLane, PipelineStageKey } from "../../types/pipeline"
 import { Icon } from "@iconify/vue"
 import { onMounted, onUnmounted, ref } from "vue"
 import { TimerRegistry } from "@/utils/timerRegistry"
-import { PIPELINE_STAGE_LABEL_KEY, runningStage } from "../../utils/opPipeline"
+import { usePipelineHighlight } from "../../composables/usePipelineHighlight"
+import {
+  isLaneHighlighted,
+  laneHighlightKey,
+  PIPELINE_STAGE_LABEL_KEY,
+  runningStage,
+} from "../../utils/opPipeline"
 
 const props = withDefaults(defineProps<{
   /** 运行中的流水线（父层已按 200ms 可见阈值过滤） */
@@ -84,10 +92,33 @@ const props = withDefaults(defineProps<{
   compact?: boolean
   /** 展示当前阶段最后一条真实输出（排障与仓库扫描时开启） */
   showDetail?: boolean
+  /** 联动高亮作用域（项目 id）；不传则本实例不参与卡片 ↔ Dock 联动 */
+  scope?: string
 }>(), {
   compact: false,
   showDetail: false,
+  scope: undefined,
 })
+
+/** 联动高亮状态：根组件提供；单独渲染时为空实现，不报错也不点亮 */
+const { focused, focus, blur } = usePipelineHighlight()
+
+/** 列表 key 带上 scope：Dock 平铺多项目 lane 时，同项目内的 id 可能重名 */
+function laneKey(lane: OpPipelineLane): string {
+  return laneHighlightKey(props.scope, lane.id) || lane.id
+}
+
+function isLinked(lane: OpPipelineLane): boolean {
+  return isLaneHighlighted(focused.value, props.scope, lane.id)
+}
+
+function enterLane(lane: OpPipelineLane) {
+  if (props.scope) focus(laneHighlightKey(props.scope, lane.id))
+}
+
+function leaveLane(lane: OpPipelineLane) {
+  if (props.scope) blur(laneHighlightKey(props.scope, lane.id))
+}
 
 /** 每秒刷新 lane 耗时；所有实例共用一个轻量 ticker，卸载即清 */
 const timers = new TimerRegistry()

@@ -26,6 +26,7 @@
         v-if="!folded && flatProjectLanes.length > 0"
         :lanes="flatProjectLanes"
         :i18n="i18n"
+        :scope="groups[0]?.id"
         compact
       />
       <!-- 多项目并发：组头只报项目名与计数，默认折叠 -->
@@ -38,8 +39,11 @@
           <button
             type="button"
             class="gp-dock-group-head"
+            :class="{ 'is-linked': isGroupLinked(group) }"
             :aria-expanded="expandedIds.has(group.id)"
             :title="group.label"
+            @mouseenter="enterGroup(group)"
+            @mouseleave="leaveGroup(group)"
             @click="toggleGroup(group.id)"
           >
             <Icon
@@ -53,6 +57,7 @@
             v-if="expandedIds.has(group.id)"
             :lanes="group.lanes"
             :i18n="i18n"
+            :scope="group.id"
             compact
           />
         </div>
@@ -65,6 +70,8 @@
 import type { OpPipelineGroup, OpPipelineLane } from "../../types/pipeline"
 import { Icon } from "@iconify/vue"
 import { computed, ref, watch } from "vue"
+import { usePipelineHighlight } from "../../composables/usePipelineHighlight"
+import { isLaneHighlighted, groupHighlightKey } from "../../utils/opPipeline"
 import OpPipeline from "../ListView/OpPipeline.vue"
 
 const props = defineProps<{
@@ -87,6 +94,22 @@ const flatProjectLanes = computed<OpPipelineLane[]>(() =>
 
 /** 已展开的项目 id；默认全折叠，先让用户看到「有几个项目在跑」 */
 const expandedIds = ref<Set<string>>(new Set())
+
+/** 联动高亮状态（根组件提供）：卡片内 lane 悬停时，同项目的组头也要亮 */
+const { focused, focus, blur } = usePipelineHighlight()
+
+/** 折叠态下卡片 lane 被悬停时，对应项目组头高亮；展开后由组内 lane 自己亮 */
+function isGroupLinked(group: OpPipelineGroup): boolean {
+  return group.lanes.some((lane) => isLaneHighlighted(focused.value, group.id, lane.id))
+}
+
+function enterGroup(group: OpPipelineGroup) {
+  focus(groupHighlightKey(group.id))
+}
+
+function leaveGroup(group: OpPipelineGroup) {
+  blur(groupHighlightKey(group.id))
+}
 
 function toggleGroup(id: string) {
   const next = new Set(expandedIds.value)

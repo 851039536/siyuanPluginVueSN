@@ -67,6 +67,13 @@
   }
 }
 
+// 联动高亮：卡片内该项目的 lane 被悬停时，折叠组头同步点亮
+.gp-dock-group-head.is-linked {
+  border-radius: $r-sm;
+  background: var(--b3-theme-primary-lightest);
+  color: var(--b3-theme-primary);
+}
+
 // 项目名单行省略：长项目名不能把计数挤出行外
 .gp-dock-group-name {
   overflow: hidden;

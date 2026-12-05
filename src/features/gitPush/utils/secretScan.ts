@@ -19,6 +19,14 @@ export const SECRET_SCAN_MAX_FINDINGS = 300
 export const SECRET_SCAN_MAX_LOCATIONS = 5
 /** 单个 diff 行的解析上限（超过视为异常文件，交给 manager 转成中文提示） */
 export const SECRET_SCAN_MAX_LINE_LENGTH = 8 * 1024 * 1024
+/**
+ * 单行参与正则匹配的上限。
+ *
+ * 压缩后的 bundle / 单行 JSON 可能几百 KB 到几 MB：对它们跑 17 条规则 + 上下文脱敏
+ * 会长时间占住渲染线程（用户感知为「卡死」）。超长行直接跳过并在结果里报数量，
+ * 让用户知道“这里没扫”，而不是假装扫过。
+ */
+export const SECRET_SCAN_MAX_MATCH_LINE = 256 * 1024
 /** 扫描超时：靠用户取消而不是超时兜底（Node setTimeout 上限内） */
 export const SECRET_SCAN_TIMEOUT_MS = 6 * 60 * 60 * 1000
 /** HEAD 复查最多读多少个文件（附加事实，失败不影响主结果） */
@@ -125,11 +133,14 @@ export class SecretCollector {
     }
   }
 
-  /** 重复命中：只累计次数与最近位置，不改 severity/action（首条口径稳定） */
+  /** 重复命中：只累计次数与位置，severity/context 随「更早/更强」的出现修正 */
   private touch(finding: SecretFinding, match: SecretMatch, location: SecretLocationInput): void {
     finding.occurrences++
     // 首次命中没有上下文（理论上只发生在文件级命中）时，补一条可展示的行内容
     if (!finding.context && match.context) finding.context = match.context
+    // 首条在测试/示例路径被降级，后续命中出现在生产路径时要升回真实严重度
+    const observed = isLikelyFixturePath(location.path) ? downgradeSeverity(match.severity) : match.severity
+    if (SEVERITY_WEIGHT[observed] < SEVERITY_WEIGHT[finding.severity]) finding.severity = observed
     // 首次命中时间取更早的（git log 默认新→旧，但调用方不保证顺序）
     if (location.committedAt && (!finding.committedAt || location.committedAt < finding.committedAt)) {
       finding.committedAt = location.committedAt
@@ -138,6 +149,8 @@ export class SecretCollector {
       finding.author = location.author
       finding.path = location.path
       finding.line = location.line
+      // 上下文必须与顶部展示的路径/提交同源，否则会出现「路径是 A、命中行来自 B」
+      if (match.context) finding.context = match.context
     }
     if (finding.masked !== match.masked && match.masked) finding.masked = match.masked
     if (finding.locations.length < SECRET_SCAN_MAX_LOCATIONS && !hasLocation(finding.locations, location)) {

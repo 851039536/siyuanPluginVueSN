@@ -41,7 +41,7 @@ afterAll(() => {
 
 const GITHUB_TOKEN = "ghp_0123456789abcdefghijklmnopqrstuvwxyz"
 const GITHUB_TOKEN_2 = "ghp_zyxwvutsrqponmlkjihgfedcba9876543210"
-const AWS_SECRET = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+const AWS_SECRET = "A1b2C3d4A1b2C3d4A1b2C3d4A1b2C3d4A1b2C3d4"
 
 function git(cwd: string, args: string[], input?: string): string {
   return execFileSync("git", args, { cwd, input, encoding: "utf8", env: process.env })
@@ -142,6 +142,17 @@ describe("SecretScanOps：历史扫描", () => {
     expect(result.findings.some((finding) => finding.ruleId === "genericCredential")).toBe(false)
     expect(result.findings.some((finding) => finding.ruleId === "githubToken")).toBe(false)
     expect(result.findings.some((finding) => finding.ruleId === "envFile")).toBe(true)
+  })
+
+  it("超长单行（压缩 bundle）跳过并计数，避免卡死渲染线程", async () => {
+    const repo = newRepo("long-line")
+    const padding = "a".repeat(300 * 1024)
+    writeFileSync(join(repo, "bundle.js"), `const pad="${padding}";const GITHUB_TOKEN="${GITHUB_TOKEN}"\n`)
+    commit(repo, "add bundle")
+
+    const result = await ops().scan(repo)
+    expect(result.skippedLongLines).toBe(1)
+    expect(result.findings.some((finding) => finding.ruleId === "githubToken")).toBe(false)
   })
 
   it("空仓库返回 empty=true，不抛错", async () => {

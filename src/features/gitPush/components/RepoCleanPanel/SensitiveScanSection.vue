@@ -103,6 +103,16 @@
         <span>{{ fmt(i18n.repoCleanSecretTruncated, result.scannedCommits) }}</span>
       </div>
       <div
+        v-if="result && (result.skippedLongLines ?? 0) > 0"
+        class="grcp-secrets-warning"
+      >
+        <Icon
+          icon="mdi:alert-circle-outline"
+          height="12"
+        />
+        <span>{{ fmt(i18n.repoCleanSecretSkippedLong, result.skippedLongLines ?? 0) }}</span>
+      </div>
+      <div
         v-if="staleScope"
         class="grcp-secrets-warning"
       >
@@ -159,6 +169,27 @@
 
       <!-- 命中列表 -->
       <template v-else-if="result">
+        <!-- 严重度切换（GitHub secret scanning 的筛选条同款思路）：只影响当前展示，不改变扫描结果 -->
+        <div
+          v-if="findings.length > 0"
+          class="grcp-secret-filters"
+          role="group"
+          :aria-label="i18n.repoCleanSecretFilterLabel"
+        >
+          <button
+            v-for="tab in filterTabs"
+            :key="tab.value"
+            type="button"
+            class="grcp-secret-filter"
+            :class="{ 'is-active': severityFilter === tab.value }"
+            :aria-pressed="severityFilter === tab.value"
+            @click="severityFilter = tab.value"
+          >
+            <span>{{ tab.label }}</span>
+            <span class="grcp-secret-filter-count">{{ tab.count }}</span>
+          </button>
+        </div>
+
         <!-- 全部被忽略：给回退入口，避免用户以为「扫描没结果」 -->
         <div
           v-if="findings.length === 0"
@@ -177,12 +208,23 @@
             @click="emit('unignoreAll')"
           >{{ fmt(i18n.repoCleanSecretUnignoreAll, ignoredCount) }}</Button>
         </div>
+        <!-- 当前筛选无命中 -->
+        <div
+          v-else-if="filteredFindings.length === 0"
+          class="grcp-secrets-empty"
+        >
+          <Icon
+            icon="mdi:filter-variant"
+            height="16"
+          />
+          <span>{{ i18n.repoCleanSecretFilterEmpty }}</span>
+        </div>
         <div
           v-else
           class="grcp-secret-list"
         >
           <div
-            v-for="finding in findings"
+            v-for="finding in filteredFindings"
             :key="finding.id"
             class="grcp-secret-item"
             :class="{ 'is-expanded': expandedId === finding.id }"
@@ -235,8 +277,14 @@
               >{{ pathText(finding) }}</span>
               <span
                 class="grcp-secret-commit"
-                :title="finding.commitSubject"
-              >{{ shortCommit(finding.commit) }}</span>
+                role="button"
+                tabindex="0"
+                :title="`${finding.commit}\n${i18n.repoCleanSecretCopyCommit}`"
+                :aria-label="i18n.repoCleanSecretCopyCommit"
+                @click.stop="copyText(`commit:${finding.id}`, finding.commit)"
+                @keydown.enter.prevent="copyText(`commit:${finding.id}`, finding.commit)"
+                @keydown.space.prevent="copyText(`commit:${finding.id}`, finding.commit)"
+              >{{ copiedKey === `commit:${finding.id}` ? i18n.repoCleanSecretCopied : shortCommit(finding.commit) }}</span>
               <span
                 class="grcp-secret-time"
                 :title="formatDateTime(finding.committedAt)"
@@ -269,11 +317,40 @@
                   v-else
                   class="grcp-secret-detail-muted"
                 >{{ i18n.repoCleanSecretDetailNoContext }}</span>
+                <Button
+                  v-if="finding.context"
+                  variant="ghost"
+                  size="xsmall"
+                  dense
+                  :icon="copiedKey === `context:${finding.id}` ? 'check' : 'contentCopy'"
+                  :title="i18n.repoCleanSecretCopyContext"
+                  @click.stop="copyText(`context:${finding.id}`, finding.context)"
+                />
+              </div>
+              <div class="grcp-secret-detail-row">
+                <span class="grcp-secret-detail-label">{{ i18n.repoCleanSecretDetailPath }}</span>
+                <code class="grcp-secret-detail-mono">{{ pathText(finding) }}</code>
+                <Button
+                  variant="ghost"
+                  size="xsmall"
+                  dense
+                  :icon="copiedKey === `path:${finding.id}` ? 'check' : 'contentCopy'"
+                  :title="i18n.repoCleanSecretCopyPath"
+                  @click.stop="copyText(`path:${finding.id}`, pathText(finding))"
+                />
               </div>
               <div class="grcp-secret-detail-row">
                 <span class="grcp-secret-detail-label">{{ i18n.repoCleanSecretDetailCommit }}</span>
                 <code class="grcp-secret-detail-mono">{{ finding.commit }}</code>
                 <span class="grcp-secret-detail-muted">{{ finding.commitSubject }}</span>
+                <Button
+                  variant="ghost"
+                  size="xsmall"
+                  dense
+                  :icon="copiedKey === `hash:${finding.id}` ? 'check' : 'contentCopy'"
+                  :title="i18n.repoCleanSecretCopyCommit"
+                  @click.stop="copyText(`hash:${finding.id}`, finding.commit)"
+                />
               </div>
               <div class="grcp-secret-detail-row">
                 <span class="grcp-secret-detail-label">{{ i18n.repoCleanSecretDetailAuthor }}</span>
@@ -310,7 +387,7 @@
             size="xsmall"
             dense
             icon="databaseRemoveOutline"
-            @click="emit('addAll')"
+            @click="emit('addAll', addable)"
           >{{ fmt(i18n.repoCleanSecretAddAll, addable.length) }}</Button>
           <Button
             v-if="ignoredCount > 0"
@@ -344,8 +421,10 @@ import type {
 } from "../../types"
 import { Icon } from "@iconify/vue"
 import { computed, ref, watch } from "vue"
+import { copyToClipboard } from "@/utils/domUtils"
 import { formatDate, formatDateTime, relativeTime } from "../../utils/format"
 import { fmtTemplate } from "../../utils/i18nFormat"
+import { useKeyedCopyFeedback } from "../../composables/useCopyFeedback"
 import {
   SECRET_SCAN_RECENT_COMMITS,
   canCleanFinding,
@@ -377,18 +456,29 @@ const emit = defineEmits<{
   run: [scope: SecretScanScope]
   cancel: []
   addFinding: [finding: SecretFinding]
-  addAll: []
+  addAll: [findings: SecretFinding[]]
   ignore: [id: string]
   unignoreAll: []
 }>()
 
+/** 严重度筛选（GitHub secret scanning 的筛选条同款：只切换展示，不改扫描结果） */
+type SeverityFilter = "all" | SecretSeverity
+
 /** 扫描范围（本地状态；本次会话内保持，不持久化） */
 const scope = ref<SecretScanScope>("all")
+/** 当前严重度筛选 */
+const severityFilter = ref<SeverityFilter>("all")
 /** 当前展开的命中 id（点击行展开详情；同一时间只展开一条，避免长列表失控） */
 const expandedId = ref<string | null>(null)
 
+/** 复制反馈（按 key 区分行内不同按钮；2 秒后自动还原） */
+const { copiedKey, notifyCopied } = useKeyedCopyFeedback()
+
 /** 新一轮结果回来时收起旧展开项（旧 id 可能已不存在） */
-watch(() => props.result?.scannedAt, () => { expandedId.value = null })
+watch(() => props.result?.scannedAt, () => {
+  expandedId.value = null
+  severityFilter.value = "all"
+})
 
 /** 点击行：展开/收起详情（操作按钮 stop 冒泡，不会误触） */
 function toggleExpanded(id: string): void {
@@ -404,8 +494,28 @@ const scopeOptions = computed(() => [
 /** 当前范围与上次结果不一致：提示重扫，避免把旧范围结果当新口径 */
 const staleScope = computed(() => !!props.result && props.result.scope !== scope.value)
 
-/** 可加入清理计划的命中 */
-const addable = computed(() => props.findings.filter((finding) => canCleanFinding(finding)))
+/** 严重度筛选条（只列出有命中的档位 + 全部；保持 GitHub 风格的轻量切换） */
+const filterTabs = computed(() => {
+  const counts: Record<SecretSeverity, number> = { critical: 0, high: 0, medium: 0 }
+  for (const finding of props.findings) counts[finding.severity]++
+  const tabs: Array<{ value: SeverityFilter, label: string, count: number }> = [
+    { value: "all", label: props.i18n.repoCleanSecretFilterAll, count: props.findings.length },
+    { value: "critical", label: severityLabel("critical"), count: counts.critical },
+    { value: "high", label: severityLabel("high"), count: counts.high },
+    { value: "medium", label: severityLabel("medium"), count: counts.medium },
+  ]
+  return tabs.filter((tab) => tab.value === "all" || tab.count > 0)
+})
+
+/** 当前筛选下的展示行 */
+const filteredFindings = computed(() =>
+  severityFilter.value === "all"
+    ? props.findings
+    : props.findings.filter((finding) => finding.severity === severityFilter.value),
+)
+
+/** 可加入清理计划的命中（跟随当前筛选；全部加入只处理看得见的范围） */
+const addable = computed(() => filteredFindings.value.filter((finding) => canCleanFinding(finding)))
 
 /** 进度文案：阶段优先（统计范围 / HEAD 复查），否则报数字 */
 const progressText = computed(() => {
@@ -440,6 +550,13 @@ function fmt(template: string, ...args: (string | number)[]): string {
 
 function onScopeChange(value: string | number | boolean | null): void {
   if (value === "all" || value === "recent") scope.value = value
+}
+
+/** 复制一段内容并给对应按钮反馈（key 用于区分同一行里的多个复制按钮） */
+async function copyText(key: string, text: string): Promise<void> {
+  if (!text) return
+  const ok = await copyToClipboard(text)
+  if (ok) notifyCopied(key)
 }
 
 function canClean(finding: SecretFinding): boolean {

@@ -18,8 +18,8 @@ import {
 
 /** 行级样本：规则 id → 能命中的一行 */
 const LINE_SAMPLES: Record<string, string> = {
-  awsAccessKey: "const key = 'AKIAIOSFODNN7EXAMPLE'",
-  awsSecretKey: "aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+  awsAccessKey: "const key = 'AKIAABCDEFGHIJKLMNOP'",
+  awsSecretKey: "aws_secret_access_key = A1b2C3d4A1b2C3d4A1b2C3d4A1b2C3d4A1b2C3d4",
   githubToken: "GITHUB_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123456789",
   gitlabToken: "token: glpat-abcdefghijklmnopqrst",
   googleApiKey: `key = "AIza${"a".repeat(35)}"`,
@@ -64,9 +64,16 @@ describe("secretRules：行级规则", () => {
   })
 
   it("具体厂商规则命中时，不再重复产出同值的通用命中", () => {
-    const matches = matchSecretLine("aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY")
-    const raw = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
-    expect(matches.filter((m) => m.raw === raw)).toHaveLength(1)
+    const fakeSecret = "A1b2C3d4A1b2C3d4A1b2C3d4A1b2C3d4A1b2C3d4"
+    const matches = matchSecretLine(`aws_secret_access_key = ${fakeSecret}`)
+    expect(matches.filter((m) => m.raw === fakeSecret)).toHaveLength(1)
+  })
+
+  it("AWS 官方文档示例密钥（公开、不可用）不报", () => {
+    expect(isPlaceholderValue("AKIAIOSFODNN7EXAMPLE")).toBe(true)
+    expect(isPlaceholderValue("wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY")).toBe(true)
+    expect(matchSecretLine("const key = 'AKIAIOSFODNN7EXAMPLE'")).toHaveLength(0)
+    expect(matchSecretLine("aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY")).toHaveLength(0)
   })
 
   it("占位符 / 环境变量读取 / 示例值不报", () => {

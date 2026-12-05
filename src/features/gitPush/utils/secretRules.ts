@@ -341,10 +341,22 @@ function isCodeLikeValue(value: string): boolean {
   return false
 }
 
+/**
+ * AWS 官方文档里的示例密钥对：公开、不可用，必须过滤掉。
+ *
+ * 不按 `EXAMPLE` 子串一刀切：真实密钥也可能恰好含这个片段；只认官方原文。
+ */
+const KNOWN_EXAMPLE_VALUES = new Set([
+  "AKIAIOSFODNN7EXAMPLE",
+  "ASIAIOSFODNN7EXAMPLE",
+  "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+])
+
 /** 是否是占位符/示例/环境变量表达式 */
 export function isPlaceholderValue(value: string): boolean {
   const v = normalizeSecretValue(value)
   if (!v) return true
+  if (KNOWN_EXAMPLE_VALUES.has(v)) return true
   if (PLACEHOLDER_EXACT_RE.test(v)) return true
   if (PLACEHOLDER_SUBSTR_RE.test(v)) return true
   return false

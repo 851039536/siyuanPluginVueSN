@@ -20,6 +20,7 @@ import {
   SECRET_SCAN_HEAD_MAX_FILES,
   SECRET_SCAN_MAX_FINDINGS,
   SECRET_SCAN_MAX_LINE_LENGTH,
+  SECRET_SCAN_MAX_MATCH_LINE,
   SECRET_SCAN_RECENT_COMMITS,
   SECRET_SCAN_TIMEOUT_MS,
   SecretCollector,
@@ -31,9 +32,9 @@ import type { SecretCommitMeta } from "../utils/secretScanParse"
 
 /** 统计提交范围/HEAD 复查的超时（远小于全量扫描，避免附加事实拖住收尾） */
 const META_TIMEOUT_MS = 120_000
-/** 进度节流：提交数与时间双阈值，避免每个提交都触发 Vue 更新 */
-const PROGRESS_COMMIT_STEP = 200
-const PROGRESS_INTERVAL_MS = 500
+/** 进度节流：提交数与时间双阈值，避免每个提交都触发 Vue 更新（同时保证长扫描有可见反馈） */
+const PROGRESS_COMMIT_STEP = 100
+const PROGRESS_INTERVAL_MS = 250
 /** recent 范围的合法区间 */
 const RECENT_MIN = 1
 const RECENT_MAX = 1_000_000
@@ -102,8 +103,10 @@ export class SecretScanOps {
     }
 
     const effectiveTotal = maxCommits > 0 ? Math.min(totalCommits, maxCommits) : totalCommits
+
     const collector = new SecretCollector(maxFindings)
     let scannedCommits = 0
+    let skippedLongLines = 0
     let lastEmitAt = 0
     let currentCommit: SecretCommitMeta | null = null
 
@@ -147,6 +150,11 @@ export class SecretScanOps {
         if (pathMatch) addMatch(pathMatch, path, 0)
       },
       onAddedLine: (line, lineNo) => {
+        // 压缩 bundle 的单行可能有几 MB：跳过并计数，避免正则把渲染线程钉死
+        if (line.length > SECRET_SCAN_MAX_MATCH_LINE) {
+          skippedLongLines++
+          return
+        }
         const matches = matchSecretLine(line)
         for (const ruleMatch of matches) addMatch(ruleMatch, currentPath, lineNo)
       },
@@ -190,6 +198,7 @@ export class SecretScanOps {
       truncated: maxCommits > 0 && totalCommits > maxCommits,
       limitReached,
       empty: false,
+      skippedLongLines,
       durationMs: Date.now() - startedAt,
       scannedAt: new Date().toISOString(),
     }
@@ -269,6 +278,7 @@ export class SecretScanOps {
         continue
       }
       for (const line of content.split("\n")) {
+        if (line.length > SECRET_SCAN_MAX_MATCH_LINE) continue
         for (const match of matchSecretLine(line)) {
           const id = secretFingerprint(match.ruleId, match.raw)
           if (knownIds.has(id)) inHead.add(id)

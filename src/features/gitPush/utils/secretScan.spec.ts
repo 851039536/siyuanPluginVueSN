@@ -70,12 +70,22 @@ describe("SecretCollector", () => {
 
   it("首次命中取更早的提交（不依赖喂入顺序）", () => {
     const collector = new SecretCollector()
-    collector.add(match(), loc("src/new.ts", 1, "new", "2026-06-01T00:00:00.000Z"))
-    collector.add(match(), loc("src/old.ts", 2, "old", "2024-01-01T00:00:00.000Z"))
+    collector.add(match({ context: "new context" }), loc("src/new.ts", 1, "new", "2026-06-01T00:00:00.000Z"))
+    collector.add(match({ context: "old context" }), loc("src/old.ts", 2, "old", "2024-01-01T00:00:00.000Z"))
     const finding = collector.findings()[0]
     expect(finding.commit).toBe("old")
     expect(finding.committedAt).toBe("2024-01-01T00:00:00.000Z")
     expect(finding.path).toBe("src/old.ts")
+    // 上下文必须与顶部展示的路径/提交同源（不能出现「路径是 A、命中行来自 B」）
+    expect(finding.context).toBe("old context")
+  })
+
+  it("测试/示例路径先出现、生产路径后出现时，严重度升回真实级别", () => {
+    const collector = new SecretCollector()
+    collector.add(match({ severity: "critical" }), loc("tests/fixtures/a.ts", 1, "aaa"))
+    collector.add(match({ severity: "critical" }), loc("src/a.ts", 2, "bbb"))
+    const finding = collector.findings()[0]
+    expect(finding.severity).toBe("critical")
   })
 
   it("达到上限后返回 false 并标记 limitReached", () => {

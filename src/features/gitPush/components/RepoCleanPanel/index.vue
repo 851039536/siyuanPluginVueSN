@@ -472,9 +472,9 @@ function onAddSecretFinding(finding: SecretFinding) {
   addSecretFindings([finding])
 }
 
-/** 「全部加入清理计划」：只取可自动处理的命中（manual 不给按钮） */
-function onAddAllSecrets() {
-  addSecretFindings(secretFindings.value.filter((finding) => canCleanFinding(finding)))
+/** 「全部加入清理计划」：只处理区块当前筛选出来、且可自动处理的命中 */
+function onAddAllSecrets(findings: SecretFinding[]) {
+  addSecretFindings(findings)
 }
 
 // 视图卸载（切走）时取消在飞扫描：否则长扫描的命令还会继续跑，结果却已无处安放

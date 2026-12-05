@@ -117,6 +117,23 @@
       </div>
     </template>
 
+    <!-- 全部项目敏感信息扫描：一次性串行扫描全部仓库，摘要落盘（只存计数） -->
+    <SecretScanBatchSection
+      v-if="projects.length > 0"
+      :i18n="i18n"
+      :rows="secretBatchRows"
+      :running="secretBatchRunning"
+      :progress="secretBatchProgress"
+      :summary="secretBatchSummary"
+      :stale="secretBatchStale"
+      :scope="secretBatchScope"
+      :busy="scanning || secretScanning"
+      @run="runSecretBatch"
+      @cancel="cancelSecretBatch"
+      @open-project="openProjectFromSecretBatch"
+      @update:scope="updateSecretBatchScope"
+    />
+
     <!-- 敏感信息扫描：独立于大文件体检，手动触发；结果只在本视图内存中 -->
     <SensitiveScanSection
       v-if="projects.length > 0"
@@ -126,7 +143,7 @@
       :progress="secretProgress"
       :result="secretResult"
       :error="secretError"
-      :busy="scanning"
+      :busy="scanning || secretBatchRunning"
       :stale-after-clean="secretStaleAfterClean"
       :ignored-count="secretIgnoredCount"
       @run="runSecretScan"
@@ -135,6 +152,7 @@
       @add-all="onAddAllSecrets"
       @ignore="ignoreSecret"
       @unignore-all="unignoreAllSecrets"
+      @open-commit-diff="openSecretCommitDiff"
     />
 
     <!-- BFG 清理向导弹窗（自包含：前置检查 + 执行 + 结果 + 强推入口） -->
@@ -148,6 +166,18 @@
       :scan-result="result"
       @close="onWizardClose"
     />
+
+    <!-- 敏感信息「查看该提交 diff」：复用提交内文件 diff 弹窗 -->
+    <CommitFileDiffDialog
+      v-if="diffFile && currentProject"
+      :i18n="i18n"
+      :project="currentProject"
+      :hash="diffHash"
+      :file="diffFile"
+      :files="diffFiles"
+      @close="diffFile = null"
+      @navigate="diffFile = $event"
+    />
   </div>
 </template>
 
@@ -156,16 +186,19 @@
 //
 // 注意：本视图由根组件以 `v-if` 挂载，切换视图即卸载、组件状态必然丢失。
 // 因此卸载时要取消在飞扫描，避免离开后 4 条 120s 超时的 git 命令还在后台跑。
-import type { GitProject, RepoBlobItem, RepoCleanWizardPreset, RepoScanResult, SecretFinding, SecretScanScope } from "../../types"
+import type { GitProject, RepoBlobItem, RepoCleanWizardPreset, RepoScanResult, SecretFinding, SecretScanScope, FileChange } from "../../types"
 import type { GitPushManager } from "../../GitPushManager"
 import type { StatCardItem } from "../common/StatCardGrid.vue"
 import { computed, onBeforeUnmount, ref, watch } from "vue"
 import CleanWizardDialog from "./CleanWizardDialog.vue"
+import CommitFileDiffDialog from "../common/CommitFileDiffDialog.vue"
 import EmptyState from "../common/EmptyState.vue"
 import OpPipeline from "../ListView/OpPipeline.vue"
+import SecretScanBatchSection from "./SecretScanBatchSection.vue"
 import SensitiveScanSection from "./SensitiveScanSection.vue"
 import { usePipelineScope } from "../../composables/usePipelineScope"
 import { useRepoSecretScan } from "../../composables/useRepoSecretScan"
+import { useRepoSecretScanBatch } from "../../composables/useRepoSecretScanBatch"
 import { REPO_SCAN_STAGE_PLAN } from "../../utils/opPipeline"
 import { resolveRepoCleanProjectId } from "../../utils/repoCleanContext"
 import { canCleanFinding, buildSecretCleanup } from "../../utils/secretScan"
@@ -242,6 +275,48 @@ const {
 } = useRepoSecretScan(props.manager)
 /** 刚跑完 BFG 清理：提示重新扫描敏感信息（不自动重扫全历史） */
 const secretStaleAfterClean = ref(false)
+
+/**
+ * 全部项目敏感信息扫描：串行扫描 + 摘要持久化（只存计数，不存 finding/密钥原文）。
+ * 与单项目扫描独立，避免「切项目」把整轮排行清空。
+ */
+const {
+  rows: secretBatchRows,
+  running: secretBatchRunning,
+  progress: secretBatchProgress,
+  scope: secretBatchScope,
+  stale: secretBatchStale,
+  summary: secretBatchSummary,
+  runAll: runSecretBatchAll,
+  cancel: cancelSecretBatch,
+} = useRepoSecretScanBatch(props.manager, computed(() => props.projects))
+
+/** 全部项目扫描的范围（子组件是受控 v-model，需要显式写回 ref） */
+function updateSecretBatchScope(scope: SecretScanScope) {
+  secretBatchScope.value = scope
+}
+
+/** 打开某次敏感命中的提交 diff（先拉该提交的文件清单，选中命中文件） */
+const diffFile = ref<FileChange | null>(null)
+const diffFiles = ref<FileChange[]>([])
+const diffHash = ref("")
+
+async function openSecretCommitDiff(finding: SecretFinding) {
+  const project = currentProject.value
+  if (!project) return
+  try {
+    const files = await props.manager.getCommitFiles(project.path, finding.commit)
+    if (files.length === 0) {
+      secretError.value = props.i18n.repoCleanSecretDiffEmpty
+      return
+    }
+    diffFiles.value = files
+    diffHash.value = finding.commit
+    diffFile.value = files.find((file) => file.path === finding.path || file.oldPath === finding.path) ?? files[0]
+  } catch (e: unknown) {
+    secretError.value = getErrorMessage(e) || String(e)
+  }
+}
 
 /**
  * 总览卡片：打包体积 / 对象总数 / 超阈值大文件数 / 超阈值共占体积。
@@ -433,12 +508,18 @@ function runScan() {
   })
 }
 
-/** 启动敏感信息扫描（与大文件体检互斥，避免两轮长扫描抢本地 git 池） */
+/** 启动敏感信息扫描（与大文件体检/全部项目扫描互斥，避免多轮长扫描抢本地 git 池） */
 function runSecretScan(scope: SecretScanScope) {
   const project = currentProject.value
-  if (!project || scanning.value || secretScanning.value) return
+  if (!project || scanning.value || secretScanning.value || secretBatchRunning.value) return
   secretStaleAfterClean.value = false
   void runSecretScanTask(project.path, scope)
+}
+
+/** 启动全部项目扫描（与单项目扫描/大文件体检互斥） */
+function runSecretBatch(scope: SecretScanScope) {
+  if (scanning.value || secretScanning.value || secretBatchRunning.value) return
+  void runSecretBatchAll(scope)
 }
 
 /** 把命中项组装成 BFG 向导预设（只带脱敏摘要与执行规则，原文不渲染） */
@@ -477,9 +558,22 @@ function onAddAllSecrets(findings: SecretFinding[]) {
   addSecretFindings(findings)
 }
 
+/** 从全部项目排行下钻：切到该项目并按同一范围跑一次单项目扫描 */
+function openProjectFromSecretBatch(id: string) {
+  const project = props.projects.find((item) => item.id === id)
+  if (!project || secretBatchRunning.value) return
+  resetSecretScan()
+  secretStaleAfterClean.value = false
+  projectId.value = project.id
+  emit("update:projectId", project.id)
+  void persistPrefs()
+  void runSecretScanTask(project.path, secretBatchScope.value)
+}
+
 // 视图卸载（切走）时取消在飞扫描：否则长扫描的命令还会继续跑，结果却已无处安放
 onBeforeUnmount(() => {
   cancelScan()
   resetSecretScan()
+  cancelSecretBatch()
 })
 </script>

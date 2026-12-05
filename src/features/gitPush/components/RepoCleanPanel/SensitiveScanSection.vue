@@ -376,6 +376,15 @@
               <p class="grcp-secret-detail-hint">
                 {{ i18n.repoCleanSecretDetailHint }}
               </p>
+              <div class="grcp-secret-detail-row">
+                <Button
+                  variant="ghost"
+                  size="xsmall"
+                  dense
+                  icon="textDiff"
+                  @click.stop="emit('openCommitDiff', finding)"
+                >{{ i18n.repoCleanSecretOpenCommitDiff }}</Button>
+              </div>
             </div>
           </div>
         </div>
@@ -459,6 +468,7 @@ const emit = defineEmits<{
   addAll: [findings: SecretFinding[]]
   ignore: [id: string]
   unignoreAll: []
+  openCommitDiff: [finding: SecretFinding]
 }>()
 
 /** 严重度筛选（GitHub secret scanning 的筛选条同款：只切换展示，不改扫描结果） */

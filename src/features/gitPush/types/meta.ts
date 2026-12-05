@@ -969,6 +969,46 @@ export interface SecretScanResult {
   scannedAt: string
 }
 
+/** 全部项目敏感信息扫描：单项目状态 */
+export type SecretScanBatchStatus = "pending" | "scanning" | "ok" | "error" | "canceled"
+
+/** 全部项目敏感信息扫描：单项目摘要（可持久化；不含任何密钥原文） */
+export interface SecretScanProjectSummary {
+  projectId: string
+  name: string
+  path: string
+  status: SecretScanBatchStatus
+  /** 完成时间（ISO；未完成/失败为空） */
+  scannedAt: string
+  /** 本轮扫描范围 */
+  scope: SecretScanScope
+  /** 命中总数 */
+  total: number
+  /** 各严重度命中数 */
+  critical: number
+  high: number
+  medium: number
+  /** 仍出现在 HEAD 的命中数 */
+  inHead: number
+  /** 结果是否被 recent 范围截断 */
+  truncated: boolean
+  /** 是否因命中上限提前中止 */
+  limitReached: boolean
+  /** 超长行跳过数 */
+  skippedLongLines: number
+  /** 失败原因（status=error 时） */
+  error?: string
+}
+
+/** 全部项目敏感信息扫描缓存（跨会话恢复摘要，不落任何密钥原文） */
+export interface SecretScanBatchCache {
+  /** 本轮完成时间（ISO；空串 = 无缓存） */
+  scannedAt: string
+  /** 本轮使用的范围 */
+  scope: SecretScanScope
+  rows: SecretScanProjectSummary[]
+}
+
 /** BFG 运行时路径覆盖偏好（空串 = 自动探测/默认缓存路径，持久化到 git-push-bfg-prefs） */
 export interface BfgPrefs {
   /** 自定义 java 可执行文件路径（空 = JAVA_HOME → PATH 自动探测） */

@@ -17,6 +17,7 @@ import type {
 } from "../types"
 import { computed, onUnmounted, ref } from "vue"
 import { getErrorMessage } from "@/utils/stringUtils"
+import { resolveValidPath } from "../utils/project"
 
 /** 排行权重：有结果的在前（按命中数排），异常/取消在最后 */
 const STATUS_WEIGHT: Record<SecretScanBatchStatus, number> = {
@@ -173,7 +174,8 @@ export function useRepoSecretScanBatch(
         const project = snapshot[i]
         rows.value[i] = { ...rows.value[i], status: "scanning" }
         try {
-          const result = await manager.scanRepoSecrets(project.path, { scope: nextScope }, undefined, signal)
+          // 多设备兼容：按本机实际存在的路径扫描（主路径 → localPaths），避免公司电脑路径在本机 ENOENT
+          const result = await manager.scanRepoSecrets(resolveValidPath(project), { scope: nextScope }, undefined, signal)
           rows.value[i] = summaryOf(project, nextScope, result)
         } catch (e: unknown) {
           const canceled = signal.aborted || (e instanceof Error && e.message === "操作已取消")

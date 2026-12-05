@@ -513,6 +513,7 @@ import { useDialogClose } from "../../composables/useDialogClose"
 import { useGenericConfirm } from "../../composables/useGenericConfirm"
 import { fmtTemplate } from "../../utils/i18nFormat"
 import { REPO_CLEAN_STEPS, thresholdOptionsOf } from "../../utils/repoClean"
+import { resolveValidPath } from "../../utils/project"
 import { openLocalPath, revealLocalPath } from "../../utils"
 
 /** 清理阶段标识 */
@@ -540,6 +541,12 @@ const emit = defineEmits<{
 const phase = ref<Phase>("plan")
 /** 是否执行中（运行中禁用关闭/遮罩点击，防误触中断） */
 const running = computed(() => phase.value === "running")
+
+/**
+ * 多设备兼容：BFG 全流程用本机实际存在的路径（主路径 → localPaths）。
+ * 直接用 props.project.path 时，公司电脑主路径在本机会让 git spawn 报 ENOENT。
+ */
+const repoPath = computed(() => resolveValidPath(props.project))
 
 // ── 策略表单状态 ──
 // 预填优先级：调用方预设 > 父面板阈值。行内删除会显式传 stripBiggerThanMb=0（关闭阈值清理），
@@ -701,7 +708,7 @@ async function goCheck() {
   phase.value = "check"
   preflight.value = null
   try {
-    preflight.value = await props.manager.preflightBfg(props.project.path)
+    preflight.value = await props.manager.preflightBfg(repoPath.value)
   } catch (e) {
     actionError.value = getErrorMessage(e)
   }
@@ -713,7 +720,7 @@ async function downloadJar() {
   jarProgress.value = 0
   try {
     await props.manager.downloadBfgJar((pct) => { jarProgress.value = pct })
-    preflight.value = await props.manager.preflightBfg(props.project.path)
+    preflight.value = await props.manager.preflightBfg(repoPath.value)
   } catch (e) {
     actionError.value = getErrorMessage(e)
   } finally {
@@ -742,7 +749,7 @@ function startClean() {
 
   void (async () => {
     try {
-      const result = await props.manager.runBfgClean(props.project.path, plan, {
+      const result = await props.manager.runBfgClean(repoPath.value, plan, {
         onStep: (step) => {
           const idx = REPO_CLEAN_STEPS.findIndex((s) => s.key === step)
           if (idx >= 0) stepIndex.value = idx
@@ -771,8 +778,8 @@ function startClean() {
 async function refreshPostCleanFacts(plan: BfgCleanPlan): Promise<void> {
   try {
     const [cov, residue] = await Promise.all([
-      props.manager.getBfgRefCoverage(props.project.path),
-      props.manager.getBfgHeadResidue(props.project.path, plan),
+      props.manager.getBfgRefCoverage(repoPath.value),
+      props.manager.getBfgHeadResidue(repoPath.value, plan),
     ])
     refCoverage.value = cov
     headResidue.value = residue
@@ -821,9 +828,9 @@ async function runFinalize(prefixMsg?: string) {
   finalizing.value = true
   try {
     log.append(`\n${props.i18n.bfgFinalizing}\n`)
-    const { fetchErrors } = await props.manager.finalizeBfgClean(props.project.path, (chunk) => log.append(chunk))
+    const { fetchErrors } = await props.manager.finalizeBfgClean(repoPath.value, (chunk) => log.append(chunk))
     // 收尾后再测体积：此前 refs/remotes 仍指旧历史，测出来的体积几乎不降（原实现就是在收尾前测的）
-    const freshSize = await props.manager.measureRepoSize(props.project.path).catch(() => null)
+    const freshSize = await props.manager.measureRepoSize(repoPath.value).catch(() => null)
     if (freshSize !== null && resultData.value) {
       resultData.value = { ...resultData.value, sizeAfter: freshSize }
     }

@@ -203,6 +203,7 @@ import { useRepoSecretScanBatch } from "../../composables/useRepoSecretScanBatch
 import { REPO_SCAN_STAGE_PLAN } from "../../utils/opPipeline"
 import { resolveRepoCleanProjectId } from "../../utils/repoCleanContext"
 import { blobDeleteGlob } from "../../utils/repoClean"
+import { resolveValidPath } from "../../utils/project"
 import { canCleanFinding, buildSecretCleanup } from "../../utils/secretScan"
 import { secretRuleLabel } from "../../utils/secretRules"
 import LargeBlobSection from "./LargeBlobSection.vue"
@@ -307,7 +308,7 @@ async function openSecretCommitDiff(finding: SecretFinding) {
   const project = currentProject.value
   if (!project) return
   try {
-    const files = await props.manager.getCommitFiles(project.path, finding.commit)
+    const files = await props.manager.getCommitFiles(resolveValidPath(project), finding.commit)
     if (files.length === 0) {
       secretError.value = props.i18n.repoCleanSecretDiffEmpty
       return
@@ -487,6 +488,8 @@ function onWizardClose(cleaned: boolean) {
 function runScan() {
   const project = currentProject.value
   if (!project || scanning.value) return
+  // 多设备兼容：优先用本机实际存在的路径（主路径 → localPaths），否则公司电脑路径在本机会 spawn ENOENT
+  const repoPath = resolveValidPath(project)
   const token = ++scanToken
   const controller = new AbortController()
   scanController = controller
@@ -500,7 +503,7 @@ function runScan() {
       stepper.step("prepare")
       try {
         const scanned = await props.manager.scanRepoObjects(
-          project.path,
+          repoPath,
           thresholdMb.value,
           (stage) => stepper.step(stage),
           controller.signal,
@@ -534,7 +537,7 @@ function runSecretScan(scope: SecretScanScope) {
   const project = currentProject.value
   if (!project || scanning.value || secretScanning.value || secretBatchRunning.value) return
   secretStaleAfterClean.value = false
-  void runSecretScanTask(project.path, scope)
+  void runSecretScanTask(resolveValidPath(project), scope)
 }
 
 /** 启动全部项目扫描（与单项目扫描/大文件体检互斥） */
@@ -588,7 +591,7 @@ function openProjectFromSecretBatch(id: string) {
   projectId.value = project.id
   emit("update:projectId", project.id)
   void persistPrefs()
-  void runSecretScanTask(project.path, secretBatchScope.value)
+  void runSecretScanTask(resolveValidPath(project), secretBatchScope.value)
 }
 
 // 视图卸载（切走）时取消在飞扫描：否则长扫描的命令还会继续跑，结果却已无处安放

@@ -17,7 +17,7 @@
             height="12"
           />
           <span class="gp-rl-name">{{ row.name }}</span>
-          <!-- 远程状态徽标：已配置 / 地址不一致 / 未配置 -->
+          <!-- 远程状态徽标：已配置 / 地址不一致 / 仅链接（链接已存但还没写进 .git/config） -->
           <span
             v-if="row.remote"
             class="gp-rl-badge"
@@ -26,7 +26,8 @@
           >{{ isMismatch(row) ? i18n.remoteLinkUrlMismatch : `${i18n.remoteLinkTagRemote} ${row.remote.name}` }}</span>
           <span
             v-else-if="row.link"
-            class="gp-rl-badge gp-rl-badge--muted"
+            class="gp-rl-badge"
+            :title="i18n.remoteLinkLinkOnlyHint"
           >{{ i18n.remoteLinkNoRemote }}</span>
         </div>
 
@@ -99,18 +100,15 @@
                     height="10"
                   />
                 </button>
-                <!-- 未配置远程：本行链接已就绪，一键落到 .git/config -->
+                <!-- 仅链接：链接已就绪但 .git/config 里还没有 → 显式按钮（不再只用图标，避免用户以为已配置好） -->
                 <button
                   v-if="row.link && !row.remote"
-                  class="vp-btn vp-btn--ghost vp-btn--xs"
-                  :title="i18n.remoteLinkConfigRemote"
+                  class="vp-btn vp-btn--primary vp-btn--xs"
+                  :title="i18n.remoteLinkConfigRemoteHint"
                   :disabled="submitting"
                   @click="configRemoteOfRow(row)"
                 >
-                  <Icon
-                    icon="mdi:link-variant-plus"
-                    height="10"
-                  />
+                  {{ i18n.remoteLinkConfigRemote }}
                 </button>
                 <!-- 地址不一致：不自动覆盖，交用户显式按链接更新 -->
                 <button

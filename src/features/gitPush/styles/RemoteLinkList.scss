@@ -31,7 +31,8 @@
   font-weight: $fw-semibold;
 }
 
-// 远程状态徽标：已配置（常规）/ 地址不一致（警示）/ 未配置（弱化）
+// 远程状态徽标：已配置（常规）/ 地址不一致（警示）/ 仅链接（常规档，不用弱化档——
+// 弱化档 opacity .35 太淡，用户会以为「已经配好了」，这正是「明明配置了却显示未配置」的来源）
 .gp-rl-badge {
   flex-shrink: 0;
   padding: 0 $s-px6;
@@ -39,16 +40,13 @@
   border-radius: $r-sm;
   font-size: $t-2xs;
   line-height: 1.6;
+  white-space: nowrap;
   opacity: 0.7;
 
   &--warn {
     border-color: var(--b3-theme-warning);
     color: var(--b3-theme-warning);
     opacity: 1;
-  }
-
-  &--muted {
-    opacity: 0.35;
   }
 }
 

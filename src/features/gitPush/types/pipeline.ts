@@ -108,6 +108,19 @@ export interface OpPipelineLane {
 }
 
 /**
+ * Dock 的项目分组：同一项目内正在跑的 lane 聚合在一起。
+ * 多项目并发时组头只报项目名与计数，展开才看明细；单项目仍平铺。
+ */
+export interface OpPipelineGroup {
+  /** 项目 id */
+  id: string
+  /** 项目名（组头展示） */
+  label: string
+  /** 该项目正在跑的 lane（label 不含项目前缀） */
+  lanes: OpPipelineLane[]
+}
+
+/**
  * 一次成功流水线的耗时快照（关系图历史徽标用）。
  * 只保存在内存：会话结束即失效，不落盘，避免把近似值当成长期统计。
  */

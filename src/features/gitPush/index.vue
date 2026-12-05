@@ -25,8 +25,9 @@
 
     <!-- 操作聚合 Dock：全局任务与多卡片并发任务统一展示，避免用户逐卡查找 -->
     <PipelineDock
-      v-if="dockLanes.length > 0"
-      :lanes="dockLanes"
+      v-if="hasDockLanes"
+      :lanes="dockGlobalLanes"
+      :groups="dockProjectGroups"
       :i18n="i18n"
     />
 
@@ -355,7 +356,7 @@ import { useReportExport } from "./composables/useReportExport"
 import { PIPELINE_SCOPE_KEY } from "./composables/usePipelineScope"
 import { CARD_SERVICES_KEY, PLATFORM_META } from "./types"
 import { GLOBAL_PIPELINE_SCOPE } from "./types/pipeline"
-import type { OpPipelineLane } from "./types/pipeline"
+import type { OpPipelineGroup, OpPipelineLane } from "./types/pipeline"
 import type { ViewMode } from "./types"
 import { TimerRegistry, type TimerHandle } from "@/utils/timerRegistry"
 import { clampProbeConfig, DEFAULT_PROBE_CONFIG } from "./types/probeConfig"
@@ -509,43 +510,50 @@ function isGlobalLaneOwnedByView(op: OpPipelineLane["op"]): boolean {
 }
 
 /**
- * Dock 聚合 lane：全局任务原样展示，项目任务加「项目名 · 」前缀。
- * 当前视图自己的全局任务由视图内联展示；Dock 只补充跨视图 / 多卡片并发信息。
+ * Dock 全局 lane：当前视图自己的全局任务由视图内联展示，避免同一条 lane 渲染两遍；
+ * 关系图页已在画布与图例中展示全部 lane，Dock 再列一遍是重复信息。
  */
-const dockLanes = computed<OpPipelineLane[]>(() => {
-  // 关系图页已在画布与图例中展示全部 lane，Dock 再列一遍是重复信息
+const dockGlobalLanes = computed<OpPipelineLane[]>(() => {
   if (currentView.value === "pipeline") return []
-  const entries: { global: boolean, lane: OpPipelineLane }[] = []
-  for (const [projectId, lanes] of Object.entries(opPipelines.value)) {
-    for (const lane of lanes) {
-      // Dock 只表达「正在跑」；终态 lane 由各视图自身短暂展示后清理
-      if (!lane.visible || isLaneTerminal(lane.status)) continue
-      if (projectId === GLOBAL_PIPELINE_SCOPE) {
-        if (isGlobalLaneOwnedByView(lane.op)) continue
-        entries.push({
-          global: true,
-          lane: {
-            ...lane,
-            id: `global:${lane.id}`,
-            label: `${props.i18n.pipelineGlobalScope ?? "全局"} · ${lane.label}`,
-          },
-        })
-      } else {
-        entries.push({
-          global: false,
-          lane: {
-            ...lane,
-            id: `${projectId}:${lane.id}`,
-            label: `${projectNameById.value.get(projectId) ?? projectId} · ${lane.label}`,
-          },
-        })
-      }
-    }
-  }
-  return entries
-    .sort((a, b) => Number(b.global) - Number(a.global) || a.lane.label.localeCompare(b.lane.label))
-    .map((entry) => entry.lane)
+  const lanes = opPipelines.value[GLOBAL_PIPELINE_SCOPE] ?? []
+  return lanes
+    .filter((lane) => lane.visible && !isLaneTerminal(lane.status) && !isGlobalLaneOwnedByView(lane.op))
+    .map((lane) => ({
+      ...lane,
+      id: `global:${lane.id}`,
+      label: `${props.i18n.pipelineGlobalScope ?? "全局"} · ${lane.label}`,
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label))
 })
+
+/**
+ * Dock 项目 lane 分组：多项目并发时按项目折叠（Dock 内只报计数），单项目仍平铺。
+ * lane 的 id 加项目前缀保证跨项目唯一；label 不带项目名，前缀由 Dock 按是否折叠补。
+ */
+const dockProjectGroups = computed<OpPipelineGroup[]>(() => {
+  if (currentView.value === "pipeline") return []
+  const groups: OpPipelineGroup[] = []
+  for (const [projectId, lanes] of Object.entries(opPipelines.value)) {
+    if (projectId === GLOBAL_PIPELINE_SCOPE) continue
+    // Dock 只表达「正在跑」；终态 lane 由各视图自身短暂展示后清理
+    const running = lanes
+      .filter((lane) => lane.visible && !isLaneTerminal(lane.status))
+      .map((lane) => ({ ...lane, id: `${projectId}:${lane.id}` }))
+      .sort((a, b) => a.label.localeCompare(b.label))
+    if (running.length === 0) continue
+    groups.push({
+      id: projectId,
+      label: projectNameById.value.get(projectId) ?? projectId,
+      lanes: running,
+    })
+  }
+  return groups.sort((a, b) => a.label.localeCompare(b.label))
+})
+
+/** Dock 是否渲染：没有在跑的 lane 时整条不出现，避免常驻空条 */
+const hasDockLanes = computed(() =>
+  dockGlobalLanes.value.length > 0 || dockProjectGroups.value.length > 0,
+)
 
 /** 统计中心手动刷新的全局 lane（首次加载不接 lane，避免预算早退造成假结束） */
 const statsPipelineLanes = computed(() =>

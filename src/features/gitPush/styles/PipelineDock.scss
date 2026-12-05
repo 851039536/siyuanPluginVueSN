@@ -38,3 +38,54 @@
   overflow-y: auto;
   padding: $s-1 0 $s-1 $s-2;
 }
+
+// 多项目折叠：每个项目一行组头，展开后 lane 缩进挂在组下
+.gp-dock-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.gp-dock-group-head {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  width: 100%;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--b3-theme-on-surface-light);
+  font-family: inherit;
+  font-size: $t-2xs;
+  line-height: $lh-normal;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover { color: var(--b3-theme-on-surface); }
+  &:focus-visible {
+    outline: 1px solid var(--b3-theme-primary);
+    outline-offset: -1px;
+  }
+}
+
+// 项目名单行省略：长项目名不能把计数挤出行外
+.gp-dock-group-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: $fw-medium;
+  color: var(--b3-theme-on-surface);
+}
+
+// 计数推到行尾，与 lane 行尾的耗时列对齐
+.gp-dock-group-count {
+  margin-left: auto;
+  padding-left: $s-1;
+  color: var(--b3-theme-on-surface-light);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+// 组内 lane 缩进一级，视觉上属于该项目的子项
+.gp-dock-group .gp-pipeline {
+  padding-left: $s-2;
+}

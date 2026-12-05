@@ -1820,6 +1820,7 @@
     "opStageRepoTimeScan": "读取变更时间",
     "opStageTagPushExec": "推送 Tag",
     "pipelineActivity": "进行中 {0} 项",
+    "pipelineGroupCount": "{0} 项",
     "pipelineGlobalScope": "全局",
     "pipelineStatsRefresh": "刷新项目状态",
     "pipelineAnalysis": "提交分析",

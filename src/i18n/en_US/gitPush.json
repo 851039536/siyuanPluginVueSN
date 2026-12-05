@@ -61,6 +61,7 @@
     "opStageRepoTimeScan": "Read change times",
     "opStageTagPushExec": "Push tag",
     "pipelineActivity": "{0} running",
+    "pipelineGroupCount": "{0} items",
     "pipelineGlobalScope": "Global",
     "pipelineStatsRefresh": "Refresh project status",
     "pipelineAnalysis": "Commit analysis",

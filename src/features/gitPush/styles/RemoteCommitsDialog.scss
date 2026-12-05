@@ -41,89 +41,83 @@
   opacity: 0.75;
 }
 
-.rcd-section {
-  display: flex;
-  flex-direction: column;
-  gap: $s-1;
-  min-height: 0;
-}
-
-.rcd-section-title {
-  display: flex;
-  align-items: center;
-  gap: $s-1;
-  font-size: $t-2xs;
-  font-weight: $fw-semibold;
-}
-
 .rcd-count {
   font-family: $ff-mono;
   font-size: $t-2xs;
   opacity: 0.6;
 }
 
-.rcd-list {
-  max-height: 40vh;
-  overflow: auto;
-  border: 1px solid var(--b3-border-color, $c-border);
-  border-radius: $r-sm;
+// ── 左右并排的提交对照表（远程列 / 本地列按新→旧逐行对齐）──
+// 行号只用于对齐，不代表同一提交：两侧是 git 的 left/right 差集，hash 天然不会相同。
+.rcd-cl-head,
+.rcd-cl-row,
+.rcd-cl-more {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: $s-2;
 }
 
-.rcd-row {
+.rcd-cl-head {
+  align-items: center;
+}
+
+.rcd-cl-title {
   display: flex;
   align-items: center;
-  gap: $s-2;
-  padding: $s-1 $s-2;
-  border-bottom: 1px solid var(--b3-border-color, $c-border);
-  font-size: $t-xs;
-  cursor: pointer;
-
-  &:last-child {
-    border-bottom: none;
-  }
-
-  &:hover,
-  &--open {
-    background: var(--b3-theme-surface-lighter, $c-surface);
-  }
-}
-
-.rcd-hash {
-  flex: none;
-  width: 62px;
-  font-family: $ff-mono;
-  opacity: 0.65;
-  cursor: pointer;
-
-  &:hover {
-    opacity: 1;
-  }
-}
-
-.rcd-subject {
-  flex: 1;
+  gap: $s-1;
   min-width: 0;
-  @include text-ellipsis;
+  font-size: $t-2xs;
+  font-weight: $fw-semibold;
 }
 
-.rcd-meta {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: $s-2;
-  max-width: 200px;
+.rcd-cl-title--remote { color: var(--b3-theme-warning); }
+.rcd-cl-title--local { color: var(--b3-theme-primary); }
+
+.rcd-cl-hint {
+  margin: 0;
   font-size: $t-2xs;
   opacity: 0.6;
 }
 
-.rcd-author {
-  min-width: 0;
-  @include text-ellipsis;
+.rcd-cl-body {
+  display: flex;
+  flex-direction: column;
+  gap: $s-1;
 }
 
-.rcd-date {
-  flex: none;
-  white-space: nowrap;
+.rcd-cl-item {
+  display: flex;
+  flex-direction: column;
+  gap: $s-1;
+}
+
+.rcd-cl-row {
+  align-items: stretch;
+}
+
+// 该行对侧没有提交：虚线空位保留列宽，避免左右两列因行数不同而错位
+.rcd-cl-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--b3-border-color);
+  border-radius: $r-sm;
+  opacity: 0.35;
+  font-family: $ff-mono;
+
+  &::after {
+    content: "—";
+  }
+}
+
+.rcd-cl-more {
+  gap: $s-2;
+
+  p {
+    margin: 0;
+    font-size: $t-2xs;
+    opacity: 0.6;
+  }
 }
 
 // 展开的提交文件清单：作为该行的下挂面板，左侧缩进与 hash 列对齐
@@ -131,12 +125,6 @@
   padding: $s-2;
   border-bottom: 1px solid var(--b3-border-color, $c-border);
   background: var(--b3-theme-surface-lighter, $c-surface);
-}
-
-.rcd-more {
-  margin: 0;
-  font-size: $t-2xs;
-  opacity: 0.6;
 }
 
 .rcd-empty {
@@ -456,44 +444,16 @@
   align-self: flex-start;
 }
 
-// 提交行：改动规模与「重叠」风险徽章
-.rcd-stat {
-  flex: none;
-  font-family: $ff-mono;
-  font-size: $t-2xs;
-  opacity: 0.6;
-  white-space: nowrap;
-}
-
-.rcd-risk {
-  flex: none;
-  padding: 0 $s-px6;
-  border: 1px solid var(--b3-theme-warning);
-  border-radius: $r-sm;
-  color: var(--b3-theme-warning);
-  font-size: $t-2xs;
-  font-weight: $fw-semibold;
-  white-space: nowrap;
-}
-
-// 两组列表的左侧强调边：远程（待拉取）与本地（待推送）在视觉上必须一眼可分
-.rcd-section--remote .rcd-row {
-  border-left: 2px solid var(--b3-theme-warning);
-}
-
-.rcd-section--local .rcd-row {
-  border-left: 2px solid var(--b3-theme-primary);
-}
-
-// 思源 Dock 常只有 300~400px 宽：窄容器下隐藏作者/时间列，避免提交标题被挤没；
-// 合并说明独占一行，按钮换行不溢出。
+// 思源 Dock 常只有 300~400px 宽：两列改为纵向堆叠（同一行仍是「远程 → 本地」的配对），
+// 空位不占行、避免大片虚线；作者/时间/规模列的隐藏规则在 RemoteCommitCell.scss 里。
 @media (max-width: $bp-mobile), (pointer: coarse) and (hover: none) {
-  .rcd-meta {
-    display: none;
+  .rcd-cl-head,
+  .rcd-cl-row,
+  .rcd-cl-more {
+    grid-template-columns: 1fr;
   }
 
-  // 窄容器优先保留「有冲突风险」标记，规模数字可以先让位给提交标题
-  .rcd-stat {
+  .rcd-cl-empty {
     display: none;
   }
 

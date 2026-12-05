@@ -1,0 +1,102 @@
+// 远程差异弹窗的单侧提交单元格：左右并排列对齐时复用（远程/本地只差左侧强调色）
+@use "@/variables.scss" as *;
+@use "./mixins" as *;
+
+.rcd-cell {
+  display: flex;
+  flex-direction: column;
+  gap: $s-px1;
+  min-width: 0;
+  padding: $s-1 $s-2;
+  border: 1px solid var(--b3-border-color);
+  border-radius: $r-sm;
+  background: var(--b3-theme-surface);
+  font-size: $t-xs;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
+
+  &:hover,
+  &.is-open {
+    background: var(--b3-theme-surface-lighter);
+  }
+
+  // 远程（待拉取）与本地（待推送）必须一眼可分：只靠左侧 2px 强调色，不整块着色
+  &--remote {
+    border-left: 2px solid var(--b3-theme-warning);
+  }
+
+  &--local {
+    border-left: 2px solid var(--b3-theme-primary);
+  }
+}
+
+.rcd-cell-line {
+  display: flex;
+  align-items: baseline;
+  gap: $s-2;
+  min-width: 0;
+}
+
+.rcd-cell-meta {
+  display: flex;
+  align-items: center;
+  gap: $s-2;
+  min-width: 0;
+  font-size: $t-2xs;
+  opacity: 0.6;
+}
+
+.rcd-hash {
+  flex: none;
+  width: 62px;
+  font-family: $ff-mono;
+  opacity: 0.65;
+  cursor: pointer;
+
+  &:hover {
+    opacity: 1;
+  }
+}
+
+.rcd-subject {
+  flex: 1;
+  min-width: 0;
+  @include text-ellipsis;
+}
+
+.rcd-author {
+  min-width: 0;
+  @include text-ellipsis;
+}
+
+.rcd-date {
+  flex: none;
+  white-space: nowrap;
+}
+
+.rcd-stat {
+  flex: none;
+  font-family: $ff-mono;
+  white-space: nowrap;
+}
+
+// 风险徽章：描边不填充，避免与两侧强调色抢视觉；文字色已足够提示
+.rcd-risk {
+  flex: none;
+  padding: 0 $s-px6;
+  border: 1px solid var(--b3-theme-warning);
+  border-radius: $r-sm;
+  color: var(--b3-theme-warning);
+  font-weight: $fw-semibold;
+  white-space: nowrap;
+}
+
+// 窄容器（思源 Dock 300~400px）：保留最有信息量的 hash/标题/风险，作者时间与规模让位；
+// 两列在弹窗样式里会改成纵向堆叠，配对关系仍然成立。
+@media (max-width: $bp-mobile), (pointer: coarse) and (hover: none) {
+  .rcd-author,
+  .rcd-date,
+  .rcd-stat {
+    display: none;
+  }
+}

@@ -228,154 +228,89 @@
               </div>
             </section>
 
-            <!-- 远程新增：远程有、本地没有 —— 「不知道远程提交了什么」的主答案 -->
+            <!-- 左右并排对照：远程列 / 本地列按新→旧逐行对齐；某侧没有第 N 条时留虚线空位，
+                 让「谁多谁少、差在哪一行」一眼可见（两侧 hash 属差集，行号仅用于对齐）。 -->
             <section
-              v-if="info.remoteOnly.length"
-              class="rcd-section rcd-section--remote"
+              v-if="info.remoteOnly.length || info.localOnly.length"
+              class="rcd-cl"
             >
-              <div class="rcd-section-title">
-                <Icon
-                  icon="mdi:arrow-down"
-                  height="11"
-                />
-                <span>{{ i18n.remoteCommitsRemoteSection }}</span>
-                <span class="rcd-count">{{ info.remoteTotal }}</span>
+              <div class="rcd-cl-head">
+                <div class="rcd-cl-title rcd-cl-title--remote">
+                  <Icon
+                    icon="mdi:arrow-down"
+                    height="11"
+                  />
+                  <span>{{ i18n.remoteCommitsRemoteSection }}</span>
+                  <span class="rcd-count">{{ info.remoteTotal }}</span>
+                </div>
+                <div class="rcd-cl-title rcd-cl-title--local">
+                  <Icon
+                    icon="mdi:arrow-up"
+                    height="11"
+                  />
+                  <span>{{ i18n.remoteCommitsLocalSection }}</span>
+                  <span class="rcd-count">{{ info.localTotal }}</span>
+                </div>
               </div>
-              <div class="rcd-list">
-                <template
-                  v-for="entry in info.remoteOnly"
-                  :key="entry.hash"
+              <p class="rcd-cl-hint">{{ i18n.remoteCommitsAlignHint }}</p>
+              <div class="rcd-cl-body">
+                <div
+                  v-for="(row, index) in comparisonRows"
+                  :key="index"
+                  class="rcd-cl-item"
                 >
-                  <div
-                    class="rcd-row"
-                    :class="{ 'rcd-row--open': expandedHash === entry.hash }"
-                    role="button"
-                    tabindex="0"
-                    :title="entry.message"
-                    @click="toggleExpand(entry.hash)"
-                    @keydown.enter.prevent="toggleExpand(entry.hash)"
-                    @keydown.space.prevent="toggleExpand(entry.hash)"
-                  >
-                    <span
-                      class="rcd-hash"
-                      :title="`${entry.hash}\n${i18n.copyHash}`"
-                      role="button"
-                      tabindex="0"
-                      @click.stop="copyHash(entry)"
-                      @keydown.enter.stop.prevent="copyHash(entry)"
-                      @keydown.space.stop.prevent="copyHash(entry)"
-                    >{{ copiedKey === entry.hash ? i18n.copied : shortHash(entry.hash) }}</span>
-                    <span class="rcd-subject">{{ entry.message }}</span>
-                    <!-- 提交自身的改动规模（merge 提交无 numstat，不显示，避免「0 文件」误导） -->
-                    <span
-                      v-if="entry.fileCount !== undefined"
-                      class="rcd-stat"
-                      :title="fmtTemplate(i18n.remoteCommitsCommitStat, entry.fileCount, entry.add ?? 0, entry.del ?? 0)"
-                    >{{ fmtTemplate(i18n.remoteCommitsCommitStat, entry.fileCount, entry.add ?? 0, entry.del ?? 0) }}</span>
-                    <!-- 命中「双方都改」文件：合并时可能冲突，先于作者/时间展示 -->
-                    <span
-                      v-if="entry.risky"
-                      class="rcd-risk"
-                      :title="i18n.remoteCommitsCommitRiskyTip"
-                    >{{ i18n.remoteCommitsCommitRisky }}</span>
-                    <span class="rcd-meta">
-                      <span class="rcd-author">{{ entry.author }}</span>
-                      <span
-                        class="rcd-date"
-                        :title="entry.date"
-                      >{{ relativeTime(entry.date, i18n) }}</span>
-                    </span>
+                  <div class="rcd-cl-row">
+                    <RemoteCommitCell
+                      v-if="row.remote"
+                      :i18n="i18n"
+                      :entry="row.remote"
+                      side="remote"
+                      :expanded="isCellExpanded(row, 'remote')"
+                      @toggle="toggleExpand"
+                    />
+                    <div
+                      v-else
+                      class="rcd-cl-empty"
+                      aria-hidden="true"
+                    />
+                    <RemoteCommitCell
+                      v-if="row.local"
+                      :i18n="i18n"
+                      :entry="row.local"
+                      side="local"
+                      :expanded="isCellExpanded(row, 'local')"
+                      @toggle="toggleExpand"
+                    />
+                    <div
+                      v-else
+                      class="rcd-cl-empty"
+                      aria-hidden="true"
+                    />
                   </div>
+                  <!-- 展开的文件清单横跨两列：它属于当前行，不打断左右配对 -->
                   <CommitFilesList
-                    v-if="expandedHash === entry.hash"
+                    v-if="rowHasExpandedEntry(row)"
                     class="rcd-files"
                     :i18n="i18n"
                     :project="project"
-                    :hash="entry.hash"
+                    :hash="expandedHash"
                     :heading-text="i18n.commitFilesTitle"
                     :list-height="180"
                   />
-                </template>
+                </div>
               </div>
-              <p
-                v-if="info.remoteTotal > info.remoteOnly.length"
-                class="rcd-more"
-              >{{ fmtTemplate(i18n.remoteCommitsMore, info.remoteOnly.length, info.remoteTotal) }}</p>
-            </section>
-
-            <!-- 本地待推送：本地有、远程没有 -->
-            <section
-              v-if="info.localOnly.length"
-              class="rcd-section rcd-section--local"
-            >
-              <div class="rcd-section-title">
-                <Icon
-                  icon="mdi:arrow-up"
-                  height="11"
-                />
-                <span>{{ i18n.remoteCommitsLocalSection }}</span>
-                <span class="rcd-count">{{ info.localTotal }}</span>
+              <div
+                v-if="info.remoteTotal > info.remoteOnly.length || info.localTotal > info.localOnly.length"
+                class="rcd-cl-more"
+              >
+                <p v-if="info.remoteTotal > info.remoteOnly.length">
+                  {{ fmtTemplate(i18n.remoteCommitsMore, info.remoteOnly.length, info.remoteTotal) }}
+                </p>
+                <p v-else />
+                <p v-if="info.localTotal > info.localOnly.length">
+                  {{ fmtTemplate(i18n.remoteCommitsMore, info.localOnly.length, info.localTotal) }}
+                </p>
               </div>
-              <div class="rcd-list">
-                <template
-                  v-for="entry in info.localOnly"
-                  :key="entry.hash"
-                >
-                  <div
-                    class="rcd-row"
-                    :class="{ 'rcd-row--open': expandedHash === entry.hash }"
-                    role="button"
-                    tabindex="0"
-                    :title="entry.message"
-                    @click="toggleExpand(entry.hash)"
-                    @keydown.enter.prevent="toggleExpand(entry.hash)"
-                    @keydown.space.prevent="toggleExpand(entry.hash)"
-                  >
-                    <span
-                      class="rcd-hash"
-                      :title="`${entry.hash}\n${i18n.copyHash}`"
-                      role="button"
-                      tabindex="0"
-                      @click.stop="copyHash(entry)"
-                      @keydown.enter.stop.prevent="copyHash(entry)"
-                      @keydown.space.stop.prevent="copyHash(entry)"
-                    >{{ copiedKey === entry.hash ? i18n.copied : shortHash(entry.hash) }}</span>
-                    <span class="rcd-subject">{{ entry.message }}</span>
-                    <!-- 提交自身的改动规模（merge 提交无 numstat，不显示，避免「0 文件」误导） -->
-                    <span
-                      v-if="entry.fileCount !== undefined"
-                      class="rcd-stat"
-                      :title="fmtTemplate(i18n.remoteCommitsCommitStat, entry.fileCount, entry.add ?? 0, entry.del ?? 0)"
-                    >{{ fmtTemplate(i18n.remoteCommitsCommitStat, entry.fileCount, entry.add ?? 0, entry.del ?? 0) }}</span>
-                    <!-- 命中「双方都改」文件：合并时可能冲突，先于作者/时间展示 -->
-                    <span
-                      v-if="entry.risky"
-                      class="rcd-risk"
-                      :title="i18n.remoteCommitsCommitRiskyTip"
-                    >{{ i18n.remoteCommitsCommitRisky }}</span>
-                    <span class="rcd-meta">
-                      <span class="rcd-author">{{ entry.author }}</span>
-                      <span
-                        class="rcd-date"
-                        :title="entry.date"
-                      >{{ relativeTime(entry.date, i18n) }}</span>
-                    </span>
-                  </div>
-                  <CommitFilesList
-                    v-if="expandedHash === entry.hash"
-                    class="rcd-files"
-                    :i18n="i18n"
-                    :project="project"
-                    :hash="entry.hash"
-                    :heading-text="i18n.commitFilesTitle"
-                    :list-height="180"
-                  />
-                </template>
-              </div>
-              <p
-                v-if="info.localTotal > info.localOnly.length"
-                class="rcd-more"
-              >{{ fmtTemplate(i18n.remoteCommitsMore, info.localOnly.length, info.localTotal) }}</p>
             </section>
 
             <div
@@ -426,7 +361,7 @@
 // 「远程差异提交」弹窗：只读明细（远程/本地两侧）+ 分叉时的合并入口。
 // 数据来自本地 refs/remotes（不联网）；合并走 manager.mergeRemoteIntoCurrent（写锁 + merge --no-ff）。
 import type {
-  CommitLogEntry,
+  DivergedCommitEntry,
   DivergedCommitsInfo,
   DivergedFileChange,
   GitProject,
@@ -437,18 +372,16 @@ import { Icon } from "@iconify/vue"
 import { computed, inject, onMounted, ref } from "vue"
 import Button from "@/components/Button.vue"
 import Loader from "@/components/Loader.vue"
-import { copyToClipboard } from "@/utils/domUtils"
 import { getErrorMessage } from "@/utils/stringUtils"
-import { useKeyedCopyFeedback } from "../../composables/useCopyFeedback"
 import { useDialogClose } from "../../composables/useDialogClose"
 import { CARD_SERVICES_KEY } from "../../types"
 import {
   buildRemoteDiffAdvice,
   platformLabel,
-  relativeTime,
 } from "../../utils"
 import { fmtTemplate } from "../../utils/i18nFormat"
 import CommitFilesList from "./CommitFilesList.vue"
+import RemoteCommitCell from "./RemoteCommitCell.vue"
 
 const props = defineProps<{
   i18n: Record<string, any>
@@ -476,7 +409,6 @@ const merging = ref(false)
 /** 合并二次确认（第一次点击只改按钮文案，第二次才执行） */
 const mergeArmed = ref(false)
 const mergeError = ref("")
-const { copiedKey, notifyCopied } = useKeyedCopyFeedback(1500)
 
 const remoteLabel = computed(() => platformLabel(props.remoteKey))
 
@@ -486,6 +418,49 @@ const canMerge = computed(() => {
   return !loading.value && !loadError.value && !!data
     && data.remoteTotal > 0 && data.localTotal > 0
 })
+
+/**
+ * 并排对照的一行：远程第 N 条与本地第 N 条。
+ *
+ * 行号**只用于对齐**，不代表同一提交：两侧列表是 git 的 left/right 差集，
+ * 同一个 hash 不可能同时出现在两边。这么排是为了让「谁多几条、差在哪几行」一眼可见。
+ */
+interface CompareRow {
+  remote?: DivergedCommitEntry
+  local?: DivergedCommitEntry
+}
+
+const comparisonRows = computed<CompareRow[]>(() => {
+  const data = info.value
+  if (!data) return []
+  const count = Math.max(data.remoteOnly.length, data.localOnly.length)
+  return Array.from({ length: count }, (_, index) => ({
+    remote: data.remoteOnly[index],
+    local: data.localOnly[index],
+  }))
+})
+
+/** 当前展开文件清单的提交（两侧互斥，先远程后本地） */
+const expandedEntry = computed<DivergedCommitEntry | null>(() => {
+  const data = info.value
+  const hash = expandedHash.value
+  if (!data || !hash) return null
+  return data.remoteOnly.find((entry) => entry.hash === hash)
+    ?? data.localOnly.find((entry) => entry.hash === hash)
+    ?? null
+})
+
+/** 单元格是否处于展开态（父层统一裁决，左右两列都不会出现多个展开面板） */
+function isCellExpanded(row: CompareRow, side: "remote" | "local"): boolean {
+  const entry = side === "remote" ? row.remote : row.local
+  return !!entry && entry.hash === expandedHash.value
+}
+
+/** 文件清单只挂在「当前展开提交所在的那一行」下，避免每一行都判定一次 */
+function rowHasExpandedEntry(row: CompareRow): boolean {
+  const entry = expandedEntry.value
+  return !!entry && (row.remote?.hash === entry.hash || row.local?.hash === entry.hash)
+}
 
 /** 建议的 tone → 图标（文案与占位由 i18n / 纯函数共同决定） */
 const ADVICE_ICONS: Record<RemoteDiffAdvice["tone"], string> = {
@@ -625,10 +600,6 @@ function adviceHint(item: RemoteDiffAdvice): string {
   return typeof template === "string" ? fmtTemplate(template, ...item.values) : ""
 }
 
-function shortHash(hash: string): string {
-  return hash.slice(0, 7)
-}
-
 async function load() {
   loading.value = true
   loadError.value = ""
@@ -649,12 +620,6 @@ async function load() {
 
 function toggleExpand(hash: string) {
   expandedHash.value = expandedHash.value === hash ? "" : hash
-}
-
-/** 复制完整 hash（与 Reflog / 提交日志同一交互：点击即复制，行内短暂显示「已复制」） */
-async function copyHash(entry: CommitLogEntry): Promise<void> {
-  const ok = await copyToClipboard(entry.hash)
-  if (ok) notifyCopied(entry.hash)
 }
 
 function handleMergeClick() {

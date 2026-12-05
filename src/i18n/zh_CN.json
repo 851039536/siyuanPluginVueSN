@@ -3446,7 +3446,8 @@
     "remoteAdviceNoCommonBaseTitle": "两侧没有共同祖先",
     "remoteAdviceNoCommonBaseHint": "提交历史可能被重写过（仓库重建 / 强制推送），普通合并会被 git 拒绝。建议先备份仓库，再用终端确认是否执行 git merge --allow-unrelated-histories，或重新克隆后重新推送。",
     "remoteAdviceTruncatedTitle": "远程提交较多，仅显示最近 {0} 条",
-    "remoteAdviceTruncatedHint": "共 {1} 个远程独有提交。合并前建议先「刷新远程状态」，确认远程没有继续新增。"
+    "remoteAdviceTruncatedHint": "共 {1} 个远程独有提交。合并前建议先「刷新远程状态」，确认远程没有继续新增。",
+    "remoteCommitsAlignHint": "左右按新→旧逐行对齐，行号只用于对比，不代表同一提交。"
   },
   "enableGlobalRelations": "启用全局关系列表功能",
   "enableGlobalRelationsDesc": "基于思源 refs 表与 getBacklink2 API，查询全库文档间的双向链接关系",

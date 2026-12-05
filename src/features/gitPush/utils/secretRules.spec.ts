@@ -111,6 +111,15 @@ describe("secretRules：行级规则", () => {
     expect(isPlaceholderValue("x".repeat(6))).toBe(true)
   })
 
+  it("清理工具写入的脱敏标记不算新泄露（BFG ***REMOVED***）", () => {
+    expect(isPlaceholderValue("***REMOVED***")).toBe(true)
+    expect(isPlaceholderValue("***REDACTED***")).toBe(true)
+    expect(isPlaceholderValue("***x***")).toBe(false) // 不认识的星号包裹值仍报
+
+    const line = "\"server=10.0.0.1;uid=app;pwd=***REMOVED***;character set=utf8;\""
+    expect(matchSecretLine(line)).toHaveLength(0)
+  })
+
   it("normalizeSecretValue 去引号与尾标点，但保留 base64 的 =", () => {
     expect(normalizeSecretValue('"abc123=="')).toBe("abc123==")
     expect(normalizeSecretValue("'token',")).toBe("token")

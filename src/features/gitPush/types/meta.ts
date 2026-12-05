@@ -786,6 +786,8 @@ export interface RepoCleanWizardPreset {
   deleteFileGlobs?: string[]
   /** 来源文件完整路径（仅用于提示同名连带删除，不参与匹配） */
   fromPath?: string
+  /** 批量来源文件完整路径（>1 时向导展示多文件提示；不参与匹配） */
+  fromPaths?: string[]
   /** 来源文件是否仍在 HEAD（提前提示需先删除并提交） */
   fromInHead?: boolean
   /** 阈值清理档位（0 = 关闭；行内删除/敏感信息带入时关闭，避免顺带清掉其它大文件） */

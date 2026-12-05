@@ -36,3 +36,17 @@ export function thresholdOptionsOf(currentMb: number): number[] {
   }
   return [...REPO_CLEAN_THRESHOLD_MB, currentMb].sort((a, b) => a - b)
 }
+
+/**
+ * 取 BFG `--delete-files` 用的文件名（BFG 按名字匹配，不是完整路径）。
+ *
+ * 含 `{ }` 或逗号会破坏 BFG 的花括号合并语法（`{a,b}`），这类文件名返回 null，
+ * 调用方据此禁用它进入批量清理。git 路径分隔符恒为 `/`，不按 Windows 的 `\` 切。
+ */
+export function blobDeleteGlob(path: string): string | null {
+  if (!path) return null
+  const slash = path.lastIndexOf("/")
+  const name = slash >= 0 ? path.slice(slash + 1) : path
+  if (!name || /[{},]/.test(name)) return null
+  return name
+}

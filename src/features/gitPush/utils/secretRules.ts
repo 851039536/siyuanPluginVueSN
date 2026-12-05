@@ -311,6 +311,14 @@ const PLACEHOLDER_EXACT_RE =
 const PLACEHOLDER_SUBSTR_RE =
   /(?:process\.env|os\.environ|getenv\s*\(|import\.meta\.env|\$\{|%\(|(?:ref|computed|reactive|useState|useRef)\s*\()/i
 
+/**
+ * 清理工具写入的脱敏标记（BFG --replace-text 的替换值等）：不是新泄露，必须放过。
+ *
+ * 只认 removed/redacted/masked/hidden 这几个明确的标记词，不用 `***任意***` 通配——
+ * 真实口令也可能写成 `***abc123***`，一律放过会把真泄露吞掉。
+ */
+const REDACTION_MARKER_RE = /^\*{3,}(?:removed|redacted|masked|hidden)\*{3,}$/i
+
 /** 测试/示例路径：命中后严重度降一级，降低一屏误报的干扰 */
 const FIXTURE_PATH_RE =
   /(?:^|\/)(?:tests?|specs?|__tests__|fixtures?|examples?|samples?|docs?)\//i
@@ -357,6 +365,7 @@ export function isPlaceholderValue(value: string): boolean {
   const v = normalizeSecretValue(value)
   if (!v) return true
   if (KNOWN_EXAMPLE_VALUES.has(v)) return true
+  if (REDACTION_MARKER_RE.test(v)) return true
   if (PLACEHOLDER_EXACT_RE.test(v)) return true
   if (PLACEHOLDER_SUBSTR_RE.test(v)) return true
   return false

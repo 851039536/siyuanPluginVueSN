@@ -1,7 +1,7 @@
 <!-- gitPush 仓库清理大文件列表区块（Top N 表格 + 时间/HEAD 标记 + 体积占比条形 + 分页加载） -->
 <template>
   <div class="grcp-section">
-    <!-- 区块标题："大文件 Top 50" + 条数徽章 + 列口径说明（时间/来源/HEAD 释义） -->
+    <!-- 区块标题："大文件 Top 50" + 条数徽章 + 列口径说明（时间/来源/HEAD 释义）+ 批量清理入口 -->
     <div class="grcp-section-title">
       {{ i18n.repoCleanTopBlobs }}
       <span class="grcp-section-count">{{ blobs.length }}</span>
@@ -11,6 +11,34 @@
         :items="helpItems"
         placement="down"
       />
+      <!-- 全选 + 清理所选：全选范围是整个 Top N（含尚未「加载更多」出来的行），按钮直接显示计数 -->
+      <span class="grcp-title-actions">
+        <Checkbox
+          class="grcp-select-all"
+          binary
+          size="xsmall"
+          :model-value="allSelected"
+          :indeterminate="someSelected && !allSelected"
+          :label="i18n.repoCleanSelectAll"
+          :title="i18n.repoCleanSelectAll"
+          @update:model-value="toggleSelectAll"
+        />
+        <Button
+          variant="ghost"
+          size="xsmall"
+          dense
+          icon="deleteOutline"
+          :disabled="selectedCount === 0"
+          :title="i18n.repoCleanDeleteSelected"
+          @click="emitDeleteSelected"
+        >
+          {{ i18n.repoCleanDeleteSelected }}
+          <span
+            v-if="selectedCount > 0"
+            class="grcp-select-count"
+          >{{ selectedCount }}</span>
+        </Button>
+      </span>
     </div>
 
     <div
@@ -19,6 +47,7 @@
     >
       <!-- 列标题：与数据行同一套网格对齐；窄窗退化为换行流时隐藏（见 SCSS） -->
       <div class="grcp-list-head">
+        <span aria-hidden="true" />
         <span>{{ i18n.repoCleanColSize }}</span>
         <span v-if="hasTime">{{ i18n.repoCleanColTime }}</span>
         <span>{{ i18n.repoCleanColShare }}</span>
@@ -33,6 +62,19 @@
         class="grcp-item"
       >
         <div class="grcp-item-head">
+          <!-- 行首复选框：选中键 = blob hash（同一路径的不同历史版本是不同 blob，不能用 path 作键）；
+               仍在 HEAD 或文件名含 { } / 逗号时不可选（BFG 无法按名合并清理） -->
+          <div class="grcp-item-check">
+            <Checkbox
+              binary
+              size="xsmall"
+              :model-value="selectedHashes.has(row.hash)"
+              :disabled="!rowSelectable(row)"
+              :aria-label="i18n.repoCleanSelectRow"
+              :title="rowSelectTitle(row)"
+              @update:model-value="toggleSelect(row.hash)"
+            />
+          </div>
           <!-- 体积（$vp-mono，title 显示精确字节数） -->
           <span
             class="grcp-item-size"
@@ -108,13 +150,15 @@
 <script setup lang="ts">
 // gitPush 仓库清理大文件列表区块（本地分页 + 占比条形 + 时间/HEAD 附加事实）
 import type { RepoBlobItem } from "../../types"
-import { computed } from "vue"
+import { computed, ref, watch } from "vue"
 import Button from "@/components/Button.vue"
+import Checkbox from "@/components/Checkbox.vue"
 import HelpPopover from "../common/HelpPopover.vue"
 import LoadMoreButton from "../common/LoadMoreButton.vue"
 import { formatBytes } from "@/utils/format"
 import { formatDate, formatDateTime } from "../../utils"
 import { fmtTemplate } from "../../utils/i18nFormat"
+import { blobDeleteGlob } from "../../utils/repoClean"
 import { usePagedList } from "../../composables/usePagedList"
 
 /** 大文件行视图：预计算量级条形宽度与占打包体积比 */
@@ -144,10 +188,62 @@ const props = defineProps<{
 const emit = defineEmits<{
   /** 行内删除：把该 blob 交给父面板预填「按文件名删除」清理计划 */
   deleteBlob: [blob: RepoBlobItem]
+  /** 批量删除：把所选 blob 交给父面板合并成一个「按文件名删除」清理计划 */
+  deleteBlobs: [blobs: RepoBlobItem[]]
 }>()
 
 /** 列表分页数据源 */
 const pagedSource = computed(() => props.blobs)
+
+/** 已选中的 blob hash（同一路径的不同历史版本是不同 blob，不能用 path 作键） */
+const selectedHashes = ref<Set<string>>(new Set())
+
+/** 可勾选的行：仍在 HEAD 的不可清；文件名含 { } / 逗号无法按名合并 */
+function rowSelectable(row: RepoBlobItem): boolean {
+  return !row.inHead && blobDeleteGlob(row.path) !== null
+}
+
+/** 行复选框悬停说明（不可选时讲清原因，可选时给出操作名） */
+function rowSelectTitle(row: RepoBlobItem): string {
+  if (row.inHead) return String(props.i18n.repoCleanDeleteInHeadTip ?? "")
+  if (blobDeleteGlob(row.path) === null) return String(props.i18n.repoCleanSelectNameInvalid ?? "")
+  return String(props.i18n.repoCleanSelectRow ?? "")
+}
+
+/** 全选范围 = 整个 Top N（包含尚未「加载更多」出来的行） */
+const selectableBlobs = computed(() => props.blobs.filter(rowSelectable))
+const allSelected = computed(() =>
+  selectableBlobs.value.length > 0
+  && selectableBlobs.value.every((blob) => selectedHashes.value.has(blob.hash)),
+)
+const someSelected = computed(() => selectableBlobs.value.some((blob) => selectedHashes.value.has(blob.hash)))
+const selectedCount = computed(() => selectedHashes.value.size)
+
+/** 勾选/取消单行（Set 需整体替换，直接 mutate 不会触发响应） */
+function toggleSelect(hash: string): void {
+  const next = new Set(selectedHashes.value)
+  if (next.has(hash)) next.delete(hash)
+  else next.add(hash)
+  selectedHashes.value = next
+}
+
+/** 全选/全不选（三态：全选后再点即清空） */
+function toggleSelectAll(): void {
+  selectedHashes.value = allSelected.value
+    ? new Set()
+    : new Set(selectableBlobs.value.map((blob) => blob.hash))
+}
+
+/** 把所选行交给父面板（父面板按文件名去重合并成一个 BFG 计划） */
+function emitDeleteSelected(): void {
+  const rows = props.blobs.filter((blob) => selectedHashes.value.has(blob.hash))
+  if (rows.length > 0) emit("deleteBlobs", rows)
+}
+
+// 重扫 / 换项目 / 换阈值后 blobs 换新数组：清空选择，避免把旧行的 hash 带进新计划
+watch(() => props.blobs, () => {
+  selectedHashes.value = new Set()
+})
 
 /** 本地分页（每页 20，与违规列表同 usePagedList 模式；重新扫描换新数组时自动回首页） */
 const {

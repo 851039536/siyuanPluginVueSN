@@ -182,6 +182,30 @@
   opacity: 0.6;
 }
 
+// 标题右侧动作组（全选 + 清理所选），右对齐并重置 section-title 基座的 uppercase/字距
+.grcp-title-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  letter-spacing: 0;
+  text-transform: none;
+  opacity: 1;
+}
+
+// 全选复选框：布局/字号由共享 Checkbox 承担，此处只降次要视觉权重
+.grcp-section-title .grcp-title-actions .grcp-select-all.si-checkbox {
+  opacity: 0.75;
+}
+
+// 批量选中计数（等宽 + tabular-nums，对齐数值文本规范）
+.grcp-select-count {
+  font-family: $ff-mono;
+  font-variant-numeric: tabular-nums;
+  font-size: $t-2xs;
+  opacity: 0.6;
+}
+
 // 大文件列表（条目：体积 + 路径行 + 占比条形行）
 .grcp-list {
   display: flex;
@@ -201,12 +225,12 @@
   }
 }
 
-// 列网格：体积 / 最后变更 / 占比 / 来源 / 路径 / 行内删除。列标题与数据行共用同一套定义保证对齐；
+// 列网格：复选框 / 体积 / 最后变更 / 占比 / 来源 / 路径 / 行内删除。列标题与数据行共用同一套定义保证对齐；
 // 无时间轴（时间轴缺失）时去掉时间列（.grcp-list--no-time）。
 .grcp-list-head,
 .grcp-item-head {
   display: grid;
-  grid-template-columns: 72px 84px 52px 120px minmax(0, 1fr) 32px;
+  grid-template-columns: 18px 72px 84px 52px 120px minmax(0, 1fr) 32px;
   align-items: center;
   gap: $s-2;
   min-width: 0;
@@ -214,7 +238,14 @@
 
 .grcp-list--no-time .grcp-list-head,
 .grcp-list--no-time .grcp-item-head {
-  grid-template-columns: 72px 52px 120px minmax(0, 1fr) 32px;
+  grid-template-columns: 18px 72px 52px 120px minmax(0, 1fr) 32px;
+}
+
+// 行首复选框：只负责居中，外观/禁用态由共享 Checkbox 承担
+.grcp-item-check {
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 // 列标题行（弱化：只做扫读定位，不抢数据权重）

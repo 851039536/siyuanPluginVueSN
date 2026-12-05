@@ -37,20 +37,27 @@
               <!-- 区块标签："清理策略" -->
               <label class="gp-label">{{ i18n.bfgStrategy }}</label>
 
-              <!-- 行内删除预填：说明「按文件名」匹配与同名连带删除 -->
-              <template v-if="preset?.fromPath">
+              <!-- 预填删除：说明「按文件名」匹配与同名连带删除（单文件 / 批量两种提示） -->
+              <template v-if="presetPaths.length > 0">
                 <div
                   class="grcp-wizard-note"
-                  :title="preset.fromPath"
+                  :title="presetPaths.join('\n')"
                 >
                   <Icon
                     icon="mdi:file-remove-outline"
                     height="12"
                   />
-                  <span class="grcp-backup-path">{{ fmt(i18n.bfgPresetDeleteHint, presetFileName, preset.fromPath) }}</span>
+                  <span
+                    v-if="presetPaths.length > 1"
+                    class="grcp-backup-path"
+                  >{{ fmt(i18n.bfgPresetDeleteHintMulti, presetGlobCount, presetPathsSample) }}</span>
+                  <span
+                    v-else
+                    class="grcp-backup-path"
+                  >{{ fmt(i18n.bfgPresetDeleteHint, presetFileName, presetPaths[0]) }}</span>
                 </div>
                 <div
-                  v-if="preset.fromInHead"
+                  v-if="preset?.fromInHead"
                   class="grcp-wizard-warning grcp-wizard-warning--danger"
                 >
                   <Icon
@@ -550,6 +557,17 @@ const presetFileName = computed(() => {
   const i = p.lastIndexOf("/")
   return i >= 0 ? p.slice(i + 1) : p
 })
+
+/** 预填删除的来源路径集合：批量（fromPaths）优先，其次单文件（fromPath） */
+const presetPaths = computed<string[]>(() => {
+  const paths = props.preset?.fromPaths
+  if (paths && paths.length > 0) return paths
+  return props.preset?.fromPath ? [props.preset.fromPath] : []
+})
+/** 批量提示用的去重 glob 数（与父面板合并后的规则数一致） */
+const presetGlobCount = computed(() => new Set(props.preset?.deleteFileGlobs ?? []).size)
+/** 批量提示的路径样例（前 3 条，避免长列表撑爆一行） */
+const presetPathsSample = computed(() => presetPaths.value.slice(0, 3).join("、"))
 
 /** 敏感信息扫描带入的替换规则（含明文；只并入 plan，不渲染） */
 const presetSecretRules = computed(() => props.preset?.secretReplaceRules ?? [])

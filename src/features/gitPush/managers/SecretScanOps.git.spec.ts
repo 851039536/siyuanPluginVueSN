@@ -117,6 +117,18 @@ describe("SecretScanOps：历史扫描", () => {
     expect(github?.inHead).toBe(true)
   })
 
+  it("复扫不把 BFG 的替换标记当成新命中", async () => {
+    const repo = newRepo("removed-marker")
+    writeFileSync(
+      join(repo, "appsettings.json"),
+      '{"Conn":"server=10.0.0.1;uid=app;pwd=***REMOVED***;"}\n',
+    )
+    commit(repo, "cleaned history")
+
+    const result = await ops().scan(repo)
+    expect(result.findings.some((finding) => finding.masked.startsWith("***R"))).toBe(false)
+  })
+
   it("id_rsa：文件规则给按名删除，PEM 规则给手动处理", async () => {
     const repo = newRepo("ssh-key")
     writeFileSync(join(repo, "id_rsa"), fake("-----BEGIN RSA ", "PRIVATE KEY-----\nMIIEfakekeymaterial\n-----END RSA ", "PRIVATE KEY-----\n"))

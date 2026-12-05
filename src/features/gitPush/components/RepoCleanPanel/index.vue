@@ -101,6 +101,7 @@
             :pack-size="result.packSize"
             :threshold-mb="thresholdMb"
             @delete-blob="onDeleteBlob"
+            @delete-blobs="onDeleteBlobs"
           />
         </div>
 
@@ -201,6 +202,7 @@ import { useRepoSecretScan } from "../../composables/useRepoSecretScan"
 import { useRepoSecretScanBatch } from "../../composables/useRepoSecretScanBatch"
 import { REPO_SCAN_STAGE_PLAN } from "../../utils/opPipeline"
 import { resolveRepoCleanProjectId } from "../../utils/repoCleanContext"
+import { blobDeleteGlob } from "../../utils/repoClean"
 import { canCleanFinding, buildSecretCleanup } from "../../utils/secretScan"
 import { secretRuleLabel } from "../../utils/secretRules"
 import LargeBlobSection from "./LargeBlobSection.vue"
@@ -435,13 +437,32 @@ function openWizard() {
  * 且同时关闭阈值清理，避免「只想删这一个」却顺带清掉其它大文件。
  */
 function onDeleteBlob(blob: RepoBlobItem) {
-  const slash = blob.path.lastIndexOf("/")
-  const fileName = slash >= 0 ? blob.path.slice(slash + 1) : blob.path
+  const fileName = blobDeleteGlob(blob.path)
+  if (!fileName) return
   wizardPreset.value = {
     stripBiggerThanMb: 0,
     deleteFileGlobs: [fileName],
     fromPath: blob.path,
     fromInHead: !!blob.inHead,
+  }
+  showWizard.value = true
+}
+
+/**
+ * 批量删除：把所选文件的**文件名**合并成一个 BFG `--delete-files` 计划（去重保序）。
+ *
+ * 与行内删除同一语义：只处理选中的文件、关闭阈值清理；历史中所有同名文件仍会被连带删除，
+ * 向导里的多文件提示负责讲清这一点。
+ */
+function onDeleteBlobs(blobs: RepoBlobItem[]) {
+  const globs = [...new Set(
+    blobs.map((blob) => blobDeleteGlob(blob.path)).filter((glob): glob is string => !!glob),
+  )]
+  if (globs.length === 0) return
+  wizardPreset.value = {
+    stripBiggerThanMb: 0,
+    deleteFileGlobs: globs,
+    fromPaths: blobs.map((blob) => blob.path),
   }
   showWizard.value = true
 }

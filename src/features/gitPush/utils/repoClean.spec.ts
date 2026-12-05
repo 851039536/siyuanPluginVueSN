@@ -1,6 +1,6 @@
-// 仓库清理共享常量单测（阈值档位 / 步骤定义 / 下拉补值）
+// 仓库清理共享常量单测（阈值档位 / 步骤定义 / 下拉补值 / 按名删除取名字）
 import { describe, expect, it } from "vitest"
-import { REPO_CLEAN_STEPS, REPO_CLEAN_THRESHOLD_MB, thresholdOptionsOf } from "./repoClean"
+import { REPO_CLEAN_STEPS, REPO_CLEAN_THRESHOLD_MB, blobDeleteGlob, thresholdOptionsOf } from "./repoClean"
 
 describe("仓库清理常量", () => {
   it("阈值档位递增且无重复", () => {
@@ -20,5 +20,14 @@ describe("仓库清理常量", () => {
     expect(thresholdOptionsOf(10)).toEqual([1, 5, 10, 50, 100])
     expect(thresholdOptionsOf(7)).toEqual([1, 5, 7, 10, 50, 100])
     expect(thresholdOptionsOf(0)).toEqual([0, 1, 5, 10, 50, 100])
+  })
+
+  it("blobDeleteGlob：取文件名，路径分隔符恒为 /", () => {
+    expect(blobDeleteGlob("assets/video/demo.mp4")).toBe("demo.mp4")
+    expect(blobDeleteGlob("demo.mp4")).toBe("demo.mp4")
+    // 文件名含 { } 或逗号会破坏 BFG 花括号合并语法 → 不可用于批量清理
+    expect(blobDeleteGlob("a/b/x{y}.bin")).toBeNull()
+    expect(blobDeleteGlob("a/b,c.bin")).toBeNull()
+    expect(blobDeleteGlob("")).toBeNull()
   })
 })

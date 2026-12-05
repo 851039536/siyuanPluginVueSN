@@ -2716,6 +2716,7 @@
     "remoteLinkUrlMismatch": "URL mismatch",
     "remoteLinkRemoteConflict": "Remote {0} already points elsewhere — not overwritten automatically",
     "remoteLinkAutoConfig": "Also configure as a remote when adding a link",
+    "remoteLinkAutoConfigOff": "Auto-configure remotes is off: only the link was saved, .git/config untouched",
     "remoteNamePlaceholder": "Remote name (empty = platform name)",
     "crossDeviceHint": "(cross-device)",
     "pathsSuffix": "paths",

@@ -272,7 +272,7 @@
 // 合并区块容器：一个行内地址同时代表「手填链接」与「Git 远程」两个数据源，
 // 写远程只在链接写入成功后按 planRemoteConfig 的决策执行（绝不覆盖已指向别处的同名远程）
 import type { SelectOption } from "@/components/Select.vue"
-import type { RemoteLinkRowView } from "../../utils/remoteLinkRows"
+import type { RemoteLinkRowView, RemoteLinkSlot } from "../../utils/remoteLinkRows"
 import type { RemoteRowItem } from "./EditableRemoteList.vue"
 import { Icon } from "@iconify/vue"
 import {
@@ -283,7 +283,7 @@ import {
 } from "vue"
 import Input from "@/components/Input.vue"
 import Select from "@/components/Select.vue"
-import { buildRemoteLinkRows, isRemoteUrlMismatch, planRemoteConfig } from "../../utils/remoteLinkRows"
+import { buildRemoteLinkRows, isRemoteUrlMismatch, planRowRemoteWrite } from "../../utils/remoteLinkRows"
 import CloneLogPanel from "./CloneLogPanel.vue"
 
 const props = defineProps<{
@@ -365,16 +365,24 @@ function cancelEdit(): void {
 }
 
 /**
- * 链接写入成功后按 planRemoteConfig 决定是否落 .git/config。
- * 冲突（同名远程指向别处）只提示不覆盖，用户可按行内「按链接更新」显式覆盖。
+ * 把本行地址落到 .git/config（编辑本行地址与「配置远程」按钮共用同一套决策）。
+ *
+ * 关键点：本行已有配对远程时**直接改写那条远程**——用户改的就是这一行显示的地址，
+ * 这也是旧版「远程」单元格的编辑语义（重构合并成一行后一度丢失，表现为「远程配置不了」）。
+ * 只有本行还没有远程时才走「自动配置」开关与同名冲突判定（那两条只约束**新增**）。
  */
-async function applyRemoteConfig(platform: string, url: string): Promise<void> {
+async function applyRemoteConfig(platform: string, url: string, pairedRemote: RemoteLinkSlot | null): Promise<void> {
   configHint.value = ""
-  if (!autoConfig.value) {
+  const plan = planRowRemoteWrite(pairedRemote, props.remoteRows, platform, url)
+  if (plan.action === "none") {
     return
   }
-  const plan = planRemoteConfig(props.remoteRows, platform, url)
-  if (plan.action === "reuse") {
+  if (plan.action === "update") {
+    await props.onRemoteSave(plan.name, url)
+    return
+  }
+  if (!autoConfig.value) {
+    configHint.value = String(props.i18n.remoteLinkAutoConfigOff)
     return
   }
   if (plan.action === "conflict") {
@@ -406,7 +414,7 @@ async function submitEdit(): Promise<void> {
     if (ok && !disposed) {
       editing.value = null
       if (row.kind === "platform") {
-        await applyRemoteConfig(row.platform, url)
+        await applyRemoteConfig(row.platform, url, row.remote)
       }
     }
   } finally {
@@ -424,7 +432,7 @@ async function configRemoteOfRow(row: RemoteLinkRowView): Promise<void> {
   }
   submitting.value = true
   try {
-    await applyRemoteConfig(row.platform, url)
+    await applyRemoteConfig(row.platform, url, row.remote)
   } finally {
     if (!disposed) {
       submitting.value = false
@@ -527,7 +535,9 @@ async function submitAdd(): Promise<void> {
       addUrl.value = ""
       addName.value = ""
       if (addMode.value === "link") {
-        await applyRemoteConfig(platform, url)
+        // 该平台可能已有「只有远程、没有链接」的行：接手那条远程，避免再新建一条重复远程
+        const paired = rows.value.find((r) => r.kind === "platform" && r.platform === platform)?.remote ?? null
+        await applyRemoteConfig(platform, url, paired)
       }
     }
   } finally {

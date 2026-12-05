@@ -2716,6 +2716,7 @@
     "remoteLinkUrlMismatch": "地址不一致",
     "remoteLinkRemoteConflict": "远程 {0} 已指向其它地址，未自动覆盖",
     "remoteLinkAutoConfig": "添加链接时同时配置为远程",
+    "remoteLinkAutoConfigOff": "自动配置远程已关闭：本次只保存链接，未写入 .git/config",
     "remoteNamePlaceholder": "远程名（留空用平台名）",
     "crossDeviceHint": "（跨设备适配）",
     "pathsSuffix": "路径",

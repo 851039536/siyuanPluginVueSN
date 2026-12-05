@@ -159,6 +159,54 @@ export function planRemoteConfig(
   return { action: "add", name: platformKey }
 }
 
+/** 行内写入远程的决策结果（编辑本行地址与「配置远程」按钮共用） */
+export type RowRemoteWritePlan =
+  /** 目标地址已就位，无需写 .git/config */
+  | { action: "none" }
+  /** 改写本行已配对的那条远程（git remote set-url） */
+  | { action: "update", name: string }
+  /** 本行还没有远程，按平台名新建 */
+  | { action: "add", name: string }
+  /** 平台名已被另一条指向别处的远程占用，不覆盖 */
+  | { action: "conflict", name: string }
+
+/**
+ * 单行「写入远程」的决策。
+ *
+ * 与 planRemoteConfig 的分工：
+ * - 本行**已有配对的实测远程**时，用户改的就是这一行显示的地址 ⇒ update 直接改写它。
+ *   不再套「同名远程指向别处就判冲突」：合并成一行一个地址后，最常见的动作
+ *   （把 cnb 行的地址换成新仓库）原本会被判冲突而静默不改，用户感知就是「远程配置不了」。
+ * - 本行**没有配对远程**时才走新增：同地址复用、同名冲突、否则按平台名新建。
+ *
+ * @param pairedRemote 本行已配对的实测远程（无则 null）
+ * @param remoteRows 当前实测远程列表（仅新增分支使用）
+ * @param platform 平台 key（同时用作新增远程的默认名）
+ * @param url 本行地址（已 trim）
+ */
+export function planRowRemoteWrite(
+  pairedRemote: RemoteLinkSlot | null,
+  remoteRows: RemoteRowItem[],
+  platform: string,
+  url: string,
+): RowRemoteWritePlan {
+  if (pairedRemote) {
+    return sameRemoteUrl(pairedRemote.url, url)
+      ? { action: "none" }
+      : { action: "update", name: pairedRemote.name }
+  }
+  if (!platform) {
+    return { action: "none" }
+  }
+  const plan = planRemoteConfig(remoteRows, platform, url)
+  if (plan.action === "reuse") {
+    return { action: "none" }
+  }
+  return plan.action === "conflict"
+    ? { action: "conflict", name: plan.name }
+    : { action: "add", name: plan.name }
+}
+
 /**
  * 行内两个位置的地址是否不一致（都不为空且指向不同仓库）。
  * 只用于给「按链接更新远程」按钮做提示，不参与写入决策。

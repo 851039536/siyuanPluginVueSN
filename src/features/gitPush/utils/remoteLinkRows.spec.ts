@@ -10,7 +10,14 @@ import {
   expect,
   it,
 } from "vitest"
-import { buildRemoteLinkRows, isRemoteUrlMismatch, planRemoteConfig, resolveRemoteRowPlatform, sameRemoteUrl } from "./remoteLinkRows"
+import {
+  buildRemoteLinkRows,
+  isRemoteUrlMismatch,
+  planRemoteConfig,
+  planRowRemoteWrite,
+  resolveRemoteRowPlatform,
+  sameRemoteUrl,
+} from "./remoteLinkRows"
 
 /** 手填链接行（useRepoLinks.rows 的形状：key 为平台 key，name/icon 来自 PLATFORM_META） */
 function linkRow(platform: "github" | "gitee" | "gitea" | "cnb", url: string): RemoteRowItem {
@@ -194,5 +201,49 @@ describe("isRemoteUrlMismatch", () => {
     expect(isRemoteUrlMismatch("https://github.com/a/b", "https://github.com/a/b.git")).toBe(false)
     expect(isRemoteUrlMismatch("", "https://github.com/a/b")).toBe(false)
     expect(isRemoteUrlMismatch("https://github.com/a/b", "")).toBe(false)
+  })
+})
+
+describe("planRowRemoteWrite", () => {
+  // 回归背景：合并成「一行一个地址」后，编辑按钮只写手填链接，
+  // 已配对的远程（常见是 cnb 行里名为 origin/cnb 的那条）永远改不动 ⇒ 用户报「远程配置不了」。
+  it("本行已配对远程且地址变了 ⇒ 直接改写它（不是新建、也不是判冲突）", () => {
+    const plan = planRowRemoteWrite(
+      { name: "cnb", url: "https://cnb.cool/a/old.git" },
+      [remoteRow("cnb", "https://cnb.cool/a/old.git", "cnb")],
+      "cnb",
+      "https://cnb.cool/a/new.git",
+    )
+    expect(plan).toEqual({ action: "update", name: "cnb" })
+  })
+
+  it("本行已配对远程但地址相同 ⇒ 什么都不写", () => {
+    const plan = planRowRemoteWrite(
+      { name: "origin", url: "https://cnb.cool/a/b.git" },
+      [remoteRow("origin", "https://cnb.cool/a/b.git", "cnb")],
+      "cnb",
+      "https://cnb.cool/a/b/",
+    )
+    expect(plan).toEqual({ action: "none" })
+  })
+
+  it("本行无远程 ⇒ 回落到新增决策（同地址复用、同名冲突、否则按平台名新建）", () => {
+    expect(planRowRemoteWrite(null, [], "cnb", "https://cnb.cool/a/b")).toEqual({ action: "add", name: "cnb" })
+    expect(planRowRemoteWrite(
+      null,
+      [remoteRow("origin", "https://cnb.cool/a/b.git", "cnb")],
+      "cnb",
+      "https://cnb.cool/a/b",
+    )).toEqual({ action: "none" })
+    expect(planRowRemoteWrite(
+      null,
+      [remoteRow("cnb", "https://cnb.cool/a/other.git", "cnb")],
+      "cnb",
+      "https://cnb.cool/a/b.git",
+    )).toEqual({ action: "conflict", name: "cnb" })
+  })
+
+  it("没有平台 key（extra 行）⇒ 不写", () => {
+    expect(planRowRemoteWrite(null, [], "", "https://cnb.cool/a/b")).toEqual({ action: "none" })
   })
 })

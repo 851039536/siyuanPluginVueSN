@@ -91,6 +91,15 @@
   white-space: nowrap;
 }
 
+// 「信息一致」标记：说明左右两条是同一提交信息（hash 可能不同），不是重复渲染
+.rcd-match {
+  flex: none;
+  padding: 0 $s-px6;
+  border-radius: $r-sm;
+  background: var(--b3-theme-surface-lighter);
+  white-space: nowrap;
+}
+
 // 窄容器（思源 Dock 300~400px）：保留最有信息量的 hash/标题/风险，作者时间与规模让位；
 // 两列在弹窗样式里会改成纵向堆叠，配对关系仍然成立。
 @media (max-width: $bp-mobile), (pointer: coarse) and (hover: none) {

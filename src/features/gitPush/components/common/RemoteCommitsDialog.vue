@@ -253,17 +253,20 @@
                 </div>
               </div>
               <p class="rcd-cl-hint">{{ i18n.remoteCommitsAlignHint }}</p>
+              <p class="rcd-cl-hint">{{ fmtTemplate(i18n.remoteCommitsMatchSummary, matchedCount, unmatchedCount) }}</p>
               <div class="rcd-cl-body">
                 <div
-                  v-for="(row, index) in comparisonRows"
+                  v-for="(row, index) in pairedRows"
                   :key="index"
                   class="rcd-cl-item"
+                  :class="{ 'rcd-cl-item--unmatched': !row.matched }"
                 >
                   <div class="rcd-cl-row">
                     <RemoteCommitCell
                       v-if="row.remote"
                       :i18n="i18n"
                       :entry="row.remote"
+                      :matched="row.matched"
                       side="remote"
                       :expanded="isCellExpanded(row, 'remote')"
                       @toggle="toggleExpand"
@@ -277,6 +280,7 @@
                       v-if="row.local"
                       :i18n="i18n"
                       :entry="row.local"
+                      :matched="row.matched"
                       side="local"
                       :expanded="isCellExpanded(row, 'local')"
                       @toggle="toggleExpand"
@@ -367,7 +371,7 @@ import type {
   GitProject,
   PlatformKey,
 } from "../../types"
-import type { RemoteDiffAdvice } from "../../utils"
+import type { DivergedCommitPairRow, RemoteDiffAdvice } from "../../utils"
 import { Icon } from "@iconify/vue"
 import { computed, inject, onMounted, ref } from "vue"
 import Button from "@/components/Button.vue"
@@ -377,6 +381,7 @@ import { useDialogClose } from "../../composables/useDialogClose"
 import { CARD_SERVICES_KEY } from "../../types"
 import {
   buildRemoteDiffAdvice,
+  pairDivergedCommits,
   platformLabel,
 } from "../../utils"
 import { fmtTemplate } from "../../utils/i18nFormat"
@@ -420,25 +425,22 @@ const canMerge = computed(() => {
 })
 
 /**
- * 并排对照的一行：远程第 N 条与本地第 N 条。
+ * 并排对照的一行：按提交信息（标题）配对，而不是按行号。
  *
- * 行号**只用于对齐**，不代表同一提交：两侧列表是 git 的 left/right 差集，
- * 同一个 hash 不可能同时出现在两边。这么排是为了让「谁多几条、差在哪几行」一眼可见。
+ * ID 会变：rebase / cherry-pick / amend 之后同一条改动换了 hash，标题通常保留；
+ * 因此「信息一致」才是可用的对应线索。没有对应上的行只有单侧提交（真正的差异）。
  */
-interface CompareRow {
-  remote?: DivergedCommitEntry
-  local?: DivergedCommitEntry
-}
+type CompareRow = DivergedCommitPairRow
 
-const comparisonRows = computed<CompareRow[]>(() => {
+const pairedRows = computed<CompareRow[]>(() => {
   const data = info.value
   if (!data) return []
-  const count = Math.max(data.remoteOnly.length, data.localOnly.length)
-  return Array.from({ length: count }, (_, index) => ({
-    remote: data.remoteOnly[index],
-    local: data.localOnly[index],
-  }))
+  return pairDivergedCommits(data.remoteOnly, data.localOnly)
 })
+
+/** 两侧信息匹配上的行数 / 只有单侧的行数（用于表格上方的口径说明） */
+const matchedCount = computed(() => pairedRows.value.filter((row) => row.matched).length)
+const unmatchedCount = computed(() => pairedRows.value.filter((row) => !row.matched).length)
 
 /** 当前展开文件清单的提交（两侧互斥，先远程后本地） */
 const expandedEntry = computed<DivergedCommitEntry | null>(() => {

@@ -104,8 +104,8 @@ export {
 } from "./gitOutput"
 export type { CommitNumstat, NumstatEntry, WorktreeStatusParse, WorktreeStatusV2Parse } from "./gitOutput"
 
-export { attachCommitStats, buildRemoteDiffAdvice, splitDivergedFiles } from "./remoteCompare"
-export type { DivergedFileGroups, RemoteDiffAdvice } from "./remoteCompare"
+export { attachCommitStats, buildRemoteDiffAdvice, pairDivergedCommits, splitDivergedFiles } from "./remoteCompare"
+export type { DivergedCommitPairRow, DivergedFileGroups, RemoteDiffAdvice } from "./remoteCompare"
 
 export { DIFF_AUTO_MAX_CHANGED_LINES, shouldAutoLoadDiff } from "./diffPolicy"
 export { normalizeDiffViewPrefs } from "./diffPrefs"

@@ -143,6 +143,65 @@ export function attachCommitStats(
   })
 }
 
+/**
+ * 并排对照的一行：远程/本地各一条提交。
+ *
+ * `matched` 表示两侧**提交信息（标题）一致**。不能靠 hash 判断：rebase / cherry-pick /
+ * amend / squash 之后同一条改动会换 hash，但标题通常保留；这也是「ID 会变」场景下
+ * 唯一还能把两侧对应起来的线索（因此只是启发式，不宣称「同一条提交」）。
+ */
+export interface DivergedCommitPairRow {
+  remote?: DivergedCommitEntry
+  local?: DivergedCommitEntry
+  /** 两侧提交信息一致（hash 可能不同）；false = 该行只有单侧存在，是真正的差异 */
+  matched: boolean
+}
+
+/** 行时间：取两侧中较新的一条，保证对应行落在「最近发生的时刻」附近（新 → 旧） */
+function pairRowTime(row: DivergedCommitPairRow): number {
+  const remoteAt = Date.parse(row.remote?.date ?? "") || 0
+  const localAt = Date.parse(row.local?.date ?? "") || 0
+  return Math.max(remoteAt, localAt)
+}
+
+/**
+ * 按提交信息把两侧独有提交配成对照行。
+ *
+ * 规则：
+ *   - 以 `message.trim()` 为键，远程按新→旧顺序逐条在本地池里取第一条同信息的提交（一对一消费）；
+ *   - 取不到配对 → 该行只有一侧，`matched=false`（UI 高亮，这才是真正的单侧差异）；
+ *   - 行按两侧中较新的提交时间降序排列，近似「合并后的时间线」。
+ *
+ * 为什么用贪心而不是全局最优匹配：重复标题（如连续多个 "fix"）本身就不可区分，
+ * 一对一消费保证不重复占用；100 条明细的规模下 O(n) 足够。
+ */
+export function pairDivergedCommits(
+  remote: DivergedCommitEntry[],
+  local: DivergedCommitEntry[],
+): DivergedCommitPairRow[] {
+  const pool = new Map<string, DivergedCommitEntry[]>()
+  for (const entry of local) {
+    const key = entry.message.trim()
+    const queue = pool.get(key)
+    if (queue) queue.push(entry)
+    else pool.set(key, [entry])
+  }
+
+  const rows: DivergedCommitPairRow[] = []
+  for (const entry of remote) {
+    const partner = pool.get(entry.message.trim())?.shift()
+    rows.push(partner
+      ? { remote: entry, local: partner, matched: true }
+      : { remote: entry, matched: false })
+  }
+  // 远程遍历后仍留在池里的本地提交：只有本地存在
+  for (const queue of pool.values()) {
+    for (const entry of queue) rows.push({ local: entry, matched: false })
+  }
+
+  return rows.sort((a, b) => pairRowTime(b) - pairRowTime(a))
+}
+
 /** 建议里最多点名的重叠文件数（更多只给数量，完整清单在「差异文件」面板里） */
 const ADVICE_PATH_PREVIEW = 3
 

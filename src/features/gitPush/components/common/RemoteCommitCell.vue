@@ -30,6 +30,12 @@
         class="rcd-risk"
         :title="i18n.remoteCommitsCommitRiskyTip"
       >{{ i18n.remoteCommitsCommitRisky }}</span>
+      <!-- 两侧提交信息一致（hash 可能不同）：解释这一行为什么左右各有一条 -->
+      <span
+        v-if="matched"
+        class="rcd-match"
+        :title="i18n.remoteCommitsMatchedTip"
+      >{{ i18n.remoteCommitsMatchedChip }}</span>
       <span
         v-if="entry.fileCount !== undefined"
         class="rcd-stat"
@@ -60,6 +66,8 @@ const props = defineProps<{
   entry: DivergedCommitEntry
   /** 当前单元格属于远程侧还是本地侧（决定左侧强调色） */
   side: "remote" | "local"
+  /** 两侧提交信息一致（hash 可能因 rebase/cherry-pick 不同），用于展示「信息一致」标记 */
+  matched: boolean
   /** 是否已展开该提交的文件清单 */
   expanded: boolean
 }>()

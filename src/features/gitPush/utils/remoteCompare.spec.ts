@@ -7,7 +7,7 @@
 import type { DivergedCommitsInfo } from "../types/storage"
 import { describe, expect, it } from "vitest"
 import zhCN from "../../../i18n/zh_CN.json"
-import { attachCommitStats, buildRemoteDiffAdvice, splitDivergedFiles } from "./remoteCompare"
+import { attachCommitStats, buildRemoteDiffAdvice, pairDivergedCommits, splitDivergedFiles } from "./remoteCompare"
 
 const GIT_PUSH_I18N = zhCN.gitPush as Record<string, string>
 
@@ -127,6 +127,71 @@ describe("attachCommitStats —— 提交规模与重叠风险", () => {
   it("没有重叠文件时不标风险（不得把「无数据」当风险）", () => {
     const stats = new Map([["h1", { filePaths: ["a.ts"], add: 1, del: 1 }]])
     expect(attachCommitStats(entries.slice(0, 1), stats, new Set())[0]?.risky).toBe(false)
+  })
+})
+
+describe("pairDivergedCommits —— 按提交信息配对（hash 会变）", () => {
+  /** 造一条最小提交（只用到 hash / message / date，其余字段保持类型完整） */
+  function commit(hash: string, message: string, date: string) {
+    return { hash, message, author: "a", relativeDate: "", date, isMerge: false }
+  }
+
+  it("信息相同、hash 不同也能配对（rebase / cherry-pick 的核心场景）", () => {
+    const rows = pairDivergedCommits(
+      [commit("remote1", "fix: 登录超时", "2026-01-02T10:00:00+08:00")],
+      [commit("local1", "fix: 登录超时", "2026-01-01T10:00:00+08:00")],
+    )
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.matched).toBe(true)
+    expect(rows[0]?.remote?.hash).toBe("remote1")
+    expect(rows[0]?.local?.hash).toBe("local1")
+  })
+
+  it("标题相同的重复提交一对一消费，多出来的按未匹配处理（不重复占用）", () => {
+    const rows = pairDivergedCommits(
+      [
+        commit("r1", "fix", "2026-01-03T10:00:00+08:00"),
+        commit("r2", "fix", "2026-01-02T10:00:00+08:00"),
+      ],
+      [commit("l1", "fix", "2026-01-01T10:00:00+08:00")],
+    )
+    expect(rows.filter((row) => row.matched)).toHaveLength(1)
+    expect(rows.filter((row) => !row.matched)).toHaveLength(1)
+    // 被消费的是本地唯一那条，另一条远程保持单侧
+    expect(rows.filter((row) => row.matched)[0]?.local?.hash).toBe("l1")
+  })
+
+  it("匹配不上就是单侧差异：matched=false，并按两侧中较新的时间倒序", () => {
+    const rows = pairDivergedCommits(
+      [commit("r1", "远程独有", "2026-01-02T10:00:00+08:00")],
+      [commit("l1", "本地独有", "2026-01-03T10:00:00+08:00")],
+    )
+    expect(rows.map((row) => row.matched)).toEqual([false, false])
+    // 本地提交更新 → 排在前
+    expect(rows[0]?.local?.hash).toBe("l1")
+    expect(rows[1]?.remote?.hash).toBe("r1")
+  })
+
+  it("配对行排在两侧中较新的一侧所在位置", () => {
+    const rows = pairDivergedCommits(
+      [commit("r1", "same", "2026-01-05T10:00:00+08:00")],
+      [
+        commit("l1", "same", "2026-01-01T10:00:00+08:00"),
+        commit("l2", "other", "2026-01-03T10:00:00+08:00"),
+      ],
+    )
+    // 配对行取较新的远程时间（01-05），排在本地 01-03 的单侧提交之前
+    expect(rows[0]?.matched).toBe(true)
+    expect(rows[1]?.local?.hash).toBe("l2")
+  })
+
+  it("信息两侧都为空时不会互相错配（空标题按原样比较）", () => {
+    const rows = pairDivergedCommits(
+      [commit("r1", "", "2026-01-02T10:00:00+08:00")],
+      [],
+    )
+    expect(rows[0]?.matched).toBe(false)
+    expect(pairDivergedCommits([], [])).toEqual([])
   })
 })
 

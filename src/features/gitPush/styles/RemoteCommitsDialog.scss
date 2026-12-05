@@ -91,6 +91,13 @@
   gap: $s-1;
 }
 
+// 没有配对上的行 = 真正的单侧差异：整圈描边用该侧强调色（匹配行保持中性边）。
+// 这样「两侧信息一致」与「只有这一侧有」在视觉上不会混淆。
+.rcd-cl-item--unmatched {
+  .rcd-cell--remote { border-color: var(--b3-theme-warning); }
+  .rcd-cell--local { border-color: var(--b3-theme-primary); }
+}
+
 .rcd-cl-row {
   align-items: stretch;
 }

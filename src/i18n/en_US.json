@@ -3447,7 +3447,10 @@
     "remoteAdviceNoCommonBaseHint": "History may have been rewritten (repo rebuilt or force-pushed), so git will reject a normal merge. Back up the repository first, then confirm in a terminal whether to run git merge --allow-unrelated-histories, or re-clone and push again.",
     "remoteAdviceTruncatedTitle": "Many remote commits; showing the latest {0}",
     "remoteAdviceTruncatedHint": "{1} remote-only commit(s) in total. Refresh remote status before merging to make sure nothing new arrived.",
-    "remoteCommitsAlignHint": "Both sides are aligned newest to oldest row by row; row numbers are only for comparison and do not mean the same commit."
+    "remoteCommitsAlignHint": "Commits are paired by message (subject): rebase, cherry-pick and amend change hashes, so identical messages are treated as the same change. Unmatched rows are highlighted as one-sided.",
+    "remoteCommitsMatchSummary": "By message: {0} paired · {1} one-sided (highlighted)",
+    "remoteCommitsMatchedChip": "Same message",
+    "remoteCommitsMatchedTip": "Both sides share the same commit message; hashes may differ after rebase / cherry-pick / amend"
   },
   "enableGlobalRelations": "Enable Global Relations",
   "enableGlobalRelationsDesc": "Query bidirectional link relations across the whole library via refs table and getBacklink2 API",

@@ -81,6 +81,8 @@ export function useGitPush(manager: GitPushManager, i18n: Record<string, any>) {
     previewMerge: gitOps.previewMerge,
     mergeBranch: gitOps.mergeBranch,
     continueMerge: gitOps.continueMerge,
+    compareRefs: gitOps.compareRefs,
+    compareFile: gitOps.compareFile,
     stageItem: gitOps.stageItem,
     stageAllItems: gitOps.stageAllItems,
     getStagedOverview: gitOps.getStagedOverview,

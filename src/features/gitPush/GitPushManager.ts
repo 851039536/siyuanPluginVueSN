@@ -92,8 +92,10 @@ import { SmartPullOps } from "./managers/SmartPullOps"
 import { WorktreeOps } from "./managers/WorktreeOps"
 import { BranchOps } from "./managers/BranchOps"
 import { MergeOps } from "./managers/MergeOps"
+import { CompareOps } from "./managers/CompareOps"
 import type { CreateBranchOptions } from "./managers/BranchOps"
 import type { MergePreview, MergeStartResult } from "./managers/MergeOps"
+import type { CompareFileDiff, CompareSummary } from "./managers/CompareOps"
 import {
   clampIndexMaxCommits,
   INDEX_META_VERSION,
@@ -143,6 +145,7 @@ export class GitPushManager {
   private worktreeOps: WorktreeOps
   private branchOps: BranchOps
   private mergeOps: MergeOps
+  private compareOps: CompareOps
   private repoOps: RepoOps
   private commitMsgGen: CommitMsgGenerator
   private reportOps: ReportOps
@@ -217,6 +220,7 @@ export class GitPushManager {
     this.worktreeOps = new WorktreeOps(this.executor)
     this.branchOps = new BranchOps(this.executor)
     this.mergeOps = new MergeOps(this.executor)
+    this.compareOps = new CompareOps(this.executor)
     this.repoOps = new RepoOps(this.executor)
     this.commitMsgGen = new CommitMsgGenerator(plugin, this.executor, this.worktreeOps, this.storage)
     this.reportOps = new ReportOps(this.executor)
@@ -1146,6 +1150,16 @@ export class GitPushManager {
   /** 按代码块丢弃未暂存改动（只动工作区，不动 index） */
   async discardHunk(projectPath: string, patch: string): Promise<void> {
     return this.writeLock.runExclusive(projectPath, () => this.worktreeOps.discardHunk(projectPath, patch))
+  }
+
+  /** 对比两个 ref：提交列表 + 文件差异清单（只读，三点 diff） */
+  async compareRefs(projectPath: string, base: string, target: string): Promise<CompareSummary> {
+    return this.compareOps.compareRefs(projectPath, base, target)
+  }
+
+  /** 对比单个文件的补丁 */
+  async compareFile(projectPath: string, base: string, target: string, file: string): Promise<CompareFileDiff> {
+    return this.compareOps.compareFile(projectPath, base, target, file)
   }
 
   /** 预览合并（只读，不改工作区） */

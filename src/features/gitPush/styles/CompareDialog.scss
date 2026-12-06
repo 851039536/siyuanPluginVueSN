@@ -1,0 +1,156 @@
+@use "@/variables.scss" as *;
+
+// gitPush 分支对比弹窗（左：提交/文件清单；右：逐文件差异）
+
+.gp-compare {
+  display: grid;
+  grid-template-columns: minmax(240px, 320px) 1fr;
+  gap: $s-2;
+  height: min(64vh, 640px);
+}
+
+.gp-compare__side {
+  display: flex;
+  flex-direction: column;
+  gap: $s-2;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.gp-compare__range {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  font-family: $ff-mono;
+  font-size: $t-2xs;
+  color: var(--b3-theme-on-surface);
+
+  span {
+    opacity: 0.6;
+  }
+}
+
+.gp-compare__section {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+
+  &--files {
+    flex: 1;
+  }
+}
+
+.gp-compare__section-title {
+  flex-shrink: 0;
+  margin-bottom: $s-1;
+  font-size: $t-2xs;
+  font-weight: $fw-semibold;
+  color: var(--b3-theme-on-surface);
+  opacity: 0.75;
+}
+
+.gp-compare__commits {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 26vh;
+  overflow-y: auto;
+  font-size: $t-2xs;
+
+  li {
+    display: flex;
+    align-items: baseline;
+    gap: $s-1;
+    padding: $s-px2 0;
+    min-width: 0;
+
+    code {
+      flex-shrink: 0;
+      font-family: $ff-mono;
+      opacity: 0.6;
+    }
+  }
+}
+
+.gp-compare__commit-subject {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gp-compare__files {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  font-size: $t-2xs;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: $s-1;
+    padding: $s-px2 $s-1;
+    border-radius: $r-sm;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--b3-list-hover);
+    }
+
+    &.is-active {
+      background: var(--b3-theme-primary-lightest);
+    }
+  }
+}
+
+.gp-compare__badge {
+  flex-shrink: 0;
+  width: 14px;
+  text-align: center;
+  font-family: $ff-mono;
+  font-weight: $fw-semibold;
+
+  &.is-added { color: var(--gp-diff-add-color); }
+  &.is-deleted { color: var(--gp-diff-del-color); }
+  &.is-modified { color: var(--gp-diff-hunk-color); }
+  &.is-renamed,
+  &.is-copied { color: var(--b3-theme-on-surface); }
+}
+
+.gp-compare__path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: $ff-mono;
+}
+
+.gp-compare__diff {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  border-left: 1px solid var(--b3-border-color);
+  padding-left: $s-2;
+}
+
+.gp-compare__hint {
+  font-size: $t-2xs;
+  color: var(--b3-theme-on-surface);
+  opacity: 0.7;
+  padding: $s-2 0;
+}
+
+.gp-compare__error {
+  font-size: $t-2xs;
+  color: var(--b3-theme-error);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.gp-compare__footer {
+  display: flex;
+  justify-content: flex-end;
+}

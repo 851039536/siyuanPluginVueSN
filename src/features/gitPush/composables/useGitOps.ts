@@ -155,6 +155,18 @@ export function useGitOps(manager: GitPushManager, projects: Ref<GitProject[]>, 
     bumpCardRefresh(id, "branches", "pushStatus")
   }
 
+  /** 对比两个 ref（只读）：提交列表 + 文件清单 */
+  async function compareRefs(id: string, base: string, target: string) {
+    const project = requireProject(projects, id)
+    return manager.compareRefs(resolveValidPath(project), base, target)
+  }
+
+  /** 对比单个文件的补丁（只读） */
+  async function compareFile(id: string, base: string, target: string, file: string) {
+    const project = requireProject(projects, id)
+    return manager.compareFile(resolveValidPath(project), base, target, file)
+  }
+
   /** 预览合并（只读）：冲突路径用于合并弹窗的确认文案 */
   async function previewMerge(id: string, ref: string) {
     const project = requireProject(projects, id)
@@ -486,6 +498,8 @@ export function useGitOps(manager: GitPushManager, projects: Ref<GitProject[]>, 
     previewMerge,
     mergeBranch,
     continueMerge,
+    compareRefs,
+    compareFile,
     // 工作区
     stageItem,
     stageAllItems,

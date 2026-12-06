@@ -103,6 +103,17 @@
               :disabled="busy || !!deleting"
               @click="emit('merge', b.name)"
             />
+            <Button
+              v-if="!b.current"
+              variant="ghost"
+              size="xsmall"
+              dense
+              icon="textDiff"
+              :title="i18n.compareWithCurrent"
+              :aria-label="`${i18n.compareWithCurrent} ${b.name}`"
+              :disabled="busy || !!deleting"
+              @click="emit('compare', b.name)"
+            />
           </span>
         </div>
         <!-- 行内编辑：重命名 / 设置上游（不另开弹窗，避免遮罩嵌套） -->
@@ -195,6 +206,8 @@ const emit = defineEmits<{
   create: []
   /** 请求把指定分支合并进当前分支（合并确认弹窗同样由卡片顶栏承载） */
   merge: [branch: string]
+  /** 请求与指定分支对比（对比弹窗由卡片顶栏承载） */
+  compare: [branch: string]
 }>()
 
 const { services } = useCardServices(() => props.project)

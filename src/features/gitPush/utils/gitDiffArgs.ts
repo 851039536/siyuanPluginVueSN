@@ -69,3 +69,62 @@ export function buildLogPatchArgs(opts: LogPatchArgsOptions = {}): string[] {
   if (opts.paths?.length) args.push("--", ...opts.paths)
   return args
 }
+
+export interface CompareRangeOptions {
+  /** 基线 ref（分支 / Tag / sha） */
+  base: string
+  /** 目标 ref */
+  target: string
+  /**
+   * 三点（`A...B`）从共同祖先起算，与 GitHub/Gitee 的 compare 口径一致；
+   * 传 false 退化为两点（`A..B`，含基线独有改动的反向差异），仅供特殊场景。
+   */
+  threeDot?: boolean
+}
+
+/** 对比范围表达式：缺省三点 */
+export function buildCompareRange(opts: CompareRangeOptions): string {
+  const base = opts.base.trim()
+  const target = opts.target.trim()
+  return `${base}${opts.threeDot === false ? ".." : "..."}${target}`
+}
+
+export interface CompareDiffArgsOptions extends CompareRangeOptions {
+  /** 只取变更清单（`--name-status`），与补丁输出二选一 */
+  nameStatus?: boolean
+  /** 限定单个文件的补丁 */
+  filePath?: string
+  /** 上下文行数；0/缺省保持 git 默认 3 行 */
+  context?: number
+}
+
+/** 分支 / 提交对比的 diff 参数（`git diff A...B [-- <file>]`） */
+export function buildCompareDiffArgs(opts: CompareDiffArgsOptions): string[] {
+  const args = ["diff", ...DIFF_SAFE_ARGS]
+  // 显式开启重命名检测：用户 .gitconfig 里 diff.renames=false 时也能把改名识别为 R，
+  // 否则两边路径各自成 A/D，文件数虚高且 diff 无法成对展示
+  args.push("-M")
+  if (opts.nameStatus) args.push("--name-status")
+  if ((opts.context ?? 0) > 0) args.push(`-U${opts.context}`)
+  args.push(buildCompareRange(opts))
+  if (opts.filePath) args.push("--", opts.filePath)
+  return args
+}
+
+export interface CompareLogArgsOptions extends CompareRangeOptions {
+  maxCount?: number
+}
+
+/**
+ * 对比范围内的提交列表（`git log A..B`）。
+ *
+ * 这里刻意用**两点**：`A..B` 才是「B 有而 A 没有」的提交集合；
+ * 三点在 log 里等价于 `merge-base(A,B)..B`，会把共同祖先之后基线的提交也排除，
+ * 与 diff 的三点语义不同，混用会让「提交数」和「文件差异」对不上。
+ */
+export function buildCompareLogArgs(opts: CompareLogArgsOptions): string[] {
+  const args = ["log", "--no-color", "--format=%H%x00%s%x00%an%x00%aI"]
+  if (opts.maxCount && opts.maxCount > 0) args.push(`--max-count=${opts.maxCount}`)
+  args.push(`${opts.base.trim()}..${opts.target.trim()}`)
+  return args
+}

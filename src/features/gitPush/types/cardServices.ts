@@ -1,7 +1,8 @@
 // gitPush 卡片依赖注入契约（index.vue provide，ListView/卡片 inject，消除中间人 props/emits）
 import type { InjectionKey, Ref } from "vue"
 import type { GitPushManager } from "../GitPushManager"
-import type { DiffHunkAction } from "./diff"
+import type { DiffHunkAction, DiffStatus } from "./diff"
+import type { CompareFileEntry } from "../utils/compareParse"
 import type { PlatformKey } from "./meta"
 import type { OpPipelineLane } from "./pipeline"
 import type { ProjectQueryScheduler } from "./queryScheduler"
@@ -88,6 +89,16 @@ export interface CardOps {
   handleMergeBranch: (id: string, ref: string, message?: string) => Promise<{ merged: boolean, conflicts: string[] }>
   /** 冲突解决后完成合并提交（带二次确认） */
   handleContinueMerge: (id: string) => void
+  /** 对比两个 ref（只读）：提交列表 + 文件清单 */
+  compareRefs: (id: string, base: string, target: string) => Promise<{
+    commits: Array<{ hash: string, subject: string, author: string, date: string }>
+    files: CompareFileEntry[]
+  }>
+  /** 对比单个文件的补丁 */
+  compareFile: (id: string, base: string, target: string, file: string) => Promise<{
+    status: DiffStatus
+    text: string
+  }>
   handleRemove: (project: GitProject) => void
   openEditDialog: (project: GitProject) => void
   openMarkdownPreview: (project: GitProject, fileName: string) => void

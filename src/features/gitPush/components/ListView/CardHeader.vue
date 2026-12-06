@@ -245,6 +245,7 @@
       :branches="branches"
       @create="openBranchCreate"
       @merge="openMerge"
+      @compare="openCompare"
     />
     <!-- 新建分支弹窗与管理弹窗平级渲染：嵌套 Dialog 会叠两层遮罩 -->
     <BranchCreateDialog
@@ -256,6 +257,13 @@
       v-model:visible="mergeVisible"
       :project="project"
       :branch="mergeBranchName"
+    />
+    <!-- 分支对比弹窗（基线固定为当前分支） -->
+    <CompareDialog
+      v-model:visible="compareVisible"
+      :project="project"
+      :base="currentBranch || ''"
+      :target="compareBranchName"
     />
   </div>
 </template>
@@ -274,6 +282,7 @@ import Tag from "@/components/Tag.vue"
 import BranchManageDialog from "./BranchManageDialog.vue"
 import BranchCreateDialog from "./BranchCreateDialog.vue"
 import MergeDialog from "./MergeDialog.vue"
+import CompareDialog from "./CompareDialog.vue"
 import CardHeaderActions from "./CardHeaderActions.vue"
 
 const props = defineProps<{
@@ -362,6 +371,9 @@ const branchCreateVisible = ref(false)
 const mergeVisible = ref(false)
 /** 待合并进当前分支的源分支 */
 const mergeBranchName = ref("")
+const compareVisible = ref(false)
+/** 对比目标分支（基线固定为当前分支） */
+const compareBranchName = ref("")
 
 /** 从管理弹窗切到新建弹窗：先关管理，避免两层遮罩叠在一起 */
 function openBranchCreate() {
@@ -374,6 +386,13 @@ function openMerge(branch: string) {
   branchManageVisible.value = false
   mergeBranchName.value = branch
   mergeVisible.value = true
+}
+
+/** 从管理弹窗切到对比弹窗 */
+function openCompare(branch: string) {
+  branchManageVisible.value = false
+  compareBranchName.value = branch
+  compareVisible.value = true
 }
 
 /**

@@ -82,6 +82,12 @@ export interface CardOps {
   renameBranch: (id: string, oldName: string, newName: string) => Promise<void>
   /** 设置上游分支（远程跟踪 ref 必须已存在） */
   setBranchUpstream: (id: string, branch: string, remote: string, remoteBranch?: string) => Promise<void>
+  /** 预览合并（只读）：返回是否支持预览与冲突路径 */
+  previewMerge: (id: string, ref: string) => Promise<{ supported: boolean, conflicts: string[] }>
+  /** 把分支合并进当前分支（--no-ff；冲突时返回冲突列表，由弹窗引导解决） */
+  handleMergeBranch: (id: string, ref: string, message?: string) => Promise<{ merged: boolean, conflicts: string[] }>
+  /** 冲突解决后完成合并提交（带二次确认） */
+  handleContinueMerge: (id: string) => void
   handleRemove: (project: GitProject) => void
   openEditDialog: (project: GitProject) => void
   openMarkdownPreview: (project: GitProject, fileName: string) => void

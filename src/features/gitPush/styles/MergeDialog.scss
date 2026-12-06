@@ -1,0 +1,58 @@
+@use "@/variables.scss" as *;
+
+// gitPush 合并分支弹窗（预览结果 + 冲突清单 + 确认合并）
+
+.git-push-panel .gp-merge {
+  display: flex;
+  flex-direction: column;
+  gap: $s-2;
+  min-width: 20rem;
+}
+
+.gp-merge__target {
+  margin: 0;
+  font-size: $t-xs;
+  font-weight: $fw-semibold;
+  word-break: break-all;
+}
+
+.gp-merge__hint {
+  margin: 0;
+  font-size: $t-2xs;
+  color: var(--b3-theme-on-surface);
+  opacity: 0.75;
+}
+
+.gp-merge__hint--warn {
+  color: var(--b3-theme-error);
+  opacity: 1;
+}
+
+.gp-merge__conflicts {
+  margin: 0;
+  padding-left: $s-4;
+  max-height: 30vh;
+  overflow-y: auto;
+  font-family: $ff-mono;
+  font-size: $t-2xs;
+  color: var(--b3-theme-on-surface);
+
+  li {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.gp-merge__error {
+  font-size: $t-2xs;
+  color: var(--b3-theme-error);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.gp-merge__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: $s-2;
+}

@@ -56,6 +56,18 @@
       >
         {{ i18n.conflictManage }}
       </Button>
+      <!-- 继续合并：仅 merge 冲突有意义（rebase/cherry-pick/revert 的收口分别是 --continue，暂不暴露） -->
+      <Button
+        v-if="conflictType === 'merge'"
+        variant="ghost"
+        size="xsmall"
+        dense
+        icon="sourceCommit"
+        :title="i18n.continueMergeHint"
+        @click="$emit('continueMerge')"
+      >
+        {{ i18n.continueMerge }}
+      </Button>
       <!-- "终止操作"（中止合并/变基/拣选/回滚；危险操作：悬停变红由 .gp-btn-danger 提供） -->
       <Button
         class="gp-btn-danger"
@@ -107,6 +119,8 @@ const theirsTitle = computed(() => {
 defineEmits<{
   resolveConflict: [file: string, strategy: "theirs" | "ours"]
   abortMerge: []
+  /** 冲突全部解决后完成合并提交（仅 merge 操作提供入口） */
+  continueMerge: []
   /** 打开「冲突处理」弹窗（逐文件冲突块 + 按块选边） */
   manageConflicts: []
 }>()

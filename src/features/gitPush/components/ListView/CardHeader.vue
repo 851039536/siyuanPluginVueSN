@@ -244,11 +244,18 @@
       :project="project"
       :branches="branches"
       @create="openBranchCreate"
+      @merge="openMerge"
     />
     <!-- 新建分支弹窗与管理弹窗平级渲染：嵌套 Dialog 会叠两层遮罩 -->
     <BranchCreateDialog
       v-model:visible="branchCreateVisible"
       :project="project"
+    />
+    <!-- 合并确认弹窗（同样平级） -->
+    <MergeDialog
+      v-model:visible="mergeVisible"
+      :project="project"
+      :branch="mergeBranchName"
     />
   </div>
 </template>
@@ -266,6 +273,7 @@ import Button from "@/components/Button.vue"
 import Tag from "@/components/Tag.vue"
 import BranchManageDialog from "./BranchManageDialog.vue"
 import BranchCreateDialog from "./BranchCreateDialog.vue"
+import MergeDialog from "./MergeDialog.vue"
 import CardHeaderActions from "./CardHeaderActions.vue"
 
 const props = defineProps<{
@@ -351,11 +359,21 @@ const switchingBranch = ref("")
 /** 分支管理弹窗开关 */
 const branchManageVisible = ref(false)
 const branchCreateVisible = ref(false)
+const mergeVisible = ref(false)
+/** 待合并进当前分支的源分支 */
+const mergeBranchName = ref("")
 
 /** 从管理弹窗切到新建弹窗：先关管理，避免两层遮罩叠在一起 */
 function openBranchCreate() {
   branchManageVisible.value = false
   branchCreateVisible.value = true
+}
+
+/** 从管理弹窗切到合并确认弹窗（同样先关管理） */
+function openMerge(branch: string) {
+  branchManageVisible.value = false
+  mergeBranchName.value = branch
+  mergeVisible.value = true
 }
 
 /**

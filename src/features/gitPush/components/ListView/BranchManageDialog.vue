@@ -92,6 +92,17 @@
               :disabled="busy || !!deleting"
               @click="askDelete(b.name)"
             />
+            <Button
+              v-if="!b.current"
+              variant="ghost"
+              size="xsmall"
+              dense
+              icon="merge"
+              :title="i18n.mergeToCurrent"
+              :aria-label="`${i18n.mergeToCurrent} ${b.name}`"
+              :disabled="busy || !!deleting"
+              @click="emit('merge', b.name)"
+            />
           </span>
         </div>
         <!-- 行内编辑：重命名 / 设置上游（不另开弹窗，避免遮罩嵌套） -->
@@ -182,6 +193,8 @@ const emit = defineEmits<{
   "update:visible": [value: boolean]
   /** 请求打开「新建分支」弹窗（由卡片顶栏在同一层渲染，避免遮罩嵌套） */
   create: []
+  /** 请求把指定分支合并进当前分支（合并确认弹窗同样由卡片顶栏承载） */
+  merge: [branch: string]
 }>()
 
 const { services } = useCardServices(() => props.project)

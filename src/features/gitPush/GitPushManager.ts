@@ -91,7 +91,9 @@ import { scriptSessions } from "./managers/ScriptSessionStore"
 import { SmartPullOps } from "./managers/SmartPullOps"
 import { WorktreeOps } from "./managers/WorktreeOps"
 import { BranchOps } from "./managers/BranchOps"
+import { MergeOps } from "./managers/MergeOps"
 import type { CreateBranchOptions } from "./managers/BranchOps"
+import type { MergePreview, MergeStartResult } from "./managers/MergeOps"
 import {
   clampIndexMaxCommits,
   INDEX_META_VERSION,
@@ -140,6 +142,7 @@ export class GitPushManager {
   private smartPullOps: SmartPullOps
   private worktreeOps: WorktreeOps
   private branchOps: BranchOps
+  private mergeOps: MergeOps
   private repoOps: RepoOps
   private commitMsgGen: CommitMsgGenerator
   private reportOps: ReportOps
@@ -213,6 +216,7 @@ export class GitPushManager {
     this.smartPullOps = new SmartPullOps(this.executor, this.store, this.writeLock)
     this.worktreeOps = new WorktreeOps(this.executor)
     this.branchOps = new BranchOps(this.executor)
+    this.mergeOps = new MergeOps(this.executor)
     this.repoOps = new RepoOps(this.executor)
     this.commitMsgGen = new CommitMsgGenerator(plugin, this.executor, this.worktreeOps, this.storage)
     this.reportOps = new ReportOps(this.executor)
@@ -1142,6 +1146,21 @@ export class GitPushManager {
   /** 按代码块丢弃未暂存改动（只动工作区，不动 index） */
   async discardHunk(projectPath: string, patch: string): Promise<void> {
     return this.writeLock.runExclusive(projectPath, () => this.worktreeOps.discardHunk(projectPath, patch))
+  }
+
+  /** 预览合并（只读，不改工作区） */
+  async previewMerge(projectPath: string, ref: string): Promise<MergePreview> {
+    return this.mergeOps.previewMerge(projectPath, ref)
+  }
+
+  /** 把 ref 合并进当前分支（--no-ff；冲突时返回冲突列表而不是抛错） */
+  async mergeBranch(projectPath: string, ref: string, message?: string): Promise<MergeStartResult> {
+    return this.writeLock.runExclusive(projectPath, () => this.mergeOps.mergeBranch(projectPath, ref, message))
+  }
+
+  /** 冲突解决后完成合并提交 */
+  async continueMerge(projectPath: string, message?: string): Promise<string> {
+    return this.writeLock.runExclusive(projectPath, () => this.mergeOps.continueMerge(projectPath, message))
   }
 
   /** 把暂存内容并入最近一次提交（message 为空则保留原提交信息） */

@@ -155,6 +155,43 @@ export function useGitOps(manager: GitPushManager, projects: Ref<GitProject[]>, 
     bumpCardRefresh(id, "branches", "pushStatus")
   }
 
+  /** 预览合并（只读）：冲突路径用于合并弹窗的确认文案 */
+  async function previewMerge(id: string, ref: string) {
+    const project = requireProject(projects, id)
+    return manager.previewMerge(resolveValidPath(project), ref)
+  }
+
+  /**
+   * 合并分支（--no-ff）。
+   * 干净完成与产生冲突都要刷新：后者要让冲突区立刻出现，用户才能进入解决流程；
+   * 历史/分支装饰一并失效（产生了合并提交）。
+   */
+  async function mergeBranch(id: string, ref: string, message?: string) {
+    const project = requireProject(projects, id)
+    const result = await manager.mergeBranch(resolveValidPath(project), ref, message)
+    scheduler.markWrite(id)
+    const branch = workingTrees.value[id]?.branch
+    await Promise.all([
+      reloadWorkingTreeAfterWrite(id),
+      loadPushStatus(id, branch ? { branch, force: true } : { force: true }),
+    ])
+    bumpCardRefresh(id, "log", "logStats", "branches", "conflicts")
+    return result
+  }
+
+  /** 冲突全部解决后完成合并提交 */
+  async function continueMerge(id: string, message?: string) {
+    const project = requireProject(projects, id)
+    await manager.continueMerge(resolveValidPath(project), message)
+    scheduler.markWrite(id)
+    const branch = workingTrees.value[id]?.branch
+    await Promise.all([
+      reloadWorkingTreeAfterWrite(id),
+      loadPushStatus(id, branch ? { branch, force: true } : { force: true }),
+    ])
+    bumpCardRefresh(id, "log", "logStats", "branches", "conflicts")
+  }
+
   // ── 工作区操作 ──
 
   /**
@@ -446,6 +483,9 @@ export function useGitOps(manager: GitPushManager, projects: Ref<GitProject[]>, 
     createBranch,
     renameBranch,
     setBranchUpstream,
+    previewMerge,
+    mergeBranch,
+    continueMerge,
     // 工作区
     stageItem,
     stageAllItems,

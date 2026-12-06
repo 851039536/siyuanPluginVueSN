@@ -45,6 +45,7 @@
       :conflict-type="conflictType"
       @resolve-conflict="(file: string, strategy: 'theirs' | 'ours') => ops.handleResolveConflict(project.id, file, strategy)"
       @abort-merge="ops.handleAbortMerge(project.id)"
+      @continue-merge="ops.handleContinueMerge(project.id)"
       @manage-conflicts="showConflictDialog = true"
     />
 

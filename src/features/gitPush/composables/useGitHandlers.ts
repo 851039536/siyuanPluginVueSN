@@ -52,6 +52,8 @@ export function useGitHandlers(deps: {
   deleteTagOp: (id: string, tag: string) => Promise<void>
   pushTagOp: (id: string, remote: string, tag: string) => Promise<string>
   abortMergeOp: (id: string) => Promise<void>
+  /** 冲突解决后完成合并提交（F4） */
+  continueMerge: (id: string, message?: string) => Promise<void>
   resolveConflictOp: (id: string, file: string, strategy: "theirs" | "ours") => Promise<void>
   /** 按域标记卡片自持数据为脏（log/tags/conflicts 已下沉 ProjectCard） */
   bumpCardRefresh: (id: string, ...domains: ProjectQueryKind[]) => void
@@ -73,7 +75,7 @@ export function useGitHandlers(deps: {
     stageHunkItem, unstageHunkItem, discardHunkItem,
     doStashSave, doStashPop, doStashApply, doStashDrop, generateStashDesc,
     createTagOp, deleteTagOp, pushTagOp,
-    abortMergeOp, resolveConflictOp,
+    abortMergeOp, resolveConflictOp, continueMerge,
     bumpCardRefresh, loadWorkingTree,
     runLocalPipeline,
   } = deps
@@ -332,6 +334,13 @@ export function useGitHandlers(deps: {
     })
   }
 
+  /** 继续合并：冲突已全部解决后的收口，二次确认（会生成合并提交） */
+  function handleContinueMerge(id: string) {
+    showConfirm(tf("continueMergeTitle"), tf("continueMergeConfirm"), () => {
+      void handleGitOp(tf("continueMerge"), () => continueMerge(id).then(() => { refreshAfterConflictWrite(id) }), id)
+    })
+  }
+
   function handleResolveConflict(id: string, file: string, strategy: "theirs" | "ours") {
     // ours/theirs 直接覆盖冲突文件，另一侧未保留的改动不可恢复，必须先确认
     showConfirm(tf("resolveConflictTitle"), tf("resolveConflictConfirm", file, strategy), () => {
@@ -500,6 +509,7 @@ export function useGitHandlers(deps: {
     handleDeleteTag,
     handlePushTag,
     handleAbortMerge,
+    handleContinueMerge,
     handleResolveConflict,
     handleCommit,
     handleAmend,

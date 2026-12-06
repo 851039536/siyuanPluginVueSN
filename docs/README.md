@@ -12,10 +12,11 @@
 > `AGENTS_BUILD.md` / `AGENTS_I18N.md` 是**长期规则**，不适用本索引的归档规则，原地维护。
 > 功能模块的 `src/features/*/README.md` 同样原地维护，不迁入 docs。
 
-**当前 `docs/` 根下的活跃文档**（6 份）：
+**当前 `docs/` 根下的活跃文档**（7 份）：
 
 | 文件 | 主题 | 状态 |
 |---|---|---|
+| [resourceManager-feature-expansion-plan.md](resourceManager-feature-expansion-plan.md) | 资源管理功能扩展路线图：对照 famotime/siyuan-assets-manager 源码，按简单→复杂列出入口/设置、引用追踪、回滚、去重、图片编辑等阶段与验收 | 未实施（2026-12-05） |
 | [webdav-client-plan.md](webdav-client-plan.md) | WebDAV 客户端功能实现计划：RaiDrive 界面能力对照、协议支持矩阵、数据结构、M1–M6 实施步骤与验证方案 | 未实施（2026-12-05） |
 | [namidsh-siyuan-extension-plan.md](namidsh-siyuan-extension-plan.md) | NamiDSH × 思源笔记扩展计划：上下文服务、块级读写工具、审批/撤销、宿主适配与 P0–P2 路线图 | 未实施（2026-12-04） |
 | [everything-search-standalone-plan.md](everything-search-standalone-plan.md) | Everything 搜索去外置程序化：可行性评估与实施计划（内置引擎 + 可选 Everything） | 未实施（2026-12-03） |

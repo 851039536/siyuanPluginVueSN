@@ -198,6 +198,16 @@
           :title="i18n.revertOpen"
           @click.stop="$emit('revertCommit', entry)"
         />
+        <!-- 交互式变基：以该提交为区间最老一条，重排 / 合并 / 改写 / 丢弃 -->
+        <Button
+          class="bcl-rebase-btn"
+          variant="ghost"
+          size="xsmall"
+          dense
+          icon="rebase"
+          :title="i18n.rebaseOpen"
+          @click.stop="$emit('rebaseFrom', entry)"
+        />
         <!-- 删除提交按钮（行悬停/聚焦时显示；点击弹出删除确认弹窗） -->
         <Button
           class="bcl-drop-btn"
@@ -303,6 +313,8 @@ const emit = defineEmits<{
   revertCommit: [entry: CommitLogEntry]
   /** 打开全局提交搜索 */
   openSearch: []
+  /** 以该提交为区间最老一条打开交互式变基 */
+  rebaseFrom: [entry: CommitLogEntry]
   dropCommit: [entry: CommitLogEntry]
 }>()
 

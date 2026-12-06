@@ -185,6 +185,7 @@
           @reset-to="openReset"
           @cherry-pick="openCommitApply('cherry-pick', $event)"
           @revert-commit="openCommitApply('revert', $event)"
+          @rebase-from="openCommitRebase"
           @open-search="showCommitSearch = true"
           @drop-commit="openCommitDrop"
         />
@@ -239,6 +240,17 @@
       :target="droppingEntry"
       @close="droppingEntry = null"
       @saved="handleDropSaved"
+    />
+
+    <!-- 交互式变基弹窗（LOG Tab 行内入口；区间取该提交 → HEAD 的线性链） -->
+    <RebaseDialog
+      v-if="rebaseTarget"
+      :i18n="i18n"
+      :project="project"
+      :entries="logEntries"
+      :target="rebaseTarget"
+      @close="rebaseTarget = null"
+      @saved="handleRebaseSaved"
     />
 
     <!-- 重置分支弹窗（LOG Tab 行内入口 / Reflog 浏览器恢复入口） -->
@@ -361,6 +373,7 @@ import { useGenericConfirm } from "../../composables/useGenericConfirm"
 import ConfirmDialog from "@/components/ConfirmDialog.vue"
 import CommitFixDialog from "../common/CommitFixDialog.vue"
 import DropCommitDialog from "../common/DropCommitDialog.vue"
+import RebaseDialog from "../common/RebaseDialog.vue"
 import ReflogDialog from "../common/ReflogDialog.vue"
 import ConflictResolveDialog from "../common/ConflictResolveDialog.vue"
 import RemoteCommitsDialog from "../common/RemoteCommitsDialog.vue"
@@ -780,6 +793,25 @@ function openCommitDrop(entry: CommitLogEntry) {
 function handleDropSaved() {
   void reloadLog()
   reloadPushStatusAfterRewrite()
+}
+
+/** 当前交互式变基的目标提交（null = 未打开弹窗；作为区间最老一条，基准为其父提交） */
+const rebaseTarget = ref<CommitLogEntry | null>(null)
+
+/** LOG Tab 点击交互式变基：打开弹窗（区间与计划由弹窗按当前日志解析，执行时 manager 再按实时数据校验） */
+function openCommitRebase(entry: CommitLogEntry) {
+  rebaseTarget.value = entry
+}
+
+/**
+ * 变基成功：刷新卡片但**不关闭弹窗**（与删除提交一致：停留展示备份路径与完成态，
+ * 由用户点「关闭」结束）。
+ *
+ * 变基可能真正删掉改动（drop）并同步工作区，因此不能只重抓日志：
+ * reloadAfterHistoryChange 会强制重查工作区/推送状态，并让分支/Stash/Reflog 等域失效。
+ */
+function handleRebaseSaved() {
+  reloadAfterHistoryChange()
 }
 
 /** 当前正在打 Tag 的提交条目（null = 未打开打 Tag 弹窗） */

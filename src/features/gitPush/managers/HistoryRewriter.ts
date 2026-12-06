@@ -3,25 +3,9 @@
 // 最后以 CAS（旧值校验）更新分支引用。全程不触碰工作区与暂存区。
 import type { GitExecutor } from "./GitExecutor"
 import type { RewriteEntry, RewritePlan } from "./historyRewritePlan"
+import { COMMIT_RECORD_FORMAT, parseCommitRecords } from "./commitRecordParse"
+import type { CommitRecord } from "./commitRecordParse"
 import { FastImportRewriter } from "./FastImportRewriter"
-
-/** 日志记录（FMT 字段切分产物） */
-interface CommitRecord {
-  hash: string
-  tree: string
-  parents: string[]
-  an: string
-  ae: string
-  aI: string
-  /** 作者 Unix epoch（%at，fast-import raw 时间格式用） */
-  at: number
-  cn: string
-  ce: string
-  cI: string
-  /** 提交者 Unix epoch（%ct） */
-  ct: number
-  message: string
-}
 
 /** 目标处理策略：改消息重建（rewrite）/ 跳过删除（drop：目标 hash 别名到其父，后代父指针重定向） */
 type TargetAction = { kind: "rewrite", message: string } | { kind: "drop" }
@@ -44,34 +28,7 @@ export class HistoryRewriter {
   }
 
   // 字段：hash/tree/parents/作者三件套+epoch/提交者三件套+epoch/完整消息；\x1e 分记录
-  private static readonly FMT = "%H%x00%T%x00%P%x00%an%x00%ae%x00%aI%x00%at%x00%cn%x00%ce%x00%cI%x00%ct%x00%B%x1e"
-
-  /**
-   * 按 \x1e 单字符分割：execGit 会剥离输出末尾换行，若按 "\x1e\n" 复合分割，
-   * 最后一条记录的分隔符会残缺导致 \x1e 字节泄漏进消息字段
-   */
-  private parseLog(raw: string): CommitRecord[] {
-    return raw.split("\x1e")
-      .map((r, i) => (i > 0 && r.startsWith("\n") ? r.slice(1) : r))
-      .filter((r) => r.trim() !== "")
-      .map((record) => {
-        const f = record.split("\x00")
-        return {
-          hash: f[0],
-          tree: f[1],
-          parents: f[2] ? f[2].split(" ").filter(Boolean) : [],
-          an: f[3],
-          ae: f[4],
-          aI: f[5],
-          at: Number.parseInt(f[6] || "0", 10) || 0,
-          cn: f[7],
-          ce: f[8],
-          cI: f[9],
-          ct: Number.parseInt(f[10] || "0", 10) || 0,
-          message: f[11] ?? "",
-        }
-      })
-  }
+  // 格式串与解析集中在 commitRecordParse（RebaseOps 共用），避免两处格式漂移
 
   /** 重写目标提交信息（目标以新消息重建，树与父子结构原样保留） */
   async rewriteMessage(
@@ -120,13 +77,13 @@ export class HistoryRewriter {
     opts: RebuildOptions,
   ): Promise<string> {
     const [tgtRaw, restRaw] = await Promise.all([
-      this.executor.execGit(projectPath, ["log", "-1", `--format=${HistoryRewriter.FMT}`, fullHash]),
+      this.executor.execGit(projectPath, ["log", "-1", `--format=${COMMIT_RECORD_FORMAT}`, fullHash]),
       // topological + reverse = 父先子后；范围含并入的侧链提交（不依赖目标者保持原 hash）
-      this.executor.execGit(projectPath, ["log", "--topo-order", "--reverse", `--format=${HistoryRewriter.FMT}`, `${fullHash}..HEAD`]),
+      this.executor.execGit(projectPath, ["log", "--topo-order", "--reverse", `--format=${COMMIT_RECORD_FORMAT}`, `${fullHash}..HEAD`]),
     ])
-    const target = this.parseLog(tgtRaw)[0]
+    const target = parseCommitRecords(tgtRaw)[0]
     if (!target) throw new Error("找不到指定提交")
-    const rest = this.parseLog(restRaw)
+    const rest = parseCommitRecords(restRaw)
 
     const branch = (await this.executor.execGit(projectPath, ["rev-parse", "--abbrev-ref", "HEAD"])).trim()
 

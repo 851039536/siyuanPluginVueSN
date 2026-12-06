@@ -1052,6 +1052,10 @@ export const COMMON_ICONS = {
   sourceCommit: {
     icon: "mdi:source-commit",
   },
+  /** 交互式变基（重排 / 合并提交） */
+  rebase: {
+    icon: "mdi:source-branch-sync",
+  },
   cogOutline: {
     icon: "mdi:cog-outline",
   },

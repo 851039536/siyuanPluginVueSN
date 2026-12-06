@@ -1,0 +1,28 @@
+@use "@/variables.scss" as *;
+
+// gitPush 提交图（单行 SVG）：线色跟随主题，节点用页面底色遮住穿过的线。
+// 行高由列表行撑开（svg height=100%），不写死像素，避免宿主字号变化后线断开。
+
+.gp-graph {
+  display: block;
+  flex-shrink: 0;
+  overflow: visible;
+}
+
+.gp-graph__line {
+  stroke: var(--b3-theme-on-surface);
+  stroke-opacity: 0.22;
+  stroke-width: 1.2;
+}
+
+.gp-graph__node {
+  fill: var(--b3-theme-background);
+  stroke: var(--b3-theme-on-surface);
+  stroke-opacity: 0.45;
+  stroke-width: 1.3;
+
+  &.is-head {
+    fill: var(--b3-theme-primary);
+    stroke: var(--b3-theme-primary);
+  }
+}

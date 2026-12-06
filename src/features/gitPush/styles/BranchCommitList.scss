@@ -62,7 +62,9 @@
 .bcl-list {
   display: flex;
   flex-direction: column;
-  gap: $s-px2;
+  // 行间不留缝：提交图的纵向连线跨行绘制，留缝会变成虚线。
+  // 行距改由 .bcl-entry 的上下内边距承担（视觉密度与原来的 gap 2px 一致）。
+  gap: 0;
   // 300px：与工作区（420px）/ Stash（220px）同一量级，切页签时卡片高度不再突变
   max-height: 300px;
   overflow-y: auto;
@@ -74,7 +76,7 @@
   display: flex;
   align-items: center;
   gap: $s-px6;
-  padding: $s-px3 $s-1;
+  padding: $s-1;
   font-size: $t-2xs;
   border-radius: $r-sm;
   transition: background 0.12s;
@@ -82,6 +84,14 @@
   &:hover {
     background: var(--b3-list-hover);
   }
+}
+
+// 提交图所在列：拉伸到整行高度，让 SVG 的 100% 高度有确定参照
+.bcl-graph {
+  display: flex;
+  align-items: stretch;
+  align-self: stretch;
+  flex-shrink: 0;
 }
 
 .bcl-hash {
@@ -98,6 +108,21 @@
   @include text-ellipsis;
   font-family: $ff-mono;
   font-size: $t-2xs;
+}
+
+// 分支/HEAD 引用装饰：与 Tag 徽标同排，但用 secondary 变体区分（分支 ≠ 标签）
+.bcl-refs {
+  display: inline-flex;
+  align-items: center;
+  gap: $s-px3;
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.bcl-refs .bcl-ref-chip.si-tag {
+  max-width: 96px;
+  overflow: hidden;
+  font-family: $ff-mono;
 }
 
 // 行内 Tag 徽标（该提交已命中的 Tag）
@@ -118,6 +143,11 @@
 
 // 「+N」溢出徽标：弱化配色由共享 Tag 的 secondary variant 承担，此处只统一等宽字体
 .bcl-tags .bcl-tag-more.si-tag {
+  font-family: $ff-mono;
+}
+
+// 引用装饰的溢出徽标同上（只补字体，不重复配色）
+.bcl-refs .bcl-ref-more.si-tag {
   font-family: $ff-mono;
 }
 

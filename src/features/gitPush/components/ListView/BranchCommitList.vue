@@ -72,6 +72,13 @@
         :ref="(el) => setRowEl(entry.hash, el)"
         class="bcl-entry"
       >
+        <span class="bcl-graph">
+          <CommitGraph
+            :row="graphRowOf(entry.hash)"
+            :lane-count="graphLayout.laneCount"
+            :head="isHeadEntry(entry)"
+          />
+        </span>
         <span
           class="bcl-hash"
           role="button"
@@ -88,6 +95,27 @@
             height="11"
           />
           <template v-else>{{ shortHash(entry.hash) }}</template>
+        </span>
+        <!-- 分支/HEAD 引用装饰（Tag 已由下方 bcl-tags 展示，这里过滤掉 tag: 前缀避免重复） -->
+        <span
+          v-if="entryBranchRefs(entry).length"
+          class="bcl-refs"
+          :title="entryBranchRefs(entry).join('\n')"
+        >
+          <Tag
+            v-for="ref in entryBranchRefs(entry).slice(0, 2)"
+            :key="ref"
+            class="bcl-ref-chip"
+            variant="secondary"
+            size="xsmall"
+            icon="sourceBranch"
+          >{{ refLabel(ref) }}</Tag>
+          <Tag
+            v-if="entryBranchRefs(entry).length > 2"
+            class="bcl-ref-more"
+            variant="secondary"
+            size="xsmall"
+          >+{{ entryBranchRefs(entry).length - 2 }}</Tag>
         </span>
         <!-- 该提交已命中的 Tag 徽标（tag→hash 映射；远程推送状态见徽标悬停提示） -->
         <span
@@ -198,6 +226,7 @@ import type {
   CommitLogEntry,
   CommitStat,
 } from "../../types"
+import type { GraphRow } from "../../utils/graphLanes"
 import { Icon } from "@iconify/vue"
 import {
   computed,
@@ -210,6 +239,7 @@ import Tag from "@/components/Tag.vue"
 import Tooltip from "@/components/Tooltip.vue"
 import { copyToClipboard } from "@/utils/domUtils"
 import LoadMoreButton from "../common/LoadMoreButton.vue"
+import CommitGraph from "./CommitGraph.vue"
 import { useCopyFeedback } from "../../composables/useCopyFeedback"
 import { usePagedList } from "../../composables/usePagedList"
 import {
@@ -217,6 +247,7 @@ import {
   formatDate,
   relativeTime,
 } from "../../utils"
+import { assignGraphLanes } from "../../utils/graphLanes"
 
 const props = defineProps<{
   i18n: Record<string, any>
@@ -274,6 +305,44 @@ const {
 const renderedEntries = computed(() => (isAllMode.value ? paged.value : filteredEntries.value))
 // 换搜索词、换条数或底层日志换了新数组时回到首页：filteredEntries 是 computed，
 // 上述三者任一变化都会产出新数组，页码回首页由 usePagedList 内置，无需手写 watch
+
+// ── 提交图 ──
+// 只对「实际渲染的行」计算 lane：布局算法是前缀稳定的（第 i 行只依赖前 i 行的占位），
+// 「全部」模式翻页加载更多时，已渲染行的 lane 不会变化。
+const graphLayout = computed(() =>
+  assignGraphLanes(renderedEntries.value.map((entry) => ({
+    hash: entry.hash,
+    parents: entry.parents ?? [],
+  }))))
+const graphRowMap = computed(() => new Map(graphLayout.value.rows.map((row) => [row.hash, row])))
+/** 兜底行：正常不会命中（布局与渲染同源），避免模板里写非空断言 */
+const EMPTY_GRAPH_ROW: GraphRow = {
+  hash: "",
+  lane: 0,
+  incoming: false,
+  through: [],
+  links: [],
+  laneCount: 1,
+}
+
+function graphRowOf(hash: string): GraphRow {
+  return graphRowMap.value.get(hash) ?? EMPTY_GRAPH_ROW
+}
+
+/** HEAD 节点实心高亮：%D 里 HEAD 一定以 `HEAD ->` 或 `HEAD` 开头 */
+function isHeadEntry(entry: CommitLogEntry): boolean {
+  return entry.refs?.some((ref) => ref === "HEAD" || ref.startsWith("HEAD ->")) ?? false
+}
+
+/** 分支类引用装饰（`tag: xxx` 由 bcl-tags 里的 Tag 徽标负责，不重复展示） */
+function entryBranchRefs(entry: CommitLogEntry): string[] {
+  return (entry.refs ?? []).filter((ref) => !ref.startsWith("tag: "))
+}
+
+/** 芯片文案：`HEAD -> main` 只显示分支名 main */
+function refLabel(ref: string): string {
+  return ref.replace(/^HEAD ->\s*/, "")
+}
 
 /** 短 hash（前 7 位）→ Tag 名数组。tagCommitMap 键与日志条目 hash 均为完整 hash（%H / %(objectname)），直接精确匹配 */
 const shortTagMap = computed(() => props.tagCommitMap ?? new Map<string, string[]>())

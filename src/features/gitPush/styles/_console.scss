@@ -164,18 +164,19 @@
   .gp-result-row--fail & { color: var(--b3-theme-error); }
 }
 
-// 耗时右对齐 + 等宽数字：多行纵向对齐不抖动
+// 耗时 + 等宽数字：多行纵向对齐不抖动；紧随平台名，不再靠 auto 外边距顶到行尾
 .gp-result-duration {
-  margin-left: auto;
   flex-shrink: 0;
   font-family: $ff-mono;
   font-variant-numeric: tabular-nums;
   color: var(--b3-theme-on-surface-light);
 }
 
-// 推送后逐端校验结论：与行内摘要区分，保留语义色
+// 推送后逐端校验结论：与耗时同行，窄面板下省略而不是换行，完整文案交给 title
 .gp-result-verify {
-  padding-left: calc(12px + #{$s-1});
+  min-width: 0;
+  flex-shrink: 1;
+  @include text-ellipsis;
   color: var(--b3-theme-on-surface-light);
 
   &--ok { color: var(--b3-theme-success); }

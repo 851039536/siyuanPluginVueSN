@@ -65,7 +65,7 @@
       />
     </div>
     <div class="gp-output-scroll">
-      <!-- 逐平台结果行：状态图标 + 平台名 + 真实摘要 + 右对齐耗时；
+      <!-- 逐平台结果行：状态图标 + 平台名 + 摘要 + 耗时 + 校验结论全部收在一行；
            摘要与整体结论重复时不再逐行复述，只保留有信息量的 git 输出 -->
       <div class="gp-result-list">
         <div
@@ -98,13 +98,14 @@
               class="gp-result-duration"
               :title="row.durationTitle"
             >{{ row.duration }}</span>
+            <!-- 推送后逐端校验结论：紧随耗时同行展示，避免单独占一行把结果列表拉长 -->
+            <span
+              v-if="row.verifyText"
+              class="gp-result-verify"
+              :class="`gp-result-verify--${row.verifyStatus}`"
+              :title="row.verifyText"
+            >{{ row.verifyText }}</span>
           </div>
-          <!-- 推送后逐端校验结论：独立一行，避免与 git 原始输出混读 -->
-          <div
-            v-if="row.verifyText"
-            class="gp-result-verify"
-            :class="`gp-result-verify--${row.verifyStatus}`"
-          >{{ row.verifyText }}</div>
           <div
             v-for="(text, idx) in row.outLines"
             :key="`out-${idx}`"

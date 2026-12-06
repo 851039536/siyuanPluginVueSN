@@ -1,0 +1,70 @@
+@use "@/variables.scss" as *;
+@use "./mixins" as *;
+
+// 提交操作说明弹窗：说明 + 图标/名称/释文三列清单
+
+.gp-cah {
+  display: flex;
+  flex-direction: column;
+  gap: $s-2;
+}
+
+.gp-cah__title-row {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  flex: 1;
+  min-width: 0;
+}
+
+.gp-cah__title {
+  flex-shrink: 0;
+  font-weight: $fw-semibold;
+}
+
+.gp-cah__hint {
+  font-size: $t-2xs;
+  color: var(--b3-theme-on-surface);
+  opacity: 0.6;
+  line-height: 1.6;
+}
+
+.gp-cah__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: $s-1;
+}
+
+// 三列对齐：图标 / 名称定宽，释文占满剩余并允许换行
+.gp-cah__item {
+  display: grid;
+  grid-template-columns: 16px 88px 1fr;
+  gap: $s-1 $s-2;
+  align-items: start;
+  padding: $s-1 $s-2;
+  font-size: $t-2xs;
+  background: var(--b3-theme-surface);
+  border: 1px solid var(--b3-border-color);
+  border-radius: $r-sm;
+}
+
+.gp-cah__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-top: 1px;
+  color: var(--b3-theme-primary);
+}
+
+.gp-cah__name {
+  font-weight: $fw-semibold;
+}
+
+.gp-cah__tip {
+  opacity: 0.7;
+  line-height: 1.55;
+  word-break: break-word;
+}

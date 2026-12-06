@@ -186,6 +186,7 @@
           @cherry-pick="openCommitApply('cherry-pick', $event)"
           @revert-commit="openCommitApply('revert', $event)"
           @rebase-from="openCommitRebase"
+          @open-commit-help="showCommitHelp = true"
           @open-search="showCommitSearch = true"
           @drop-commit="openCommitDrop"
         />
@@ -317,6 +318,13 @@
       :project="project"
     />
 
+    <!-- 提交操作说明（LOG 工具栏「?」入口）：集中解释行内图标按钮的作用 -->
+    <CommitActionsHelpDialog
+      v-if="showCommitHelp"
+      :i18n="i18n"
+      @close="showCommitHelp = false"
+    />
+
     <!-- 拣选 / 还原的二次确认 -->
     <ConfirmDialog
       :visible="genericConfirm.visible"
@@ -393,6 +401,7 @@ import TagPanel from "./TagPanel.vue"
 import WorkingTreePanel from "./WorkingTreePanel.vue"
 import WorkspaceExplorerDialog from "./WorkspaceExplorerDialog.vue"
 import CommitSearchDialog from "./CommitSearchDialog.vue"
+import CommitActionsHelpDialog from "./CommitActionsHelpDialog.vue"
 
 const props = defineProps<{
   project: GitProject
@@ -622,6 +631,9 @@ const showReflog = ref(false)
 
 /** 全局提交搜索弹窗开关 */
 const showCommitSearch = ref(false)
+
+/** 提交操作说明弹窗开关（LOG 工具栏「?」入口） */
+const showCommitHelp = ref(false)
 
 /** 拣选 / 还原的二次确认（复用通用确认状态机） */
 const { genericConfirm, showConfirm, doGenericConfirm, cancelGenericConfirm } = useGenericConfirm()

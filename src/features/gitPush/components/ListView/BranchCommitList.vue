@@ -44,8 +44,18 @@
         size="xsmall"
         dense
         icon="magnify"
-        :title="i18n.commitSearchOpen"
+        :title="`${i18n.commitSearchOpen}\n${i18n.commitSearchTip}`"
         @click.stop="$emit('openSearch')"
+      />
+      <!-- 操作说明：集中解释行内每个图标按钮的作用 -->
+      <Button
+        class="bcl-help-btn"
+        variant="ghost"
+        size="xsmall"
+        dense
+        icon="helpCircleOutline"
+        :title="i18n.commitActionsHelpOpen"
+        @click.stop="$emit('openCommitHelp')"
       />
     </div>
 
@@ -153,7 +163,7 @@
           class="bcl-msg bcl-msg--clickable"
           role="button"
           tabindex="0"
-          :title="`${i18n.ruleFixOpen}: ${entry.message}`"
+          :title="`${entry.message}\n\n${i18n.commitFixTip}`"
           @click.stop="$emit('fixCommit', entry)"
           @keydown.enter.stop.prevent="$emit('fixCommit', entry)"
           @keydown.space.stop.prevent="$emit('fixCommit', entry)"
@@ -165,7 +175,7 @@
           size="xsmall"
           dense
           icon="tagPlusOutline"
-          :title="i18n.createTag"
+          :title="`${i18n.createTag}\n${i18n.commitTagTip}`"
           @click.stop="$emit('addTag', entry)"
         />
         <!-- 重置到此提交（行悬停/聚焦时显示；点击弹出模式选择弹窗） -->
@@ -175,7 +185,7 @@
           size="xsmall"
           dense
           icon="history"
-          :title="i18n.resetOpen"
+          :title="`${i18n.resetOpen}\n${i18n.commitResetTip}`"
           @click.stop="$emit('resetTo', entry)"
         />
         <!-- 拣选此提交到当前分支 -->
@@ -185,7 +195,7 @@
           size="xsmall"
           dense
           icon="sourceBranch"
-          :title="i18n.cherryPickOpen"
+          :title="`${i18n.cherryPickOpen}\n${i18n.commitCherryPickTip}`"
           @click.stop="$emit('cherryPick', entry)"
         />
         <!-- 还原此提交（生成反向提交） -->
@@ -195,7 +205,7 @@
           size="xsmall"
           dense
           icon="undoVariant"
-          :title="i18n.revertOpen"
+          :title="`${i18n.revertOpen}\n${i18n.commitRevertTip}`"
           @click.stop="$emit('revertCommit', entry)"
         />
         <!-- 交互式变基：以该提交为区间最老一条，重排 / 合并 / 改写 / 丢弃 -->
@@ -205,7 +215,7 @@
           size="xsmall"
           dense
           icon="rebase"
-          :title="i18n.rebaseOpen"
+          :title="`${i18n.rebaseOpen}\n${i18n.commitRebaseTip}`"
           @click.stop="$emit('rebaseFrom', entry)"
         />
         <!-- 删除提交按钮（行悬停/聚焦时显示；点击弹出删除确认弹窗） -->
@@ -215,7 +225,7 @@
           size="xsmall"
           dense
           icon="deleteOutline"
-          :title="i18n.dropCommitOpen"
+          :title="`${i18n.dropCommitOpen}\n${i18n.commitDropTip}`"
           @click.stop="$emit('dropCommit', entry)"
         />
         <span class="bcl-meta">
@@ -313,6 +323,8 @@ const emit = defineEmits<{
   revertCommit: [entry: CommitLogEntry]
   /** 打开全局提交搜索 */
   openSearch: []
+  /** 打开「提交操作说明」弹窗 */
+  openCommitHelp: []
   /** 以该提交为区间最老一条打开交互式变基 */
   rebaseFrom: [entry: CommitLogEntry]
   dropCommit: [entry: CommitLogEntry]

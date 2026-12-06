@@ -36,6 +36,8 @@ export function useGitHandlers(deps: {
   /** 暂存区变更规模（numstat）：一键提交据此选择简单/深度生成 */
   getStagedOverview: (id: string) => Promise<Record<string, NumstatEntry> | null>
   doCommit: (id: string, message: string) => Promise<string>
+  /** 把暂存内容并入最近一次提交（message 为空保留原提交信息） */
+  amendCommit: (id: string, message: string) => Promise<void>
   /** 撤销上一次写操作（日志驱动；提交用 soft，merge/reset 用 hard） */
   undoLastOp: (id: string) => Promise<UndoOutcome>
   generateCommitMsg: (id: string) => Promise<{ message: string, source: string, fallback?: string, detail?: string }>
@@ -67,6 +69,7 @@ export function useGitHandlers(deps: {
   const {
     projects, showConfirm, safeGitOp, tf,
     discardFile, discardFiles, stageAllItems, getStagedOverview, doCommit, undoLastOp, generateCommitMsg, deepGenerateCommitMsg,
+    amendCommit,
     stageHunkItem, unstageHunkItem, discardHunkItem,
     doStashSave, doStashPop, doStashApply, doStashDrop, generateStashDesc,
     createTagOp, deleteTagOp, pushTagOp,
@@ -122,6 +125,17 @@ export function useGitHandlers(deps: {
     const label = status === "untracked" ? tf("discardUntracked") : tf("discardChanges")
     showConfirm(tf("confirmActionTitle"), tf("discardConfirmBody", label, file), () => {
       doDiscard(id, file, staged, status, label)
+    })
+  }
+
+  /**
+   * 并入上次提交（amend）。
+   * 始终二次确认：它会重写 HEAD 的哈希，已推送时还需要 force push，
+   * 不能像普通提交那样一键执行。
+   */
+  async function handleAmend(id: string, message: string) {
+    showConfirm(tf("amendConfirmTitle"), tf("amendConfirmBody"), () => {
+      void handleGitOp(tf("amend"), () => amendCommit(id, message), id)
     })
   }
 
@@ -488,6 +502,7 @@ export function useGitHandlers(deps: {
     handleAbortMerge,
     handleResolveConflict,
     handleCommit,
+    handleAmend,
     handleGenerateMsg,
     handleDeepGenerateMsg,
     handleStageGenerateCommit,

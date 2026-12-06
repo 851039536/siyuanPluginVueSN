@@ -465,6 +465,56 @@ export class WorktreeOps {
   }
 
   /**
+   * 把暂存内容并入最近一次提交（amend）。
+   *
+   * - `message` 为空：`--no-edit` 保留原提交信息；
+   * - 有消息：走 stdin（`-F -`），避免命令行参数长度与引号转义问题。
+   *
+   * 守卫：
+   *   · 还没有任何提交（unborn HEAD）时拒绝 —— amend 没有可改写的对象；
+   *   · merge / cherry-pick / revert 进行中拒绝 —— 此时 `commit --amend` 会吞掉当前操作的语义。
+   * 工作区不用干净：未暂存的改动本来就不进入这次的提交对象。
+   */
+  async amendCommit(projectPath: string, message: string | null): Promise<string> {
+    await this.assertAmendable(projectPath)
+    const text = message?.trim() ?? ""
+    if (!text) {
+      return await this.executor.execGit(projectPath, ["commit", "--amend", "--no-edit"])
+    }
+    const out = await this.executor.execGitStreaming(
+      projectPath,
+      ["commit", "--amend", "-F", "-"],
+      text,
+      { timeoutMs: 60_000 },
+    )
+    return out.toString("utf8")
+  }
+
+  /** amend 前置守卫：HEAD 必须存在，且不能有其它进行中的提交类操作 */
+  private async assertAmendable(projectPath: string): Promise<void> {
+    try {
+      await this.executor.execGit(projectPath, ["rev-parse", "--verify", "HEAD"])
+    } catch {
+      throw new Error("还没有任何提交，无法并入上次提交")
+    }
+    const markers: Array<[string, string]> = [
+      ["MERGE_HEAD", "合并"],
+      ["CHERRY_PICK_HEAD", "拣选"],
+      ["REVERT_HEAD", "还原"],
+    ]
+    for (const [marker, label] of markers) {
+      let active = false
+      try {
+        await this.executor.execGit(projectPath, ["rev-parse", "--verify", marker])
+        active = true
+      } catch {
+        // 标记不存在即未进行该操作
+      }
+      if (active) throw new Error(`正在进行${label}操作，请先完成或中止后再并入提交`)
+    }
+  }
+
+  /**
    * 切换分支
    */
   async switchBranch(projectPath: string, branch: string): Promise<string> {

@@ -100,6 +100,8 @@ export interface CardOps {
   stageAllItems: (id: string) => Promise<void>
   unstageAllItems: (id: string) => Promise<void>
   handleCommit: (id: string, msg: string) => Promise<void>
+  /** 把暂存内容并入最近一次提交（带二次确认；message 为空保留原提交信息） */
+  handleAmend: (id: string, msg: string) => Promise<void>
   handleGenerateMsg: (id: string) => void
   /** 深度生成提交信息（读取暂存区完整 diff，输出多行标题 + 改动要点） */
   handleDeepGenerateMsg: (id: string) => void

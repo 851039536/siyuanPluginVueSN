@@ -264,6 +264,24 @@ export function useGitOps(manager: GitPushManager, projects: Ref<GitProject[]>, 
   }
 
   /**
+   * 把暂存内容并入最近一次提交（message 为空保留原提交信息）。
+   * 与 doCommit 同口径：先失效 ahead 缓存，再递增写代数并强制重查工作区与推送状态；
+   * amend 改写的是 HEAD 本身，提交日志/统计必须一并失效。
+   */
+  async function amendCommit(id: string, message: string): Promise<void> {
+    const project = requireProject(projects, id)
+    await manager.amendCommit(resolveValidPath(project), message.trim() || null)
+    manager.invalidatePushStatusCache(id)
+    scheduler.markWrite(id)
+    const branch = workingTrees.value[id]?.branch
+    await Promise.all([
+      reloadWorkingTreeAfterWrite(id),
+      loadPushStatus(id, branch ? { branch, force: true } : { force: true }),
+    ])
+    bumpCardRefresh(id, "log", "logStats")
+  }
+
+  /**
    * 撤销上一次写操作（日志驱动）：commit 用 soft 退出提交，merge/reset 用 hard 回到操作前。
    * 成功后与提交同口径刷新工作区/推送状态，并让卡片重载历史与分支。
    */
@@ -440,6 +458,7 @@ export function useGitOps(manager: GitPushManager, projects: Ref<GitProject[]>, 
     discardFile,
     discardFiles,
     doCommit,
+    amendCommit,
     undoLastOp,
     generateCommitMsg,
     deepGenerateCommitMsg,

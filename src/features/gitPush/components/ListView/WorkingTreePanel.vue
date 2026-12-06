@@ -343,6 +343,18 @@
           >
             {{ deepGenerating ? i18n.deepGenerating : i18n.deepGenerateMsg }}
           </Button>
+          <!-- 并入上次提交：把暂存内容并入 HEAD 并重写该提交（父层二次确认） -->
+          <Button
+            variant="ghost"
+            size="xsmall"
+            dense
+            icon="edit"
+            :disabled="isCommitIncomplete || committing || !!validationReason"
+            :title="i18n.amendTip"
+            @click.stop="handleAmend"
+          >
+            {{ i18n.amend }}
+          </Button>
           <Button
             variant="primary"
             size="xsmall"
@@ -482,6 +494,8 @@ const emit = defineEmits<{
   /** 一键暂存并提交（全部暂存 → 自动生成提交信息 → 校验通过后提交） */
   stageGenerateCommit: []
   commit: [message: string]
+  /** 把暂存内容并入最近一次提交（会重写该提交，父层二次确认） */
+  amend: [message: string]
   generateMsg: []
   /** 深度生成提交信息（暂存区完整 diff → 标题行 + 改动要点） */
   deepGenerateMsg: []
@@ -803,6 +817,13 @@ function handleCommit() {
   if (isCommitIncomplete.value) return
   if (validationReason.value) return
   emit("commit", commitMessage.value.trim())
+}
+
+/** 并入上次提交：输入框有内容则改写提交信息，空则保留原信息（由 WorktreeOps 决定 --no-edit） */
+function handleAmend() {
+  if (isCommitIncomplete.value) return
+  if (validationReason.value) return
+  emit("amend", commitMessage.value.trim())
 }
 
 /**

@@ -153,6 +153,7 @@
           @unstage-all="ops.unstageAllItems(project.id)"
           @stage-generate-commit="ops.handleStageGenerateCommit(project.id)"
           @commit="(msg: string) => ops.handleCommit(project.id, msg)"
+          @amend="(msg: string) => ops.handleAmend(project.id, msg)"
           @generate-msg="ops.handleGenerateMsg(project.id)"
           @deep-generate-msg="ops.handleDeepGenerateMsg(project.id)"
           @load-diff="loadDiff"

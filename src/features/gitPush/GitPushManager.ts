@@ -1144,6 +1144,11 @@ export class GitPushManager {
     return this.writeLock.runExclusive(projectPath, () => this.worktreeOps.discardHunk(projectPath, patch))
   }
 
+  /** 把暂存内容并入最近一次提交（message 为空则保留原提交信息） */
+  async amendCommit(projectPath: string, message: string | null): Promise<string> {
+    return this.writeLock.runExclusive(projectPath, () => this.worktreeOps.amendCommit(projectPath, message))
+  }
+
   /**
    * 提交，并在提交成功后补一条写操作日志（撤销提交用，见 F6）。
    *

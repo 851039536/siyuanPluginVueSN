@@ -94,10 +94,14 @@ import { BranchOps } from "./managers/BranchOps"
 import { MergeOps } from "./managers/MergeOps"
 import { CompareOps } from "./managers/CompareOps"
 import { FileHistoryOps } from "./managers/FileHistoryOps"
+import { CommitApplyOps } from "./managers/CommitApplyOps"
+import { CommitSearchOps } from "./managers/CommitSearchOps"
 import type { CreateBranchOptions } from "./managers/BranchOps"
 import type { MergePreview, MergeStartResult } from "./managers/MergeOps"
 import type { CompareFileDiff, CompareSummary } from "./managers/CompareOps"
 import type { FileBlameResult, FileHistoryResult, FilePatchResult } from "./managers/FileHistoryOps"
+import type { CommitApplyResult } from "./managers/CommitApplyOps"
+import type { CommitSearchQuery, CommitSearchResult } from "./managers/CommitSearchOps"
 import {
   clampIndexMaxCommits,
   INDEX_META_VERSION,
@@ -150,6 +154,8 @@ export class GitPushManager {
   private compareOps: CompareOps
   private fileHistoryOps: FileHistoryOps
   private repoOps: RepoOps
+  private commitApplyOps: CommitApplyOps
+  private commitSearchOps: CommitSearchOps
   private commitMsgGen: CommitMsgGenerator
   private reportOps: ReportOps
   /** BFG 运行时层（Java 探测 + jar 下载 + 进程执行） */
@@ -226,6 +232,8 @@ export class GitPushManager {
     this.compareOps = new CompareOps(this.executor)
     this.fileHistoryOps = new FileHistoryOps(this.executor)
     this.repoOps = new RepoOps(this.executor)
+    this.commitApplyOps = new CommitApplyOps(this.executor, this.repoOps)
+    this.commitSearchOps = new CommitSearchOps(this.executor)
     this.commitMsgGen = new CommitMsgGenerator(plugin, this.executor, this.worktreeOps, this.storage)
     this.reportOps = new ReportOps(this.executor)
     this.bfgOps = new BfgOps(plugin, { load: () => this.storage.bfgPrefs.loadOrDefault() })
@@ -1545,6 +1553,26 @@ export class GitPushManager {
   /** 终止进行中的冲突操作（merge / rebase / cherry-pick / revert），返回被终止的类型 */
   async abortConflictOperation(projectPath: string): Promise<ConflictOpType> {
     return this.writeLock.runExclusive(projectPath, () => this.repoOps.abortConflictOperation(projectPath))
+  }
+
+  /** 冲突全部解决后继续当前操作（merge / rebase / cherry-pick / revert） */
+  async continueConflictOperation(projectPath: string, message?: string): Promise<string> {
+    return this.writeLock.runExclusive(projectPath, () => this.repoOps.continueConflictOperation(projectPath, message))
+  }
+
+  /** 拣选提交到当前分支（写锁内；冲突时返回冲突文件列表） */
+  async cherryPick(projectPath: string, hash: string): Promise<CommitApplyResult> {
+    return this.writeLock.runExclusive(projectPath, () => this.commitApplyOps.cherryPick(projectPath, hash))
+  }
+
+  /** 还原提交（写锁内；冲突时返回冲突文件列表） */
+  async revertCommit(projectPath: string, hash: string): Promise<CommitApplyResult> {
+    return this.writeLock.runExclusive(projectPath, () => this.commitApplyOps.revert(projectPath, hash))
+  }
+
+  /** 提交搜索（只读）：按信息 / 作者 / 时间 / 代码内容检索历史 */
+  async searchCommits(projectPath: string, query: CommitSearchQuery): Promise<CommitSearchResult> {
+    return this.commitSearchOps.searchCommits(projectPath, query)
   }
 
   // remote/config 写操作写 .git/config，与本地写操作（commit/stash 等）包同一把项目写锁，消除并发写竞争窗口

@@ -56,17 +56,17 @@
       >
         {{ i18n.conflictManage }}
       </Button>
-      <!-- 继续合并：仅 merge 冲突有意义（rebase/cherry-pick/revert 的收口分别是 --continue，暂不暴露） -->
+      <!-- 继续当前操作：merge → 提交合并；cherry-pick / revert / rebase → 各自的 --continue -->
       <Button
-        v-if="conflictType === 'merge'"
+        v-if="conflictType !== 'none'"
         variant="ghost"
         size="xsmall"
         dense
         icon="sourceCommit"
-        :title="i18n.continueMergeHint"
+        :title="continueHint"
         @click="$emit('continueMerge')"
       >
-        {{ i18n.continueMerge }}
+        {{ continueLabel }}
       </Button>
       <!-- "终止操作"（中止合并/变基/拣选/回滚；危险操作：悬停变红由 .gp-btn-danger 提供） -->
       <Button
@@ -113,6 +113,25 @@ const theirsTitle = computed(() => {
     case "cherry-pick":
     case "revert": return props.i18n.keepTheirsApplied
     default: return props.i18n.keepTheirs
+  }
+})
+
+/** 「继续」按钮文案：按进行中的操作类型换称呼，避免拣选冲突也显示「继续合并」 */
+const continueLabel = computed(() => {
+  switch (props.conflictType) {
+    case "cherry-pick": return props.i18n.conflictContinueCherryPick
+    case "revert": return props.i18n.conflictContinueRevert
+    case "rebase": return props.i18n.conflictContinueRebase
+    default: return props.i18n.continueMerge
+  }
+})
+
+const continueHint = computed(() => {
+  switch (props.conflictType) {
+    case "cherry-pick": return props.i18n.conflictContinueHintCherryPick
+    case "revert": return props.i18n.conflictContinueHintRevert
+    case "rebase": return props.i18n.conflictContinueHintRebase
+    default: return props.i18n.continueMergeHint
   }
 })
 

@@ -9,6 +9,7 @@ import type {
   UndoOutcome,
 } from "../types"
 import type { CommitMsgResult } from "../managers/CommitMsgGenerator"
+import type { CommitSearchQuery } from "../managers/CommitSearchOps"
 import type { PipelineStageKey } from "../types/pipeline"
 import type { NumstatEntry } from "../utils"
 import { onUnmounted, ref } from "vue"
@@ -194,7 +195,7 @@ export function useGitOps(manager: GitPushManager, projects: Ref<GitProject[]>, 
   /** 冲突全部解决后完成合并提交 */
   async function continueMerge(id: string, message?: string) {
     const project = requireProject(projects, id)
-    await manager.continueMerge(resolveValidPath(project), message)
+    await manager.continueConflictOperation(resolveValidPath(project), message)
     scheduler.markWrite(id)
     const branch = workingTrees.value[id]?.branch
     await Promise.all([
@@ -202,6 +203,39 @@ export function useGitOps(manager: GitPushManager, projects: Ref<GitProject[]>, 
       loadPushStatus(id, branch ? { branch, force: true } : { force: true }),
     ])
     bumpCardRefresh(id, "log", "logStats", "branches", "conflicts")
+  }
+
+  /** 拣选 / 还原后的统一刷新：工作区、日志、分支装饰与冲突区都可能变化 */
+  async function refreshAfterCommitApply(id: string) {
+    scheduler.markWrite(id)
+    const branch = workingTrees.value[id]?.branch
+    await Promise.all([
+      reloadWorkingTreeAfterWrite(id),
+      loadPushStatus(id, branch ? { branch, force: true } : { force: true }),
+    ])
+    bumpCardRefresh(id, "log", "logStats", "branches", "conflicts")
+  }
+
+  /** 拣选提交到当前分支（冲突时返回冲突文件，由调用方引导解决） */
+  async function cherryPickCommit(id: string, hash: string) {
+    const project = requireProject(projects, id)
+    const result = await manager.cherryPick(resolveValidPath(project), hash)
+    await refreshAfterCommitApply(id)
+    return result
+  }
+
+  /** 还原提交（冲突时返回冲突文件） */
+  async function revertCommit(id: string, hash: string) {
+    const project = requireProject(projects, id)
+    const result = await manager.revertCommit(resolveValidPath(project), hash)
+    await refreshAfterCommitApply(id)
+    return result
+  }
+
+  /** 提交搜索（只读）：全局历史检索，不改任何状态 */
+  async function searchCommits(id: string, query: CommitSearchQuery) {
+    const project = requireProject(projects, id)
+    return manager.searchCommits(resolveValidPath(project), query)
   }
 
   // ── 工作区操作 ──
@@ -498,6 +532,9 @@ export function useGitOps(manager: GitPushManager, projects: Ref<GitProject[]>, 
     previewMerge,
     mergeBranch,
     continueMerge,
+    cherryPickCommit,
+    revertCommit,
+    searchCommits,
     compareRefs,
     compareFile,
     // 工作区

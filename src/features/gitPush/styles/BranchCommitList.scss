@@ -16,6 +16,17 @@
   }
 }
 
+// 全局提交搜索入口（与刷新同档弱化）
+.bcl-search-btn {
+  flex-shrink: 0;
+  opacity: 0.5;
+  transition: opacity 0.12s;
+
+  &:hover {
+    opacity: 1;
+  }
+}
+
 .bcl-search {
   display: flex;
   gap: $s-px3;
@@ -161,6 +172,8 @@
 .bcl-entry:focus-within {
   .bcl-tag-btn,
   .bcl-reset-btn,
+  .bcl-pick-btn,
+  .bcl-revert-btn,
   .bcl-drop-btn {
     opacity: 0.7;
   }
@@ -182,6 +195,21 @@
 
 // 重置到此提交（具体模式在弹窗里选，不直接执行 hard）
 .bcl-reset-btn {
+  flex-shrink: 0;
+  padding: 0 $s-px2;
+  opacity: 0;
+  transition:
+    opacity 0.12s ease,
+    color 0.12s ease;
+
+  &:hover {
+    color: var(--b3-theme-primary);
+  }
+}
+
+// 拣选 / 还原：与重置同档，悬停浮现，危险度低于「删除提交」
+.bcl-pick-btn,
+.bcl-revert-btn {
   flex-shrink: 0;
   padding: 0 $s-px2;
   opacity: 0;

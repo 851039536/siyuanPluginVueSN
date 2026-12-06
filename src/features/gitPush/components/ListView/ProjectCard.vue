@@ -183,6 +183,9 @@
           @fix-commit="openCommitFix"
           @add-tag="openTagCreate"
           @reset-to="openReset"
+          @cherry-pick="openCommitApply('cherry-pick', $event)"
+          @revert-commit="openCommitApply('revert', $event)"
+          @open-search="showCommitSearch = true"
           @drop-commit="openCommitDrop"
         />
       </template>
@@ -294,6 +297,24 @@
       @close="showWorkspaceFiles = false"
       @open-changes="handleOpenChanges"
     />
+
+    <!-- 全局提交搜索（LOG 面板搜索入口） -->
+    <CommitSearchDialog
+      v-if="showCommitSearch"
+      v-model:visible="showCommitSearch"
+      :project="project"
+    />
+
+    <!-- 拣选 / 还原的二次确认 -->
+    <ConfirmDialog
+      :visible="genericConfirm.visible"
+      :header="genericConfirm.title"
+      :message="genericConfirm.message"
+      :accept-label="genericConfirm.confirmText"
+      :reject-label="i18n.cancel"
+      @confirm="doGenericConfirm"
+      @cancel="cancelGenericConfirm"
+    />
   </div>
 </template>
 
@@ -336,6 +357,8 @@ import {
   resolveValidPath,
 } from "../../utils"
 import { fmtTemplate } from "../../utils/i18nFormat"
+import { useGenericConfirm } from "../../composables/useGenericConfirm"
+import ConfirmDialog from "@/components/ConfirmDialog.vue"
 import CommitFixDialog from "../common/CommitFixDialog.vue"
 import DropCommitDialog from "../common/DropCommitDialog.vue"
 import ReflogDialog from "../common/ReflogDialog.vue"
@@ -356,6 +379,7 @@ import StashSection from "./StashSection.vue"
 import TagPanel from "./TagPanel.vue"
 import WorkingTreePanel from "./WorkingTreePanel.vue"
 import WorkspaceExplorerDialog from "./WorkspaceExplorerDialog.vue"
+import CommitSearchDialog from "./CommitSearchDialog.vue"
 
 const props = defineProps<{
   project: GitProject
@@ -583,6 +607,12 @@ const resetTarget = ref<{ hash: string, message: string } | null>(null)
 /** Reflog 浏览器开关 */
 const showReflog = ref(false)
 
+/** 全局提交搜索弹窗开关 */
+const showCommitSearch = ref(false)
+
+/** 拣选 / 还原的二次确认（复用通用确认状态机） */
+const { genericConfirm, showConfirm, doGenericConfirm, cancelGenericConfirm } = useGenericConfirm()
+
 /** 冲突处理弹窗开关 */
 const showConflictDialog = ref(false)
 
@@ -660,6 +690,41 @@ function handleRemoteMerged(payload: { conflicted: boolean }) {
 /** LOG Tab 点击重置：打开模式选择弹窗（不直接执行 git） */
 function openReset(entry: CommitLogEntry) {
   resetTarget.value = { hash: entry.hash, message: entry.message }
+}
+
+/** LOG 行内「拣选 / 还原」：先二次确认，再执行；冲突交给冲突区继续处理 */
+function openCommitApply(type: "cherry-pick" | "revert", entry: CommitLogEntry) {
+  const short = entry.hash.slice(0, 7)
+  if (type === "cherry-pick") {
+    showConfirm(
+      i18n.cherryPickTitle,
+      fmtTemplate(i18n.cherryPickConfirm, short),
+      () => { void runCommitApply(type, entry) },
+      i18n.cherryPickOpen,
+    )
+    return
+  }
+  showConfirm(
+    i18n.revertTitle,
+    fmtTemplate(i18n.revertConfirm, short),
+    () => { void runCommitApply(type, entry) },
+    i18n.revertOpen,
+  )
+}
+
+async function runCommitApply(type: "cherry-pick" | "revert", entry: CommitLogEntry) {
+  try {
+    const result = type === "cherry-pick"
+      ? await ops.cherryPickCommit(props.project.id, entry.hash)
+      : await ops.revertCommit(props.project.id, entry.hash)
+    if (!result.applied) {
+      showMessage(fmtTemplate(i18n.commitApplyConflicted, result.conflicts.length), 8000, "info")
+      return
+    }
+    showMessage(type === "cherry-pick" ? i18n.cherryPickDone : i18n.revertDone, 4000, "info")
+  } catch (e) {
+    showMessage(getErrorMessage(e) || String(e), 6000, "error")
+  }
 }
 
 /** Reflog 选择恢复：关闭浏览器，转由重置弹窗决定模式 */

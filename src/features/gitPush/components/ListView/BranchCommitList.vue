@@ -37,6 +37,16 @@
         :title="i18n.refreshCommitLog"
         @click.stop="$emit('refreshCommitLog')"
       />
+      <!-- 全局提交搜索（按信息 / 作者 / 时间 / 代码内容检索历史） -->
+      <Button
+        class="bcl-search-btn"
+        variant="ghost"
+        size="xsmall"
+        dense
+        icon="magnify"
+        :title="i18n.commitSearchOpen"
+        @click.stop="$emit('openSearch')"
+      />
     </div>
 
     <!-- 加载中提示 -->
@@ -168,6 +178,26 @@
           :title="i18n.resetOpen"
           @click.stop="$emit('resetTo', entry)"
         />
+        <!-- 拣选此提交到当前分支 -->
+        <Button
+          class="bcl-pick-btn"
+          variant="ghost"
+          size="xsmall"
+          dense
+          icon="sourceBranch"
+          :title="i18n.cherryPickOpen"
+          @click.stop="$emit('cherryPick', entry)"
+        />
+        <!-- 还原此提交（生成反向提交） -->
+        <Button
+          class="bcl-revert-btn"
+          variant="ghost"
+          size="xsmall"
+          dense
+          icon="undoVariant"
+          :title="i18n.revertOpen"
+          @click.stop="$emit('revertCommit', entry)"
+        />
         <!-- 删除提交按钮（行悬停/聚焦时显示；点击弹出删除确认弹窗） -->
         <Button
           class="bcl-drop-btn"
@@ -269,6 +299,10 @@ const emit = defineEmits<{
   fixCommit: [entry: CommitLogEntry]
   addTag: [entry: CommitLogEntry]
   resetTo: [entry: CommitLogEntry]
+  cherryPick: [entry: CommitLogEntry]
+  revertCommit: [entry: CommitLogEntry]
+  /** 打开全局提交搜索 */
+  openSearch: []
   dropCommit: [entry: CommitLogEntry]
 }>()
 

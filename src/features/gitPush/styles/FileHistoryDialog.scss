@@ -5,9 +5,32 @@
 
 .gp-fh {
   display: grid;
-  grid-template-columns: minmax(220px, 300px) 1fr;
+  grid-template-columns: minmax(240px, 300px) 1fr;
   gap: $s-2;
-  height: min(64vh, 640px);
+  height: min(70vh, 720px);
+}
+
+// 自定义标题栏：标题定宽、路径占满剩余空间并省略
+.gp-fh__title-row {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  flex: 1;
+  min-width: 0;
+}
+
+.gp-fh__title {
+  flex-shrink: 0;
+  font-weight: $fw-semibold;
+}
+
+.gp-fh__title-path {
+  min-width: 0;
+  font-family: $ff-mono;
+  font-size: $t-2xs;
+  font-weight: normal;
+  opacity: 0.55;
+  @include text-ellipsis;
 }
 
 .gp-fh__side {

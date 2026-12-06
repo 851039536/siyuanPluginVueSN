@@ -2,10 +2,36 @@
 <template>
   <Dialog
     :visible="visible"
-    :header="i18n.fileHistoryTitle.replace('{0}', fileName)"
+    :closable="false"
     size="large"
+    :style="dialogStyle"
     @update:visible="emit('update:visible', $event)"
   >
+    <!-- 自定义标题栏：图标 + 标题 + 完整路径 + 关闭（默认标题容不下长路径，且与工作区弹窗顶栏观感一致） -->
+    <template #header="{ headerId }">
+      <div class="gp-fh__title-row">
+        <Icon
+          icon="mdi:history"
+          height="12"
+        />
+        <span
+          :id="headerId"
+          class="gp-fh__title"
+        >{{ i18n.fileHistoryTitle.replace("{0}", fileName) }}</span>
+        <span
+          class="gp-fh__title-path"
+          :title="filePath"
+        >{{ filePath }}</span>
+      </div>
+      <Button
+        variant="ghost"
+        size="xsmall"
+        dense
+        icon="close"
+        :title="i18n.close"
+        @click="emit('update:visible', false)"
+      />
+    </template>
     <div class="gp-fh">
       <!-- 左栏：路径 + 提交历史（点击查看该提交对文件的改动） -->
       <div class="gp-fh__side">
@@ -202,6 +228,7 @@ import type { DiffStatus, GitProject } from "../../types"
 import type { BlameLine } from "../../utils/blameParse"
 import type { FileHistoryCommit } from "../../utils/fileHistoryParse"
 import { computed, ref, watch } from "vue"
+import { Icon } from "@iconify/vue"
 import { getErrorMessage } from "@/utils/stringUtils"
 import { useCardServices } from "../../composables/useCardServices"
 import {
@@ -256,6 +283,15 @@ let loadSeq = 0
 let patchSeq = 0
 
 const fileName = computed(() => props.filePath.split("/").pop() || props.filePath)
+
+/**
+ * 弹窗宽度覆盖 Dialog 的 large 档（680px）：
+ * 左栏历史 + 右栏逐行归属/diff 两列并排，680px 下右栏只剩约 350px，代码列频繁横向滚动。
+ * 用内联 CSS 变量覆盖（Dialog 的 attrs 会合并到面板元素上），窄屏仍按 94vw 收敛。
+ */
+const dialogStyle = {
+  "--si-dialog-width": "min(1040px, 94vw)",
+} as Record<string, string>
 
 /** 未提交行：blame 用 40 个 0 表示工作区改动 */
 function isDirty(hash: string): boolean {

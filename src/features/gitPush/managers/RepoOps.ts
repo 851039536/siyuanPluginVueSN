@@ -114,7 +114,7 @@ export class RepoOps {
    * 后者每个标记一次进程（5 次 ~1.5s），而 --git-dir 对普通仓库与 worktree 都指向正确的
    * 状态目录（merge/rebase 的状态文件就在里面），一次调用即可。
    */
-  private async getConflictOpType(projectPath: string): Promise<ConflictOpType> {
+  async getConflictOpType(projectPath: string): Promise<ConflictOpType> {
     const node = getNodeFsPathOs()
     if (!node) return "none"
     try {
@@ -214,6 +214,45 @@ export class RepoOps {
           : ["revert", "--abort"]
     await this.executor.execGit(projectPath, args)
     return type
+  }
+
+  /**
+   * 冲突全部解决后完成当前操作。
+   *
+   * merge → `commit --no-edit`；cherry-pick / revert / rebase → 各自的 `--continue`。
+   * 统一注入 `GIT_EDITOR=true`：桌面端没有交互终端，`--continue` 若打开编辑器会永久挂起。
+   */
+  async continueConflictOperation(projectPath: string, message?: string): Promise<string> {
+    const type = await this.getConflictOpType(projectPath)
+    if (type === "none") throw new Error("当前没有进行中的合并/变基/拣选/回滚操作")
+    const conflicts = await this.getConflictFiles(projectPath)
+    if (conflicts.length > 0) {
+      throw new Error(`还有 ${conflicts.length} 个文件未解决冲突，请先标记已解决`)
+    }
+    const text = message?.trim() ?? ""
+    if (type === "merge") {
+      if (!text) return await this.executor.execGit(projectPath, ["commit", "--no-edit"])
+      const out = await this.executor.execGitStreaming(
+        projectPath,
+        ["commit", "-F", "-"],
+        text,
+        { timeoutMs: 60_000 },
+      )
+      return out.toString("utf8")
+    }
+    const args = type === "rebase"
+      ? ["rebase", "--continue"]
+      : type === "cherry-pick"
+        ? ["cherry-pick", "--continue"]
+        : ["revert", "--continue"]
+    return await this.executor.execGit(
+      projectPath,
+      args,
+      undefined,
+      120_000,
+      undefined,
+      { env: { GIT_EDITOR: "true" } },
+    )
   }
 
   /**

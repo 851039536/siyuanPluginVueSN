@@ -167,16 +167,18 @@
   </Dialog>
 
   <!--
-    文件历史必须与工作区弹窗**平级**渲染：
-    嵌在 Dialog 内部会受父级层叠上下文与内容区裁剪影响，顶部栏会被遮住/错位。
-    数据由弹窗自身经 manager 只读取回。
+    文件历史挂到 body：
+    ① 与工作区弹窗平级，避免嵌在 Dialog 内容区被层叠上下文/裁剪影响；
+    ② Teleport 让遮罩真正相对视口定位，卡片若有 transform 也不会把弹窗缩进卡片宽度。
   -->
-  <FileHistoryDialog
-    v-if="historyVisible"
-    v-model:visible="historyVisible"
-    :project="project"
-    :file-path="historyPath"
-  />
+  <Teleport to="body">
+    <FileHistoryDialog
+      v-if="historyVisible"
+      v-model:visible="historyVisible"
+      :project="project"
+      :file-path="historyPath"
+    />
+  </Teleport>
 </template>
 
 <script setup lang="ts">

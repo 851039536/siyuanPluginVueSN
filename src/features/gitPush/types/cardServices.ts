@@ -7,6 +7,7 @@ import type { PlatformKey } from "./meta"
 import type { OpPipelineLane } from "./pipeline"
 import type { ProjectQueryScheduler } from "./queryScheduler"
 import type {
+  CommitLogEntry,
   CommitTemplate,
   DiscardTarget,
   GitProject,
@@ -99,6 +100,19 @@ export interface CardOps {
     status: DiffStatus
     text: string
   }>
+  /** 拣选提交到当前分支（冲突时返回冲突文件） */
+  cherryPickCommit: (id: string, hash: string) => Promise<{ applied: boolean, conflicts: string[] }>
+  /** 还原提交（冲突时返回冲突文件） */
+  revertCommit: (id: string, hash: string) => Promise<{ applied: boolean, conflicts: string[] }>
+  /** 搜索提交（只读；至少一个条件） */
+  searchCommits: (id: string, query: {
+    message?: string
+    author?: string
+    since?: string
+    until?: string
+    pickaxe?: string
+    maxCount?: number
+  }) => Promise<{ commits: CommitLogEntry[], truncated: boolean }>
   handleRemove: (project: GitProject) => void
   openEditDialog: (project: GitProject) => void
   openMarkdownPreview: (project: GitProject, fileName: string) => void

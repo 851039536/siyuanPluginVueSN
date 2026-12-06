@@ -51,6 +51,15 @@
           :title="i18n.workspaceFilesOpenDefault"
           @click="openDefault"
         />
+        <!-- 文件历史 + 逐行归属（--follow 跟随重命名） -->
+        <Button
+          variant="ghost"
+          size="xsmall"
+          dense
+          icon="history"
+          :title="i18n.fileHistoryOpen"
+          @click="emit('history', filePath)"
+        />
       </div>
 
       <!-- 预览体（按 kind 分流；文本/Markdown 可直接阅读，其余给出原因与外部打开入口） -->
@@ -149,6 +158,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   /** Markdown 内点站内相对链接：请求在上层切换到该文件（同库浏览，不离开本弹窗） */
   navigate: [path: string]
+  /** 查看该文件的提交历史与逐行归属 */
+  history: [path: string]
 }>()
 
 /** 当前文件的预览结果（异步读盘；seq 保证快速切换文件时只应用最后一次结果） */

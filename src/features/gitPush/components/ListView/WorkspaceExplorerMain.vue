@@ -80,6 +80,7 @@
           :file-path="selectedPath"
           :reload-key="reloadKey"
           @navigate="emit('navigate', $event)"
+          @history="emit('history', $event)"
         />
       </SplitterPanel>
     </Splitter>
@@ -128,6 +129,8 @@ const emit = defineEmits<{
   openChanges: [path: string]
   /** Markdown 内点站内相对链接：切到该文件预览（由上层改 selectedPath） */
   navigate: [path: string]
+  /** 查看文件历史与逐行归属（弹窗由上层承载） */
+  history: [path: string]
   refresh: []
 }>()
 </script>

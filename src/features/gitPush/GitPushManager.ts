@@ -93,9 +93,11 @@ import { WorktreeOps } from "./managers/WorktreeOps"
 import { BranchOps } from "./managers/BranchOps"
 import { MergeOps } from "./managers/MergeOps"
 import { CompareOps } from "./managers/CompareOps"
+import { FileHistoryOps } from "./managers/FileHistoryOps"
 import type { CreateBranchOptions } from "./managers/BranchOps"
 import type { MergePreview, MergeStartResult } from "./managers/MergeOps"
 import type { CompareFileDiff, CompareSummary } from "./managers/CompareOps"
+import type { FileBlameResult, FileHistoryResult, FilePatchResult } from "./managers/FileHistoryOps"
 import {
   clampIndexMaxCommits,
   INDEX_META_VERSION,
@@ -146,6 +148,7 @@ export class GitPushManager {
   private branchOps: BranchOps
   private mergeOps: MergeOps
   private compareOps: CompareOps
+  private fileHistoryOps: FileHistoryOps
   private repoOps: RepoOps
   private commitMsgGen: CommitMsgGenerator
   private reportOps: ReportOps
@@ -221,6 +224,7 @@ export class GitPushManager {
     this.branchOps = new BranchOps(this.executor)
     this.mergeOps = new MergeOps(this.executor)
     this.compareOps = new CompareOps(this.executor)
+    this.fileHistoryOps = new FileHistoryOps(this.executor)
     this.repoOps = new RepoOps(this.executor)
     this.commitMsgGen = new CommitMsgGenerator(plugin, this.executor, this.worktreeOps, this.storage)
     this.reportOps = new ReportOps(this.executor)
@@ -1160,6 +1164,21 @@ export class GitPushManager {
   /** 对比单个文件的补丁 */
   async compareFile(projectPath: string, base: string, target: string, file: string): Promise<CompareFileDiff> {
     return this.compareOps.compareFile(projectPath, base, target, file)
+  }
+
+  /** 文件的提交历史（--follow 跟随重命名；只读） */
+  async listFileHistory(projectPath: string, filePath: string, maxCount?: number): Promise<FileHistoryResult> {
+    return this.fileHistoryOps.listFileHistory(projectPath, filePath, maxCount)
+  }
+
+  /** 文件逐行归属（只读） */
+  async blameFile(projectPath: string, filePath: string, maxLines?: number): Promise<FileBlameResult> {
+    return this.fileHistoryOps.blameFile(projectPath, filePath, maxLines)
+  }
+
+  /** 某个历史提交对该文件的改动补丁（path 必须是该提交中的路径） */
+  async filePatch(projectPath: string, hash: string, filePath: string): Promise<FilePatchResult> {
+    return this.fileHistoryOps.filePatch(projectPath, hash, filePath)
   }
 
   /** 预览合并（只读，不改工作区） */

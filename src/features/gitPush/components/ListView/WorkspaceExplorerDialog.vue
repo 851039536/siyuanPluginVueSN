@@ -126,6 +126,7 @@
                 @navigate="selectedPath = $event"
                 @toggle-dir="toggleDir"
                 @open-changes="(path) => emit('openChanges', path)"
+                @history="openHistory"
                 @refresh="refresh"
               />
             </div>
@@ -151,6 +152,7 @@
             @navigate="selectedPath = $event"
             @toggle-dir="toggleDir"
             @open-changes="(path) => emit('openChanges', path)"
+            @history="openHistory"
             @refresh="refresh"
           />
         </div>
@@ -163,6 +165,18 @@
       </template>
     </div>
   </Dialog>
+
+  <!--
+    文件历史必须与工作区弹窗**平级**渲染：
+    嵌在 Dialog 内部会受父级层叠上下文与内容区裁剪影响，顶部栏会被遮住/错位。
+    数据由弹窗自身经 manager 只读取回。
+  -->
+  <FileHistoryDialog
+    v-if="historyVisible"
+    v-model:visible="historyVisible"
+    :project="project"
+    :file-path="historyPath"
+  />
 </template>
 
 <script setup lang="ts">
@@ -190,6 +204,7 @@ import SplitterPanel from "@/components/SplitterPanel.vue"
 import { safeLocalGet, safeLocalSet, safeSessionGet, safeSessionSet } from "@/utils/webStore"
 import ScriptRunnerPanel from "./ScriptRunnerPanel.vue"
 import WorkspaceExplorerMain from "./WorkspaceExplorerMain.vue"
+import FileHistoryDialog from "./FileHistoryDialog.vue"
 
 const props = defineProps<{
   project: GitProject
@@ -248,6 +263,16 @@ watch(expandedDirs, (dirs) => {
 const selectedPath = ref("")
 /** 预览重读序号（刷新列表后递增：选中路径没变，磁盘内容也可能已变） */
 const reloadKey = ref(0)
+
+/** 文件历史弹窗（叠在本弹窗之上，关闭时只收起子弹窗） */
+const historyVisible = ref(false)
+const historyPath = ref("")
+
+function openHistory(path: string) {
+  if (!path) return
+  historyPath.value = path
+  historyVisible.value = true
+}
 
 // ── 底部项目脚本面板展开态（默认收起：打开本弹窗的主意图是看文件；展开后跨启动记住）──
 const scriptsOpen = ref(safeLocalGet(WORKSPACE_SCRIPTS_OPEN_KEY) === "1")

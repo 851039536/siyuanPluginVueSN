@@ -1,0 +1,201 @@
+@use "@/variables.scss" as *;
+@use "./mixins" as *;
+
+// gitPush 文件历史弹窗（左：提交历史；右：逐行归属）
+
+.gp-fh {
+  display: grid;
+  grid-template-columns: minmax(220px, 300px) 1fr;
+  gap: $s-2;
+  height: min(64vh, 640px);
+}
+
+.gp-fh__side {
+  display: flex;
+  flex-direction: column;
+  gap: $s-1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.gp-fh__path {
+  flex-shrink: 0;
+  font-family: $ff-mono;
+  font-size: $t-2xs;
+  color: var(--b3-theme-on-surface);
+  opacity: 0.7;
+  @include text-ellipsis;
+}
+
+.gp-fh__section-title {
+  flex-shrink: 0;
+  font-size: $t-2xs;
+  font-weight: $fw-semibold;
+  color: var(--b3-theme-on-surface);
+  opacity: 0.75;
+}
+
+.gp-fh__commits {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  font-size: $t-2xs;
+
+  li {
+    display: flex;
+    align-items: baseline;
+    gap: $s-1;
+    padding: $s-px2 $s-1;
+    border-radius: $r-sm;
+    min-width: 0;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--b3-list-hover);
+    }
+
+    &.is-active {
+      background: var(--b3-theme-primary-lightest);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--b3-theme-primary);
+      outline-offset: 1px;
+    }
+
+    code {
+      flex-shrink: 0;
+      font-family: $ff-mono;
+      opacity: 0.6;
+    }
+  }
+}
+
+.gp-fh__subject {
+  flex: 1;
+  min-width: 0;
+  @include text-ellipsis;
+}
+
+.gp-fh__meta {
+  flex-shrink: 0;
+  opacity: 0.45;
+  white-space: nowrap;
+}
+
+.gp-fh__main {
+  display: flex;
+  flex-direction: column;
+  gap: $s-1;
+  min-width: 0;
+  min-height: 0;
+  padding-left: $s-2;
+  border-left: 1px solid var(--b3-border-color);
+}
+
+.gp-fh__main-head {
+  display: flex;
+  align-items: center;
+  gap: $s-2;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.gp-fh__tabs {
+  display: flex;
+  gap: $s-px3;
+  flex-shrink: 0;
+}
+
+// 选中提交：hash + 标题，过长省略（完整内容在 title 里）
+.gp-fh__selected {
+  min-width: 0;
+  font-family: $ff-mono;
+  font-size: $t-2xs;
+  opacity: 0.55;
+  @include text-ellipsis;
+}
+
+.gp-fh__diff {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.gp-fh__hint {
+  font-size: $t-2xs;
+  color: var(--b3-theme-on-surface);
+  opacity: 0.7;
+  padding: $s-1 0;
+}
+
+.gp-fh__error {
+  font-size: $t-2xs;
+  color: var(--b3-theme-error);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.gp-fh__footer {
+  display: flex;
+  justify-content: flex-end;
+}
+
+// 逐行归属：等宽、不换行、横向滚动；行悬停高亮辅助纵向扫读
+.gp-blame {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  font-family: $ff-mono;
+  font-size: $t-2xs;
+
+  li {
+    display: flex;
+    align-items: baseline;
+    gap: $s-1;
+    padding: 0 $s-1;
+    width: max-content;
+    min-width: 100%;
+    box-sizing: border-box;
+
+    &:hover {
+      background: var(--b3-list-hover);
+    }
+  }
+}
+
+.gp-blame__hash {
+  flex-shrink: 0;
+  width: 52px;
+  color: var(--b3-theme-primary);
+  opacity: 0.6;
+
+  // 未提交改动用错误色，和工作区脏标记同一语义
+  &.is-dirty {
+    color: var(--b3-theme-error);
+    opacity: 1;
+  }
+}
+
+.gp-blame__no {
+  flex-shrink: 0;
+  width: 40px;
+  text-align: right;
+  opacity: 0.35;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.gp-blame__text {
+  margin: 0;
+  padding: 0;
+  white-space: pre;
+  font: inherit;
+  color: var(--b3-theme-on-surface);
+}

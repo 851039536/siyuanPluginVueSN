@@ -76,7 +76,10 @@
   display: flex;
   align-items: center;
   gap: $s-px6;
-  padding: $s-1;
+  // 纵向留白用 min-height 而不是 padding：提交图 SVG 的 100% 高度需要行高确定，
+  // 否则 SVG 会退回默认 150px 把行撑开；同时 padding 区不计入 SVG，行间会露出断口。
+  padding: 0 $s-1;
+  min-height: calc(1.2em + #{$s-1 * 2});
   font-size: $t-2xs;
   border-radius: $r-sm;
   transition: background 0.12s;
@@ -86,12 +89,13 @@
   }
 }
 
-// 提交图所在列：拉伸到整行高度，让 SVG 的 100% 高度有确定参照
+// 提交图所在列：高度必须与行高（.bcl-entry 的 min-height）一致且是确定值，
+// SVG 的 100% 才能解析成行高；否则按替换元素默认 150px 撑爆整行。
 .bcl-graph {
   display: flex;
   align-items: stretch;
-  align-self: stretch;
   flex-shrink: 0;
+  height: calc(1.2em + #{$s-1 * 2});
 }
 
 .bcl-hash {

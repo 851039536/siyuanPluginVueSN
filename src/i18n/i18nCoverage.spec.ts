@@ -118,35 +118,15 @@ const KNOWN_DEAD_KEYS = `
 /**
  * 存量缺键基线（反向豁免）。
  *
- * 现状：gitPush 组件引用了 80 个 `i18n.X`，但插件侧 zh_CN.json 的 gitPush 分组里从来没有这些键
- * （桌面端同一份文案表里是有的，属组件同步过来时文案表没跟上）。它们今天表现为文案/tooltip
- * 静默为空，或由组件里的 `?? key` 兜底。
+ * 现状：gitPush 组件引用的键已全部补进中英分片，只剩 `commitencoding` / `logoutputencoding`
+ * 两个 —— 它们来自 gitConfigDesc 的配置项映射，桌面端文案表同样没有，无法从对面搬运。
  *
  * 维护约定：
  * - 基线之外的缺键 = **疑似误删**（或新组件引用了没登记的键），用例会红并点名。
  * - 把这些键补进 zh_CN.json 后，从本表移除即可（残留无害）。
  */
 const KNOWN_MISSING_REFS = `
-  analysisAuthorRanking analysisExcludeMergesHint analysisHeatViewCalendar analysisHeatViewRhythm
-  analysisRankModeAuthor analysisRankModeProject analysisStaleHint analysisTruncatedNote
-  cardDataError cardDataErrorHint commitencoding copiedProjectPath
-  copyProjectPath copyProjectPathFailed copyProjectPathHint logoutputencoding
-  pipelineGraphClearLock pipelineGraphClose pipelineGraphDetailOps pipelineGraphDetailOutput
-  pipelineGraphDiagRaw pipelineGraphDiagTitle pipelineGraphDocCmd pipelineGraphDocPitfall
-  pipelineGraphFit pipelineGraphHint pipelineGraphLastFailure pipelineGraphLastRun
-  pipelineGraphLastStage pipelineGraphLastTotal pipelineGraphMinimap pipelineGraphNoOutput
-  pipelineGraphNodeFailed pipelineGraphNodeOps pipelineGraphResetZoom pipelineGraphUnknown
-  pipelineGraphZoomIn pipelineGraphZoomOut pipelineTimelineColChange pipelineTimelineColLatest
-  pipelineTimelineColPrevious pipelineTimelineColStage pipelineTimelineDeltaBlockTitle pipelineTimelineDeltaGone
-  pipelineTimelineDeltaNew pipelineTimelineDeltaTitle pipelineTimelineEmpty pipelineTimelineHint
-  pipelineTimelinePlay pipelineTimelineSelect pipelineTimelineShare pipelineTimelineStop
-  pipelineTimelineTitle pipelineTimelineTotal reflogEmpty reflogFailed
-  reflogHint reflogOpen reflogRestore reflogTitle
-  resetBackupHint resetConfirm resetDone resetFailed
-  resetHardNoChanges resetHardWarning resetHardWarningMore resetModeHard
-  resetModeHardHint resetModeLabel resetModeMixed resetModeMixedHint
-  resetModeSoft resetModeSoftHint resetOpen resetTargetLabel
-  resetTitle resetUndoAvailable resetUndoFailed undoAction
+  commitencoding logoutputencoding
 `
   .trim()
   .split(/\s+/)

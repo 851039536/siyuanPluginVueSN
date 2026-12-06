@@ -7,9 +7,22 @@
     @update:visible="emit('update:visible', $event)"
   >
     <div class="gp-branch-manage">
-      <p class="gp-branch-manage__hint">
-        {{ i18n.branchManageHint }}
-      </p>
+      <div class="gp-branch-manage__head">
+        <p class="gp-branch-manage__hint">
+          {{ i18n.branchManageHint }}
+        </p>
+        <Button
+          class="gp-branch-manage__create"
+          variant="ghost"
+          text
+          size="xsmall"
+          dense
+          icon="plus"
+          :title="i18n.branchManageCreate"
+          :aria-label="i18n.branchManageCreate"
+          @click="emit('create')"
+        />
+      </div>
       <div
         v-if="!branches.length"
         class="gp-branch-manage__empty"
@@ -19,39 +32,106 @@
       <div
         v-for="b in branches"
         :key="b.name"
-        class="gp-branch-manage__row"
-        :class="{ 'is-current': b.current }"
       >
-        <Icon
-          :icon="b.current ? 'mdi:check' : 'mdi:source-branch'"
-          height="13"
-          class="gp-branch-manage__icon"
-        />
-        <span
-          class="gp-branch-manage__name"
-          :title="b.name"
-        >{{ b.name }}</span>
-        <Tag
-          v-if="b.current"
-          size="xsmall"
-          variant="secondary"
-          :content="i18n.branchCurrentBadge"
-        />
-        <Button
-          v-else
-          class="gp-branch-manage__delete"
-          variant="ghost"
-          text
-          size="xsmall"
-          dense
-          icon="deleteOutline"
-          :title="i18n.branchDeleteTitle.replace('{0}', b.name)"
-          :aria-label="i18n.branchDeleteTitle.replace('{0}', b.name)"
-          :disabled="!!deleting"
-          @click="askDelete(b.name)"
-        />
+        <div
+          class="gp-branch-manage__row"
+          :class="{ 'is-current': b.current }"
+        >
+          <Icon
+            :icon="b.current ? 'mdi:check' : 'mdi:source-branch'"
+            height="13"
+            class="gp-branch-manage__icon"
+          />
+          <span
+            class="gp-branch-manage__name"
+            :title="b.name"
+          >{{ b.name }}</span>
+          <!-- 上游短名（未设置时不显示，避免一行全是占位符） -->
+          <span
+            v-if="b.upstream"
+            class="gp-branch-manage__upstream"
+            :title="b.upstream"
+          >→ {{ b.upstream }}</span>
+          <Tag
+            v-if="b.current"
+            size="xsmall"
+            variant="secondary"
+            :content="i18n.branchCurrentBadge"
+          />
+          <span class="gp-branch-manage__actions">
+            <Button
+              variant="ghost"
+              size="xsmall"
+              dense
+              icon="edit"
+              :title="i18n.branchRename"
+              :aria-label="`${i18n.branchRename} ${b.name}`"
+              :disabled="busy || !!deleting"
+              @click="startRename(b.name)"
+            />
+            <Button
+              variant="ghost"
+              size="xsmall"
+              dense
+              icon="linkVariant"
+              :title="i18n.branchUpstream"
+              :aria-label="`${i18n.branchUpstream} ${b.name}`"
+              :disabled="busy || !!deleting"
+              @click="startUpstream(b.name)"
+            />
+            <Button
+              v-if="!b.current"
+              class="gp-branch-manage__delete"
+              variant="ghost"
+              text
+              size="xsmall"
+              dense
+              icon="deleteOutline"
+              :title="i18n.branchDeleteTitle.replace('{0}', b.name)"
+              :aria-label="i18n.branchDeleteTitle.replace('{0}', b.name)"
+              :disabled="busy || !!deleting"
+              @click="askDelete(b.name)"
+            />
+          </span>
+        </div>
+        <!-- 行内编辑：重命名 / 设置上游（不另开弹窗，避免遮罩嵌套） -->
+        <div
+          v-if="editing && editing.branch === b.name"
+          class="gp-branch-manage__editor"
+        >
+          <template v-if="editing.kind === 'upstream'">
+            <Select
+              v-model="editing.remote"
+              size="xsmall"
+              :options="remoteOptions"
+            />
+          </template>
+          <Input
+            v-model="editing.value"
+            size="xsmall"
+            :placeholder="editing.kind === 'rename' ? i18n.branchRenamePlaceholder : i18n.branchUpstreamBranchPlaceholder"
+            :disabled="busy"
+            @keydown.enter.prevent="confirmEdit"
+          />
+          <Button
+            variant="primary"
+            size="xsmall"
+            :disabled="busy || !editing.value.trim() || (editing.kind === 'upstream' && !editing.remote)"
+            @click="confirmEdit"
+          >
+            {{ i18n.branchActionConfirm }}
+          </Button>
+          <Button
+            variant="ghost"
+            size="xsmall"
+            :disabled="busy"
+            @click="cancelEdit"
+          >
+            {{ i18n.cancel }}
+          </Button>
+        </div>
       </div>
-      <!-- 删除失败信息（分支已不存在 / 权限问题等） -->
+      <!-- 操作失败信息（分支已不存在 / 非法名 / 上游不存在等） -->
       <div
         v-if="error"
         class="gp-branch-manage__error"
@@ -79,13 +159,16 @@
 <script setup lang="ts">
 // gitPush 分支管理弹窗：删除本地分支（默认 -d；未合并时二次确认后 -D），列表由卡片自持数据驱动
 import type { BranchInfo, GitProject } from "../../types"
+import type { SelectOption } from "@/components/Select.vue"
 import { Icon } from "@iconify/vue"
-import { ref, watch } from "vue"
+import { computed, ref, watch } from "vue"
 import { getErrorMessage } from "@/utils/stringUtils"
 import { useCardServices } from "../../composables/useCardServices"
 import Button from "@/components/Button.vue"
 import ConfirmDialog from "@/components/ConfirmDialog.vue"
 import Dialog from "@/components/Dialog.vue"
+import Input from "@/components/Input.vue"
+import Select from "@/components/Select.vue"
 import Tag from "@/components/Tag.vue"
 
 const props = defineProps<{
@@ -97,17 +180,84 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   "update:visible": [value: boolean]
+  /** 请求打开「新建分支」弹窗（由卡片顶栏在同一层渲染，避免遮罩嵌套） */
+  create: []
 }>()
 
 const { services } = useCardServices(() => props.project)
-const { ops, shared } = services
+const { ops, shared, records } = services
 const i18n = shared.i18n
 
 /** 正在删除的分支名（空串 = 空闲；同时驱动按钮与确认框的 loading） */
 const deleting = ref("")
+/** 删除 / 改名 / 设上游共用的写操作在途标记 */
+const busy = ref(false)
 /** 删除失败信息（在弹窗内呈现，不打断分支列表） */
 const error = ref("")
 const confirm = ref({ visible: false, branch: "", force: false })
+
+/** 行内编辑器：同一时刻只编辑一个分支，避免多行输入框互相抢焦点 */
+type BranchEdit =
+  | { kind: "rename", branch: string, value: string }
+  | { kind: "upstream", branch: string, value: string, remote: string }
+const editing = ref<BranchEdit | null>(null)
+
+/** 上游候选远程：取最近一次推送状态里的远程名（本地读取，不发网络） */
+const remoteOptions = computed<SelectOption[]>(() => {
+  const status = records.pushStatuses.value[props.project.id]
+  return Object.keys(status?.remotes ?? {}).map((name) => ({
+    label: name,
+    value: name,
+  }))
+})
+
+function startRename(branch: string) {
+  error.value = ""
+  editing.value = { kind: "rename", branch, value: branch }
+}
+
+function startUpstream(branch: string) {
+  error.value = ""
+  const remotes = remoteOptions.value
+  if (!remotes.length) {
+    // 没有任何远程时先提示，而不是让用户在一个空下拉框前干瞪眼
+    editing.value = null
+    error.value = i18n.branchUpstreamNoRemote
+    return
+  }
+  editing.value = {
+    kind: "upstream",
+    branch,
+    value: branch,
+    remote: String(remotes[0].value),
+  }
+}
+
+function cancelEdit() {
+  editing.value = null
+}
+
+async function confirmEdit() {
+  const draft = editing.value
+  if (!draft || busy.value) return
+  const value = draft.value.trim()
+  if (!value) return
+  busy.value = true
+  error.value = ""
+  try {
+    if (draft.kind === "rename") {
+      await ops.renameBranch(props.project.id, draft.branch, value)
+    } else {
+      // 远程分支名与本地同名时省略第二参，交给 BranchOps 走默认同名逻辑
+      await ops.setBranchUpstream(props.project.id, draft.branch, draft.remote, value === draft.branch ? undefined : value)
+    }
+    editing.value = null
+  } catch (e) {
+    error.value = getErrorMessage(e) || String(e)
+  } finally {
+    busy.value = false
+  }
+}
 
 function askDelete(branch: string) {
   error.value = ""
@@ -144,6 +294,7 @@ async function doDelete() {
 watch(() => props.visible, (value) => {
   if (value) return
   confirm.value.visible = false
+  editing.value = null
   error.value = ""
 })
 </script>

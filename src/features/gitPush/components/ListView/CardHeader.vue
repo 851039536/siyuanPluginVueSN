@@ -238,11 +238,17 @@
       @open-reflog="emit('openReflog')"
     />
 
-    <!-- 分支管理弹窗（删除非当前分支；未合并分支二次确认后强制删除） -->
+    <!-- 分支管理弹窗（新建 / 重命名 / 设置上游 / 删除非当前分支） -->
     <BranchManageDialog
       v-model:visible="branchManageVisible"
       :project="project"
       :branches="branches"
+      @create="openBranchCreate"
+    />
+    <!-- 新建分支弹窗与管理弹窗平级渲染：嵌套 Dialog 会叠两层遮罩 -->
+    <BranchCreateDialog
+      v-model:visible="branchCreateVisible"
+      :project="project"
     />
   </div>
 </template>
@@ -259,6 +265,7 @@ import ScriptRunningBadge from "./ScriptRunningBadge.vue"
 import Button from "@/components/Button.vue"
 import Tag from "@/components/Tag.vue"
 import BranchManageDialog from "./BranchManageDialog.vue"
+import BranchCreateDialog from "./BranchCreateDialog.vue"
 import CardHeaderActions from "./CardHeaderActions.vue"
 
 const props = defineProps<{
@@ -343,6 +350,13 @@ const switchingBranch = ref("")
 
 /** 分支管理弹窗开关 */
 const branchManageVisible = ref(false)
+const branchCreateVisible = ref(false)
+
+/** 从管理弹窗切到新建弹窗：先关管理，避免两层遮罩叠在一起 */
+function openBranchCreate() {
+  branchManageVisible.value = false
+  branchCreateVisible.value = true
+}
 
 /**
  * 切换分支：置位在途标记 → 等待 → 复位。

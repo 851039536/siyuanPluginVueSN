@@ -493,13 +493,19 @@ export function parseCommitFiles(raw: string): FileChange[] {
   return files
 }
 
-/** 解析 `git branch --format=%(refname:short)%00%(HEAD)` 输出为本地分支列表（NUL 分隔名与当前标记） */
+/**
+ * 解析 `git branch --format=%(refname:short)%00%(HEAD)%00%(upstream:short)` 输出为本地分支列表。
+ * 第三段（上游）可选：旧格式只有两段时按「未设置上游」处理，兼容既有调用方。
+ */
 export function parseBranches(raw: string): BranchInfo[] {
   return raw.split("\n").filter(Boolean).map((line) => {
-    const [name, head] = line.split("\0")
+    const [name, head, upstream] = line.split("\0")
     return {
       name,
       current: head === "*",
+      // 未设置上游时不写字段（而不是空串）：既保持旧调用方的浅比较/快照稳定，
+      // 也让「有没有上游」在对象层面一目了然
+      ...(upstream ? { upstream } : {}),
     }
   })
 }

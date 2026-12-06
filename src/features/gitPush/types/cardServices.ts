@@ -76,6 +76,12 @@ export interface CardOps {
   switchBranch: (id: string, branch: string) => Promise<void>
   /** 删除本地分支（force=true 时强制删除未合并分支） */
   deleteBranch: (id: string, branch: string, force?: boolean) => Promise<void>
+  /** 新建分支（可指定起始点 / 创建后切换） */
+  createBranch: (id: string, name: string, opts?: { start?: string, checkout?: boolean }) => Promise<void>
+  /** 重命名分支（当前分支改名后调度器缓存同步更新） */
+  renameBranch: (id: string, oldName: string, newName: string) => Promise<void>
+  /** 设置上游分支（远程跟踪 ref 必须已存在） */
+  setBranchUpstream: (id: string, branch: string, remote: string, remoteBranch?: string) => Promise<void>
   handleRemove: (project: GitProject) => void
   openEditDialog: (project: GitProject) => void
   openMarkdownPreview: (project: GitProject, fileName: string) => void

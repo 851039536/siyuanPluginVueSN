@@ -1,0 +1,137 @@
+<!-- gitPush 新建本地分支弹窗：名称 + 可选起始点（分支 / Tag / 提交）+ 创建后切换 -->
+<template>
+  <Dialog
+    :visible="visible"
+    :header="`${i18n.branchCreateTitle} · ${project.name}`"
+    size="small"
+    @update:visible="emit('update:visible', $event)"
+  >
+    <div class="gp-branch-create">
+      <label class="gp-branch-create__field">
+        <span class="gp-branch-create__label">{{ i18n.branchCreateName }}</span>
+        <Input
+          v-model="name"
+          size="small"
+          :placeholder="i18n.branchCreateNamePlaceholder"
+          :disabled="busy"
+          @keydown.enter.prevent="submit"
+        />
+      </label>
+      <label class="gp-branch-create__field">
+        <span class="gp-branch-create__label">{{ i18n.branchCreateStart }}</span>
+        <Input
+          v-model="start"
+          size="small"
+          :placeholder="i18n.branchCreateStartPlaceholder"
+          :disabled="busy"
+          @keydown.enter.prevent="submit"
+        />
+      </label>
+      <Checkbox
+        v-model="checkout"
+        size="xsmall"
+        :disabled="busy"
+      >
+        {{ i18n.branchCreateCheckout }}
+      </Checkbox>
+      <!-- 创建失败信息（非法名 / 已存在 / 脏工作区 / 起始点不存在） -->
+      <div
+        v-if="error"
+        class="gp-branch-create__error"
+        role="alert"
+      >
+        {{ error }}
+      </div>
+    </div>
+    <template #footer>
+      <div class="gp-branch-create__footer">
+        <Button
+          variant="ghost"
+          size="small"
+          :disabled="busy"
+          @click="close"
+        >
+          {{ i18n.cancel }}
+        </Button>
+        <Button
+          variant="primary"
+          size="small"
+          :disabled="!name.trim() || busy"
+          @click="submit"
+        >
+          {{ i18n.branchCreateSubmit }}
+        </Button>
+      </div>
+    </template>
+  </Dialog>
+</template>
+
+<script setup lang="ts">
+// gitPush 新建分支弹窗：校验与写操作全在 BranchOps（合法名 / 重名 / 起始点 / 脏工作区），
+// 这里只收集输入与呈现错误；创建成功由卡片的分支列表脏标记自动重载。
+import type { GitProject } from "../../types"
+import { ref, watch } from "vue"
+import { getErrorMessage } from "@/utils/stringUtils"
+import { useCardServices } from "../../composables/useCardServices"
+import Button from "@/components/Button.vue"
+import Checkbox from "@/components/Checkbox.vue"
+import Dialog from "@/components/Dialog.vue"
+import Input from "@/components/Input.vue"
+
+const props = defineProps<{
+  visible: boolean
+  project: GitProject
+}>()
+
+const emit = defineEmits<{
+  "update:visible": [value: boolean]
+}>()
+
+const { services } = useCardServices(() => props.project)
+const { ops, shared } = services
+const i18n = shared.i18n
+
+const name = ref("")
+/** 起始点：分支 / Tag / 提交；留空 = 当前 HEAD */
+const start = ref("")
+const checkout = ref(true)
+const busy = ref(false)
+const error = ref("")
+
+watch(() => props.visible, (visible) => {
+  if (!visible) return
+  name.value = ""
+  start.value = ""
+  checkout.value = true
+  error.value = ""
+  busy.value = false
+})
+
+function close() {
+  if (busy.value) return
+  emit("update:visible", false)
+}
+
+async function submit() {
+  if (busy.value) return
+  const branch = name.value.trim()
+  if (!branch) return
+  busy.value = true
+  error.value = ""
+  try {
+    await ops.createBranch(props.project.id, branch, {
+      ...(start.value.trim() ? { start: start.value.trim() } : {}),
+      checkout: checkout.value,
+    })
+    emit("update:visible", false)
+  } catch (e) {
+    error.value = getErrorMessage(e) || String(e)
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+
+<style lang="scss">
+@use "../../styles/BranchCreateDialog.scss";
+</style>

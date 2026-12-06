@@ -470,6 +470,17 @@ describe("parseBranches", () => {
   it("分支名含斜杠（feature/x）完整保留", () => {
     expect(parseBranches("feature/login\0*")[0].name).toBe("feature/login")
   })
+
+  it("第三段为上游短名；未设置上游时不写字段", () => {
+    const r = parseBranches("main\0*\0origin/main\nfeature/x\0 \0")
+    expect(r[0]).toEqual({
+      name: "main",
+      current: true,
+      upstream: "origin/main",
+    })
+    // 空上游不落成空串字段：保持旧调用方的对象形状稳定
+    expect("upstream" in r[1]).toBe(false)
+  })
 })
 
 // ── porcelain v2 ──

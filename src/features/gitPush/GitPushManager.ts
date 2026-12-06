@@ -90,6 +90,8 @@ import type { PreWriteState } from "./managers/WriteJournal"
 import { scriptSessions } from "./managers/ScriptSessionStore"
 import { SmartPullOps } from "./managers/SmartPullOps"
 import { WorktreeOps } from "./managers/WorktreeOps"
+import { BranchOps } from "./managers/BranchOps"
+import type { CreateBranchOptions } from "./managers/BranchOps"
 import {
   clampIndexMaxCommits,
   INDEX_META_VERSION,
@@ -137,6 +139,7 @@ export class GitPushManager {
   private remoteOps: RemoteOps
   private smartPullOps: SmartPullOps
   private worktreeOps: WorktreeOps
+  private branchOps: BranchOps
   private repoOps: RepoOps
   private commitMsgGen: CommitMsgGenerator
   private reportOps: ReportOps
@@ -209,6 +212,7 @@ export class GitPushManager {
     this.remoteOps = new RemoteOps(this.executor, this.store, this.storage, this.writeLock)
     this.smartPullOps = new SmartPullOps(this.executor, this.store, this.writeLock)
     this.worktreeOps = new WorktreeOps(this.executor)
+    this.branchOps = new BranchOps(this.executor)
     this.repoOps = new RepoOps(this.executor)
     this.commitMsgGen = new CommitMsgGenerator(plugin, this.executor, this.worktreeOps, this.storage)
     this.reportOps = new ReportOps(this.executor)
@@ -1226,6 +1230,29 @@ export class GitPushManager {
   /** 删除本地分支（force=true 时强制删除未合并分支；写锁与切换/提交等写操作互斥） */
   async deleteBranch(projectPath: string, branch: string, force = false): Promise<string> {
     return this.writeLock.runExclusive(projectPath, () => this.worktreeOps.deleteBranch(projectPath, branch, force))
+  }
+
+  /** 新建分支（可选起始点 / 创建后切换；校验与脏工作区守卫在 BranchOps） */
+  async createBranch(projectPath: string, name: string, opts?: CreateBranchOptions): Promise<string> {
+    return this.writeLock.runExclusive(projectPath, () => this.branchOps.createBranch(projectPath, name, opts))
+  }
+
+  /** 重命名分支（detached HEAD 与重名在此拒绝） */
+  async renameBranch(projectPath: string, oldName: string, newName: string): Promise<void> {
+    return this.writeLock.runExclusive(projectPath, () => this.branchOps.renameBranch(projectPath, oldName, newName))
+  }
+
+  /** 设置上游分支（远程跟踪 ref 必须已存在） */
+  async setBranchUpstream(
+    projectPath: string,
+    branch: string,
+    remote: string,
+    remoteBranch?: string,
+  ): Promise<void> {
+    return this.writeLock.runExclusive(
+      projectPath,
+      () => this.branchOps.setBranchUpstream(projectPath, branch, remote, remoteBranch),
+    )
   }
 
   async stashSave(projectPath: string, message?: string): Promise<void> {

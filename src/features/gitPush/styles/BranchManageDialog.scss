@@ -9,10 +9,24 @@
 }
 
 .gp-branch-manage__hint {
-  margin: 0 0 $s-2;
+  margin: 0;
   font-size: $t-2xs;
   color: var(--b3-theme-on-surface);
   opacity: 0.7;
+}
+
+.gp-branch-manage__head {
+  display: flex;
+  align-items: flex-start;
+  gap: $s-2;
+  margin-bottom: $s-2;
+}
+
+.gp-branch-manage__create {
+  flex-shrink: 0;
+  opacity: 0.65;
+
+  &:hover { opacity: 1; }
 }
 
 .gp-branch-manage__empty {
@@ -60,6 +74,38 @@
   opacity: 0.55;
 
   &:hover { opacity: 1; }
+}
+
+// 上游短名：弱化为辅助信息，长名省略由 title 兜底
+.gp-branch-manage__upstream {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: $t-2xs;
+  color: var(--b3-theme-on-surface);
+  opacity: 0.55;
+}
+
+.gp-branch-manage__actions {
+  display: flex;
+  align-items: center;
+  gap: $s-px2;
+  flex-shrink: 0;
+  margin-left: auto;
+  opacity: 0.55;
+
+  &:hover,
+  &:focus-within { opacity: 1; }
+}
+
+// 行内编辑器：输入框与确认/取消按钮同一行，跟随分支行缩进
+.gp-branch-manage__editor {
+  display: flex;
+  align-items: center;
+  gap: $s-2;
+  padding: $s-1 $s-1 $s-2 calc(#{$s-1} + 13px + #{$s-2});
 }
 
 .gp-branch-manage__error {

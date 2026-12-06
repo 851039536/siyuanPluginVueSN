@@ -599,7 +599,10 @@ export class WorktreeOps {
    * ⚠️ 命令失败时**抛出**（同 `getCommitLog`）：空仓库没有分支属于「成功但为空」。
    */
   async getBranches(projectPath: string): Promise<BranchInfo[]> {
-    const raw = await this.executor.execGit(projectPath, ["branch", "--format=%(refname:short)%00%(HEAD)"])
+    const raw = await this.executor.execGit(projectPath, [
+      "branch",
+      "--format=%(refname:short)%00%(HEAD)%00%(upstream:short)",
+    ])
     if (!raw) return []
     return parseBranches(raw)
   }

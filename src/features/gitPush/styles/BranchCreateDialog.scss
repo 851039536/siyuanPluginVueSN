@@ -1,0 +1,35 @@
+@use "@/variables.scss" as *;
+
+// gitPush 新建分支弹窗（名称 / 起始点 / 创建后切换）
+
+.git-push-panel .gp-branch-create {
+  display: flex;
+  flex-direction: column;
+  gap: $s-3;
+  min-width: 20rem;
+}
+
+.gp-branch-create__field {
+  display: flex;
+  flex-direction: column;
+  gap: $s-1;
+}
+
+.gp-branch-create__label {
+  font-size: $t-2xs;
+  color: var(--b3-theme-on-surface);
+  opacity: 0.7;
+}
+
+.gp-branch-create__error {
+  font-size: $t-2xs;
+  color: var(--b3-theme-error);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.gp-branch-create__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: $s-2;
+}

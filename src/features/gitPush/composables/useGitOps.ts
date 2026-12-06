@@ -120,6 +120,41 @@ export function useGitOps(manager: GitPushManager, projects: Ref<GitProject[]>, 
     bumpCardRefresh(id, "branches")
   }
 
+  /**
+   * 新建分支。
+   * - 创建并切换：与 switchBranch 同口径（markWrite + setBranch + 强制重载工作区与推送状态），
+   *   否则卡片会沿用切分支前的工作区快照；
+   * - 仅创建：只失效分支列表与日志（新分支带来新的 ref 装饰）。
+   */
+  async function createBranch(id: string, name: string, opts?: { start?: string, checkout?: boolean }) {
+    const project = requireProject(projects, id)
+    await manager.createBranch(resolveValidPath(project), name, opts)
+    if (opts?.checkout) {
+      scheduler.markWrite(id)
+      scheduler.setBranch(id, name)
+      await Promise.all([
+        loadWorkingTree(id, { branch: name, force: true }),
+        loadPushStatus(id, { branch: name, force: true }),
+      ])
+    }
+    bumpCardRefresh(id, "branches", "log")
+  }
+
+  /** 重命名分支：改名当前分支时同步调度器的分支缓存，否则后续查询仍按旧名发起 */
+  async function renameBranch(id: string, oldName: string, newName: string) {
+    const project = requireProject(projects, id)
+    await manager.renameBranch(resolveValidPath(project), oldName, newName)
+    if (workingTrees.value[id]?.branch === oldName) scheduler.setBranch(id, newName)
+    bumpCardRefresh(id, "branches", "log")
+  }
+
+  /** 设置上游分支：只影响 ahead/behind 与分支列表展示 */
+  async function setBranchUpstream(id: string, branch: string, remote: string, remoteBranch?: string) {
+    const project = requireProject(projects, id)
+    await manager.setBranchUpstream(resolveValidPath(project), branch, remote, remoteBranch)
+    bumpCardRefresh(id, "branches", "pushStatus")
+  }
+
   // ── 工作区操作 ──
 
   /**
@@ -390,6 +425,9 @@ export function useGitOps(manager: GitPushManager, projects: Ref<GitProject[]>, 
     refreshProjectStatus,
     switchBranch,
     deleteBranch,
+    createBranch,
+    renameBranch,
+    setBranchUpstream,
     // 工作区
     stageItem,
     stageAllItems,

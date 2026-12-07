@@ -21,8 +21,10 @@
           :scanned="hasRun"
           :result="result"
           :pruning="pruning"
+          :auto-prune-remote="autoPruneRemote"
           @update-project="updateProject"
           @update-threshold="updateThreshold"
+          @update-auto-prune="updateAutoPrune"
           @run-scan="runScan"
           @open-wizard="openWizard"
         />
@@ -261,6 +263,8 @@ const wizardPreset = ref<RepoCleanWizardPreset | null>(null)
 const projectId = ref("")
 /** 大文件阈值（MB） */
 const thresholdMb = ref(10)
+/** 体检前自动 fetch --prune 全部远程（默认关，持久化） */
+const autoPruneRemote = ref(false)
 
 /** 当前选中项目对象 */
 const currentProject = computed(() =>
@@ -371,6 +375,7 @@ async function ensurePrefs() {
   const prefs = await props.manager.storage.repoCleanPrefs.loadOrDefault()
   projectId.value = resolveRepoCleanProjectId(props.projects, prefs.projectId, props.contextProjectId ?? "")
   thresholdMb.value = prefs.thresholdMb
+  autoPruneRemote.value = prefs.autoPruneRemote
 }
 ensurePrefs()
 
@@ -389,11 +394,12 @@ watch(
   },
 )
 
-/** 持久化偏好（切换项目/阈值时） */
+/** 持久化偏好（切换项目/阈值/自动复核勾选时） */
 async function persistPrefs() {
   await props.manager.storage.repoCleanPrefs.save({
     projectId: projectId.value,
     thresholdMb: thresholdMb.value,
+    autoPruneRemote: autoPruneRemote.value,
   })
 }
 
@@ -435,6 +441,13 @@ function updateProject(id: string) {
   scanError.value = ""
   // 回写给根组件：本视图选中的项目即跨视图「当前项目」
   emit("update:projectId", id)
+  void persistPrefs()
+}
+
+/** 切换「体检前自动校验远程」：只持久化偏好，不立即重扫（下次体检生效） */
+function updateAutoPrune(value: boolean) {
+  if (value === autoPruneRemote.value) return
+  autoPruneRemote.value = value
   void persistPrefs()
 }
 
@@ -502,18 +515,16 @@ function onWizardClose(cleaned: boolean) {
   showWizard.value = false
   wizardPreset.value = null
   if (cleaned) {
-    // 历史已重写：大文件体检立即重扫；敏感信息扫描代价高，只提示用户手动复查
+    // 历史已重写：大文件体检立即重扫；敏感信息扫描代价高，只提示用户手动复查。
+    // 收尾阶段已执行过 fetch --prune，跳过自动复核避免重复联网
     secretStaleAfterClean.value = true
-    runScan()
+    runScan({ skipAutoPrune: true })
   }
 }
 
-/** 执行体检扫描（纯 git 只读，无需写锁）；切换项目/阈值/卸载时由 signal 取消 */
-function runScan() {
-  const project = currentProject.value
-  if (!project || scanning.value || pruning.value) return
-  // 多设备兼容：优先用本机实际存在的路径（主路径 → localPaths），否则公司电脑路径在本机会 spawn ENOENT
-  const repoPath = resolveValidPath(project)
+/** 执行体检扫描（纯 git 只读，无需写锁；不含联网前奏）；切换项目/阈值/卸载时由 signal 取消 */
+function startScan(repoPath: string) {
+  if (scanning.value) return
   const token = ++scanToken
   const controller = new AbortController()
   scanController = controller
@@ -557,7 +568,65 @@ function runScan() {
 }
 
 /**
- * 复核「远程引用」：对全部远程 fetch --prune 后重扫。
+ * 体检入口：勾选「体检前自动校验远程」时先 fetch --prune，再执行离线扫描。
+ * 注意作用域是单项目体检；批量入口保持纯离线，避免对多个仓库逐个发起网络请求。
+ */
+function runScan(opts: { skipAutoPrune?: boolean } = {}) {
+  const project = currentProject.value
+  if (!project || scanning.value || pruning.value) return
+  // 多设备兼容：优先用本机实际存在的路径（主路径 → localPaths），否则公司电脑路径在本机会 spawn ENOENT
+  const repoPath = resolveValidPath(project)
+  if (opts.skipAutoPrune || !autoPruneRemote.value) {
+    startScan(repoPath)
+    return
+  }
+  // 自动复核失败不阻断体检：结果仍按本地缓存口径展示，失败原因已提示
+  void pruneThenScan(repoPath, { silentSuccess: true })
+}
+
+/**
+ * fetch --prune 后重扫（手动「重新校验」与自动体检共用）。
+ * 同步失败不阻断体检：远端状态未知时，离线扫描结果仍然有效。
+ *
+ * @param silentSuccess 自动体检不弹成功提示，避免每次体检都冒一条 toast
+ */
+async function pruneThenScan(repoPath: string, opts: { silentSuccess?: boolean } = {}) {
+  const token = ++pruneToken
+  const controller = new AbortController()
+  pruneController = controller
+  pruning.value = true
+  pruneError.value = ""
+  try {
+    const { fetchErrors } = await props.manager.refreshRemoteTrackingRefs(repoPath, controller.signal)
+    if (token !== pruneToken) return
+    if (fetchErrors.length > 0) {
+      pruneError.value = fmtTemplate(
+        props.i18n.repoCleanPruneFailed,
+        fetchErrors.map((e) => `${e.remote}: ${e.error}`).join("；"),
+      )
+      showMessage(pruneError.value, 6000, "error")
+    } else if (!opts.silentSuccess) {
+      showMessage(props.i18n.repoCleanPruneDone, 3000, "info")
+    }
+  } catch (e) {
+    // 取消（切项目/卸载）由 token 变化识别；这里只上报真正的同步错误
+    if (token !== pruneToken) return
+    pruneError.value = getErrorMessage(e) || String(e)
+    showMessage(pruneError.value, 6000, "error")
+  } finally {
+    if (token === pruneToken) {
+      pruning.value = false
+      pruneController = null
+    }
+  }
+  if (token !== pruneToken) return
+  const project = currentProject.value
+  if (!project) return
+  startScan(resolveValidPath(project))
+}
+
+/**
+ * 手动复核「远程引用」：fetch --prune 全部远程后重扫。
  *
  * 体检判定基于本地 refs/remotes/*（离线、零网络成本），远端删除分支不会回写本地；
  * 用户点这个按钮才联网同步一次，避免把过期缓存一直展示成「远端仍有旧历史」。
@@ -566,36 +635,7 @@ function runScan() {
 function runPruneRemotes() {
   const project = currentProject.value
   if (!project || pruning.value || scanning.value) return
-  const repoPath = resolveValidPath(project)
-  const token = ++pruneToken
-  const controller = new AbortController()
-  pruneController = controller
-  pruning.value = true
-  pruneError.value = ""
-  void props.manager.refreshRemoteTrackingRefs(repoPath, controller.signal)
-    .then(({ fetchErrors }) => {
-      if (token !== pruneToken) return
-      if (fetchErrors.length > 0) {
-        pruneError.value = fmtTemplate(
-          props.i18n.repoCleanPruneFailed,
-          fetchErrors.map((e) => `${e.remote}: ${e.error}`).join("；"),
-        )
-        showMessage(pruneError.value, 6000, "error")
-        return
-      }
-      showMessage(props.i18n.repoCleanPruneDone, 3000, "info")
-    })
-    .catch((e: unknown) => {
-      if (token !== pruneToken) return
-      pruneError.value = getErrorMessage(e) || String(e)
-    })
-    .finally(() => {
-      if (token !== pruneToken) return
-      pruning.value = false
-      pruneController = null
-      // 失败/取消也要重扫：取消时 token 已变，走不到这里；部分远程失败时成功的远程已同步
-      runScan()
-    })
+  void pruneThenScan(resolveValidPath(project))
 }
 
 /** 启动敏感信息扫描（与大文件体检/全部项目扫描互斥，避免多轮长扫描抢本地 git 池） */

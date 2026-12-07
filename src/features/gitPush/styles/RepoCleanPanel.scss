@@ -35,6 +35,18 @@
   min-width: 0;
 }
 
+// 体检前自动校验远程：与阈值下拉同排的密集勾选项，字号沿用辅助文字档，避免撑高操作条
+.grcp-auto-prune {
+  display: inline-flex;
+  align-items: center;
+
+  .si-checkbox__label {
+    white-space: nowrap;
+    font-size: $t-2xs;
+    opacity: 0.8;
+  }
+}
+
 // 主操作固定靠右：窗口变窄时整组换行，不从右侧溢出
 .grcp-toolbar-actions {
   display: flex;

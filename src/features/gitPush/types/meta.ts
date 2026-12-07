@@ -765,6 +765,8 @@ export interface RepoCleanPrefs {
   projectId: string
   /** 大文件阈值（MB，默认 10） */
   thresholdMb: number
+  /** 体检前自动 fetch --prune 全部远程（默认关：体检本身离线，联网属于额外副作用） */
+  autoPruneRemote: boolean
 }
 
 /** BFG 前置检查结果（向导检查页展示 + cleanRepo 执行前判定共用同一份口径） */

@@ -3140,6 +3140,8 @@
     "repoCleanPruneRemotesTip": "对全部远程执行 fetch --prune：清掉远端已删除分支留下的本地远程跟踪引用，然后重新体检（只同步引用，不重写历史、不压缩对象）",
     "repoCleanPruneDone": "远程引用已同步，已重新体检",
     "repoCleanPruning": "同步远程引用中…",
+    "repoCleanAutoPrune": "体检前自动校验远程",
+    "repoCleanAutoPruneTip": "开启后每次单项目体检先对全部远程执行 fetch --prune（需要网络，可能较慢），再离线扫描；只同步引用，不重写历史。批量体检始终保持纯离线",
     "repoCleanPruneFailed": "部分远程同步失败：{0}（成功的远程已同步；失败的远程保持原引用，可稍后重试）",
     "repoCleanSelectGlobMeta": "文件名含 * ? [ ] \\ 等 glob 元字符，BFG 会把它当通配符（可能误删同名文件），不能加入清理",
     "repoCleanAnchorCol": "来源",

@@ -1381,6 +1381,8 @@
     "repoCleanPruneRemotesTip": "Run fetch --prune on all remotes: removes local remote-tracking refs of branches deleted on the remote, then re-scans (refs only — no history rewrite, no object compression)",
     "repoCleanPruneDone": "Remote refs synced; scan refreshed",
     "repoCleanPruning": "Syncing remote refs…",
+    "repoCleanAutoPrune": "Verify remote before scan",
+    "repoCleanAutoPruneTip": "When enabled, each single-project scan first runs fetch --prune on all remotes (network required, may be slow), then scans offline; refs only — no history rewrite. Batch scans always stay offline",
     "repoCleanPruneFailed": "Some remotes failed to sync: {0} (succeeded remotes are updated; failed remotes keep old refs — retry later)",
     "repoCleanSelectGlobMeta": "The file name contains glob metacharacters (* ? [ ] \\) that BFG treats as wildcards (it may delete the wrong file); it cannot be added to cleanup",
     "repoCleanAnchorCol": "Source",

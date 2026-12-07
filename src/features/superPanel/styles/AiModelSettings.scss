@@ -39,3 +39,12 @@
   color: var(--b3-theme-on-surface);
   white-space: nowrap;
 }
+
+// OpenCode Go 第三方配置入口：说明文字 + 「第三方客户端配置」按钮同行
+.opencode-guide-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $s-2;
+  flex-wrap: wrap;
+}

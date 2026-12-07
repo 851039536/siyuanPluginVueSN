@@ -1,0 +1,93 @@
+// OpenCode Go 第三方客户端配置说明弹窗样式
+@use "./variables" as *;
+
+.ocg-guide {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-md;
+  font-size: $t-xs;
+  color: var(--b3-theme-on-background);
+}
+
+// 首行结论：适用于「支持自定义请求头」的客户端
+.ocg-guide__lead {
+  font-size: $t-xs;
+  font-weight: $fw-semibold;
+  line-height: 1.5;
+  color: var(--b3-theme-on-background);
+}
+
+.ocg-guide__intro {
+  font-size: $t-2xs;
+  line-height: 1.6;
+  color: var(--b3-theme-on-surface);
+  opacity: 0.7;
+}
+
+// 参数卡：标签 / 值 / 复制按钮 三列
+.ocg-guide__params {
+  display: flex;
+  flex-direction: column;
+  gap: $spacing-xs;
+}
+
+.ocg-guide__param {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: $spacing-sm;
+  padding: $s-px6 $s-px10;
+  border: 1px solid var(--b3-border-color);
+  border-radius: $r-sm;
+  background: var(--b3-theme-surface);
+}
+
+.ocg-guide__param-label {
+  font-size: $t-2xs;
+  font-weight: $fw-semibold;
+  color: var(--b3-theme-on-surface);
+  white-space: nowrap;
+}
+
+.ocg-guide__param-value {
+  min-width: 0;
+  padding: 0;
+  font-family: $ff-mono;
+  font-size: $t-2xs;
+  line-height: 1.5;
+  color: var(--b3-theme-on-background);
+  word-break: break-all;
+  user-select: all;
+  background: transparent;
+}
+
+.ocg-guide__steps-title {
+  font-size: $t-xs;
+  font-weight: $fw-semibold;
+  color: var(--b3-theme-on-background);
+}
+
+.ocg-guide__steps {
+  margin: 0;
+  padding-left: $s-4;
+  font-size: $t-xs;
+  line-height: 1.6;
+  color: var(--b3-theme-on-surface);
+}
+
+// 不用 flex 排列表项：flex 项会被块级化，序号标记会消失
+.ocg-guide__steps li + li {
+  margin-top: $s-1;
+}
+
+// 末尾风险提示：400 / 403 两种典型失败原因
+.ocg-guide__note {
+  padding: $s-px6 $s-px10;
+  border-left: 2px solid var(--b3-theme-primary);
+  border-radius: $r-sm;
+  background: var(--b3-theme-surface);
+  font-size: $t-2xs;
+  line-height: 1.5;
+  color: var(--b3-theme-on-surface);
+  opacity: 0.8;
+}

@@ -6,6 +6,7 @@ import type {
   ScriptScanResult,
 } from "../types/scripts"
 import { getNodeFsPathOs } from "@/utils/nodeModules"
+import { ARTIFACT_DIR_NAMES } from "./artifactRules"
 
 /** 识别到的 package.json 文件（相对路径 + 内容） */
 export interface PackageJsonEntry {
@@ -33,11 +34,8 @@ const MAX_DEPTH = 5
 const MAX_ENTRIES = 3000
 /** 独立脚本文件只收集到该目录深度（0=根目录，1=一级子目录，如 scripts/） */
 const SCRIPT_FILE_MAX_DIR_DEPTH = 1
-/** 遍历时跳过的目录（依赖/构建产物/IDE 配置） */
-const SKIP_DIRS = new Set([
-  "node_modules", ".git", ".vs", ".idea", ".vscode",
-  "bin", "obj", "dist", "out", "build", "coverage", "vendor", ".nuget",
-])
+/** 遍历时跳过的目录（依赖/构建产物/IDE 配置；与产物目录规则共用同一份清单） */
+const SKIP_DIRS = new Set([".git", ...ARTIFACT_DIR_NAMES])
 /** 独立脚本文件扩展名 */
 const SCRIPT_FILE_EXTS = new Set([".ps1", ".bat", ".cmd", ".sh"])
 

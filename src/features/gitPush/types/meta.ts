@@ -826,6 +826,8 @@ export interface RepoCleanWizardSecretSummary {
 export interface RepoCleanWizardPreset {
   /** 按名称删除的 glob（行内删除 = 该文件文件名） */
   deleteFileGlobs?: string[]
+  /** 产物目录规则带入的 BFG `--delete-folders` 目录名（任意层级同名目录整目录删除） */
+  deleteFolderGlobs?: string[]
   /** 来源文件完整路径（仅用于提示同名连带删除，不参与匹配） */
   fromPath?: string
   /** 批量来源文件完整路径（>1 时向导展示多文件提示；不参与匹配） */

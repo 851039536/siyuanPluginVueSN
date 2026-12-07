@@ -68,6 +68,27 @@
                 </div>
               </template>
 
+              <!-- 产物目录规则带入：按目录名整目录删除，风险需显式提示 -->
+              <template v-if="presetFolderGlobs.length > 0">
+                <div
+                  class="grcp-wizard-note"
+                  :title="presetFolderGlobs.join('、')"
+                >
+                  <Icon
+                    icon="mdi:folder-remove-outline"
+                    height="12"
+                  />
+                  <span class="grcp-backup-path">{{ fmt(i18n.bfgPresetFolderHint, presetFolderGlobs.join("、")) }}</span>
+                </div>
+                <div class="grcp-wizard-warning">
+                  <Icon
+                    icon="mdi:alert-circle-outline"
+                    height="12"
+                  />
+                  <span>{{ i18n.bfgPresetFolderRisk }}</span>
+                </div>
+              </template>
+
               <!-- 敏感信息扫描带入的规则：只展示脱敏摘要；原文只在 preset 里，执行时才进临时文件 -->
               <div
                 v-if="secretSummary"
@@ -605,10 +626,10 @@ const repoPath = computed(() => resolveValidPath(props.project))
 // 避免「只想删这一个」却顺带清掉其它大文件。
 const stripMb = ref(props.preset?.stripBiggerThanMb ?? props.thresholdMb)
 const deleteFiles = ref((props.preset?.deleteFileGlobs ?? []).join(", "))
-const deleteFolders = ref("")
+const deleteFolders = ref((props.preset?.deleteFolderGlobs ?? []).join(", "))
 const replaceText = ref("")
-/** 高级规则折叠：行内删除已预填文件名时默认展开，让用户看到将要执行的规则 */
-const showAdvanced = ref(!!props.preset?.deleteFileGlobs?.length)
+/** 高级规则折叠：文件/目录规则已预填时默认展开，让用户看到将要执行的规则 */
+const showAdvanced = ref(!!(props.preset?.deleteFileGlobs?.length || props.preset?.deleteFolderGlobs?.length))
 
 /** 行内删除来源文件名（仅用于提示文案；BFG 仍按文件名匹配） */
 const presetFileName = computed(() => {
@@ -625,6 +646,8 @@ const presetPaths = computed<string[]>(() => {
 })
 /** 批量提示用的去重 glob 数（与父面板合并后的规则数一致） */
 const presetGlobCount = computed(() => new Set(props.preset?.deleteFileGlobs ?? []).size)
+/** 产物目录规则带入的目录名（去重；仅提示，实际执行读表单字段） */
+const presetFolderGlobs = computed(() => [...new Set(props.preset?.deleteFolderGlobs ?? [])])
 /** 批量提示的路径样例（前 3 条，避免长列表撑爆一行） */
 const presetPathsSample = computed(() => presetPaths.value.slice(0, 3).join("、"))
 

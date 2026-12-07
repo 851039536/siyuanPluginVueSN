@@ -28,7 +28,7 @@
           size="xsmall"
           dense
           icon="deleteOutline"
-          :disabled="selectedCount === 0"
+          :disabled="selectedCount === 0 && folderGlobs.length === 0"
           :title="i18n.repoCleanDeleteSelected"
           @click="emitDeleteSelected"
         >
@@ -40,6 +40,61 @@
         </Button>
       </span>
     </div>
+
+    <!-- 产物目录规则：一键勾选匹配的大文件，并把目录名带入 BFG --delete-folders -->
+    <div
+      class="grcp-rule-bar"
+      role="group"
+      :aria-label="i18n.repoCleanRuleTitle"
+    >
+      <span class="grcp-rule-bar-title">{{ i18n.repoCleanRuleTitle }}</span>
+      <button
+        v-for="rule in normalRules"
+        :key="rule.id"
+        type="button"
+        class="grcp-rule-chip"
+        :class="{ 'is-active': ruleHashes.has(rule.id) }"
+        :aria-pressed="ruleHashes.has(rule.id)"
+        @click="toggleRule(rule.id)"
+      >
+        <span>{{ i18n[rule.labelKey] }}</span>
+        <span class="grcp-rule-chip-count">{{ ruleMatchText(rule.id) }}</span>
+      </button>
+      <Button
+        v-if="riskyRules.length > 0"
+        variant="ghost"
+        size="xsmall"
+        dense
+        :icon="showRiskyRules ? 'chevronUp' : 'chevronDown'"
+        :aria-expanded="showRiskyRules"
+        @click="showRiskyRules = !showRiskyRules"
+      >{{ i18n.repoCleanRuleMore }}</Button>
+    </div>
+
+    <!-- 风险目录默认折叠：vendor/build/IDE 配置可能被有意提交 -->
+    <div
+      v-if="showRiskyRules"
+      class="grcp-rule-bar grcp-rule-bar--risky"
+    >
+      <button
+        v-for="rule in riskyRules"
+        :key="rule.id"
+        type="button"
+        class="grcp-rule-chip grcp-rule-chip--risky"
+        :class="{ 'is-active': ruleHashes.has(rule.id) }"
+        :aria-pressed="ruleHashes.has(rule.id)"
+        @click="toggleRule(rule.id)"
+      >
+        <span>{{ i18n[rule.labelKey] }}</span>
+        <span class="grcp-rule-chip-count">{{ ruleMatchText(rule.id) }}</span>
+      </button>
+      <span class="grcp-rule-risky-hint">{{ i18n.repoCleanRuleRiskyHint }}</span>
+    </div>
+
+    <p class="grcp-rule-hint">
+      {{ i18n.repoCleanRuleFolderHint }}
+      <span v-if="appliedRuleIds.length > 0">· {{ fmtTemplate(i18n.repoCleanRuleApplied, appliedRuleIds.length) }}</span>
+    </p>
 
     <!-- 标签释义：HEAD 徽章不只影响解读，还决定该行能否勾选/删除，只靠悬停提示没人会发现 -->
     <div class="grcp-item-legend">
@@ -114,9 +169,9 @@
               binary
               size="xsmall"
               :model-value="selectedHashes.has(row.hash)"
-              :disabled="!rowSelectable(row)"
+              :disabled="!rowSelectable(row) || coveredHashes.has(row.hash)"
               :aria-label="i18n.repoCleanSelectRow"
-              :title="rowSelectTitle(row)"
+              :title="coveredHashes.has(row.hash) ? i18n.repoCleanRuleCoveredTip : rowSelectTitle(row)"
               @update:model-value="toggleSelect(row.hash)"
             />
           </div>
@@ -203,6 +258,8 @@ import LoadMoreButton from "../common/LoadMoreButton.vue"
 import { formatBytes } from "@/utils/format"
 import { formatDate, formatDateTime } from "../../utils"
 import { fmtTemplate } from "../../utils/i18nFormat"
+import { ARTIFACT_RULES, artifactFolderGlobs, matchArtifactRules } from "../../utils/artifactRules"
+import type { BlobRuleSelection } from "../../utils/artifactRules"
 import { blobDeleteGlob, blobDeleteGlobReason } from "../../utils/repoClean"
 import { usePagedList } from "../../composables/usePagedList"
 
@@ -241,8 +298,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   /** 行内删除：把该 blob 交给父面板预填「按文件名删除」清理计划 */
   deleteBlob: [blob: RepoBlobItem]
-  /** 批量删除：把所选 blob 交给父面板合并成一个「按文件名删除」清理计划 */
-  deleteBlobs: [blobs: RepoBlobItem[]]
+  /** 批量删除：把所选 blob（可空）与已应用的目录规则交给父面板合并成清理计划 */
+  deleteBlobs: [blobs: RepoBlobItem[], rules: BlobRuleSelection]
   /** 远端状态复核：fetch --prune 全部远程后由父面板重扫 */
   prune: []
 }>()
@@ -263,8 +320,41 @@ const remoteStaleText = computed(() => {
 /** 列表分页数据源 */
 const pagedSource = computed(() => props.blobs)
 
-/** 已选中的 blob hash（同一路径的不同历史版本是不同 blob，不能用 path 作键） */
-const selectedHashes = ref<Set<string>>(new Set())
+/** 手动勾选的 blob hash（同一路径的不同历史版本是不同 blob，不能用 path 作键） */
+const manualHashes = ref<Set<string>>(new Set())
+/** 规则自动勾选的 hash：规则 id → hash 集合；取消单行时从所有集合移除（手选覆盖规则） */
+const ruleHashes = ref<Map<string, Set<string>>>(new Map())
+/** 风险规则默认折叠，避免误删 vendor / IDE 配置 */
+const showRiskyRules = ref(false)
+
+/** 已应用规则（保持 Map 键顺序 = 点击顺序） */
+const appliedRuleIds = computed(() => [...ruleHashes.value.keys()])
+
+/** 最终勾选 = 手选 ∪ 规则自动勾选 */
+const selectedHashes = computed(() => {
+  const union = new Set(manualHashes.value)
+  for (const hashes of ruleHashes.value.values()) {
+    for (const hash of hashes) union.add(hash)
+  }
+  return union
+})
+
+/** 规则带来的 BFG --delete-folders 目录名（已去重） */
+const folderGlobs = computed(() => artifactFolderGlobs(appliedRuleIds.value))
+const normalRules = ARTIFACT_RULES.filter((rule) => !rule.risky)
+const riskyRules = ARTIFACT_RULES.filter((rule) => rule.risky)
+
+/**
+ * 已被目录规则覆盖的行：这些行会随整个目录删除，单独取消勾选没有意义，
+ * 因此禁用复选框并提示「关闭规则才能保留」。
+ */
+const coveredHashes = computed(() => {
+  const ids = new Set(appliedRuleIds.value)
+  if (ids.size === 0) return new Set<string>()
+  return new Set(props.blobs
+    .filter((blob) => matchArtifactRules(blob.path).some((rule) => ids.has(rule.id)))
+    .map((blob) => blob.hash))
+})
 
 /** 可勾选的行：仍在 HEAD 的不可清；文件名无法安全表达成 BFG glob 的也不可清 */
 function rowSelectable(row: RepoBlobItem): boolean {
@@ -298,30 +388,89 @@ const allSelected = computed(() =>
 const someSelected = computed(() => selectableBlobs.value.some((blob) => selectedHashes.value.has(blob.hash)))
 const selectedCount = computed(() => selectedHashes.value.size)
 
-/** 勾选/取消单行（Set 需整体替换，直接 mutate 不会触发响应） */
+/** 勾选/取消单行：取消会覆盖规则自动勾选（之后重开规则才会再加回来） */
 function toggleSelect(hash: string): void {
-  const next = new Set(selectedHashes.value)
-  if (next.has(hash)) next.delete(hash)
-  else next.add(hash)
-  selectedHashes.value = next
+  if (selectedHashes.value.has(hash)) {
+    const manual = new Set(manualHashes.value)
+    manual.delete(hash)
+    manualHashes.value = manual
+    const rules = new Map(ruleHashes.value)
+    for (const [id, hashes] of rules) {
+      if (!hashes.has(hash)) continue
+      const next = new Set(hashes)
+      next.delete(hash)
+      rules.set(id, next)
+    }
+    ruleHashes.value = rules
+    return
+  }
+  const manual = new Set(manualHashes.value)
+  manual.add(hash)
+  manualHashes.value = manual
 }
 
-/** 全选/全不选（三态：全选后再点即清空） */
+/** 全选/全不选（三态：全选后再点即清空手选与规则） */
 function toggleSelectAll(): void {
-  selectedHashes.value = allSelected.value
-    ? new Set()
-    : new Set(selectableBlobs.value.map((blob) => blob.hash))
+  if (allSelected.value) {
+    manualHashes.value = new Set()
+    ruleHashes.value = new Map()
+    return
+  }
+  manualHashes.value = new Set(selectableBlobs.value.map((blob) => blob.hash))
 }
 
-/** 把所选行交给父面板（父面板按文件名去重合并成一个 BFG 计划） */
+/** 某条规则在当前列表里的匹配数与可勾选数 */
+function ruleStats(ruleId: string): { matched: number, selectable: number } {
+  const matched = props.blobs.filter((blob) => matchArtifactRules(blob.path).some((rule) => rule.id === ruleId))
+  return {
+    matched: matched.length,
+    selectable: matched.filter(rowSelectable).length,
+  }
+}
+
+/** 规则 chip 文案："匹配 N / 可选 M" */
+function ruleMatchText(ruleId: string): string {
+  const stats = ruleStats(ruleId)
+  return fmtTemplate(String(props.i18n.repoCleanRuleMatch ?? ""), stats.matched, stats.selectable)
+}
+
+/**
+ * 应用/撤销规则：
+ * - 应用：把当前列表里匹配且可选的行并入该规则集合；目录规则会额外带入 --delete-folders；
+ * - 撤销：只移除该规则自动勾选的行，手选行保留。
+ */
+function toggleRule(ruleId: string): void {
+  const rules = new Map(ruleHashes.value)
+  if (rules.has(ruleId)) {
+    rules.delete(ruleId)
+    ruleHashes.value = rules
+    return
+  }
+  const hashes = new Set(props.blobs
+    .filter((blob) => rowSelectable(blob) && matchArtifactRules(blob.path).some((rule) => rule.id === ruleId))
+    .map((blob) => blob.hash))
+  rules.set(ruleId, hashes)
+  ruleHashes.value = rules
+}
+
+/** 把所选行与目录规则交给父面板（rows 可为空：只按目录清理也是合法计划） */
 function emitDeleteSelected(): void {
-  const rows = props.blobs.filter((blob) => selectedHashes.value.has(blob.hash))
-  if (rows.length > 0) emit("deleteBlobs", rows)
+  const ruleIds = appliedRuleIds.value
+  // 已被目录规则覆盖的行不再生成按文件名删除的 glob：
+  // 否则 bin/app.dll 会变成全局 app.dll 删除，误伤目录外的同名文件
+  const rows = props.blobs.filter((blob) =>
+    selectedHashes.value.has(blob.hash)
+    && !(ruleIds.length > 0 && matchArtifactRules(blob.path).some((rule) => ruleIds.includes(rule.id))),
+  )
+  if (rows.length === 0 && folderGlobs.value.length === 0) return
+  emit("deleteBlobs", rows, { folderGlobs: folderGlobs.value })
 }
 
-// 重扫 / 换项目 / 换阈值后 blobs 换新数组：清空选择，避免把旧行的 hash 带进新计划
+// 重扫 / 换项目 / 换阈值后 blobs 换新数组：清空手选与规则，避免把旧结果带进新计划
 watch(() => props.blobs, () => {
-  selectedHashes.value = new Set()
+  manualHashes.value = new Set()
+  ruleHashes.value = new Map()
+  showRiskyRules.value = false
 })
 
 /** 本地分页（每页 20，与违规列表同 usePagedList 模式；重新扫描换新数组时自动回首页） */

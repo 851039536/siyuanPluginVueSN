@@ -515,19 +515,21 @@ function onDeleteBlob(blob: RepoBlobItem) {
 }
 
 /**
- * 批量删除：把所选文件的**文件名**合并成一个 BFG `--delete-files` 计划（去重保序）。
+ * 批量删除：把所选文件与产物目录规则合并成一个 BFG 计划（去重保序）。
  *
- * 与行内删除同一语义：只处理选中的文件、关闭阈值清理；历史中所有同名文件仍会被连带删除，
- * 向导里的多文件提示负责讲清这一点。
+ * 与行内删除同一语义：只处理本次选中的文件/目录、关闭阈值清理；
+ * 目录规则会按名称删除任意层级的同名目录（含列表外的小文件），向导里负责讲清风险。
  */
-function onDeleteBlobs(blobs: RepoBlobItem[]) {
+function onDeleteBlobs(blobs: RepoBlobItem[], rules?: { folderGlobs?: string[] }) {
   // 与行内删除共用同一份 glob 判定（元字符/全角逗号/去重/上限都在 utils 里）
   const { globs } = blobDeleteGlobs(blobs.map((blob) => blob.path))
-  if (globs.length === 0) return
+  const folderGlobs = rules?.folderGlobs ?? []
+  if (globs.length === 0 && folderGlobs.length === 0) return
   wizardPreset.value = {
     stripBiggerThanMb: 0,
     deleteFileGlobs: globs,
-    fromPaths: blobs.map((blob) => blob.path),
+    deleteFolderGlobs: folderGlobs,
+    fromPaths: blobs.length > 0 ? blobs.map((blob) => blob.path) : undefined,
   }
   showWizard.value = true
 }

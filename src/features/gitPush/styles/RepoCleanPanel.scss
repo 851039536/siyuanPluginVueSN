@@ -226,6 +226,80 @@
   opacity: 0.6;
 }
 
+// ── 产物目录规则 chips：勾选大文件 + 带入 --delete-folders ──
+.grcp-rule-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $s-1;
+  margin-bottom: $s-1;
+}
+
+.grcp-rule-bar-title {
+  font-size: $t-2xs;
+  opacity: 0.6;
+  margin-right: $s-px2;
+}
+
+.grcp-rule-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: $s-px2;
+  padding: $s-px2 $s-1;
+  border: 1px solid var(--b3-border-color);
+  border-radius: $r-sm;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: $t-2xs;
+  line-height: $lh-normal;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+
+  &:hover {
+    background: var(--b3-theme-primary-lightest);
+  }
+
+  &.is-active {
+    border-color: var(--b3-theme-primary);
+    color: var(--b3-theme-primary);
+    background: var(--b3-theme-primary-lightest);
+  }
+
+  // 风险规则即使激活也用警示色，提醒会删除整个同名目录
+  &--risky.is-active {
+    border-color: var(--b3-theme-warning, $c-warning);
+    color: var(--b3-theme-warning, $c-warning);
+    background: transparent;
+  }
+}
+
+.grcp-rule-chip-count {
+  font-family: $ff-mono;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.65;
+}
+
+.grcp-rule-bar--risky {
+  padding: $s-1;
+  border: 1px dashed var(--b3-border-color);
+  border-radius: $r-sm;
+}
+
+.grcp-rule-risky-hint {
+  flex: 1 0 100%;
+  font-size: $t-2xs;
+  line-height: $lh-normal;
+  color: var(--b3-theme-warning, $c-warning);
+}
+
+.grcp-rule-hint {
+  margin: 0 0 $s-2;
+  font-size: $t-2xs;
+  line-height: $lh-normal;
+  opacity: 0.6;
+}
+
 // 大文件列表（条目：体积 + 路径行 + 占比条形行）
 .grcp-list {
   display: flex;

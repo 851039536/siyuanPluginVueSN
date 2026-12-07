@@ -104,6 +104,12 @@
     margin-top: $s-2;
     margin-bottom: 0;
   }
+
+  // 右侧工具条入口：贴按钮右缘展开，避免 420px 弹层溢出窗口
+  &--right {
+    left: auto;
+    right: 0;
+  }
 }
 
 .gp-help-header {

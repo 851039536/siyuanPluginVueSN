@@ -1354,6 +1354,7 @@
     "bfgSecretResultHint": "已从本地历史处理 {0} 项敏感信息；请确认远端已强推、旧密钥已吊销，并通知协作者重新克隆。",
     "bfgOpenWizard": "历史清理（BFG）",
     "bfgTitle": "历史清理（BFG）",
+    "repoCleanBfgHelpTitle": "历史清理说明与风险",
     "bfgStrategy": "清理策略",
     "bfgStripBigger": "清理大于此体积的历史文件",
     "bfgStripDisabled": "不启用",

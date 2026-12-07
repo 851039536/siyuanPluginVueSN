@@ -75,6 +75,15 @@
           :disabled="scanning || pruning"
           @click="emit('openWizard')"
         >{{ i18n.bfgOpenWizard }}</Button>
+        <!-- 历史清理的风险说明：原来占右栏一整列，改为按钮弹出，把宽度还给结果列表 -->
+        <HelpPopover
+          :i18n="i18n"
+          :title="i18n.bfgTitle"
+          :items="bfgHelpItems"
+          :trigger-title="i18n.repoCleanBfgHelpTitle"
+          placement="down"
+          align="right"
+        />
       </div>
     </div>
 
@@ -112,6 +121,7 @@ import { computed } from "vue"
 import Button from "@/components/Button.vue"
 import Checkbox from "@/components/Checkbox.vue"
 import Select from "@/components/Select.vue"
+import HelpPopover from "../common/HelpPopover.vue"
 import { formatBytes } from "@/utils/format"
 import { relativeTime } from "../../utils"
 import { fmtTemplate } from "../../utils/i18nFormat"
@@ -163,6 +173,13 @@ const projectOptions = computed(() =>
 const thresholdOptions = computed(() =>
   thresholdOptionsOf(props.thresholdMb).map((mb) => ({ value: mb, label: `≥ ${mb} MB` })),
 )
+
+/** 历史清理风险说明（与清理向导共用同一组文案，避免两套说法） */
+const bfgHelpItems = computed(() => [
+  { icon: "mdi:alert-circle-outline", text: String(props.i18n.bfgWarnDestructive ?? "") },
+  { icon: "mdi:shield-lock-outline", text: String(props.i18n.bfgWarnHeadProtected ?? "") },
+  { icon: "mdi:cloud-upload-outline", text: String(props.i18n.bfgWarnForcePushAfter ?? "") },
+])
 
 /**
  * 状态文案（按当前 Tab 与任务优先级）：

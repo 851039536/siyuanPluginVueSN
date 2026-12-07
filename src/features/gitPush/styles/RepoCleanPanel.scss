@@ -59,6 +59,11 @@
   align-items: center;
   gap: $s-1;
   margin-left: auto;
+
+  // 帮助弹层入口紧贴主按钮，不参与靠右的自动外边距
+  .gp-help-wrap {
+    margin-right: 0;
+  }
 }
 
 // 窄 Dock：右侧整组按钮不再顶到最右，跟随换行自然排布
@@ -129,12 +134,12 @@
 // ── 主体：宽窗两栏（左上指标卡、左下大文件表、右侧概览），窄窗单列 ──
 // 用 grid-template-areas 而不是嵌套，是为了让「概览卡」在窄窗时能插到指标卡与列表之间，
 // 宽窗时又能整列贴右（DOM 顺序不变，只靠布局换位）。
+// ── 主体：单列（概览指标 → 大文件表）；历史清理风险说明已收进工具栏帮助弹层 ──
 .grcp-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-areas:
     "overview"
-    "aside"
     "blobs";
   gap: $s-2 $s-3;
   align-items: start;
@@ -156,19 +161,9 @@
   min-width: 0;
 }
 
-.grcp-aside {
-  grid-area: aside;
+.grcp-blobs {
+  grid-area: blobs;
   min-width: 0;
-}
-
-// 宽窗（默认 1360 窗口）：左结果 + 右概览；<1080 保持单列，避免主区被挤窄
-@media (min-width: 1080px) {
-  .grcp-body {
-    grid-template-columns: minmax(0, 1fr) 300px;
-    grid-template-areas:
-      "overview aside"
-      "blobs aside";
-  }
 }
 
 // 总览卡片与向导结果对比卡：已收敛至共享 styles/StatCardGrid.scss

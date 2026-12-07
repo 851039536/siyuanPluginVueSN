@@ -6,7 +6,8 @@
   >
     <button
       class="vp-btn vp-btn--ghost vp-btn--xs gp-help-btn"
-      :title="i18n.help"
+      :title="triggerTitle || i18n.help"
+      :aria-label="triggerTitle || i18n.help"
       @click="showHelp = !showHelp"
     >
       <Icon
@@ -18,7 +19,10 @@
     <div
       v-if="showHelp"
       class="gp-help-popover"
-      :class="{ 'gp-help-popover--down': placement === 'down' }"
+      :class="{
+        'gp-help-popover--down': placement === 'down',
+        'gp-help-popover--right': align === 'right',
+      }"
       @click.stop
     >
       <div class="gp-help-header">
@@ -85,8 +89,13 @@ const props = withDefaults(defineProps<{
   items?: HelpPopoverItem[]
   /** 弹层展开方向：up = 向上（表单底部入口默认），down = 向下（列表顶部入口用） */
   placement?: "up" | "down"
+  /** 弹层水平对齐：left 从左缘展开；right 贴右缘展开（右侧工具条入口用） */
+  align?: "left" | "right"
+  /** 触发按钮的 title/aria（缺省取 i18n.help「帮助说明」） */
+  triggerTitle?: string
 }>(), {
   placement: "up",
+  align: "left",
 })
 
 const showHelp = ref(false)

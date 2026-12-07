@@ -126,17 +126,6 @@
             @prune="runPruneRemotes"
           />
         </div>
-
-        <!-- 右栏概览：可清理范围与风险，与左栏结果同屏；窄窗落到指标卡之后、列表之前 -->
-        <aside
-          class="grcp-aside"
-          :aria-label="i18n.bfgTitle"
-        >
-          <RepoCleanSummaryCard
-            :i18n="i18n"
-            :result="result"
-          />
-        </aside>
         </div>
       </div>
     </template>
@@ -240,7 +229,6 @@ import { canCleanFinding, buildSecretCleanup } from "../../utils/secretScan"
 import { secretRuleLabel } from "../../utils/secretRules"
 import LargeBlobSection from "./LargeBlobSection.vue"
 import Loader from "@/components/Loader.vue"
-import RepoCleanSummaryCard from "./RepoCleanSummaryCard.vue"
 import RepoCleanToolbar from "./RepoCleanToolbar.vue"
 import StatCardGrid from "../common/StatCardGrid.vue"
 import { Icon } from "@iconify/vue"

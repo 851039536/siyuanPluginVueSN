@@ -3113,6 +3113,7 @@
     "bfgSecretResultHint": "Processed {0} sensitive item(s) in local history. Confirm the remote has been force-pushed, the old keys revoked, and collaborators have re-cloned.",
     "bfgOpenWizard": "History Cleanup (BFG)",
     "bfgTitle": "History Cleanup (BFG)",
+    "repoCleanBfgHelpTitle": "History cleanup notes and risks",
     "bfgStrategy": "Cleanup Strategy",
     "bfgStripBigger": "Strip historical files larger than",
     "bfgStripDisabled": "Disabled",

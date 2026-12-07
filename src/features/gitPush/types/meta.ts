@@ -1019,6 +1019,10 @@ export interface SecretScanResult {
   empty: boolean
   /** 因单行超长（压缩 bundle 等）而跳过的行数；非 0 时界面提示“可能有遗漏” */
   skippedLongLines?: number
+  /** 跳过的二进制文件数（不做内容匹配；路径级规则仍生效） */
+  skippedBinaryFiles?: number
+  /** 单个文件新增内容超过上限而停止匹配的文件数；非 0 时界面提示“可能有遗漏” */
+  skippedLargeFiles?: number
   /** 耗时（毫秒） */
   durationMs: number
   /** 完成时间（ISO） */

@@ -26,8 +26,9 @@
         :aria-label="i18n.repoCleanOpenProjectFolder"
         @click="emit('openFolder')"
       />
-      <!-- 大文件阈值选择（tooltip："扫描大于该体积的文件"） -->
+      <!-- 大文件阈值选择（tooltip："扫描大于该体积的文件"；仅大文件体检使用） -->
       <Select
+        v-if="tab === 'blobs'"
         :model-value="thresholdMb"
         class="grcp-threshold-select"
         size="xsmall"
@@ -36,7 +37,7 @@
         :disabled="scanning || pruning"
         @change="onThresholdChange"
       />
-      <!-- 体检前自动校验远程（默认关）：开启后单项目体检先 fetch --prune、再离线扫描。
+      <!-- 扫描前自动校验远程（默认关）：开启后单项目大文件体检与敏感扫描都先 fetch --prune。
            title 挂在容器上：Checkbox 没有 title prop，禁用时悬停仍要能解释开关含义。 -->
       <span
         class="grcp-auto-prune"
@@ -57,6 +58,7 @@
         <!-- 按钮文案："开始体检"/"重新体检"（扫描中走共享 Button 的 loading 态保宽；
              图标用已注册的 magnify（体检=扫描分析），原 mdi:broom 未登记在 IconKey 中） -->
         <Button
+          v-if="tab === 'blobs'"
           variant="ghost"
           size="xsmall"
           dense
@@ -80,7 +82,7 @@
     <div class="grcp-toolbar-row">
       <span class="grcp-status">{{ statusText }}</span>
       <span
-        v-if="result"
+        v-if="tab === 'blobs' && result"
         class="grcp-metrics"
       >
         <span class="grcp-metric">
@@ -105,7 +107,7 @@
 
 <script setup lang="ts">
 // gitPush 仓库清理顶部操作条（项目选择 + 阈值 + 体检/清理主操作 + 状态与概要）
-import type { GitProject, RepoScanResult } from "../../types"
+import type { GitProject, RepoScanResult, SecretScanProgress } from "../../types"
 import { computed } from "vue"
 import Button from "@/components/Button.vue"
 import Checkbox from "@/components/Checkbox.vue"
@@ -117,6 +119,8 @@ import { thresholdOptionsOf } from "../../utils/repoClean"
 
 const props = defineProps<{
   i18n: Record<string, any>
+  /** 当前体检类型：大文件控件只在 blobs 下渲染 */
+  tab: "blobs" | "secrets"
   /** 项目列表（供下拉选择） */
   projects: GitProject[]
   /** 当前选中的项目 ID */
@@ -130,8 +134,14 @@ const props = defineProps<{
   result: RepoScanResult | null
   /** 远端引用复核（fetch --prune）进行中：期间禁用项目/阈值切换与扫描入口 */
   pruning: boolean
-  /** 体检前是否自动 fetch --prune 全部远程（持久化偏好） */
+  /** 扫描前是否自动 fetch --prune 全部远程（持久化偏好，仅单项目扫描生效） */
   autoPruneRemote: boolean
+  /** 敏感信息扫描进行中（面板可能切走，状态行仍需可见） */
+  secretScanning: boolean
+  /** 敏感信息扫描进度 */
+  secretProgress: SecretScanProgress
+  /** 敏感信息上次扫描时间（ISO；空串 = 未扫描） */
+  secretScannedAt: string
 }>()
 
 const emit = defineEmits<{
@@ -155,12 +165,29 @@ const thresholdOptions = computed(() =>
 )
 
 /**
- * 状态文案（五态：同步远程引用中 / 扫描中 / 上次扫描相对时间 / 扫描失败 / 未扫描）。
- * 失败态不再显示「未扫描」误导用户（具体原因在主栏顶部错误条里）。
+ * 状态文案（按当前 Tab 与任务优先级）：
+ * 大文件扫描中 / 远程复核中 / 敏感扫描中 / 上次扫描相对时间 / 扫描失败 / 未扫描。
+ * 敏感扫描在隐藏 Tab 里跑时也必须可见，否则用户会把禁用按钮当成故障。
  */
 const statusText = computed(() => {
   if (props.scanning) return props.i18n.repoCleanScanning
   if (props.pruning) return props.i18n.repoCleanPruning
+  if (props.secretScanning) {
+    if (props.secretProgress.phase === "count") return props.i18n.repoCleanSecretPreparing
+    if (props.secretProgress.phase === "head") return props.i18n.repoCleanSecretHeadCheck
+    return fmtTemplate(
+      props.i18n.repoCleanSecretProgress,
+      props.secretProgress.scannedCommits,
+      props.secretProgress.totalCommits,
+      props.secretProgress.findings,
+    )
+  }
+  if (props.tab === "secrets") {
+    if (props.secretScannedAt) {
+      return fmtTemplate(props.i18n.repoCleanSecretLastScan, relativeTime(props.secretScannedAt, props.i18n))
+    }
+    return props.i18n.repoCleanSecretNotRun
+  }
   const scannedAt = props.result?.scannedAt ?? ""
   if (scannedAt) return fmtTemplate(props.i18n.repoCleanLastScan, relativeTime(scannedAt, props.i18n))
   if (props.scanned) return props.i18n.repoCleanFailed

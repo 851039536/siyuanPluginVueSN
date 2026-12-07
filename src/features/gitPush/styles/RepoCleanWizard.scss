@@ -4,7 +4,8 @@
 // ── BFG 清理向导弹窗（复用 gp-mask / gp-dialog 基座；组合选择器提优先级：单类会被基础 .gp-dialog 的 420px 同优先级后置覆盖）──
 
 .gp-dialog.grcp-wizard {
-  width: 520px;
+  // 520 → 780（+50%）：计划/检查/结果页都有长路径与规则清单，窄窗会频繁换行
+  width: 780px;
   max-width: calc(100vw - #{$s-4 * 2});
 }
 

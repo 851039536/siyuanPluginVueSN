@@ -18,6 +18,7 @@ import { parseLsTreeLine } from "../utils/repoScanParse"
 import {
   SECRET_SCAN_HEAD_MAX_BYTES,
   SECRET_SCAN_HEAD_MAX_FILES,
+  SECRET_SCAN_MAX_FILE_BYTES,
   SECRET_SCAN_MAX_FINDINGS,
   SECRET_SCAN_MAX_LINE_LENGTH,
   SECRET_SCAN_MAX_MATCH_LINE,
@@ -107,6 +108,15 @@ export class SecretScanOps {
     const collector = new SecretCollector(maxFindings)
     let scannedCommits = 0
     let skippedLongLines = 0
+    /** 跳过的二进制/超大文件（按路径去重，避免同一文件多个提交重复计数） */
+    const skippedBinaryFiles = new Set<string>()
+    const skippedLargeFiles = new Set<string>()
+    /**
+     * 当前文件已累计的新增内容长度（字符数近似字节）与是否已触顶。
+     * `git log -p` 只给出新增行，无法得到整文件大小，因此这是「单文件新增内容」口径。
+     */
+    let currentFileChars = 0
+    let skippingCurrentFile = false
     let lastEmitAt = 0
     let currentCommit: SecretCommitMeta | null = null
 
@@ -146,13 +156,27 @@ export class SecretScanOps {
       },
       onFile: (path) => {
         currentPath = path
+        currentFileChars = 0
+        skippingCurrentFile = false
         const pathMatch = matchSecretPath(path)
         if (pathMatch) addMatch(pathMatch, path, 0)
       },
+      onBinaryFile: (path) => {
+        // 二进制文件没有可读行，只记数量；路径级规则已在 onFile 里判过
+        skippedBinaryFiles.add(path)
+      },
       onAddedLine: (line, lineNo) => {
+        // 单文件新增内容超过上限：停止后续匹配，保留已发现的命中
+        if (skippingCurrentFile) return
         // 压缩 bundle 的单行可能有几 MB：跳过并计数，避免正则把渲染线程钉死
         if (line.length > SECRET_SCAN_MAX_MATCH_LINE) {
           skippedLongLines++
+          return
+        }
+        currentFileChars += line.length + 1
+        if (currentFileChars > SECRET_SCAN_MAX_FILE_BYTES) {
+          skippingCurrentFile = true
+          if (currentPath) skippedLargeFiles.add(currentPath)
           return
         }
         const matches = matchSecretLine(line)
@@ -199,6 +223,8 @@ export class SecretScanOps {
       limitReached,
       empty: false,
       skippedLongLines,
+      skippedBinaryFiles: skippedBinaryFiles.size,
+      skippedLargeFiles: skippedLargeFiles.size,
       durationMs: Date.now() - startedAt,
       scannedAt: new Date().toISOString(),
     }

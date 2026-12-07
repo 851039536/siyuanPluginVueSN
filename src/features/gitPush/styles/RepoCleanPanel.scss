@@ -20,6 +20,12 @@
   border-bottom: 1px solid var(--b3-border-color);
 }
 
+// 体检类型切换：共享 SectionTabs 的默认下边距会撑高吸附区，这里收紧
+.gp-sectiontabs.grcp-tabs {
+  margin-top: $s-1;
+  margin-bottom: 0;
+}
+
 // 工具条两行：控件行 + 状态/概要行
 .grcp-toolbar {
   display: flex;
@@ -53,6 +59,13 @@
   align-items: center;
   gap: $s-1;
   margin-left: auto;
+}
+
+// 窄 Dock：右侧整组按钮不再顶到最右，跟随换行自然排布
+@media (max-width: 480px) {
+  .grcp-toolbar-actions {
+    margin-left: 0;
+  }
 }
 
 // 项目选择下拉（xsmall 紧凑；下拉面板放宽容纳长项目名）

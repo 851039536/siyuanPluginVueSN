@@ -14,6 +14,7 @@
       <div class="grcp-sticky">
         <RepoCleanToolbar
           :i18n="i18n"
+          :tab="activeTab"
           :projects="projects"
           :project-id="projectId"
           :threshold-mb="thresholdMb"
@@ -22,6 +23,9 @@
           :result="result"
           :pruning="pruning"
           :auto-prune-remote="autoPruneRemote"
+          :secret-scanning="secretScanning"
+          :secret-progress="secretProgress"
+          :secret-scanned-at="secretResult?.scannedAt ?? ''"
           @update-project="updateProject"
           @update-threshold="updateThreshold"
           @update-auto-prune="updateAutoPrune"
@@ -30,10 +34,18 @@
           @open-wizard="openWizard"
         />
 
+        <!-- 体检类型切换：两个面板都保持挂载（勾选/筛选不因切 Tab 丢失） -->
+        <SectionTabs
+          v-model="activeTab"
+          class="grcp-tabs"
+          :items="tabItems"
+          :aria-label="i18n.repoCleanTabSwitchLabel"
+        />
+
         <!-- 体检真实流水线：三条 git 命令依次推进；无大文件时锚定阶段标跳过。
              放在吸附区里紧凑展示，运行中不挤占结果区。 -->
         <OpPipeline
-          v-if="pipelineLanes.length"
+          v-if="activeTab === 'blobs' && pipelineLanes.length"
           :lanes="pipelineLanes"
           :i18n="i18n"
           compact
@@ -41,8 +53,9 @@
         />
       </div>
 
-      <!-- 主体：宽窗两栏（左上概览卡、左下大文件表、右侧概览卡），窄窗单列且概览排在指标卡之后、列表之前 -->
-      <div class="grcp-body">
+      <div v-show="activeTab === 'blobs'">
+        <!-- 主体：宽窗两栏（左上概览卡、左下大文件表、右侧概览卡），窄窗单列且概览排在指标卡之后、列表之前 -->
+        <div class="grcp-body">
         <div class="grcp-overview">
           <!-- 扫描失败提示（非空时展示；替代原 alert） -->
           <div
@@ -124,46 +137,53 @@
             :result="result"
           />
         </aside>
+        </div>
       </div>
     </template>
 
-    <!-- 全部项目敏感信息扫描：一次性串行扫描全部仓库，摘要落盘（只存计数） -->
-    <SecretScanBatchSection
-      v-if="projects.length > 0"
-      :i18n="i18n"
-      :rows="secretBatchRows"
-      :running="secretBatchRunning"
-      :progress="secretBatchProgress"
-      :summary="secretBatchSummary"
-      :stale="secretBatchStale"
-      :scope="secretBatchScope"
-      :busy="scanning || pruning || secretScanning"
-      @run="runSecretBatch"
-      @cancel="cancelSecretBatch"
-      @open-project="openProjectFromSecretBatch"
-      @update:scope="updateSecretBatchScope"
-    />
+    <div v-show="activeTab === 'secrets'">
+      <!-- 全部项目敏感信息扫描：一次性串行扫描全部仓库，摘要落盘（只存计数） -->
+      <SecretScanBatchSection
+        v-if="projects.length > 0"
+        :i18n="i18n"
+        :rows="secretBatchRows"
+        :running="secretBatchRunning"
+        :progress="secretBatchProgress"
+        :summary="secretBatchSummary"
+        :stale="secretBatchStale"
+        :scope="secretBatchScope"
+        :busy="scanning || pruning || secretScanning"
+        @run="runSecretBatch"
+        @cancel="cancelSecretBatch"
+        @open-project="openProjectFromSecretBatch"
+        @update:scope="updateSecretBatchScope"
+      />
 
-    <!-- 敏感信息扫描：独立于大文件体检，手动触发；结果只在本视图内存中 -->
-    <SensitiveScanSection
-      v-if="projects.length > 0"
-      :i18n="i18n"
-      :findings="secretFindings"
-      :scanning="secretScanning"
-      :progress="secretProgress"
-      :result="secretResult"
-      :error="secretError"
-      :busy="scanning || pruning || secretBatchRunning"
-      :stale-after-clean="secretStaleAfterClean"
-      :ignored-count="secretIgnoredCount"
-      @run="runSecretScan"
-      @cancel="cancelSecretScan"
-      @add-finding="onAddSecretFinding"
-      @add-all="onAddAllSecrets"
-      @ignore="ignoreSecret"
-      @unignore-all="unignoreAllSecrets"
-      @open-commit-diff="openSecretCommitDiff"
-    />
+      <!-- 敏感信息扫描：独立于大文件体检，手动触发；结果只在本视图内存中 -->
+      <SensitiveScanSection
+        v-if="projects.length > 0"
+        :i18n="i18n"
+        :findings="secretFindings"
+        :scanning="secretScanning"
+        :progress="secretProgress"
+        :result="secretResult"
+        :error="secretError"
+        :busy="scanning || pruning || secretBatchRunning"
+        :stale-after-clean="secretStaleAfterClean"
+        :ignored-count="secretIgnoredCount"
+        :auto-prune="autoPruneRemote"
+        :pruning="pruning"
+        :prune-error="pruneError"
+        @run="runSecretScan"
+        @cancel="cancelSecretScan"
+        @prune="runSecretPrune"
+        @add-finding="onAddSecretFinding"
+        @add-selected="onAddSelectedSecrets"
+        @ignore="ignoreSecret"
+        @unignore-all="unignoreAllSecrets"
+        @open-commit-diff="openSecretCommitDiff"
+      />
+    </div>
 
     <!-- BFG 清理向导弹窗（自包含：前置检查 + 执行 + 结果 + 强推入口） -->
     <CleanWizardDialog
@@ -204,9 +224,12 @@ import CleanWizardDialog from "./CleanWizardDialog.vue"
 import CommitFileDiffDialog from "../common/CommitFileDiffDialog.vue"
 import EmptyState from "../common/EmptyState.vue"
 import OpPipeline from "../ListView/OpPipeline.vue"
+import SectionTabs from "../common/SectionTabs.vue"
+import type { SectionTabItem } from "../common/sectionTabs"
 import SecretScanBatchSection from "./SecretScanBatchSection.vue"
 import SensitiveScanSection from "./SensitiveScanSection.vue"
 import { usePipelineScope } from "../../composables/usePipelineScope"
+import { useRepoCleanPrune } from "../../composables/useRepoCleanPrune"
 import { useRepoSecretScan } from "../../composables/useRepoSecretScan"
 import { useRepoSecretScanBatch } from "../../composables/useRepoSecretScanBatch"
 import { REPO_SCAN_STAGE_PLAN } from "../../utils/opPipeline"
@@ -223,8 +246,6 @@ import StatCardGrid from "../common/StatCardGrid.vue"
 import { Icon } from "@iconify/vue"
 import { formatBytes } from "@/utils/format"
 import { getErrorMessage } from "@/utils/stringUtils"
-import { showMessage } from "siyuan"
-import { fmtTemplate } from "../../utils/i18nFormat"
 
 const props = defineProps<{
   i18n: Record<string, any>
@@ -264,8 +285,30 @@ const wizardPreset = ref<RepoCleanWizardPreset | null>(null)
 const projectId = ref("")
 /** 大文件阈值（MB） */
 const thresholdMb = ref(10)
-/** 体检前自动 fetch --prune 全部远程（默认关，持久化） */
+/** 扫描前自动 fetch --prune 全部远程（默认关，持久化；仅单项目扫描生效） */
 const autoPruneRemote = ref(false)
+
+/** 当前体检类型（仅会话内，默认大文件；两个面板都保持挂载） */
+const activeTab = ref<RepoCleanTab>("blobs")
+
+/** 体检类型切换条 */
+const tabItems = computed<SectionTabItem<RepoCleanTab>[]>(() => [
+  {
+    id: "blobs",
+    label: props.i18n.repoCleanTabBlobs,
+    icon: "magnify",
+    hint: props.i18n.repoCleanTabBlobsHint,
+  },
+  {
+    id: "secrets",
+    label: props.i18n.repoCleanTabSecrets,
+    icon: "passwordVault",
+    hint: props.i18n.repoCleanTabSecretsHint,
+  },
+])
+
+/** 仓库清理的两个体检类型：大文件 / 敏感信息 */
+type RepoCleanTab = "blobs" | "secrets"
 
 /** 当前选中项目对象 */
 const currentProject = computed(() =>
@@ -416,20 +459,8 @@ function cancelScan() {
   scanning.value = false
 }
 
-/** 远端引用复核状态（fetch --prune 联网动作，独立于扫描） */
-const pruning = ref(false)
-const pruneError = ref("")
-let pruneToken = 0
-let pruneController: AbortController | null = null
-
-/** 取消在飞复核：切项目/卸载时调用，避免旧项目的 fetch 结果串到新界面 */
-function cancelPrune() {
-  pruneToken++
-  pruneController?.abort()
-  pruneController = null
-  pruning.value = false
-  pruneError.value = ""
-}
+/** 远端引用复核（fetch --prune）：大文件体检与单项目敏感扫描共用 */
+const { pruning, pruneError, run: runPrune, cancel: cancelPrune } = useRepoCleanPrune(props.manager, props.i18n)
 
 function updateProject(id: string) {
   if (id === projectId.value) return
@@ -526,6 +557,7 @@ function onWizardClose(cleaned: boolean) {
     // 历史已重写：大文件体检立即重扫；敏感信息扫描代价高，只提示用户手动复查。
     // 收尾阶段已执行过 fetch --prune，跳过自动复核避免重复联网
     secretStaleAfterClean.value = true
+    activeTab.value = "blobs"
     runScan({ skipAutoPrune: true })
   }
 }
@@ -598,39 +630,12 @@ function runScan(opts: { skipAutoPrune?: boolean } = {}) {
  *
  * @param silentSuccess 自动体检不弹成功提示，避免每次体检都冒一条 toast
  */
-async function pruneThenScan(repoPath: string, opts: { silentSuccess?: boolean } = {}) {
-  const token = ++pruneToken
-  const controller = new AbortController()
-  pruneController = controller
-  pruning.value = true
-  pruneError.value = ""
-  try {
-    const { fetchErrors } = await props.manager.refreshRemoteTrackingRefs(repoPath, controller.signal)
-    if (token !== pruneToken) return
-    if (fetchErrors.length > 0) {
-      pruneError.value = fmtTemplate(
-        props.i18n.repoCleanPruneFailed,
-        fetchErrors.map((e) => `${e.remote}: ${e.error}`).join("；"),
-      )
-      showMessage(pruneError.value, 6000, "error")
-    } else if (!opts.silentSuccess) {
-      showMessage(props.i18n.repoCleanPruneDone, 3000, "info")
-    }
-  } catch (e) {
-    // 取消（切项目/卸载）由 token 变化识别；这里只上报真正的同步错误
-    if (token !== pruneToken) return
-    pruneError.value = getErrorMessage(e) || String(e)
-    showMessage(pruneError.value, 6000, "error")
-  } finally {
-    if (token === pruneToken) {
-      pruning.value = false
-      pruneController = null
-    }
-  }
-  if (token !== pruneToken) return
-  const project = currentProject.value
-  if (!project) return
-  startScan(resolveValidPath(project))
+function pruneThenScan(repoPath: string, opts: { silentSuccess?: boolean } = {}) {
+  void runPrune(repoPath, () => {
+    const project = currentProject.value
+    if (!project) return
+    startScan(resolveValidPath(project))
+  }, opts)
 }
 
 /**
@@ -646,12 +651,34 @@ function runPruneRemotes() {
   void pruneThenScan(resolveValidPath(project))
 }
 
-/** 启动敏感信息扫描（与大文件体检/全部项目扫描互斥，避免多轮长扫描抢本地 git 池） */
+/** 直接执行单项目敏感扫描（不含联网前奏） */
+function startSecretScan(scope: SecretScanScope) {
+  if (scanning.value || pruning.value || secretScanning.value || secretBatchRunning.value) return
+  const project = currentProject.value
+  if (!project) return
+  secretStaleAfterClean.value = false
+  void runSecretScanTask(resolveValidPath(project), scope)
+}
+
+/**
+ * 启动敏感信息扫描（与大文件体检/全部项目扫描互斥，避免多轮长扫描抢本地 git 池）。
+ * 与单项目大文件体检一致：勾选自动校验时先 fetch --prune，失败不阻断离线扫描。
+ */
 function runSecretScan(scope: SecretScanScope) {
   const project = currentProject.value
   if (!project || scanning.value || pruning.value || secretScanning.value || secretBatchRunning.value) return
-  secretStaleAfterClean.value = false
-  void runSecretScanTask(resolveValidPath(project), scope)
+  if (!autoPruneRemote.value) {
+    startSecretScan(scope)
+    return
+  }
+  void runPrune(resolveValidPath(project), () => startSecretScan(scope), { silentSuccess: true })
+}
+
+/** 手动「校验远程并重扫」：仅在自动校验关闭时由敏感区块触发 */
+function runSecretPrune(scope: SecretScanScope) {
+  const project = currentProject.value
+  if (!project || scanning.value || pruning.value || secretScanning.value || secretBatchRunning.value) return
+  void runPrune(resolveValidPath(project), () => startSecretScan(scope))
 }
 
 /** 启动全部项目扫描（与单项目扫描/大文件体检互斥） */
@@ -691,8 +718,8 @@ function onAddSecretFinding(finding: SecretFinding) {
   addSecretFindings([finding])
 }
 
-/** 「全部加入清理计划」：只处理区块当前筛选出来、且可自动处理的命中 */
-function onAddAllSecrets(findings: SecretFinding[]) {
+/** 「加入所选」：只处理用户勾选、且区块已判定可自动处理的命中 */
+function onAddSelectedSecrets(findings: SecretFinding[]) {
   addSecretFindings(findings)
 }
 
@@ -705,7 +732,7 @@ function openProjectFromSecretBatch(id: string) {
   projectId.value = project.id
   emit("update:projectId", project.id)
   void persistPrefs()
-  void runSecretScanTask(resolveValidPath(project), secretBatchScope.value)
+  runSecretScan(secretBatchScope.value)
 }
 
 // 视图卸载（切走）时取消在飞扫描：否则长扫描的命令还会继续跑，结果却已无处安放

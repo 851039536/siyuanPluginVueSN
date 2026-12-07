@@ -27,6 +27,13 @@ export const SECRET_SCAN_MAX_LINE_LENGTH = 8 * 1024 * 1024
  * 让用户知道“这里没扫”，而不是假装扫过。
  */
 export const SECRET_SCAN_MAX_MATCH_LINE = 256 * 1024
+/**
+ * 单文件新增内容累计上限。
+ *
+ * 压缩产物、生成代码等文本文件可能有数 MB：逐行正则虽不卡死，但整份内容没有检查价值，
+ * 且会把扫描时间拖长。超过上限后停止该文件后续匹配，并在结果里报数量（已扫过的行仍算）。
+ */
+export const SECRET_SCAN_MAX_FILE_BYTES = 2 * 1024 * 1024
 /** 扫描超时：靠用户取消而不是超时兜底（Node setTimeout 上限内） */
 export const SECRET_SCAN_TIMEOUT_MS = 6 * 60 * 60 * 1000
 /** HEAD 复查最多读多少个文件（附加事实，失败不影响主结果） */

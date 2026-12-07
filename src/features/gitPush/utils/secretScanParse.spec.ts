@@ -7,13 +7,15 @@ import type { SecretCommitMeta } from "./secretScanParse"
 function collect() {
   const commits: SecretCommitMeta[] = []
   const files: string[] = []
+  const binaries: string[] = []
   const added: Array<{ line: string, lineNo: number }> = []
   const parser = createSecretLogParser({
     onCommit: (meta) => commits.push(meta),
     onFile: (path) => files.push(path),
     onAddedLine: (line, lineNo) => added.push({ line, lineNo }),
+    onBinaryFile: (path) => binaries.push(path),
   })
-  return { parser, commits, files, added }
+  return { parser, commits, files, binaries, added }
 }
 
 const HEADER = "\u0001abc123\u0002张三\u0002zhang@example.com\u00021700000000\u0002feat: 测试"
@@ -112,14 +114,33 @@ describe("secretScanParse：文件路径", () => {
   })
 
   it("二进制文件没有 +++ 也会回调一次文件（供按名规则判定）", () => {
-    const { parser, files, added } = collect()
+    const { parser, files, binaries, added } = collect()
     parser.feed(HEADER)
     parser.feed("diff --git a/certs/server.p12 b/certs/server.p12")
     parser.feed("index 111..222 100644")
     parser.feed("Binary files a/certs/server.p12 and b/certs/server.p12 differ")
 
     expect(files).toEqual(["certs/server.p12"])
+    expect(binaries).toEqual(["certs/server.p12"])
     expect(added).toEqual([])
+  })
+
+  it("GIT binary patch 与 Binary files 不重复回调；新文件重置二进制状态", () => {
+    const { parser, files, binaries } = collect()
+    parser.feed(HEADER)
+    parser.feed("diff --git a/a.bin b/a.bin")
+    parser.feed("GIT binary patch")
+    parser.feed("literal 12")
+    parser.feed("diff --git a/b.txt b/b.txt")
+    parser.feed("--- a/b.txt")
+    parser.feed("+++ b/b.txt")
+    parser.feed("@@ -0,0 +1,1 @@")
+    parser.feed("+plain")
+    parser.feed("diff --git a/c.bin b/c.bin")
+    parser.feed("Binary files a/c.bin and b/c.bin differ")
+
+    expect(files).toEqual(["a.bin", "b.txt", "c.bin"])
+    expect(binaries).toEqual(["a.bin", "c.bin"])
   })
 
   it("删除文件（+++ /dev/null）不回调文件；新提交会重置当前文件", () => {

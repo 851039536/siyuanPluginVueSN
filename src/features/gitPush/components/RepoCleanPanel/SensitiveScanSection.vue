@@ -39,8 +39,20 @@
           :disabled="busy"
           @click="emit('run', scope)"
         >{{ result ? i18n.repoCleanSecretRerun : i18n.repoCleanSecretRun }}</Button>
+        <!-- 手动复核远程：autoPrune 关闭时才有意义（开启时主扫描按钮已先 fetch --prune） -->
         <Button
-          v-else
+          v-if="!scanning && result && !autoPrune"
+          variant="ghost"
+          size="xsmall"
+          dense
+          icon="refresh"
+          :title="i18n.repoCleanSecretPruneTip"
+          :aria-label="i18n.repoCleanSecretPruneRun"
+          :disabled="busy || pruning"
+          @click="emit('prune', scope)"
+        />
+        <Button
+          v-else-if="scanning"
           variant="ghost"
           size="xsmall"
           dense
@@ -53,6 +65,18 @@
     <p class="grcp-secrets-intro">
       {{ i18n.repoCleanSecretIntro }}
     </p>
+
+    <!-- 远端校验失败：不阻断离线扫描，但必须让用户知道「远程状态未知」 -->
+    <div
+      v-if="pruneError"
+      class="grcp-error"
+    >
+      <Icon
+        icon="mdi:alert-circle-outline"
+        height="12"
+      />
+      <span>{{ pruneError }}</span>
+    </div>
 
     <!-- 扫描中：阶段文案 + 进度条 -->
     <div
@@ -111,6 +135,26 @@
           height="12"
         />
         <span>{{ fmt(i18n.repoCleanSecretSkippedLong, result.skippedLongLines ?? 0) }}</span>
+      </div>
+      <div
+        v-if="result && (result.skippedBinaryFiles ?? 0) > 0"
+        class="grcp-secrets-warning"
+      >
+        <Icon
+          icon="mdi:alert-circle-outline"
+          height="12"
+        />
+        <span>{{ fmt(i18n.repoCleanSecretSkippedBinary, result.skippedBinaryFiles ?? 0) }}</span>
+      </div>
+      <div
+        v-if="result && (result.skippedLargeFiles ?? 0) > 0"
+        class="grcp-secrets-warning grcp-secrets-warning--danger"
+      >
+        <Icon
+          icon="mdi:alert-circle-outline"
+          height="12"
+        />
+        <span>{{ fmt(i18n.repoCleanSecretSkippedLarge, result.skippedLargeFiles ?? 0) }}</span>
       </div>
       <div
         v-if="staleScope"
@@ -258,6 +302,21 @@
             @click="toggleExpanded(finding.id)"
           >
             <div class="grcp-secret-main">
+              <!-- 勾选加入计划：只有可自动处理的命中能选；不可处理的给出原因 -->
+              <span
+                class="grcp-secret-check"
+                :title="canClean(finding) ? i18n.repoCleanSecretSelectTip : i18n.repoCleanSecretManualTip"
+                @click.stop
+              >
+                <Checkbox
+                  binary
+                  size="xsmall"
+                  :model-value="selected.has(finding.id)"
+                  :disabled="!canClean(finding)"
+                  :aria-label="i18n.repoCleanSecretSelectRow"
+                  @update:model-value="toggleSelected(finding.id)"
+                />
+              </span>
               <Tag
                 :variant="severityVariant(finding.severity)"
                 size="xsmall"
@@ -418,14 +477,29 @@
         </div>
 
         <div class="grcp-secrets-footer">
-          <Button
+          <!-- 自定义批量：勾选当前筛选下可处理的命中后一次加入；全选/清空由左侧复选框控制 -->
+          <span
             v-if="addable.length > 0"
+            class="grcp-secret-check"
+            :title="i18n.repoCleanSecretSelectAll"
+          >
+            <Checkbox
+              binary
+              size="xsmall"
+              :model-value="allAddableSelected"
+              :indeterminate="selectedAddable.length > 0 && !allAddableSelected"
+              :label="fmt(i18n.repoCleanSecretSelectAll, addable.length)"
+              @update:model-value="toggleSelectAll"
+            />
+          </span>
+          <Button
+            v-if="selectedAddable.length > 0"
             variant="primary"
             size="xsmall"
             dense
             icon="databaseRemoveOutline"
-            @click="emit('addAll', addable)"
-          >{{ fmt(i18n.repoCleanSecretAddAll, addable.length) }}</Button>
+            @click="emit('addSelected', selectedAddable)"
+          >{{ fmt(i18n.repoCleanSecretAddSelected, selectedAddable.length) }}</Button>
           <Button
             v-if="ignoredCount > 0"
             variant="ghost"
@@ -440,7 +514,7 @@
         <p
           v-if="result.scannedAt"
           class="grcp-secrets-last"
-        >{{ fmt(i18n.repoCleanSecretLastScan, relativeTime(result.scannedAt, i18n)) }}</p>
+        >{{ fmt(i18n.repoCleanSecretLastScan, relativeTime(result.scannedAt, i18n)) }} · {{ fmt(i18n.repoCleanSecretTook, formatDuration(result.durationMs)) }}</p>
       </template>
     </template>
   </section>
@@ -461,6 +535,7 @@ import { computed, ref, watch } from "vue"
 import { copyToClipboard } from "@/utils/domUtils"
 import { formatDate, formatDateTime, relativeTime } from "../../utils/format"
 import { fmtTemplate } from "../../utils/i18nFormat"
+import { formatDuration } from "../../utils/pipelineGraph"
 import { useKeyedCopyFeedback } from "../../composables/useCopyFeedback"
 import {
   SECRET_SCAN_RECENT_COMMITS,
@@ -470,6 +545,7 @@ import {
 import { secretCategoryLabel, secretRuleLabel, secretSeverityLabel } from "../../utils/secretRules"
 import HelpPopover from "../common/HelpPopover.vue"
 import Button from "@/components/Button.vue"
+import Checkbox from "@/components/Checkbox.vue"
 import ProgressBar from "@/components/ProgressBar.vue"
 import Select from "@/components/Select.vue"
 import Tag from "@/components/Tag.vue"
@@ -487,13 +563,21 @@ const props = defineProps<{
   /** 刚跑完 BFG 清理：提示重新扫描 */
   staleAfterClean: boolean
   ignoredCount: number
+  /** 自动校验远程已开启：主扫描按钮已含 fetch --prune，不再单独显示复核按钮 */
+  autoPrune: boolean
+  /** 远端复核进行中 */
+  pruning: boolean
+  /** 远端复核失败原因（远程状态未知，但离线结果仍有效） */
+  pruneError: string
 }>()
 
 const emit = defineEmits<{
   run: [scope: SecretScanScope]
   cancel: []
+  /** 手动 fetch --prune 后重扫 */
+  prune: [scope: SecretScanScope]
   addFinding: [finding: SecretFinding]
-  addAll: [findings: SecretFinding[]]
+  addSelected: [findings: SecretFinding[]]
   ignore: [id: string]
   unignoreAll: []
   openCommitDiff: [finding: SecretFinding]
@@ -559,8 +643,37 @@ const filteredFindings = computed(() =>
     : props.findings.filter((finding) => finding.severity === severityFilter.value),
 )
 
-/** 可加入清理计划的命中（跟随当前筛选；全部加入只处理看得见的范围） */
+/** 可加入清理计划的命中（跟随当前筛选；批量加入只处理看得见的范围） */
 const addable = computed(() => filteredFindings.value.filter((finding) => canCleanFinding(finding)))
+
+/** 勾选集合（键 = finding id；与该命中是否可自动处理无关，渲染时再判 disabled） */
+const selected = ref<Set<string>>(new Set())
+
+/** 已勾选且当前可加入的命中（切换筛选/重扫会清空，避免加入看不见的项） */
+const selectedAddable = computed(() => addable.value.filter((finding) => selected.value.has(finding.id)))
+
+const allAddableSelected = computed(() =>
+  addable.value.length > 0 && selectedAddable.value.length === addable.value.length,
+)
+
+/** 勾选/取消单条（Set 需整体替换才触发响应） */
+function toggleSelected(id: string): void {
+  const next = new Set(selected.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  selected.value = next
+}
+
+/** 全选当前筛选下可处理的命中；已全选时再点即清空 */
+function toggleSelectAll(): void {
+  selected.value = allAddableSelected.value
+    ? new Set()
+    : new Set(addable.value.map((finding) => finding.id))
+}
+
+// 重扫/切换筛选后清空勾选：旧 id 可能已不存在，也避免把被筛掉的项带进计划
+watch(() => props.findings, () => { selected.value = new Set() })
+watch(severityFilter, () => { selected.value = new Set() })
 
 /** 某一档的口径说明（挂到筛选片与 Tag 的 title 上，避免只靠颜色分级） */
 function severityText(severity: SecretSeverity): string {

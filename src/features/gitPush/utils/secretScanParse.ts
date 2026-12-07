@@ -28,6 +28,8 @@ export interface SecretLogParserHost {
   onFile: (path: string) => void
   /** 新增行内容（lineNo = 新文件行号，从 1 开始） */
   onAddedLine: (line: string, lineNo: number) => void
+  /** 二进制文件（同一文件只回调一次；路径级规则仍由 onFile 负责） */
+  onBinaryFile?: (path: string) => void
 }
 
 /** 提交头标记：format 用 %x01 开头、%x02 分隔（文件内容里几乎不可能出现） */
@@ -99,6 +101,8 @@ export function createSecretLogParser(host: SecretLogParserHost): SecretLogParse
   let fileStarted = false
   /** 是否已进入 hunk（进入后 `+++` 开头的行才是内容，而不是文件头） */
   let inHunk = false
+  /** 当前文件是否已报过二进制（`Binary files` 与 `GIT binary patch` 不应重复回调） */
+  let binaryNotified = false
   /** 下一条新增行的行号 */
   let nextLine = 0
 
@@ -108,6 +112,12 @@ export function createSecretLogParser(host: SecretLogParserHost): SecretLogParse
     if (path) host.onFile(path)
   }
 
+  const notifyBinary = (path: string): void => {
+    if (binaryNotified) return
+    binaryNotified = true
+    if (path) host.onBinaryFile?.(path)
+  }
+
   return {
     feed(line: string) {
       const commit = parseCommitHeader(line)
@@ -115,6 +125,7 @@ export function createSecretLogParser(host: SecretLogParserHost): SecretLogParse
         current = commit
         currentPath = ""
         fileStarted = false
+        binaryNotified = false
         inHunk = false
         nextLine = 0
         host.onCommit(commit)
@@ -125,6 +136,7 @@ export function createSecretLogParser(host: SecretLogParserHost): SecretLogParse
       if (line.startsWith("diff --git ")) {
         currentPath = parseDiffGitPath(line)
         fileStarted = false
+        binaryNotified = false
         inHunk = false
         return
       }
@@ -145,6 +157,14 @@ export function createSecretLogParser(host: SecretLogParserHost): SecretLogParse
       if (!inHunk && line.startsWith("Binary files ")) {
         // 二进制文件没有 +++ / hunk；仍要按文件名规则判一次（keystore/p12 等）
         startFile(currentPath)
+        notifyBinary(currentPath)
+        return
+      }
+
+      if (!inHunk && line.startsWith("GIT binary patch")) {
+        // `--binary` 下 git 会改输出 patch 文本；本解析器默认参数不会产生，防御性处理
+        startFile(currentPath)
+        notifyBinary(currentPath)
         return
       }
 

@@ -173,6 +173,35 @@ describe("SecretScanOps：历史扫描", () => {
     expect(result.findings.some((finding) => finding.ruleId === "githubToken")).toBe(false)
   })
 
+  it("二进制文件不做内容匹配并计数，路径级规则仍命中", async () => {
+    const repo = newRepo("binary")
+    // NUL 字节让 git 判为二进制；令牌藏在内容里，不应被当成新增行匹配
+    writeFileSync(
+      join(repo, "server.p12"),
+      Buffer.concat([Buffer.from([0, 1, 2]), Buffer.from(`token=${GITHUB_TOKEN}`), Buffer.from([0])]),
+    )
+    commit(repo, "add keystore")
+
+    const result = await ops().scan(repo)
+    expect(result.skippedBinaryFiles).toBe(1)
+    expect(result.findings.some((finding) => finding.ruleId === "githubToken")).toBe(false)
+    const keyFile = result.findings.find((finding) => finding.ruleId === "keyMaterialFile")
+    expect(keyFile?.action).toBe("deleteFile")
+    expect(keyFile?.deleteFileGlob).toBe("server.p12")
+  })
+
+  it("单文件新增内容超过 2MB 后停止匹配并计数", async () => {
+    const repo = newRepo("large-text")
+    const paddingLine = "a".repeat(1000)
+    const body = Array.from({ length: 2600 }, () => paddingLine).join("\n")
+    writeFileSync(join(repo, "generated.txt"), `${body}\nTOKEN=${GITHUB_TOKEN}\n`)
+    commit(repo, "add generated file")
+
+    const result = await ops().scan(repo)
+    expect(result.skippedLargeFiles).toBe(1)
+    expect(result.findings.some((finding) => finding.ruleId === "githubToken")).toBe(false)
+  })
+
   it("空仓库返回 empty=true，不抛错", async () => {
     const repo = newRepo("empty")
     const result = await ops().scan(repo)

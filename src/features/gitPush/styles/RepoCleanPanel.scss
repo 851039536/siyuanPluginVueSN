@@ -356,6 +356,45 @@
     opacity: 0.9;
   }
 }
+// 标签释义（列表上方常驻）：HEAD 徽章决定能否勾选清理，不能只藏在悬停 title 里
+.grcp-item-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $s-1 $s-3;
+  margin: 0 0 $s-2;
+  font-size: $t-2xs;
+  line-height: $lh-normal;
+}
+
+.grcp-item-legend-item {
+  display: flex;
+  align-items: center;
+  flex: 1 1 260px;
+  min-width: 0;
+  gap: $s-1;
+}
+
+// 徽章样本保持自身尺寸，不被长文案挤压换行
+.grcp-item-legend-swatch {
+  flex: 0 0 auto;
+}
+
+.grcp-item-legend-text {
+  color: var(--b3-theme-on-surface-light, var(--b3-theme-on-surface));
+  opacity: 0.7;
+}
+
+// 「无此标记」的对照形状：虚线空徽章，与危险态的红框明确区分
+.grcp-item-legend-plain {
+  flex: 0 0 auto;
+  padding: 0 $s-1;
+  border: 1px dashed var(--b3-border-color);
+  border-radius: $r-sm;
+  font-size: $t-2xs;
+  line-height: $lh-tight;
+  color: var(--b3-theme-on-surface-light, var(--b3-theme-on-surface));
+  white-space: nowrap;
+}
 
 // 文件路径（超长省略，title 保留全文）
 .grcp-item-path {

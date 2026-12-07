@@ -190,6 +190,25 @@
           </button>
         </div>
 
+        <!-- 标签释义：徽章含义只藏在悬停 title 里没人会发现，直接在列表上方给出两种状态的含义，
+             并让「无标记」也有一个可指认的对照形状（虚线空徽章） -->
+        <div
+          v-if="findings.length > 0"
+          class="grcp-secret-legend"
+        >
+          <span class="grcp-secret-legend-item">
+            <span
+              class="grcp-secret-head-flag grcp-secret-legend-swatch"
+              :title="i18n.repoCleanSecretInHeadTip"
+            >{{ i18n.repoCleanSecretInHead }}</span>
+            <span class="grcp-secret-legend-text">{{ i18n.repoCleanSecretLegendInHead }}</span>
+          </span>
+          <span class="grcp-secret-legend-item">
+            <span class="grcp-secret-legend-plain">{{ i18n.repoCleanLegendNoFlag }}</span>
+            <span class="grcp-secret-legend-text">{{ i18n.repoCleanSecretLegendClean }}</span>
+          </span>
+        </div>
+
         <!-- 全部被忽略：给回退入口，避免用户以为「扫描没结果」 -->
         <div
           v-if="findings.length === 0"

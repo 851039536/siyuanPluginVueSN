@@ -40,6 +40,12 @@
       >{{ hasResult ? i18n.repoCleanSecretBatchRerun : i18n.repoCleanSecretBatchRun }}</Button>
     </div>
 
+    <!-- 列释义：有结果时才出现（「HEAD 内」列本身只在已扫描行上渲染），空态不多一行噪音 -->
+    <p
+      v-if="rows.length > 0"
+      class="grcp-batch-legend"
+    >{{ i18n.repoCleanSecretBatchInHeadLegend }}</p>
+
     <p
       v-if="stale"
       class="grcp-batch-stale"

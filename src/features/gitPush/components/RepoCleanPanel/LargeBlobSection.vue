@@ -41,6 +41,21 @@
       </span>
     </div>
 
+    <!-- 标签释义：HEAD 徽章不只影响解读，还决定该行能否勾选/删除，只靠悬停提示没人会发现 -->
+    <div class="grcp-item-legend">
+      <span class="grcp-item-legend-item">
+        <span
+          class="grcp-item-anchor grcp-item-anchor--head grcp-item-legend-swatch"
+          :title="i18n.repoCleanInHeadTip"
+        >{{ i18n.repoCleanInHead }}</span>
+        <span class="grcp-item-legend-text">{{ i18n.repoCleanInHeadLegendInHead }}</span>
+      </span>
+      <span class="grcp-item-legend-item">
+        <span class="grcp-item-legend-plain">{{ i18n.repoCleanLegendNoFlag }}</span>
+        <span class="grcp-item-legend-text">{{ i18n.repoCleanInHeadLegendClean }}</span>
+      </span>
+    </div>
+
     <div
       class="grcp-list"
       :class="{ 'grcp-list--no-time': !hasTime }"

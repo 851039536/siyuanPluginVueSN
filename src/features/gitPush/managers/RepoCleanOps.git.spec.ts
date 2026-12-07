@@ -72,17 +72,17 @@ function fakeWorktree(dirty = false): WorktreeOps {
   } as unknown as WorktreeOps
 }
 
-function fakeBfg(): BfgOps {
+function fakeBfg(javaOk = true): BfgOps {
   return {
-    detectJava: async () => ({ ok: true, version: "openjdk 17", path: "java" }),
+    detectJava: async () => ({ ok: javaOk, version: "openjdk 17", path: "java" }),
     getJarState: async () => ({ jarPath: "/tmp/bfg.jar", jarOk: true }),
     runBfg: async () => ({ warnings: null, outputTail: "" }),
   } as unknown as BfgOps
 }
 
-function ops(projectDirty = false): RepoCleanOps {
+function ops(projectDirty = false, javaOk = true): RepoCleanOps {
   const exec = executor()
-  return new RepoCleanOps(exec, fakeBfg(), fakeWorktree(projectDirty), new BackupOps(exec, () => BACKUP_ROOT))
+  return new RepoCleanOps(exec, fakeBfg(javaOk), fakeWorktree(projectDirty), new BackupOps(exec, () => BACKUP_ROOT))
 }
 
 const PLAN: BfgCleanPlan = {
@@ -151,6 +151,77 @@ describe("RepoCleanOps.scan（流式）", () => {
     const controller = new AbortController()
     controller.abort()
     await expect(ops().scan(repo, 1, undefined, 50, controller.signal)).rejects.toThrow("操作已取消")
+  })
+})
+
+describe("RepoCleanOps.getRemoteRefCoverage（远端残留诊断）", () => {
+  it("区分 synced / behind / diverged / remote-only，并带进体检结果", async () => {
+    const repo = newRepo("coverage")
+    writeFileSync(join(repo, "a.txt"), "a")
+    git(repo, ["add", "-A"])
+    git(repo, ["commit", "-q", "-m", "one"])
+
+    const bare = join(ROOT, "coverage-origin.git")
+    execFileSync("git", ["init", "-q", "--bare", bare], { encoding: "utf8", env: process.env })
+    git(repo, ["remote", "add", "origin", bare])
+    git(repo, ["push", "-q", "origin", "main"])
+
+    // behind：feature 是孤立分支（不与 main 共享历史），推过之后本地又提交一条
+    git(repo, ["checkout", "-q", "--orphan", "feature"])
+    rmSync(join(repo, "a.txt"), { force: true })
+    writeFileSync(join(repo, "feature.txt"), "1")
+    git(repo, ["add", "-A"])
+    git(repo, ["commit", "-q", "-m", "feature one"])
+    git(repo, ["push", "-q", "origin", "feature"])
+    writeFileSync(join(repo, "feature.txt"), "2")
+    git(repo, ["add", "-A"])
+    git(repo, ["commit", "-q", "-m", "feature two"])
+
+    // remote-only：推一条只存在于远端的分支，再删本地同名分支
+    git(repo, ["checkout", "-q", "main"])
+    git(repo, ["branch", "release"])
+    git(repo, ["push", "-q", "origin", "release"])
+    git(repo, ["branch", "-D", "release"])
+    git(repo, ["fetch", "-q", "--prune", "origin"])
+
+    // diverged：amend 本地 main（远端 tracking 仍指向旧提交，历史已分叉）
+    writeFileSync(join(repo, "a.txt"), "b")
+    git(repo, ["add", "-A"])
+    git(repo, ["commit", "-q", "--amend", "-m", "one amended"])
+
+    const coverage = await ops().getRemoteRefCoverage(repo)
+    const stateOf = (name: string) =>
+      coverage.refs.find((ref) => `${ref.remote}/${ref.branch}` === name)?.state
+    expect(stateOf("origin/main")).toBe("diverged")
+    expect(stateOf("origin/feature")).toBe("behind")
+    expect(stateOf("origin/release")).toBe("remote-only")
+    expect(coverage.stale.map((ref) => `${ref.remote}/${ref.branch}`).sort())
+      .toEqual(["origin/main", "origin/release"])
+
+    // 体检结果同样带出远端残留清单（用户看到的「远程引用」要能落到具体分支）
+    const result = await ops().scan(repo, 1)
+    const staleNames = (result.remoteStale ?? []).map((ref) => `${ref.remote}/${ref.branch}`).sort()
+    expect(staleNames).toEqual(["origin/main", "origin/release"])
+    expect(result.remoteStaleCount).toBe(2)
+  }, 180_000)
+})
+
+describe("RepoCleanOps.cleanRepo 前置守卫", () => {
+  it("detached HEAD：直接拒绝（BFG 不会重写它，清理等于没做）", async () => {
+    const repo = newRepo("detached")
+    writeFileSync(join(repo, "a.txt"), "hello")
+    git(repo, ["add", "-A"])
+    git(repo, ["commit", "-q", "-m", "one"])
+    git(repo, ["checkout", "-q", "--detach"])
+    await expect(ops().cleanRepo(repo, PLAN)).rejects.toThrow("detached")
+  })
+
+  it("缺 Java：在备份/克隆之前就拒绝", async () => {
+    const repo = newRepo("no-java")
+    writeFileSync(join(repo, "a.txt"), "hello")
+    git(repo, ["add", "-A"])
+    git(repo, ["commit", "-q", "-m", "one"])
+    await expect(ops(false, false).cleanRepo(repo, PLAN)).rejects.toThrow("Java")
   })
 })
 

@@ -59,16 +59,3 @@ export function createBfgWarningCollector(sampleLimit = 3): BfgWarningCollector 
     },
   }
 }
-
-/**
- * 提取 BFG 运行期错误（整段文本版本；流式调用方请直接用 createBfgWarningCollector）。
- *
- * @param raw bfg 的 stdout + stderr（两路合并传入；SLF4J 默认写 stderr，进度写 stdout）
- * @param sampleLimit 最多保留几条样例（默认 3；count 始终是去重后的全量）
- * @returns 无错误行时返回 null（与「成功但无告警」区分）
- */
-export function extractBfgWarnings(raw: string, sampleLimit = 3): BfgOutputWarning | null {
-  const collector = createBfgWarningCollector(sampleLimit)
-  for (const line of raw.split(/\r?\n/)) collector.feed(line)
-  return collector.result()
-}

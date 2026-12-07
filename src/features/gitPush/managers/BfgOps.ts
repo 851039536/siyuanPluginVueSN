@@ -34,10 +34,20 @@ function parseJavaVersion(output: string): string {
 export class BfgOps {
   private plugin: Plugin
   private prefs: { load: () => Promise<BfgPrefs> }
+  /** 在跑的 bfg 子进程：插件卸载/禁用时统一 kill，避免残留 java 继续写临时目录 */
+  private activeChildren = new Set<ChildProcess>()
 
   constructor(plugin: Plugin, prefs: { load: () => Promise<BfgPrefs> }) {
     this.plugin = plugin
     this.prefs = prefs
+  }
+
+  /** 杀掉当前在跑的 bfg 进程（manager.destroy 调用；停止后 Promise 由 close 事件收尾） */
+  cancelActive(): void {
+    for (const child of this.activeChildren) {
+      try { child.kill("SIGTERM") } catch { /* 进程已退出则忽略 */ }
+    }
+    this.activeChildren.clear()
   }
 
   /** 解析 java 可执行文件名（Windows 补 .exe） */
@@ -238,9 +248,11 @@ export class BfgOps {
     args: string[],
     cwd: string,
     onOutput?: (chunk: string) => void,
+    signal?: AbortSignal,
   ): Promise<{ warnings: BfgOutputWarning | null, outputTail: string }> {
     const cp = getNodeProcessModules()?.child_process
     if (!cp) throw new Error("Node 环境不可用")
+    if (signal?.aborted) return Promise.reject(new Error("操作已取消"))
     return new Promise((resolve, reject) => {
       const collector = createBfgWarningCollector()
       // BFG 用 \r 原地刷新进度，故把单独 \r 也当行结束
@@ -248,6 +260,7 @@ export class BfgOps {
       let tail = ""
       let settled = false
       let timedOut = false
+      let canceled = false
 
       let child: ChildProcess
       try {
@@ -271,6 +284,15 @@ export class BfgOps {
         reject(new Error(`bfg 启动失败：${e instanceof Error ? e.message : String(e)}`))
         return
       }
+      this.activeChildren.add(child)
+
+      const onAbort = () => {
+        canceled = true
+        try { child.kill("SIGTERM") } catch { /* 进程已退出则忽略 */ }
+      }
+      signal?.addEventListener("abort", onAbort, { once: true })
+      // abort 可能恰好发生在 spawn 与 addEventListener 之间：补一次判定，避免进程没人 kill
+      if (signal?.aborted) onAbort()
 
       const timer = setTimeout(() => {
         timedOut = true
@@ -281,6 +303,8 @@ export class BfgOps {
         if (settled) return
         settled = true
         clearTimeout(timer)
+        signal?.removeEventListener("abort", onAbort)
+        this.activeChildren.delete(child)
         if (error) reject(error)
         else resolve({ warnings: collector.result(), outputTail: tail })
       }
@@ -299,11 +323,21 @@ export class BfgOps {
       })
 
       child.on("error", (err: Error) => {
+        // 被 abort kill 时 Node 也可能先抛 error：取消优先，不能记成「BFG 失败」
+        if (canceled || signal?.aborted) {
+          finish(new Error("操作已取消"))
+          return
+        }
         finish(new Error(`bfg 执行失败: ${err.message}`))
       })
       child.on("close", (code: number | null) => {
         if (timedOut) {
           finish(new Error(`bfg 执行超时（已终止）${tail ? `\n${tail}` : ""}`))
+          return
+        }
+        // 取消优先于退出码：被 abort kill 的进程 code 为 null/143，不能报成「BFG 失败」
+        if (canceled || signal?.aborted) {
+          finish(new Error("操作已取消"))
           return
         }
         if (code !== 0) {

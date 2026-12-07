@@ -99,7 +99,8 @@
             :i18n="i18n"
             :blobs="result.topBlobs"
             :pack-size="result.packSize"
-            :threshold-mb="thresholdMb"
+            :remote-stale="result.remoteStale ?? []"
+            :remote-stale-count="result.remoteStaleCount ?? 0"
             @delete-blob="onDeleteBlob"
             @delete-blobs="onDeleteBlobs"
           />
@@ -202,7 +203,7 @@ import { useRepoSecretScan } from "../../composables/useRepoSecretScan"
 import { useRepoSecretScanBatch } from "../../composables/useRepoSecretScanBatch"
 import { REPO_SCAN_STAGE_PLAN } from "../../utils/opPipeline"
 import { resolveRepoCleanProjectId } from "../../utils/repoCleanContext"
-import { blobDeleteGlob } from "../../utils/repoClean"
+import { blobDeleteGlob, blobDeleteGlobs } from "../../utils/repoClean"
 import { resolveValidPath } from "../../utils/project"
 import { canCleanFinding, buildSecretCleanup } from "../../utils/secretScan"
 import { secretRuleLabel } from "../../utils/secretRules"
@@ -456,9 +457,8 @@ function onDeleteBlob(blob: RepoBlobItem) {
  * 向导里的多文件提示负责讲清这一点。
  */
 function onDeleteBlobs(blobs: RepoBlobItem[]) {
-  const globs = [...new Set(
-    blobs.map((blob) => blobDeleteGlob(blob.path)).filter((glob): glob is string => !!glob),
-  )]
+  // 与行内删除共用同一份 glob 判定（元字符/全角逗号/去重/上限都在 utils 里）
+  const { globs } = blobDeleteGlobs(blobs.map((blob) => blob.path))
   if (globs.length === 0) return
   wizardPreset.value = {
     stripBiggerThanMb: 0,

@@ -7,6 +7,7 @@
 // 绝不允许在 UI 渲染、console 打印或落盘；界面只消费 masked。
 import type { SecretCategory, SecretFindingAction, SecretSeverity } from "../types/meta"
 import { redactUrlCredentials } from "./redact"
+import { blobDeleteGlob } from "./repoClean"
 
 /** 单条行级规则 */
 export interface SecretRule {
@@ -573,14 +574,16 @@ export function buildReplaceRule(raw: string): string | null {
   return `${value}==>***REMOVED***`
 }
 
-/** 生成 BFG `--delete-files` 的按名删除 glob（basename；含花括号/逗号会破坏多值合并） */
+/**
+ * 生成 BFG `--delete-files` 的按名删除 glob（basename；含 glob 元字符/花括号/逗号会破坏匹配）。
+ *
+ * 与「大文件行内删除」共用 repoClean.blobDeleteGlob 的判定：两边各写一份时，
+ * 一处补了全角逗号另一处没补，就会出现「大文件能选、敏感文件不能选」的口径漂移。
+ */
 export function buildDeleteGlob(raw: string): string | null {
   const value = normalizeSecretValue(raw)
   if (!value) return null
-  if (/[{},]/.test(value)) return null
-  const slash = value.lastIndexOf("/")
-  const basename = slash >= 0 ? value.slice(slash + 1) : value
-  return basename || null
+  return blobDeleteGlob(value)
 }
 
 /** 规则中文名（缺键时退回规则 id，避免界面出现 undefined） */

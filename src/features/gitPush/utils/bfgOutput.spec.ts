@@ -1,6 +1,13 @@
 // BFG 运行输出解析单测（纯函数，无 DOM / 无 git）
 import { describe, expect, it } from "vitest"
-import { extractBfgWarnings } from "./bfgOutput"
+import { createBfgWarningCollector } from "./bfgOutput"
+
+/** 整段文本喂进流式 collector（生产链路只走 collector，这里只为断言方便） */
+function extractBfgWarnings(raw: string, sampleLimit = 3) {
+  const collector = createBfgWarningCollector(sampleLimit)
+  for (const line of raw.split(/\r?\n/)) collector.feed(line)
+  return collector.result()
+}
 
 /** 一次真实失败运行的最小样本（Windows 杀软占用临时对象，jgit 报 AccessDenied） */
 const FAILED_RUN = [

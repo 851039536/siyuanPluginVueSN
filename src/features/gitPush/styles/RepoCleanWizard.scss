@@ -147,6 +147,20 @@
   word-break: break-all;
 }
 
+// 远端残留分支清单：具体分支名 + 处理动作（强推其余分支 / 删除远端独有分支）
+.grcp-remote-stale {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: $s-1;
+  min-width: 0;
+}
+
+.grcp-remote-hint {
+  color: var(--b3-theme-on-surface-light, var(--b3-theme-on-surface));
+  word-break: break-all;
+}
+
 // 前置检查清单
 .grcp-check-list {
   display: flex;

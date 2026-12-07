@@ -668,6 +668,13 @@ export const VIEW_MODE_META: Record<ViewMode, { labelKey: string, icon: string }
 
 // ── 仓库清理视图（RepoCleanOps 产出 / RepoCleanPanel 消费）──
 
+/**
+ * 大文件锚定来源：
+ * "local" = 本地分支/标签可达；"remote" = 仅远程跟踪引用可达；"other" = 其他引用（stash 等）。
+ * 抽成命名类型，Ops 赋值与 UI 映射共用一套字面量，避免两处各写一份联合类型。
+ */
+export type RepoBlobAnchor = "local" | "remote" | "other"
+
 /** 单个大文件 blob 条目（可达对象扫描聚合） */
 export interface RepoBlobItem {
   /** blob 完整 hash */
@@ -685,7 +692,7 @@ export interface RepoBlobItem {
    * 三态显式必填：原实现用「不赋值 = local」反推，UI 必须再写一遍 `!anchor` 判定，
    * 两处各维护一份口径。现在 Ops 赋值、UI 只负责映射文案/样式。
    */
-  anchor: "local" | "remote" | "other"
+  anchor: RepoBlobAnchor
   /**
    * 首次引入时间（ISO）。该内容第一次被提交进历史的时间；
    * 时间轴属附加信息，git log 超时/输出超限时会缺失（undefined）。
@@ -709,6 +716,26 @@ export interface BlobTimeSummary {
   count: number
 }
 
+/**
+ * 远端分支相对本地同名分支的位置（BFG 清理后的残留诊断）：
+ * "synced" = 两边 sha 相同；"behind" = 远端跟踪引用是本地分支的祖先（正常的未推送提交）；
+ * "diverged" = 两边分叉（BFG 重写后远端仍是旧历史就是这一态）；"remote-only" = 本地没有同名分支。
+ */
+export type RepoRemoteRefState = "synced" | "behind" | "diverged" | "remote-only"
+
+/** 一条远端跟踪引用（`refs/remotes/<remote>/<branch>`）的覆盖状态（已排除各远程的 HEAD 符号引用） */
+export interface RepoRemoteRef {
+  /** git remote 名（如 github / gitea） */
+  remote: string
+  /** 分支短名（可含 `/`） */
+  branch: string
+  state: RepoRemoteRefState
+  /** 本地同名分支 sha（空串 = 本地没有该分支） */
+  localSha: string
+  /** 远端跟踪引用 sha */
+  remoteSha: string
+}
+
 /** 仓库体检扫描结果（体积汇总 + 可达大文件 Top N） */
 export interface RepoScanResult {
   /** .git 打包体积（count-objects size-pack，字节） */
@@ -723,6 +750,13 @@ export interface RepoScanResult {
   oversizedBytes: number
   /** 扫描完成时间（ISO） */
   scannedAt: string
+  /**
+   * 远端残留分支（仅 diverged / remote-only）：解释「为什么清理后还有远程引用」。
+   * 最多保留 20 条，完整条数见 remoteStaleCount；无远端或全部同步时省略。
+   */
+  remoteStale?: RepoRemoteRef[]
+  /** 远端残留分支完整条数（remoteStale 被截断时用） */
+  remoteStaleCount?: number
 }
 
 /** 仓库清理视图偏好（上次选中项目 + 大文件阈值，持久化到 git-push-repoclean-prefs） */
@@ -739,6 +773,13 @@ export interface BfgPreflight {
   rebaseStuck: boolean
   /** 工作区有未提交变更（清理前必须先提交或 stash） */
   dirty: boolean
+  /**
+   * HEAD 处于 detached 状态（有提交但不在任何分支上）。
+   * BFG 只重写引用，detached HEAD 指向的旧提交不会被改写 —— 清理等于对当前检出不生效。
+   */
+  detached: boolean
+  /** 浅克隆仓库（BFG 需要完整历史，shallow 仓库会直接失败） */
+  shallow: boolean
   /** Java 运行时可用 */
   javaOk: boolean
   /** Java 版本串（如 openjdk 17.0.2） */
@@ -798,14 +839,21 @@ export interface RepoCleanWizardPreset {
   secretSummary?: RepoCleanWizardSecretSummary
 }
 
-/** BFG 强推覆盖不到的本地引用统计（结果页「未推送范围」提示用） */
-export interface BfgRefCoverage {
+/**
+ * BFG 清理后的远端覆盖情况（强推与收尾之后实测，结果页状态与「完成」确认共用）。
+ *
+ * 为什么不再用「其它本地分支数 / 标签数」：那两个数字既看不到远端独有分支，
+ * 也无法判断远端到底是否已经指向重写后的历史 —— 正是「强推完成、重扫仍显示远程引用」的根源。
+ */
+export interface BfgRemoteCoverage {
   /** 当前分支名（空串 = detached） */
   currentBranch: string
-  /** 除当前分支外的本地分支数（强推不会更新它们） */
-  otherBranches: number
-  /** 本地标签数（强推不推 tag） */
-  tags: number
+  /** 全部 refs/remotes/<remote>/<branch>（已排除各远程的 HEAD 符号引用） */
+  refs: RepoRemoteRef[]
+  /** state 为 diverged / remote-only 的项：远端可能仍是旧历史 */
+  stale: RepoRemoteRef[]
+  /** 本地标签名（强推不推 tag，只列出供用户决定是否手动推送） */
+  tags: string[]
 }
 
 /** 清理后「目标文件仍在 HEAD 最新提交」的复查结果 */
@@ -814,6 +862,11 @@ export interface BfgHeadResidue {
   count: number
   /** 命中样例（最多若干条，供 UI 悬停查看） */
   sample: string[]
+  /**
+   * true = 复查命令本身失败（超时 / 空仓库 / 输出异常），count 无意义。
+   * 不能把「查不了」当成「HEAD 很干净」——那恰是用户最需要知道的失败。
+   */
+  unavailable?: boolean
 }
 
 /** BFG 运行期错误汇总（退出码可能仍为 0：出现即代表可能有对象没写进 mirror，建议重跑） */

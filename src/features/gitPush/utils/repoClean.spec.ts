@@ -1,6 +1,6 @@
 // 仓库清理共享常量单测（阈值档位 / 步骤定义 / 下拉补值 / 按名删除取名字）
 import { describe, expect, it } from "vitest"
-import { REPO_CLEAN_STEPS, REPO_CLEAN_THRESHOLD_MB, blobDeleteGlob, thresholdOptionsOf } from "./repoClean"
+import { REPO_CLEAN_STEPS, REPO_CLEAN_THRESHOLD_MB, blobDeleteGlob, blobDeleteGlobs, blobDeleteGlobReason, thresholdOptionsOf } from "./repoClean"
 
 describe("仓库清理常量", () => {
   it("阈值档位递增且无重复", () => {
@@ -29,5 +29,27 @@ describe("仓库清理常量", () => {
     expect(blobDeleteGlob("a/b/x{y}.bin")).toBeNull()
     expect(blobDeleteGlob("a/b,c.bin")).toBeNull()
     expect(blobDeleteGlob("")).toBeNull()
+  })
+
+  it("blobDeleteGlob：glob 元字符与全角逗号也必须拒绝（否则 BFG 会按通配符误删/漏删）", () => {
+    expect(blobDeleteGlob("a/b[x].bin")).toBeNull()
+    expect(blobDeleteGlob("a/b*.bin")).toBeNull()
+    expect(blobDeleteGlob("a/b?.bin")).toBeNull()
+    expect(blobDeleteGlob("a/b\\c.bin")).toBeNull()
+    expect(blobDeleteGlob("a/b，c.bin")).toBeNull()
+    expect(blobDeleteGlobReason("a/b[x].bin")).toBe("glob-meta")
+    expect(blobDeleteGlobReason("a/b，c.bin")).toBe("separator")
+    expect(blobDeleteGlobReason("a/demo.bin")).toBeNull()
+  })
+
+  it("blobDeleteGlobs：按文件名去重保序，并保留被拒绝的路径", () => {
+    const { globs, rejected } = blobDeleteGlobs([
+      "x/a.bin",
+      "y/a.bin",
+      "x/b{1}.bin",
+      "x/c.bin",
+    ])
+    expect(globs).toEqual(["a.bin", "c.bin"])
+    expect(rejected).toEqual(["x/b{1}.bin"])
   })
 })

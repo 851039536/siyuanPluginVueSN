@@ -1,5 +1,5 @@
 // 仓库清理编排：体检扫描（纯 git 可达大文件统计）+ BFG mirror 五步清理工作流
-import type { RepoBlobItem, RepoScanResult, BfgCleanPlan, BfgCleanResult, BfgPreflight, BfgRefCoverage, BfgHeadResidue, BfgFetchError } from "../types/meta"
+import type { RepoBlobItem, RepoScanResult, BfgCleanPlan, BfgCleanResult, BfgPreflight, BfgRemoteCoverage, BfgHeadResidue, BfgFetchError, RepoRemoteRef, RepoRemoteRefState } from "../types/meta"
 import type { BlobTimeSummary } from "../types/meta"
 import type { GitExecutor } from "./GitExecutor"
 import type { BfgOps } from "./BfgOps"
@@ -14,9 +14,13 @@ import type { RepoCleanStep } from "../utils/repoClean"
 const SCAN_TIMEOUT_MS = 120000
 /** 清理各阶段超时（mirror clone/bundle/gc 视仓库大小，统一放宽） */
 const CLEAN_TIMEOUT_MS = 600000
+/**
+ * 远端引用逐条祖先判定的预算：每条一次 `merge-base --is-ancestor` 进程，
+ * 分叉引用通常只有个位数；超出预算的按「不一致」保守处理，不能让体检被上百个分支拖死。
+ */
+const MAX_ANCESTRY_CHECKS = 50
 
 /** 清理工作流阶段标识（定义在 utils/repoClean，与 UI 的五步清单同源） */
-export type { RepoCleanStep }
 
 /** 体检扫描的真实命令阶段（供操作流水线展示；无大文件时 anchor 不会触发） */
 export type RepoScanStage = "repoPackScan" | "repoObjectScan" | "repoPathScan" | "repoAnchorScan" | "repoTimeScan"
@@ -57,9 +61,10 @@ export class RepoCleanOps {
   /**
    * 仓库体检：.git 体积汇总 + 可达 blob 大文件 Top N。
    *
-   * 五条命令全部流式消费（`execGitLines`），内存只与「超阈值 blob 数 + Top 8N 候选」有关，
+   * 五条主命令全部流式消费（`execGitLines`），内存只与「超阈值 blob 数 + Top 8N 候选」有关，
    * 与对象总数无关——原实现把 `cat-file`/`rev-list`/`log --raw` 的全量输出读成字符串，
    * 在 >10MB 输出（约 18 万对象）时会被 maxBuffer 直接杀掉，恰好是大仓库场景。
+   * 只有存在 remote 锚定时才额外跑一次 refs 覆盖度查询（逐分支 merge-base 有进程成本）。
    *
    * 口径与旧实现一致：只统计**可达** blob；`oversized*` 只算 `size > threshold` 的可达 blob；
    * `topBlobs` 降序取前 N；anchor 只用候选集判定。
@@ -151,6 +156,16 @@ export class RepoCleanOps {
     const topBlobs = all.slice(0, topN)
     await this.attachBlobFacts(projectPath, topBlobs, signal)
 
+    // 7. 远端残留清单：把「远程引用」从一句模糊结论变成可执行的具体分支名单。
+    //    只在确实存在 remote 锚定时才跑（要逐条 merge-base），普通干净仓库不付这个成本。
+    const hasRemoteAnchor = all.some((item) => item.anchor === "remote")
+    const coverage = hasRemoteAnchor
+      ? await this.getRemoteRefCoverage(projectPath, signal).catch((error: unknown) => {
+        if (isCanceled(error)) throw error
+        return null
+      })
+      : null
+
     return {
       packSize,
       objectCount,
@@ -158,6 +173,10 @@ export class RepoCleanOps {
       oversizedCount,
       oversizedBytes,
       scannedAt: new Date().toISOString(),
+      // 只展示前 20 条（完整条数另给），避免几百个远程分支把结果对象撑大
+      ...(coverage && coverage.stale.length > 0
+        ? { remoteStale: coverage.stale.slice(0, 20), remoteStaleCount: coverage.stale.length }
+        : {}),
     }
   }
 
@@ -245,18 +264,22 @@ export class RepoCleanOps {
 
   /**
    * BFG 前置检查（向导检查页与 cleanRepo 共用，避免两处判定口径漂移）。
-   * 只读：工作区状态 / rebase 残留 / Java / jar 就绪情况一次取齐。
+   * 只读：工作区状态 / rebase 残留 / detached / shallow / Java / jar 一次取齐。
    */
   async preflight(projectPath: string): Promise<BfgPreflight> {
-    const [wt, rebaseStuck, java, jar] = await Promise.all([
+    const [wt, rebaseStuck, detached, shallow, java, jar] = await Promise.all([
       this.worktreeOps.getWorkingTreeStatus(projectPath),
       this.worktreeOps.isInRebaseState(projectPath),
+      this.isDetachedHead(projectPath),
+      this.isShallowRepo(projectPath),
       this.bfgOps.detectJava(),
       this.bfgOps.getJarState(),
     ])
     return {
       rebaseStuck,
       dirty: wt.hasChanges,
+      detached,
+      shallow,
       javaOk: java.ok,
       javaVersion: java.version,
       javaPath: java.path,
@@ -266,23 +289,109 @@ export class RepoCleanOps {
   }
 
   /**
-   * 统计「本地已重写、但强推覆盖不到」的引用：其它本地分支 + 全部本地标签。
+   * HEAD 是否有提交但不在任何分支上（detached）。
    *
-   * 背景：强推只推当前分支（`RemoteOps.forcePushToAll` → `push --force-with-lease <remote> <branch>`），
-   * 这两类引用不会随强推更新，结果页需要把它们显式列出来，否则用户会以为「强推完就都干净了」。
+   * 空仓库（unborn）的 `branch --show-current` 也返回空串，必须再用 HEAD 可解析性区分：
+   * 只有「HEAD 存在但无分支」才是 detached，此时 BFG 不改写该提交，清理等于没做。
    */
-  async countUnpushedRefs(projectPath: string): Promise<BfgRefCoverage> {
-    const [branch, headsRaw, tagsRaw] = await Promise.all([
-      this.executor.getCurrentBranch(projectPath).catch(() => ""),
-      this.executor.execGit(projectPath, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]),
-      this.executor.execGit(projectPath, ["for-each-ref", "--format=%(refname:short)", "refs/tags"]),
-    ])
-    const heads = headsRaw.split("\n").map((s) => s.trim()).filter(Boolean)
-    const tags = tagsRaw.split("\n").map((s) => s.trim()).filter(Boolean)
+  private async isDetachedHead(projectPath: string): Promise<boolean> {
+    const branch = await this.executor.getCurrentBranch(projectPath).catch(() => "")
+    if (branch) return false
+    try {
+      await this.executor.execGit(projectPath, ["rev-parse", "--verify", "HEAD"])
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  /** 是否浅克隆（git 2.15+ 支持 --is-shallow-repository；旧版按 false 兜底，不误拦） */
+  private async isShallowRepo(projectPath: string): Promise<boolean> {
+    try {
+      const raw = await this.executor.execGit(projectPath, ["rev-parse", "--is-shallow-repository"])
+      return raw.trim() === "true"
+    } catch {
+      return false
+    }
+  }
+
+  /**
+   * 读取全部远端跟踪引用的覆盖状态（强推/收尾之后实测）。
+   *
+   * 为什么需要它：`refs/remotes/*` 里可能有**本地根本没有同名分支**的远程分支（如旧发布分支）。
+   * BFG 只重写本地分支、强推也只推当前分支，这类分支的旧历史会一直留着；
+   * 旧实现只统计「其它本地分支 + 标签」，既看不到它们，也无法判断远端是否真的指向新历史——
+   * 这正是「强推完成、重扫仍显示远程引用」的根源。
+   *
+   * @param signal 中止信号（体检/结果页刷新时随视图取消）
+   */
+  async getRemoteRefCoverage(projectPath: string, signal?: AbortSignal): Promise<BfgRemoteCoverage> {
+    const raw = await this.executor.execGit(
+      projectPath,
+      ["for-each-ref", "--format=%(refname)%00%(objectname)", "refs/heads", "refs/tags", "refs/remotes"],
+      signal,
+      SCAN_TIMEOUT_MS,
+    )
+    const heads = new Map<string, string>()
+    const tags: string[] = []
+    const remoteRefs: Array<{ remote: string, branch: string, sha: string }> = []
+    for (const line of raw.split("\n")) {
+      if (!line.trim()) continue
+      const [refname = "", sha = ""] = line.split("\0")
+      if (!refname || !sha) continue
+      if (refname.startsWith("refs/heads/")) {
+        heads.set(refname.slice("refs/heads/".length), sha)
+      } else if (refname.startsWith("refs/tags/")) {
+        tags.push(refname.slice("refs/tags/".length))
+      } else if (refname.startsWith("refs/remotes/")) {
+        const rest = refname.slice("refs/remotes/".length)
+        const slash = rest.indexOf("/")
+        if (slash <= 0) continue
+        const branch = rest.slice(slash + 1)
+        // `<remote>/HEAD` 是符号引用，本身不锚定独立历史
+        if (branch === "HEAD") continue
+        remoteRefs.push({ remote: rest.slice(0, slash), branch, sha })
+      }
+    }
+
+    const refs: RepoRemoteRef[] = []
+    let ancestryChecks = 0
+    for (const item of remoteRefs) {
+      const localSha = heads.get(item.branch) ?? ""
+      let state: RepoRemoteRefState
+      if (!localSha) {
+        state = "remote-only"
+      } else if (localSha === item.sha) {
+        state = "synced"
+      } else if (ancestryChecks < MAX_ANCESTRY_CHECKS) {
+        ancestryChecks++
+        state = await this.isAncestor(projectPath, item.sha, localSha, signal) ? "behind" : "diverged"
+      } else {
+        // 超过预算不再逐条跑 merge-base：按「不一致」保守计入，避免把远端旧历史漏报成已同步
+        state = "diverged"
+      }
+      refs.push({ remote: item.remote, branch: item.branch, state, localSha, remoteSha: item.sha })
+    }
+
+    if (signal?.aborted) throw new Error("操作已取消")
+    const currentBranch = await this.executor.getCurrentBranch(projectPath).catch(() => "")
     return {
-      currentBranch: branch,
-      otherBranches: heads.filter((name) => name !== branch).length,
-      tags: tags.length,
+      currentBranch,
+      refs,
+      stale: refs.filter((ref) => ref.state === "diverged" || ref.state === "remote-only"),
+      tags,
+    }
+  }
+
+  /** remoteSha 是否为 localSha 的祖先：区分「正常的未推送提交」与「历史已分叉」 */
+  private async isAncestor(projectPath: string, ancestor: string, descendant: string, signal?: AbortSignal): Promise<boolean> {
+    try {
+      await this.executor.execGit(projectPath, ["merge-base", "--is-ancestor", ancestor, descendant], signal, SCAN_TIMEOUT_MS)
+      return true
+    } catch {
+      // 取消不能被当成「不是祖先」吞掉：否则扫描会在已取消的状态下继续跑完
+      if (signal?.aborted) throw new Error("操作已取消")
+      return false
     }
   }
 
@@ -292,7 +401,7 @@ export class RepoCleanOps {
    * BFG 默认保护最新提交（未传 `--no-blob-protection`），目标文件若在 HEAD 里就根本不会被清；
    * 这里直接拿 HEAD 的树按清理计划复判一次，给结果页一个可观测结论。
    *
-   * @returns null = 无法复查（空仓库 / 输出超过缓冲区 / 计划里没有可判定的策略）
+   * @returns null = 计划里没有可判定的策略；`unavailable` = 复查命令本身失败（不是「干净」）
    */
   async findPlanResidueInHead(projectPath: string, plan: BfgCleanPlan, limit = 20): Promise<BfgHeadResidue | null> {
     const minBytes = plan.stripBiggerThanMb * 1024 * 1024
@@ -320,7 +429,9 @@ export class RepoCleanOps {
         },
       })
     } catch {
-      return null
+      // 复查命令失败（超时 / 空仓库 / 输出异常）不能当成「HEAD 很干净」：
+      // 这是用户判断「本轮到底清没清掉」的唯一依据，必须显式告诉它「没查成」。
+      return { count: 0, sample: [], unavailable: true }
     }
     return count > 0 ? { count, sample } : null
   }
@@ -341,6 +452,8 @@ export class RepoCleanOps {
    *
    * 回写用**单个 `update-ref --stdin` 事务**：任一引用的旧值对不上就整批回滚，
    * 不会出现「部分分支已重写、标签没重写」的混合状态（原实现逐引用更新，失败即半途）。
+   *
+   * @param signal 中止信号：BFG 进程会被 kill、后续 git 命令不再发起；引用要么未改、要么已按事务改完
    */
   async cleanRepo(
     projectPath: string,
@@ -350,18 +463,33 @@ export class RepoCleanOps {
       onStep?: (step: RepoCleanStep) => void
       onOutput?: (chunk: string) => void
     } = {},
+    signal?: AbortSignal,
   ): Promise<BfgCleanResult> {
     const node = getNodeFsPathOs()
     if (!node) throw new Error("Node 环境不可用")
     const { fs, path, os } = node
 
-    // ── 前置检查（与向导检查页同一函数：rebase 残留 / 脏工作区 / Java / jar）──
+    // ── 前置检查：全部判定放在花磁盘之前 ──
+    // 原实现把 Java/jar 检查放在 bundle 备份与 mirror 克隆之后：缺 Java 时也要先做几分钟备份，
+    // 既浪费时间又留下一个无用的 bundle。
     const pre = await this.preflight(projectPath)
     if (pre.rebaseStuck) {
       throw new Error("仓库处于 rebase 中断状态，请先完成或中止 rebase 再执行清理")
     }
     if (pre.dirty) {
       throw new Error("工作区存在未提交变更，请先提交或暂存（stash）后再执行清理")
+    }
+    if (pre.detached) {
+      throw new Error("HEAD 处于 detached 状态，BFG 不会重写它；请先切换到分支再清理")
+    }
+    if (pre.shallow) {
+      throw new Error("浅克隆仓库缺少完整历史，请先执行 git fetch --unshallow 再清理")
+    }
+    if (!pre.javaOk) {
+      throw new Error("未检测到可用的 Java 运行时，请安装 Java 后重试")
+    }
+    if (!pre.jarOk) {
+      throw new Error("bfg.jar 不存在，请先下载或手动指定路径")
     }
 
     const durations: Record<string, number> = {}
@@ -385,14 +513,12 @@ export class RepoCleanOps {
       // ── 步骤 2：mirror 裸仓库克隆（本地克隆，对象 hardlink 共享）──
       callbacks.onStep?.("mirror")
       stepStart("mirror")
-      await this.executor.execGit(projectPath, ["clone", "--mirror", projectPath, mirrorPath], undefined, CLEAN_TIMEOUT_MS, callbacks.onOutput)
+      await this.executor.execGit(projectPath, ["clone", "--mirror", projectPath, mirrorPath], signal, CLEAN_TIMEOUT_MS, callbacks.onOutput)
       stepEnd("mirror")
 
       // ── 步骤 3：bfg 重写（replace 规则写临时文件，随 tmpDir 销毁）──
       callbacks.onStep?.("bfg")
       stepStart("bfg")
-      if (!pre.javaOk) throw new Error("未检测到可用的 Java 运行时，请安装 Java 后重试")
-      if (!pre.jarOk) throw new Error("bfg.jar 不存在，请先下载或手动指定路径")
 
       let replaceFile: string | undefined
       if (plan.replaceRules.length > 0) {
@@ -401,17 +527,25 @@ export class RepoCleanOps {
       }
       const bfgArgs = this.buildBfgArgs(plan, replaceFile)
       if (bfgArgs.length === 0) throw new Error("清理计划为空：至少配置一项清理策略")
-      const bfg = await this.bfgOps.runBfg(pre.jarPath, pre.javaPath, [...bfgArgs, mirrorPath], path.dirname(mirrorPath), callbacks.onOutput)
+      const bfg = await this.bfgOps.runBfg(pre.jarPath, pre.javaPath, [...bfgArgs, mirrorPath], path.dirname(mirrorPath), callbacks.onOutput, signal)
       // BFG 内部错误（典型：杀软占住临时对象导致 jgit 写盘 AccessDenied）不改变退出码，
       // 这里显式提取后带回结果页，避免「日志里有 ERROR 但结果页显示成功」掩盖未完整重写。
       const bfgWarnings = bfg.warnings
+      // 出现内部错误时，mirror 可能缺对象：回写前先验连通性，否则会把缺对象的提交写进真实分支。
+      if (bfgWarnings) await this.assertMirrorConnectivity(mirrorPath, backupPath)
       stepEnd("bfg")
 
       // ── 步骤 4：镜像内 gc 压缩（reflog 过期 + 立即 prune，物理清除被替换 blob）──
       callbacks.onStep?.("gc")
       stepStart("gc")
-      await this.expireAndGc(mirrorPath, callbacks.onOutput, true)
+      await this.expireAndGc(mirrorPath, callbacks.onOutput, true, signal)
       stepEnd("gc")
+
+      // 回写前复核工作区：清理可能跑了数分钟，期间外部编辑器改的文件会被 reset --hard 静默丢弃。
+      const wtDuringClean = await this.worktreeOps.getWorkingTreeStatus(projectPath)
+      if (wtDuringClean.hasChanges) {
+        throw new Error("清理期间工作区出现未提交变更，已中止回写（仓库引用未改动）；请先 stash 后重试")
+      }
 
       // ── 步骤 5：回写原仓库（CAS 事务逐引用校验，任一失败整批不生效）──
       callbacks.onStep?.("sync")
@@ -419,17 +553,18 @@ export class RepoCleanOps {
       await this.executor.execGit(
         projectPath,
         ["fetch", mirrorPath, "+refs/heads/*:refs/bfg-clean/heads/*", "+refs/tags/*:refs/bfg-clean/tags/*"],
-        undefined, CLEAN_TIMEOUT_MS,
+        signal, CLEAN_TIMEOUT_MS,
       )
-      await this.writeBackRefs(projectPath)
+      await this.writeBackRefs(projectPath, signal)
 
       // 当前分支 reset 同步 index/worktree（HEAD 受 BFG 保护，内容理论不变；防操作期间有残留差异）
-      await this.executor.execGit(projectPath, ["reset", "--hard"], undefined, CLEAN_TIMEOUT_MS)
+      await this.executor.execGit(projectPath, ["reset", "--hard"], signal, CLEAN_TIMEOUT_MS)
 
       // 删除临时命名空间引用（失败路径由 finally 兜底）
-      await this.removeTempRefs(projectPath)
+      await this.removeTempRefs(projectPath, signal)
 
-      // 原仓库本地瘦身（不带 --aggressive 提速；远端强推后仍需 fetch --prune 才完全瘦身）
+      // 原仓库本地瘦身（不带 --aggressive 提速；远端强推后仍需 fetch --prune 才完全瘦身）。
+      // 这一步发生在回写成功之后，取消视图不应把已完成的清理判成失败，故不传 signal。
       await this.expireAndGc(projectPath, callbacks.onOutput, false)
       stepEnd("sync")
 
@@ -451,23 +586,58 @@ export class RepoCleanOps {
   }
 
   /**
+   * BFG 报告内部错误后校验 mirror 的对象连通性。
+   *
+   * 只在 warnings 非空时执行：全量 fsck 在大仓库上很贵，正常路径不该付这个成本。
+   * 校验失败必须中止回写 —— 引用指向缺失对象比「清理失败」更糟，后续所有 git 操作都会炸。
+   */
+  private async assertMirrorConnectivity(repoPath: string, backupPath: string): Promise<void> {
+    try {
+      await this.executor.execGit(repoPath, ["fsck", "--connectivity-only", "--no-dangling"], undefined, CLEAN_TIMEOUT_MS)
+    } catch (e: unknown) {
+      const detail = e instanceof Error ? e.message : String(e)
+      throw new Error(
+        "BFG 运行中出现对象写盘错误，镜像仓库连通性校验未通过，已中止回写（仓库引用未改动）。\n"
+        + `备份：${backupPath}\n`
+        + "常见原因是杀软/索引器占用 %TEMP% 里的临时对象：请把临时目录加入排除后重跑。\n"
+        + detail,
+      )
+    }
+  }
+
+  /**
    * CAS 回写分支/标签（`update-ref --stdin` 事务）。
    *
    * fetch 已把 mirror 分支写入 `refs/bfg-clean/heads/<short>`、标签写入 `refs/bfg-clean/tags/<short>`；
    * 这里逐引用带上旧值，配合事务语义做到「要么全改、要么全不改」。
+   *
+   * 新旧 sha 各用一次 `for-each-ref` 取齐：原实现每条引用两次 `rev-parse`，
+   * 标签多的仓库会多出成百上千个 git 进程。
    */
-  private async writeBackRefs(projectPath: string): Promise<void> {
+  private async writeBackRefs(projectPath: string, signal?: AbortSignal): Promise<void> {
+    const [localRaw, cleanedRaw] = await Promise.all([
+      this.executor.execGit(projectPath, ["for-each-ref", "--format=%(refname)%00%(objectname)", "refs/heads", "refs/tags"], signal),
+      this.executor.execGit(projectPath, ["for-each-ref", "--format=%(refname)%00%(objectname)", "refs/bfg-clean/heads", "refs/bfg-clean/tags"], signal),
+    ])
+    const cleaned = new Map<string, string>()
+    for (const line of cleanedRaw.split("\n")) {
+      if (!line.trim()) continue
+      const [refname = "", sha = ""] = line.split("\0")
+      if (refname && sha) cleaned.set(refname, sha)
+    }
+
     const lines: string[] = ["start"]
-    for (const kind of ["heads", "tags"] as const) {
-      const refPrefix = `refs/${kind}`
-      const localRefs = await this.executor.execGit(projectPath, ["for-each-ref", "--format=%(refname)", refPrefix])
-      for (const ref of localRefs.split("\n").filter(Boolean)) {
-        const short = ref.slice(refPrefix.length + 1)
-        const newHash = await this.executor.execGit(projectPath, ["rev-parse", `refs/bfg-clean/${kind}/${short}`])
-        const oldHash = await this.executor.execGit(projectPath, ["rev-parse", ref])
-        // update-ref --stdin 的 update 三参语义：<ref> <newvalue> <oldvalue>（旧值不匹配即失败）
-        lines.push(`update ${ref} ${newHash} ${oldHash}`)
-      }
+    for (const line of localRaw.split("\n")) {
+      if (!line.trim()) continue
+      const [refname = "", oldHash = ""] = line.split("\0")
+      if (!refname || !oldHash) continue
+      const kind = refname.startsWith("refs/heads/") ? "heads" : refname.startsWith("refs/tags/") ? "tags" : ""
+      if (!kind) continue
+      const short = refname.slice(`refs/${kind}/`.length)
+      const newHash = cleaned.get(`refs/bfg-clean/${kind}/${short}`)
+      if (!newHash || newHash === oldHash) continue
+      // update-ref --stdin 的 update 三参语义：<ref> <newvalue> <oldvalue>（旧值不匹配即失败）
+      lines.push(`update ${refname} ${newHash} ${oldHash}`)
     }
     if (lines.length === 1) return
     lines.push("prepare", "commit")
@@ -480,8 +650,8 @@ export class RepoCleanOps {
   }
 
   /** 删除 `refs/bfg-clean/*` 临时引用（幂等：没有就什么都不做） */
-  private async removeTempRefs(projectPath: string): Promise<void> {
-    const raw = await this.executor.execGit(projectPath, ["for-each-ref", "--format=%(refname)", "refs/bfg-clean"])
+  private async removeTempRefs(projectPath: string, signal?: AbortSignal): Promise<void> {
+    const raw = await this.executor.execGit(projectPath, ["for-each-ref", "--format=%(refname)", "refs/bfg-clean"], signal)
     const refs = raw.split("\n").filter(Boolean)
     if (refs.length === 0) return
     await this.executor.execGitStreaming(
@@ -506,28 +676,33 @@ export class RepoCleanOps {
   /**
    * reflog 过期 + 立即 prune（清理与收尾共用）。
    * @param aggressive 真 = 压缩镜像（多一次全量重压）；假 = 原仓库提速
+   * @param signal 中止信号（镜像压缩阶段可取消；本地瘦身阶段调用方不传）
    */
   private async expireAndGc(
     repoPath: string,
     onOutput: ((chunk: string) => void) | undefined,
     aggressive: boolean,
+    signal?: AbortSignal,
   ): Promise<void> {
-    await this.executor.execGit(repoPath, ["reflog", "expire", "--expire=now", "--all"], undefined, CLEAN_TIMEOUT_MS)
+    await this.executor.execGit(repoPath, ["reflog", "expire", "--expire=now", "--all"], signal, CLEAN_TIMEOUT_MS)
     await this.executor.execGit(
       repoPath,
       ["gc", "--prune=now", ...(aggressive ? ["--aggressive"] : [])],
-      undefined, CLEAN_TIMEOUT_MS, onOutput,
+      signal, CLEAN_TIMEOUT_MS, onOutput,
     )
   }
 
   /**
    * BFG 强推后收尾：fetch --prune 同步全部远程跟踪引用（推送已更新的引用随 push 即时刷新，
    * 远端已删除的分支被 prune）+ reflog 过期 + gc 物理清除本地残留。
-   * 注意：远端仍存在的未重写分支（如旧发布分支）不会被 prune —— 体检将以「远程引用」标注其锚定的大文件。
+   *
+   * 注意：远端仍存在的未重写分支（如旧发布分支、或本地根本没有同名分支的远程分支）不会被 prune，
+   * 体检会继续以「远程引用」标注其锚定的大文件；结果页用 getRemoteRefCoverage 把具体分支列出来。
    */
   async finalizeBfgClean(
     projectPath: string,
     onOutput?: (chunk: string) => void,
+    signal?: AbortSignal,
   ): Promise<{ fetchErrors: BfgFetchError[] }> {
     const remotesRaw = await this.executor.execGit(projectPath, ["remote"])
     const remotes = remotesRaw.split("\n").map((s) => s.trim()).filter(Boolean)
@@ -535,7 +710,7 @@ export class RepoCleanOps {
     const fetchErrors: BfgFetchError[] = []
     for (const remote of remotes) {
       try {
-        await this.executor.execGit(projectPath, ["fetch", "--prune", remote], undefined, CLEAN_TIMEOUT_MS, onOutput)
+        await this.executor.execGit(projectPath, ["fetch", "--prune", remote], signal, CLEAN_TIMEOUT_MS, onOutput)
       } catch (e) {
         // 单个远程 fetch 失败不阻断收尾（其余远程 + gc 照常执行）
         fetchErrors.push({ remote, error: e instanceof Error ? e.message : String(e) })

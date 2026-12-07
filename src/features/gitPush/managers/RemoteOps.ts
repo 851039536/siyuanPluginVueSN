@@ -286,6 +286,8 @@ export class RemoteOps {
     opts?: {
       forceWithLease?: boolean
       forceBranch?: string
+      /** 显式强推的分支列表（BFG 清理后强推全部已重写分支；与 forceBranch 二选一） */
+      forceBranches?: string[]
       /** 进度事件归属的远程平台（未传则不解析进度） */
       target?: PlatformKey
       onProgress?: (event: RemoteProgressEvent) => void
@@ -296,8 +298,11 @@ export class RemoteOps {
     let args: string[]
     if (action === "push") {
       if (opts?.forceWithLease) {
-        // 强制推送固定推当前分支，不受「全部分支/仅当前分支」设置影响
-        args = ["push", "--progress", "--force-with-lease", remoteName, opts.forceBranch || "HEAD"]
+        // 强制推送默认固定推当前分支（不受「全部分支/仅当前分支」设置影响）；
+        // 传了 forceBranches 时逐个显式指定，用于 BFG 清理后同步全部被重写的本地分支。
+        args = opts.forceBranches?.length
+          ? ["push", "--progress", "--force-with-lease", remoteName, ...opts.forceBranches]
+          : ["push", "--progress", "--force-with-lease", remoteName, opts.forceBranch || "HEAD"]
       } else {
         args = this.pushBranchMode === "head"
           ? ["push", "--progress", remoteName, "HEAD"]
@@ -418,12 +423,36 @@ export class RemoteOps {
     return this.remoteOpAll(id, "pull", false, opts)
   }
 
+  /**
+   * 读取某个远程已有的分支名集合（本地 `refs/remotes/<remote>/*`，不联网）。
+   * 只用于「强推其余分支」时按远程过滤：没有同名 tracking ref 说明该远程没有这个分支，
+   * 推上去等于新建分支，不是清理的语义。
+   */
+  private async listRemoteTrackingBranches(cwd: string, remoteName: string): Promise<Set<string>> {
+    const branches = new Set<string>()
+    let raw = ""
+    try {
+      raw = await this.executor.execGit(cwd, ["for-each-ref", "--format=%(refname:short)", `refs/remotes/${remoteName}`])
+    } catch {
+      return branches
+    }
+    const prefix = `${remoteName}/`
+    for (const line of raw.split("\n")) {
+      const name = line.trim()
+      if (!name.startsWith(prefix)) continue
+      const branch = name.slice(prefix.length)
+      if (branch && branch !== "HEAD") branches.add(branch)
+    }
+    return branches
+  }
+
   /** 全平台 push/pull 通用实现（并行 + 智能跳过；forceWithLease=true 时禁用智能跳过） */
   private async remoteOpAll(
     id: string,
     action: "push" | "pull",
     forceWithLease = false,
     opts?: RemoteOpOptions,
+    forceBranches?: string[],
   ): Promise<AllPlatformResult> {
     const project = await this.store.getProjectById(id)
     if (!project) return this.notFoundResult
@@ -474,18 +503,42 @@ export class RemoteOps {
 
         // pull 时预解析当前分支，供 tryRemoteOp 显式指定拉取分支；强制推送时同样需要分支名
         const pullBranch = action === "pull" ? await this.executor.getCurrentBranch(cwd) : undefined
-        const forceBranch = action === "push" && forceWithLease ? await this.executor.getCurrentBranch(cwd) : undefined
-        if (forceWithLease && !forceBranch) {
+        // 显式分支列表（BFG 清理后强推全部已重写分支）优先于「当前分支」
+        const branchesToForce = action === "push" && forceWithLease && forceBranches?.length ? forceBranches : undefined
+        const forceBranch = action === "push" && forceWithLease && !branchesToForce
+          ? await this.executor.getCurrentBranch(cwd)
+          : undefined
+        if (forceWithLease && !forceBranch && !branchesToForce) {
           throw new Error("无法确定当前分支，已取消强制推送")
         }
+
+        // 逐远程过滤显式分支：只强推「该远程本来就有同名 tracking ref」的分支，
+        // 否则会把本地分支新建到别的远端（BFG 场景下这是不可接受的副作用）。
+        const trackedByRemote = new Map<string, Set<string>>()
+        if (branchesToForce) {
+          await Promise.all(entries.map(async ({ remoteName }) => {
+            if (!remoteName) return
+            trackedByRemote.set(remoteName, await this.listRemoteTrackingBranches(cwd, remoteName))
+          }))
+        }
+
         type SettledEntry = { key: PlatformKey } & RemoteOpResult
         const results = await Promise.allSettled(
           entries.map(async ({ key, remoteName }): Promise<SettledEntry> => {
             // 各远程并行执行，耗时必须各自计；共用总时长会让每个平台都显示同一个数字
             const startedAt = Date.now()
+            const branchesForRemote = branchesToForce && remoteName
+              ? branchesToForce.filter((branch) => trackedByRemote.get(remoteName)?.has(branch))
+              : undefined
+            if (branchesToForce && (!branchesForRemote || branchesForRemote.length === 0)) {
+              // 该远程没有这些分支：跳过，而不是改推当前分支（语义不同）
+              notifySkip(key)
+              return { key, ok: true, stdout: "该远程没有这些分支（跳过）", stderr: "", skipped: true, durationMs: 0 }
+            }
             const r = await this.tryRemoteOp(cwd, remoteName, action, signal, pullBranch, {
               forceWithLease,
               forceBranch,
+              forceBranches: branchesForRemote,
               target: key,
               onProgress: opts?.onProgress,
             })
@@ -540,6 +593,25 @@ export class RemoteOps {
    */
   async forcePushToAll(id: string, opts?: RemoteOpOptions): Promise<AllPlatformResult> {
     return this.remoteOpAll(id, "push", true, opts)
+  }
+
+  /**
+   * 强制推送**指定的本地分支**到全部已配置远程（BFG 清理后同步其它被重写分支）。
+   *
+   * 与 `forcePushToAll` 的唯一区别是显式给 refspec：BFG 重写了所有本地分支，
+   * 只推当前分支会让其余分支的远端历史永远停在旧版本。
+   *
+   * @param branches 分支短名（调用方只传 `refs/heads/*` 里真实存在的名字；这里再过滤一次）
+   */
+  async forcePushBranchesToAll(id: string, branches: string[], opts?: RemoteOpOptions): Promise<AllPlatformResult> {
+    const safe = [...new Set(branches)].filter((branch) => !!branch && !branch.startsWith("-"))
+    // 空列表不能退化成「推当前分支」：调用方要的是「其余分支」，没有就什么都不做
+    if (safe.length === 0) {
+      const byPlatform = {} as Record<PlatformKey, RemoteOpResult>
+      for (const pm of PLATFORM_META) byPlatform[pm.key] = RemoteOps.skippedResult
+      return { success: false, allSkipped: true, ...byPlatform }
+    }
+    return this.remoteOpAll(id, "push", true, opts, safe)
   }
 
   /**

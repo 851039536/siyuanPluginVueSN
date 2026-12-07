@@ -548,6 +548,14 @@
   color: $c-warning;
 }
 
+// 远端残留分支提示（大文件列表顶部）：与批量体检的「口径过期」同为警示色
+.grcp-remote-stale-note {
+  margin: 0 0 $s-1;
+  font-size: $t-2xs;
+  line-height: $lh-normal;
+  color: $c-warning;
+}
+
 .grcp-batch-list {
   display: flex;
   flex-direction: column;

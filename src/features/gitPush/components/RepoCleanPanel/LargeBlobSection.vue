@@ -56,6 +56,13 @@
       </span>
     </div>
 
+    <!-- 远端残留分支：解释「远程引用」到底来自哪几个分支（BFG 只重写本地，远端独有分支它碰不到） -->
+    <p
+      v-if="remoteStale.length > 0"
+      class="grcp-remote-stale-note"
+      :title="remoteStale.map(remoteRefLabel).join('\n')"
+    >{{ remoteStaleText }}</p>
+
     <div
       class="grcp-list"
       :class="{ 'grcp-list--no-time': !hasTime }"
@@ -129,14 +136,14 @@
                tooltip 挂在外层 span 上：disabled 按钮在部分浏览器不触发 hover 提示。 -->
           <span
             class="grcp-item-actions"
-            :title="row.inHead ? i18n.repoCleanDeleteInHeadTip : i18n.repoCleanDeleteFromHistory"
+            :title="deleteTitle(row)"
           >
             <Button
               variant="ghost"
               size="xsmall"
               dense
               icon="deleteOutline"
-              :disabled="row.inHead"
+              :disabled="!rowSelectable(row)"
               :aria-label="i18n.repoCleanDeleteFromHistory"
               @click="emit('deleteBlob', row)"
             />
@@ -164,7 +171,7 @@
 
 <script setup lang="ts">
 // gitPush 仓库清理大文件列表区块（本地分页 + 占比条形 + 时间/HEAD 附加事实）
-import type { RepoBlobItem } from "../../types"
+import type { RepoBlobItem, RepoRemoteRef } from "../../types"
 import { computed, ref, watch } from "vue"
 import Button from "@/components/Button.vue"
 import Checkbox from "@/components/Checkbox.vue"
@@ -173,7 +180,7 @@ import LoadMoreButton from "../common/LoadMoreButton.vue"
 import { formatBytes } from "@/utils/format"
 import { formatDate, formatDateTime } from "../../utils"
 import { fmtTemplate } from "../../utils/i18nFormat"
-import { blobDeleteGlob } from "../../utils/repoClean"
+import { blobDeleteGlob, blobDeleteGlobReason } from "../../utils/repoClean"
 import { usePagedList } from "../../composables/usePagedList"
 
 /** 大文件行视图：预计算量级条形宽度与占打包体积比 */
@@ -182,7 +189,7 @@ interface BlobRow extends RepoBlobItem {
   pct: number
   /** 占 .git 打包体积的百分比文案（绝对口径，供右侧标注） */
   shareText: string
-  /** 来源样式修饰类后缀（local / remote / other，见 anchorKindOf） */
+  /** 来源样式修饰类后缀（local / remote / other，由 RepoBlobItem.anchor 映射） */
   anchorKind: string
   /** 来源标签文案（已渲染，缺失时为 "-" 而非 undefined） */
   anchorLabel: string
@@ -196,8 +203,10 @@ const props = defineProps<{
   blobs: RepoBlobItem[]
   /** .git 打包体积（占比分母，字节） */
   packSize: number
-  /** 大文件阈值（MB，仅展示用） */
-  thresholdMb: number
+  /** 远端残留分支（diverged / remote-only，最多 20 条）：解释「远程引用」来自哪里 */
+  remoteStale: RepoRemoteRef[]
+  /** 远端残留分支完整条数（remoteStale 被截断时用于文案） */
+  remoteStaleCount: number
 }>()
 
 const emit = defineEmits<{
@@ -207,13 +216,26 @@ const emit = defineEmits<{
   deleteBlobs: [blobs: RepoBlobItem[]]
 }>()
 
+/** 远端引用展示名（`github/1.0.0.0`） */
+function remoteRefLabel(ref: RepoRemoteRef): string {
+  return `${ref.remote}/${ref.branch}`
+}
+
+/** 远端残留提示：列出具体分支名；超过 20 条时补「等 N 个」 */
+const remoteStaleText = computed(() => {
+  const names = props.remoteStale.map(remoteRefLabel).join("、")
+  const total = Math.max(props.remoteStaleCount, props.remoteStale.length)
+  const suffix = total > props.remoteStale.length ? ` 等 ${total} 个` : ""
+  return fmtTemplate(String(props.i18n.repoCleanRemoteStale ?? ""), total, `${names}${suffix}`)
+})
+
 /** 列表分页数据源 */
 const pagedSource = computed(() => props.blobs)
 
 /** 已选中的 blob hash（同一路径的不同历史版本是不同 blob，不能用 path 作键） */
 const selectedHashes = ref<Set<string>>(new Set())
 
-/** 可勾选的行：仍在 HEAD 的不可清；文件名含 { } / 逗号无法按名合并 */
+/** 可勾选的行：仍在 HEAD 的不可清；文件名无法安全表达成 BFG glob 的也不可清 */
 function rowSelectable(row: RepoBlobItem): boolean {
   return !row.inHead && blobDeleteGlob(row.path) !== null
 }
@@ -221,8 +243,19 @@ function rowSelectable(row: RepoBlobItem): boolean {
 /** 行复选框悬停说明（不可选时讲清原因，可选时给出操作名） */
 function rowSelectTitle(row: RepoBlobItem): string {
   if (row.inHead) return String(props.i18n.repoCleanDeleteInHeadTip ?? "")
-  if (blobDeleteGlob(row.path) === null) return String(props.i18n.repoCleanSelectNameInvalid ?? "")
+  const reason = blobDeleteGlobReason(row.path)
+  if (reason === "glob-meta") return String(props.i18n.repoCleanSelectGlobMeta ?? "")
+  if (reason) return String(props.i18n.repoCleanSelectNameInvalid ?? "")
   return String(props.i18n.repoCleanSelectRow ?? "")
+}
+
+/** 行内删除按钮悬停：不可删时必须说明原因（原实现只在 HEAD 时给提示，非法文件名点了静默无反应） */
+function deleteTitle(row: RepoBlobItem): string {
+  if (row.inHead) return String(props.i18n.repoCleanDeleteInHeadTip ?? "")
+  const reason = blobDeleteGlobReason(row.path)
+  if (reason === "glob-meta") return String(props.i18n.repoCleanSelectGlobMeta ?? "")
+  if (reason) return String(props.i18n.repoCleanSelectNameInvalid ?? "")
+  return String(props.i18n.repoCleanDeleteFromHistory ?? "")
 }
 
 /** 全选范围 = 整个 Top N（包含尚未「加载更多」出来的行） */
@@ -312,7 +345,8 @@ const pagedRows = computed<BlobRow[]>(() => {
   // 扫描结果已按体积降序，榜首即 blobs[0]；分页切片从 0 开始，故与当前页最大值等价
   const topSize = props.blobs[0]?.size ?? 0
   return pagedBlobs.value.map((b) => {
-    const kind = anchorKindOf(b)
+    // 锚定来源由体检侧显式赋值（local / remote / other），这里只做「类型 → 样式后缀 / i18n 键」映射
+    const kind = b.anchor
     const suffix = kind === "local" ? "Local" : kind === "remote" ? "Remote" : "Other"
     return {
       ...b,
@@ -326,14 +360,4 @@ const pagedRows = computed<BlobRow[]>(() => {
     }
   })
 })
-
-/**
- * 锚定来源三态（与 RepoCleanOps 的赋值一一对应）。
- *
- * `anchor` 由体检侧显式赋值（local / remote / other），这里只做「类型 → 样式后缀 / i18n 键」
- * 的映射，不再用 `undefined` 反推本地可达——那会让同一口径散落在两处。
- */
-function anchorKindOf(b: RepoBlobItem): "local" | "remote" | "other" {
-  return b.anchor
-}
 </script>

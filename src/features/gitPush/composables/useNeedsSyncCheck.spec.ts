@@ -61,6 +61,7 @@ function makeHarness(opts: HarnessOptions = {}) {
       settleLocal = resolve
     })
   })
+  const stopLocal = vi.fn()
 
   const check = useNeedsSyncCheck({
     projects,
@@ -68,6 +69,7 @@ function makeHarness(opts: HarnessOptions = {}) {
     isPaused: () => false,
     showArchived: () => false,
     loadLocal,
+    stopLocal,
     concurrency: 2,
     budgetMs: opts.budgetMs ?? 60000,
     doneVisibleMs: 3000,
@@ -79,6 +81,7 @@ function makeHarness(opts: HarnessOptions = {}) {
     projects,
     refreshRemote,
     hooks,
+    stopLocal,
     /** 模拟本地补载池真正结束（调用方 onSettled 已触发） */
     finishLocal: () => settleLocal?.(),
   }
@@ -107,6 +110,26 @@ describe("useNeedsSyncCheck —— 阶段与串行", () => {
     expect(check.progress.remote).toMatchObject({ done: 2, total: 2, failed: 0, skipped: 0 })
 
     finishLocal()
+    check.dispose()
+  })
+
+  it("loadLocal 预算到期先 resolve（本地池仍在跑）时不得启动远程", async () => {
+    const { check, refreshRemote, hooks, finishLocal } = makeHarness()
+    void check.start()
+    hooks.current?.onProgress?.(1, 2)
+    expect(check.progress.phase).toBe("local")
+
+    // 生产中的 ensureSmartViewData 在渲染预算到期时就 resolve，但本地池仍在后台跑。
+    // 这里模拟该时序：localTask resolve，但 onSettled 尚未触发。
+    finishLocal()
+    await drain()
+    expect(refreshRemote).not.toHaveBeenCalled()
+    expect(check.progress.phase).toBe("local")
+
+    // 本地池真正结束（onSettled）后才允许远程启动
+    hooks.current?.onSettled?.()
+    await drain()
+    expect(refreshRemote).toHaveBeenCalledTimes(2)
     check.dispose()
   })
 
@@ -158,12 +181,14 @@ describe("useNeedsSyncCheck —— 阶段与串行", () => {
 
 describe("useNeedsSyncCheck —— 取消与预算", () => {
   it("用户点停止：进入 canceled，且不再派发新项目", async () => {
-    const { check, refreshRemote, hooks, finishLocal } = makeHarness()
+    const { check, refreshRemote, hooks, finishLocal, stopLocal } = makeHarness()
     void check.start()
     hooks.current?.onProgress?.(1, 2)
     check.cancel()
 
     expect(check.progress.phase).toBe("canceled")
+    // 本地池必须被通知停手：否则按钮显示停止、本地 git 仍在跑
+    expect(stopLocal).toHaveBeenCalledTimes(1)
     finishLocal()
     await drain()
     expect(refreshRemote).not.toHaveBeenCalled()
@@ -171,13 +196,14 @@ describe("useNeedsSyncCheck —— 取消与预算", () => {
   })
 
   it("静默取消（切视图）：直接回到 idle，不展示汇总", async () => {
-    const { check, hooks, finishLocal } = makeHarness()
+    const { check, hooks, finishLocal, stopLocal } = makeHarness()
     void check.start()
     hooks.current?.onProgress?.(1, 2)
     check.cancel({ silent: true })
 
     expect(check.progress.phase).toBe("idle")
     expect(check.progress.local.done).toBe(0)
+    expect(stopLocal).toHaveBeenCalledTimes(1)
     finishLocal()
     check.dispose()
   })
@@ -201,6 +227,27 @@ describe("useNeedsSyncCheck —— 取消与预算", () => {
     expect(check.progress.budgetExceeded).toBe(true)
     expect(check.progress.remote.skipped).toBe(2)
     expect(check.progress.phase).toBe("done")
+    // 预算中止 = 结果不完整：不得写「已完成过」，否则空态会谎报「所有项目均已最新」
+    expect(check.progress.lastCheckedAt).toBe(0)
+    finishLocal()
+    check.dispose()
+  })
+
+  it("fetch 返回值 failures>0 计入 failed；unknown 不是失败", async () => {
+    const { check, hooks, finishLocal } = makeHarness({
+      refreshRemote: async (id) => id === "A"
+        ? { failures: 1, unknown: 0 }
+        : { failures: 0, unknown: 1 },
+    })
+    void check.start()
+    hooks.current?.onSettled?.()
+    await drain()
+
+    // 只有 A 的真实 fetch 失败；B 的 unknown（如 detached / 首次推送无远端分支）不算失败
+    expect(check.progress.remote.failed).toBe(1)
+    expect(check.progress.remote.done).toBe(2)
+    // 有失败 ⇒ 本轮不完整，不推进 lastCheckedAt
+    expect(check.progress.lastCheckedAt).toBe(0)
     finishLocal()
     check.dispose()
   })

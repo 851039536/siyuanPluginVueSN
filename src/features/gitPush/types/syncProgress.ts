@@ -16,8 +16,6 @@ export type NeedsSyncPhase = "idle" | "preparing" | "local" | "remote" | "done" 
 
 /** 单阶段计数（本地补载 / 远程检查共用形状） */
 export interface NeedsSyncPhaseCounters {
-  /** 该阶段是否在进行 */
-  active: boolean
   /** 已处理项目数（含失败与跳过） */
   done: number
   /** 本轮计划处理的项目数（0 = 未开始或无需处理） */
@@ -39,12 +37,20 @@ export interface NeedsSyncProgressView {
   remote: NeedsSyncRemoteCounters
   /** 本轮已用时（ms，仅检查期间每秒推进） */
   elapsedMs: number
-  /** 当前正在检查的项目名（多项目并发时取最后派发的一个） */
-  currentProjectName: string
-  /** 最近一次完整检查完成的时间戳（0 = 本次会话从未完成过一轮） */
+  /** 最近一次**完整且可信**检查完成的时间戳（0 = 本次会话从未完成过一轮） */
   lastCheckedAt: number
   /** 本轮是否因达到时间上限而提前收尾（空态据此区分「未检查」与「超时」） */
   budgetExceeded: boolean
+}
+
+/**
+ * 检查是否正在进行（preparing / local / remote）。
+ *
+ * 进度条、空态图标、编排层三处共用同一判据；不要各写一份 phase 比较，
+ * 否则新增阶段时必然漏改一处。
+ */
+export function isNeedsSyncActivePhase(phase: NeedsSyncPhase): boolean {
+  return phase === "preparing" || phase === "local" || phase === "remote"
 }
 
 /** 创建初始进度（每次 reset 复用，避免字段漂移） */
@@ -52,19 +58,16 @@ export function createNeedsSyncProgress(): NeedsSyncProgressView {
   return {
     phase: "idle",
     local: {
-      active: false,
       done: 0,
       total: 0,
     },
     remote: {
-      active: false,
       done: 0,
       total: 0,
       failed: 0,
       skipped: 0,
     },
     elapsedMs: 0,
-    currentProjectName: "",
     lastCheckedAt: 0,
     budgetExceeded: false,
   }

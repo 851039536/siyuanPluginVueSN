@@ -449,15 +449,14 @@ describe("useProjectQueryScheduler —— 后台单分支检查（branchOnly / s
     return { manager }
   }
 
-  it("shortCircuit 路径把 branchOnly / signal / 短超时透传给 fetchUntilMoved", async () => {
+  it("branchOnly 路径把 signal / 短超时 / 单分支模式透传给 fetchUntilMoved", async () => {
     const { manager } = makeBranchOnlyManager()
     const scheduler = useProjectQueryScheduler(manager as any, projects)
     const controller = new AbortController()
 
     const outcome = await scheduler.refreshRemote("P1", {
-      shortCircuit: true,
-      skipRemoteDetection: true,
       branchOnly: true,
+      skipRemoteDetection: true,
       timeoutMs: 20000,
       signal: controller.signal,
     })
@@ -468,6 +467,57 @@ describe("useProjectQueryScheduler —— 后台单分支检查（branchOnly / s
       branchOnly: true,
     })
     expect(outcome).toEqual({ failures: 0, unknown: 0 })
+  })
+
+  it("branchOnly：缓存命中时把已知分支传给 fetchUntilMoved（省一次 rev-parse）", async () => {
+    const { manager } = makeBranchOnlyManager()
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+    scheduler.setBranch("P1", "cached-branch")
+
+    await scheduler.refreshRemote("P1", { branchOnly: true, skipRemoteDetection: true })
+
+    expect(manager.fetchUntilMoved).toHaveBeenCalledWith("P1", expect.objectContaining({
+      branch: "cached-branch",
+      branchOnly: true,
+    }))
+  })
+
+  it("shortCircuit 路径（无 branchOnly）仍走短路 fetch，供需要拉取判定的调用方使用", async () => {
+    const { manager } = makeBranchOnlyManager()
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    await scheduler.refreshRemote("P1", { shortCircuit: true, skipRemoteDetection: true })
+
+    expect(manager.fetchUntilMoved).toHaveBeenCalledWith("P1", {
+      timeoutMs: undefined,
+      signal: undefined,
+    })
+  })
+
+  it("全量刷新先等后台单分支任务收尾，不把它当成一次完整刷新", async () => {
+    const gate = deferred<{ moved: boolean, attempted: number, failures: number, unknown: number }>()
+    const manager = {
+      getBranch: vi.fn(async () => "main"),
+      getWorkingTreeStatus: vi.fn(),
+      checkPushStatus: vi.fn(async () => ({ branch: "main", remotes: {}, needsPush: false })),
+      refreshRemotes: vi.fn(async () => makeProject()),
+      fetchUntilMoved: vi.fn(() => gate.promise),
+      fetchAllForProject: vi.fn(async () => ({ fetched: [], errors: [] })),
+    }
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    const branchOnly = scheduler.refreshRemote("P1", { branchOnly: true, skipRemoteDetection: true })
+    await Promise.resolve()
+    const full = scheduler.refreshRemote("P1", { skipRemoteDetection: true })
+    await Promise.resolve()
+
+    // 分支任务还没结束：全量刷新必须等，不能直接 join（否则只刷当前分支）
+    expect(manager.fetchAllForProject).not.toHaveBeenCalled()
+
+    gate.resolve({ moved: false, attempted: 1, failures: 0, unknown: 0 })
+    await branchOnly
+    await full
+    expect(manager.fetchAllForProject).toHaveBeenCalledTimes(1)
   })
 
   it("fetch 完成后 signal 已中止：抛错且不写新鲜度（下次仍会重试）", async () => {

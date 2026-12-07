@@ -834,8 +834,23 @@ const { compareBaseBranch, loadCompareBaseBranch, setCompareBaseBranch } = useCo
  * 编排细节（阶段进度、取消、预算、单分支 fetch、5min 新鲜度）已下沉到
  * `useNeedsSyncCheck`；本文件只负责把本地补载与视图生命周期接进去。
  */
-/** 「需同步」视图首屏渲染预算（ms）。本地查询不联网，预算内先渲染，其余转后台增量补。 */
-const NEEDS_SYNC_RENDER_BUDGET_MS = 800
+/**
+ * 首屏渲染预算（ms）：统计页全量加载、智能视图补载、「需同步」本地补载共用。
+ *
+ * 本地查询不联网，预算内完成的先渲染，其余在后台继续、由 Vue 增量渲染；
+ * 绝不能整段 await 全量，否则会把切视图变成分钟级等待。三处语义相同，用一个常量避免漂移。
+ */
+const RENDER_BUDGET_MS = 800
+
+/**
+ * 智能视图补载的令牌与卸载标记。
+ *
+ * `smartViewLoadToken`：每进入一次视图（或暂停恢复补载 / 取消检查）递增。池内每个项目
+ * 发起前比对令牌，代数不符即跳过剩余项目 —— 用户切走视图后不再继续 spawn git。
+ * `smartViewAborted`：面板卸载后彻底停手（在飞的几条自然结束，结果仍然有效）。
+ */
+let smartViewLoadToken = 0
+let smartViewAborted = false
 
 const needsSyncCheck = useNeedsSyncCheck({
   projects,
@@ -843,32 +858,15 @@ const needsSyncCheck = useNeedsSyncCheck({
   isPaused: () => gitOpsPaused.value,
   showArchived: () => showArchived.value,
   loadLocal: (list, hooks) => ensureSmartViewData(list, {
-    budgetMs: NEEDS_SYNC_RENDER_BUDGET_MS,
+    budgetMs: RENDER_BUDGET_MS,
     statusOnly: true,
     onProgress: hooks.onProgress,
     onSettled: hooks.onSettled,
   }),
+  // 取消/切视图/重排时作废本地池的剩余项目（远程由 composable 自己的 AbortController 中止）
+  stopLocal: () => { smartViewLoadToken++ },
 })
 const { progress: needsSyncProgress } = needsSyncCheck
-
-/**
- * 智能视图补载的令牌与卸载标记。
- *
- * `smartViewLoadToken`：每进入一次视图（或暂停恢复补载）递增。池内每个项目发起前比对令牌，
- * 代数不符即跳过剩余项目 —— 用户切走视图后不再继续 spawn git，也不必给每个调用方传取消函数。
- * `smartViewAborted`：面板卸载后彻底停手（在飞的几条自然结束，结果仍然有效）。
- */
-let smartViewLoadToken = 0
-let smartViewAborted = false
-
-/**
- * 智能视图首屏渲染预算（ms）。
- *
- * 与「需同步」同一个取舍：命中判定需要全量状态，但全量在无缓存时是 N×2 个 git 进程，
- * 等完成才渲染会让切视图像卡死；完全不等又会「先空态、后突然冒卡片」。
- * 预算内完成的先渲染，其余在后台增量补（Vue 自然增量渲染）。
- */
-const SMART_VIEW_RENDER_BUDGET_MS = 800
 
 /**
  * 进入「需同步」视图：先按本地缓存渲染，再**后台**发起一轮远程检查。
@@ -884,6 +882,10 @@ const SMART_VIEW_RENDER_BUDGET_MS = 800
  */
 async function ensureNeedsSyncData(): Promise<void> {
   if (gitOpsPaused.value) return
+  // ⚠️ viewMode 与 currentView 相互独立：切到统计/报告后 viewMode 仍是 needsSync。
+  // 项目集合变化、编辑保存、导入等入口只判断 viewMode，若不在这里再守一道，
+  // 用户在统计页改项目就会静默发起一轮全量 fetch（那里没有进度条，也没人需要这批网络请求）。
+  if (currentView.value !== "list") return
   // 本地按缓存渲染（0 网络）；远程检查由 useNeedsSyncCheck 在本地池**真正结束**后串行启动，
   // 不再用「渲染预算到期」当远程起点（那会让本地 git 与网络 fetch 并发抢资源）。
   await needsSyncCheck.start()
@@ -900,7 +902,7 @@ async function ensureNeedsSyncData(): Promise<void> {
  *      表现就是「从『有变更』切回『收藏』，还在转圈加载所有仓库」——本函数存在的首要原因。
  *   2. **缓存优先**。缺哪个域才补哪个（`scheduler.has`）；两域齐备的项目一个进程都不发，
  *      全缓存命中时整趟 0 个 git 进程。
- *   3. **可中断**。进入即递增 `smartViewLoadToken`，切走（或暂停 / 卸载）后剩余项目不再发起。
+ *   3. **可中断**。进入即递增 `smartViewLoadToken`，切走 / 取消检查 / 暂停 / 卸载后剩余项目不再发起。
  *
  * 等待策略：只 await 一个渲染预算（默认 800ms），超时即返回，其余在后台继续，
  * 完成后由 Vue 增量渲染。既不「等全量才渲染」，也不「完全不等」。
@@ -927,15 +929,16 @@ async function ensureSmartViewData(
     settled = true
     opts?.onSettled?.()
   }
+  // 先取令牌：本次进入即刻作废上一轮（切走前的视图 / 被取消的「需同步」）的剩余项目。
+  // 必须放在暂停/空列表早退之前：否则切到空目标视图时，旧池会继续跑完整批。
+  const token = ++smartViewLoadToken
   if (gitOpsPaused.value || smartViewAborted || list.length === 0) {
     settle()
     return
   }
 
-  const budgetMs = opts?.budgetMs ?? SMART_VIEW_RENDER_BUDGET_MS
-  // 先取令牌：本次进入即刻作废上一轮（切走前的视图）的剩余项目
-  const token = ++smartViewLoadToken
-  /** 本轮是否已失效（被更新的视图切换 / 暂停 / 卸载取代） */
+  const budgetMs = opts?.budgetMs ?? RENDER_BUDGET_MS
+  /** 本轮是否已失效（被更新的视图切换 / 取消检查 / 暂停 / 卸载取代） */
   const isStale = (): boolean => token !== smartViewLoadToken || gitOpsPaused.value || smartViewAborted
 
   // 进入加载即视为「已展示」：探测层随后按增量判定，不再做无谓的全量首查
@@ -1001,19 +1004,24 @@ const listEmptyHint = computed(() => {
   // 搜索态零命中：给出明确空态，而不是让列表区空白（历史 bug）
   if (searchActive.value) return tf("searchNoMatch", activeQuery.value)
   if (viewMode.value === "needsSync") {
+    // 暂停中不会有任何检查在跑：不能继续显示「正在检查…」
+    if (gitOpsPaused.value) return props.i18n.gitOpsPausedTip
     const p = needsSyncProgress
     if (p.phase === "preparing") return tf("needsSyncProgressPreparing")
     if (p.phase === "local") return tf("needsSyncLocalProgress", p.local.done, p.local.total)
     if (p.phase === "remote") return tf("needsSyncRemoteProgress", p.remote.done, p.remote.total)
     if (p.phase === "canceled") {
-      return tf("needsSyncProgressCanceled", Math.max(0, p.remote.total - p.remote.done))
+      const remaining = p.remote.total > 0
+        ? Math.max(0, p.remote.total - p.remote.done)
+        : Math.max(0, p.local.total - p.local.done)
+      return tf("needsSyncProgressCanceled", remaining)
     }
     if (p.phase === "done") {
       if (p.budgetExceeded) return tf("needsSyncProgressBudget", p.remote.skipped)
       if (p.remote.failed > 0) return tf("needsSyncPartialFailed", p.remote.failed)
       return tf("needsSyncEmpty")
     }
-    // idle：本轮已完成过 → 确实为空；否则尚未检查
+    // idle：本轮已完成过 → 确实为空；否则尚未完成一轮可信检查
     return p.lastCheckedAt > 0 ? tf("needsSyncEmpty") : tf("needsSyncNotFetched")
   }
   if (viewMode.value !== "all") return null
@@ -1582,6 +1590,16 @@ watch(gitOpsPaused, (paused) => {
   if (!paused) void gitProbe.probeNow()
 })
 
+/**
+ * 显示/隐藏归档项目会改变「需同步」远程检查的队列：
+ * 隐藏时归档项目不入队；重新显示后若不重排，只落后、从未查过的归档项目永远不会补查。
+ */
+watch(showArchived, () => {
+  if (currentView.value !== "list" || viewMode.value !== "needsSync") return
+  needsSyncCheck.cancel({ silent: true })
+  void ensureNeedsSyncData()
+})
+
 /** 点击外部关闭顶栏菜单（添加/平台过滤；卡片内菜单由 ProjectCard 自行管理） */
 function closeIdeMenuOnOutside(e: MouseEvent) {
   const target = e.target as HTMLElement | null
@@ -1629,13 +1647,6 @@ watch(activeCategory, async (catId) => {
   if (currentView.value !== "list") return
   await loadCurrentCategoryList()
 })
-
-/**
- * 统计页首屏渲染预算（ms）。
- * 与「需同步」视图同一取舍：全量 await 会让人误以为切视图卡死；
- * 而完全不加载又会让统计数字明显偏低。折中是预算内完成的先参与渲染，其余后台补齐。
- */
-const STATS_RENDER_BUDGET_MS = 800
 
 /** 统计页后台状态加载中（工具条状态文案 + 刷新按钮禁用） */
 const statsLoading = ref(false)
@@ -1801,7 +1812,7 @@ async function loadStatsData() {
     return
   }
   statsLoaded.value = true
-  await ensureStatsDataLoadedBudgeted(STATS_RENDER_BUDGET_MS)
+  await ensureStatsDataLoadedBudgeted(RENDER_BUDGET_MS)
   scheduleStatsAudit()
 }
 

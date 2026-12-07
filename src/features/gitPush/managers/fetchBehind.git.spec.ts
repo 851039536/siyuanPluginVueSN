@@ -417,4 +417,52 @@ describe("后台单分支 fetch（branchOnly）", () => {
     expect(result.failures).toBe(0)
     expect(result.moved).toBe(false)
   }, 120000)
+
+  it("branchOnly：逐个远程都 fetch，不因首个平台已最新而跳过后续平台", async () => {
+    const { RemoteOps } = await import("./RemoteOps")
+    const { ProjectWriteLock } = await import("./ProjectWriteLock")
+
+    const project = {
+      id: "b4",
+      name: "b4",
+      path: local,
+      categoryId: "c1",
+      addedAt: 0,
+      giteeRemote: "origin",
+      githubRemote: "no-such-github",
+    }
+    const store = { getProjectById: async () => project } as never
+    const ops = new RemoteOps(executor, store, {} as never, new ProjectWriteLock())
+
+    const result = await ops.fetchUntilMoved("b4", { timeoutMs: 30000, branchOnly: true })
+    // gitee 先 fetch；即便它已最新也不能短路，github（不存在的远程）仍必须被尝试
+    expect(result.attempted).toBe(2)
+    expect(result.failures).toBe(1)
+    expect(result.unknown).toBe(0)
+  }, 120000)
+
+  it("branchOnly：远端没有该分支（首次推送）按 unknown 上报，不计失败", async () => {
+    const { RemoteOps } = await import("./RemoteOps")
+    const { ProjectWriteLock } = await import("./ProjectWriteLock")
+
+    const noUpstream = join(root, "no-upstream")
+    git(root, ["clone", "-q", remote, noUpstream])
+    git(noUpstream, ["checkout", "-q", "-b", "feature-only"])
+
+    const project = {
+      id: "b5",
+      name: "b5",
+      path: noUpstream,
+      categoryId: "c1",
+      addedAt: 0,
+      giteeRemote: "origin",
+    }
+    const store = { getProjectById: async () => project } as never
+    const ops = new RemoteOps(executor, store, {} as never, new ProjectWriteLock())
+
+    const result = await ops.fetchUntilMoved("b5", { timeoutMs: 30000, branchOnly: true })
+    expect(result.failures).toBe(0)
+    expect(result.unknown).toBe(1)
+    expect(result.attempted).toBe(1)
+  }, 120000)
 })

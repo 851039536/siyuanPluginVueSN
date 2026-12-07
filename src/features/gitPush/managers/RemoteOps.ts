@@ -21,7 +21,7 @@ import { redactUrlCredentials } from "../utils/redact"
 import { getProjectRemoteName, getProjectRemoteNames, hasUnpushedCommits, mayAttemptPush, orderRemotesForPullCheck } from "../utils/platform"
 import { parseAheadBehind, parseCherryMark, parseCommitLog, parseCommitNumstatZ, parseNumstatZ } from "../utils/gitOutput"
 import type { CommitNumstat, NumstatEntry } from "../utils/gitOutput"
-import { buildBranchFetchArgs, isUnknownOptionError } from "../utils/fetchArgs"
+import { buildBranchFetchArgs, isMissingRemoteRefError, isUnknownOptionError } from "../utils/fetchArgs"
 import { attachCommitStats, markContentEquivalence, splitDivergedFiles } from "../utils/remoteCompare"
 import { resolveValidPathWithSource } from "../utils/project"
 import { getErrorMessage } from "@/utils/stringUtils"
@@ -992,27 +992,26 @@ export class RemoteOps {
   }
 
   /**
-   * 「需拉取」专用短路 fetch：按平台优先级依次 fetch。
+   * 按平台优先级逐个 fetch，并给出失败/无法判定计数。
    *
-   * 用户明确的语义（勿按直觉改）：
-   *   - 某平台**需要拉取**（behind > 0）⇒ **继续**执行后续平台（镜像可能有额外提交，不能停）；
-   *   - 某平台**不需要拉取**（behind === 0）⇒ **跳过**后续平台（已是最新，省网络往返）；
-   *   - fetch **失败**（失效/无权限/超时）⇒ 视为「未知」，继续下一个平台。
+   * 两种模式：
+   *   - 默认（`branchOnly` false）：拉取判定短路语义，某平台确认 behind === 0 就跳过后续平台；
+   *   - `branchOnly` true：后台「需同步」检查专用。**逐个远程都 fetch 当前分支，不短路、
+   *     不逐远程计算 behind**。原因：后台检查面对的是「所有已配置平台」的完整状态，
+   *     若沿用拉取短路，gitee 已最新时 github 根本不会被 fetch，多远程项目会漏掉 behind；
+   *     而逐个 remoteBehind 又要为每个平台付一次进程，随后 `loadPushStatus` 还会用一次
+   *     `for-each-ref` 重算全部远程。这里把 behind 统一交给调用方一次算完。
    *
-   * ⚠️ 关键：`remoteBehind` 返回 `number | null`——
-   *   `0` 才是「确认无需拉取」（可短路）；`null` 表示「无法判定」（detached / 空仓库 /
-   *   该远程的跟踪 ref 不存在，例如远程换了默认分支或指向另一个仓库）。
-   *   把「无法判定」当成 0 会跳过后面的平台，从而漏掉 github 上真实的 behind>0
-   *   ——正是用户最初抱怨「明明有更新却显示没有」的同类故障。
-   *
-   * @returns `moved` 至少一个平台确认有更新；`attempted` 尝试的平台数；
-   *          `failures` fetch 失败的平台数；`unknown` 成功 fetch 但无法判定 behind 的平台数。
-   * @param opts.branchOnly 后台「需同步」检查用：只 fetch 当前分支的跟踪 ref
-   *   （不传 `--prune`、不拉 tag/子模块）。detached / 空仓库直接返回 unknown，不发网络请求。
+   * @returns `moved` 仅默认短路模式有意义；`attempted` 尝试的平台数；
+   *          `failures` fetch 失败（网络/权限/非空 ref 等）的平台数；
+   *          `unknown` 无法判定（detached / 首次推送远端尚无该分支）的平台数——**不是失败**。
+   * @param opts.branch 已知当前分支（调度器缓存命中时传入，省一次 rev-parse）
+   * @param opts.branchOnly 后台「需同步」检查模式：只 fetch 当前分支，不传 `--prune`、
+   *   不拉 tag/子模块；逐个远程执行，不短路。
    */
   async fetchUntilMoved(
     id: string,
-    opts?: { timeoutMs?: number, signal?: AbortSignal, branchOnly?: boolean },
+    opts?: { timeoutMs?: number, signal?: AbortSignal, branchOnly?: boolean, branch?: string },
   ): Promise<{ moved: boolean, attempted: number, failures: number, unknown: number }> {
     const project = await this.store.getProjectById(id)
     if (!project) return { moved: false, attempted: 0, failures: 0, unknown: 0 }
@@ -1021,8 +1020,8 @@ export class RemoteOps {
     const remotes = orderRemotesForPullCheck(project)
     if (remotes.length === 0) return { moved: false, attempted: 0, failures: 0, unknown: 0 }
 
-    // 分支名只解析一次（原来每个平台都调一次 getCurrentBranch = N 次 rev-parse）
-    const branch = await this.executor.getCurrentBranch(cwd)
+    // 分支名优先用调用方缓存值（调度器已解析过）；否则解析一次
+    const branch = opts?.branch ?? await this.executor.getCurrentBranch(cwd)
     // 单分支模式必须先知道分支：detached / unborn 无法构造 refspec，直接按「无法判定」上报
     if (opts?.branchOnly && !branch) return { moved: false, attempted: 0, failures: 0, unknown: 1 }
     let attempted = 0
@@ -1039,11 +1038,19 @@ export class RemoteOps {
         } else {
           await this.executor.execGit(cwd, ["fetch", "--prune", name], opts?.signal, opts?.timeoutMs)
         }
-      } catch {
-        // 该平台不可用（已失效/网络不通/无权限）：视为「未知」，继续尝试下一个平台
-        failures++
+      } catch (e: unknown) {
+        // 首次推送：远端还没有该分支，fetch 必然报错；这是已知状态，不是检查失败
+        if (opts?.branchOnly && isMissingRemoteRefError(getErrorMessage(e))) {
+          unknown++
+        } else {
+          // 该平台不可用（已失效/网络不通/无权限）：视为「未知」，继续尝试下一个平台
+          failures++
+        }
         continue
       }
+
+      // 后台检查模式：不逐远程算 behind（调用方随后一次 for-each-ref 算完全部远程）
+      if (opts?.branchOnly) continue
 
       const behind = await this.remoteBehind(cwd, name, branch)
       if (behind === null) {

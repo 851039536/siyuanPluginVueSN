@@ -75,6 +75,14 @@ export function useProjectQueryScheduler(
   const generations = new Map<string, number>()
   /** 每 (id, kind) 查询序号：仅最新任务允许落库，防止 force 穿透后旧任务晚到覆盖新结果 */
   const runSeq = new Map<string, number>()
+  /**
+   * 每项目在飞的后台单分支刷新（branchOnly）。
+   *
+   * 手动/全量刷新必须先等它结束：`run` 的在飞键只有 id+kind，非 force 的全量刷新
+   * 若直接 join 单分支任务，会被静默降级成「只刷当前分支」（prune / 其他分支都不更新）；
+   * 等它结束再走完整 fetch，也避免同一 remote 并发 fetch 抢 ref 锁。
+   */
+  const branchOnlyTails = new Map<string, Promise<unknown>>()
 
   function generationOf(id: string): number {
     return generations.get(id) ?? 0
@@ -334,11 +342,13 @@ export function useProjectQueryScheduler(
    *   避免不可达远程各自挂满默认 240s 造成「整批永久无结果」。
    * @param opts.shortCircuit true 时用「按平台优先级短路 fetch」：
    *   某平台确认**无需拉取**（behind===0）才停止；若**需拉取**（behind>0）则继续下一个平台
-   *   （镜像可能有独有提交）；fetch 失败视为未知继续。仅供「需拉取」检测使用——
+   *   （镜像可能有独有提交）；fetch 失败视为未知继续。仅供需要「是否需要拉取」判定的调用方——
+   *   后台「需同步」检查必须用 `branchOnly`（逐远程全 fetch，不短路），否则多远程会漏报。
    *   完整刷新（用户点 Fetch/刷新）仍需更新全部远程。
    * @returns 远程检查结果摘要（fetch 失败/无法判定的平台数），供调用方累计失败提示。
    *          完整刷新路径返回 `null`（其语义是「更新全部远程」，不参与拉取检测的成败统计）。
-   * @param opts.branchOnly 后台「需同步」检查用：只 fetch 当前分支（见 RemoteOps.fetchUntilMoved）。
+   * @param opts.branchOnly 后台「需同步」检查用：逐个远程只 fetch 当前分支，不短路；
+   *   逐远程 behind 不在这里算，由 fetch 后的 `loadPushStatus` 一次 `for-each-ref` 统一算完。
    * @param opts.signal 取消信号；中止后抛错，使 `run` 不写新鲜度（下次进入仍会重试）。
    */
   async function refreshRemote(
@@ -349,7 +359,14 @@ export function useProjectQueryScheduler(
     const throwIfAborted = (): void => {
       if (opts?.signal?.aborted) throw new Error("操作已取消")
     }
-    return run(id, "remoteRefresh", async (isLatest) => {
+    throwIfAborted()
+    // 手动/全量刷新不得复用后台单分支任务（那会被静默降级为只刷当前分支）；
+    // 先等它收尾，也避免同一 remote 并发 fetch 抢 ref 锁。
+    if (!opts?.branchOnly) {
+      const tail = branchOnlyTails.get(id)
+      if (tail) await tail.catch(() => {})
+    }
+    const task = run(id, "remoteRefresh", async (isLatest) => {
       const gen = generationOf(id)
       const project = findProject(projects, id)
       if (!project) return null
@@ -375,14 +392,28 @@ export function useProjectQueryScheduler(
           }
         }
       }
+      // 已知分支名：force 必须现在重解析（fetch 不改 HEAD，解析结果同时喂给 fetch 与状态重查）；
+      // 非 force 只用缓存（本地阶段 / worktree v2 已回填），缓存缺失时留给 fetch 内部解析，
+      // 避免后台路径为「可能用不上的分支名」多付一次 rev-parse。
+      throwIfAborted()
+      const knownBranch = opts?.force
+        ? await resolveBranch(id, { force: true })
+        : branchCache.get(id) ?? ""
+
+      const fetchOpts = {
+        timeoutMs: opts?.timeoutMs,
+        signal: opts?.signal,
+        ...(knownBranch ? { branch: knownBranch } : {}),
+      }
       let outcome: { failures: number, unknown: number } | null = null
-      if (opts?.shortCircuit) {
+      if (opts?.branchOnly) {
+        // 后台「需同步」：逐个远程 fetch 当前分支，不短路、不逐远程算 behind；
+        // behind 由下方 loadPushStatus 的一次 for-each-ref 统一算完。
+        const result = await manager.fetchUntilMoved(id, { ...fetchOpts, branchOnly: true })
+        outcome = { failures: result.failures, unknown: result.unknown }
+      } else if (opts?.shortCircuit) {
         // 短路 fetch：无需拉取即停（需拉取则继续下一个平台），并把失败/未知数带回给调用方
-        const result = await manager.fetchUntilMoved(id, {
-          timeoutMs: opts.timeoutMs,
-          signal: opts.signal,
-          branchOnly: opts.branchOnly,
-        })
+        const result = await manager.fetchUntilMoved(id, fetchOpts)
         outcome = { failures: result.failures, unknown: result.unknown }
       } else {
         // 完整刷新：一次网络 fetch 更新全部跟踪分支（失败已在内部收集，此处不透出）
@@ -394,13 +425,11 @@ export function useProjectQueryScheduler(
       throwIfAborted()
       // fetch 只会更新 refs/remotes，**不会改变 HEAD/当前分支名**，故无需在 fetch 后
       // 强制 rev-parse（旧实现每次付一次进程，本机实测 0.6~1.3s）。这里复用
-      // 「显式入参 > 工作区缓存 > resolveBranch 兜底」三级取值：正常情况缓存已命中，
+      // 「force 已解析 > 缓存 > resolveBranch 兜底」三级取值：正常情况缓存已命中，
       // 零进程；缓存缺失时才兜底解析一次。
       // 期间被 clearProject 或被更新的刷新抢占：停止后续状态重查，避免旧任务派生新查询覆盖新结果。
       if (!isLatest() || !isCurrentGeneration(id, gen)) return outcome
-      const branch = opts?.force
-        ? await resolveBranch(id, { force: true })
-        : workingTrees.value[id]?.branch || await resolveBranch(id)
+      const branch = opts?.force ? knownBranch : knownBranch || await resolveBranch(id)
       // 分支解析期间同样可能被抢占：再验一次，避免旧 refresh 触发一次迟到的状态查询
       if (!isLatest() || !isCurrentGeneration(id, gen)) return outcome
       // 状态重查必须 force：若加入别处在飞的状态查询，会拿到 fetch 之前的旧 ahead/behind
@@ -414,6 +443,14 @@ export function useProjectQueryScheduler(
       throwIfAborted()
       return outcome
     }, opts?.force ? { force: true } : undefined)
+    // 记录后台单分支任务：后续全量刷新要等它收尾，不能直接 join
+    if (opts?.branchOnly) {
+      branchOnlyTails.set(id, task)
+      void task.catch(() => {}).finally(() => {
+        if (branchOnlyTails.get(id) === task) branchOnlyTails.delete(id)
+      })
+    }
+    return task
   }
 
   // ── 缓存清理 ──
@@ -423,6 +460,7 @@ export function useProjectQueryScheduler(
     delete workingTrees.value[id]
     delete workingTreeEpoch.value[id]
     branchCache.delete(id)
+    branchOnlyTails.delete(id)
     dirty.delete(id)
     writeGenerations.delete(id)
     // 递增代数：在飞查询完成时据此丢弃结果，避免旧路径状态回写

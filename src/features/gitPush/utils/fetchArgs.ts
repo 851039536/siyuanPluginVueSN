@@ -42,3 +42,14 @@ export function buildBranchFetchArgs(
 export function isUnknownOptionError(message: string): boolean {
   return /unknown option|unrecognized option/i.test(message)
 }
+
+/**
+ * 远端不存在该分支的报错（首次推送 / 本地新分支尚未 push）。
+ *
+ * 这不是「检查失败」：远程本来就没有这个 ref，fetch 必然报错。调用方应把它归为
+ * 「无法判定 / noUpstream」而不是失败数，否则每个首次推送的正常项目都会被显示成
+ * 「N 个检查失败」。
+ */
+export function isMissingRemoteRefError(message: string): boolean {
+  return /couldn't find remote ref|remote ref does not exist/i.test(message)
+}

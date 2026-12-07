@@ -133,6 +133,7 @@ import ListViewToolbar from "./ListViewToolbar.vue"
 import NeedsSyncProgress from "./NeedsSyncProgress.vue"
 import ProjectCard from "./ProjectCard.vue"
 import { provideCardAccordion } from "../../composables/useCardAccordion"
+import { isNeedsSyncActivePhase } from "../../types/syncProgress"
 
 const props = defineProps<{
   i18n: Record<string, any>
@@ -175,11 +176,7 @@ const emit = defineEmits<{
 }>()
 
 /** 空态图标旋转：只在检查进行中（准备/本地/远程）转，完成后停 */
-const syncActive = computed(() =>
-  props.syncProgress.phase === "preparing"
-  || props.syncProgress.phase === "local"
-  || props.syncProgress.phase === "remote",
-)
+const syncActive = computed(() => isNeedsSyncActivePhase(props.syncProgress.phase))
 
 const viewMode = defineModel<ViewMode>("viewMode", { required: true })
 const activeCategory = defineModel<string>("activeCategory", { required: true })

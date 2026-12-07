@@ -1,6 +1,6 @@
 // fetchArgs.spec.ts —— 后台「需同步」单分支 fetch 参数构造
 import { describe, expect, it } from "vitest"
-import { buildBranchFetchArgs, isUnknownOptionError } from "./fetchArgs"
+import { buildBranchFetchArgs, isMissingRemoteRefError, isUnknownOptionError } from "./fetchArgs"
 
 describe("buildBranchFetchArgs", () => {
   it("只更新当前分支的跟踪 ref（单分支 refspec）", () => {
@@ -42,5 +42,17 @@ describe("isUnknownOptionError", () => {
 
   it("网络/权限类错误不误判为「不支持该开关」", () => {
     expect(isUnknownOptionError("fatal: unable to access 'https://example.com/repo.git'")).toBe(false)
+  })
+})
+
+describe("isMissingRemoteRefError", () => {
+  it("识别首次推送时远端没有该分支的报错", () => {
+    expect(isMissingRemoteRefError("fatal: couldn't find remote ref refs/heads/feature")).toBe(true)
+    expect(isMissingRemoteRefError("error: remote ref does not exist")).toBe(true)
+  })
+
+  it("网络/权限类错误不得误判为「远端没有该分支」", () => {
+    expect(isMissingRemoteRefError("fatal: unable to access 'https://example.com/repo.git'")).toBe(false)
+    expect(isMissingRemoteRefError("fatal: Authentication failed")).toBe(false)
   })
 })

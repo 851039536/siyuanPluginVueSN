@@ -45,6 +45,7 @@ import { computed } from "vue"
 import { Icon } from "@iconify/vue"
 import Button from "@/components/Button.vue"
 import ProgressBar from "@/components/ProgressBar.vue"
+import { isNeedsSyncActivePhase } from "../../types/syncProgress"
 import { fmtTemplate } from "../../utils/i18nFormat"
 
 const props = defineProps<{
@@ -57,11 +58,7 @@ const emit = defineEmits<{
 }>()
 
 /** 正在检查（准备 / 本地补载 / 远程 fetch）；done / canceled / idle 不显示停止按钮 */
-const active = computed(() =>
-  props.progress.phase === "preparing"
-  || props.progress.phase === "local"
-  || props.progress.phase === "remote",
-)
+const active = computed(() => isNeedsSyncActivePhase(props.progress.phase))
 
 /** 当前阶段的进度分子/分母：本地阶段看 local，远程阶段看 remote */
 const counters = computed(() => {
@@ -91,11 +88,13 @@ const text = computed(() => {
       return fmtTemplate(props.i18n.needsSyncLocalProgress as string, p.local.done, p.local.total)
     case "remote":
       return fmtTemplate(props.i18n.needsSyncRemoteProgress as string, p.remote.done, p.remote.total)
-    case "canceled":
-      return fmtTemplate(
-        props.i18n.needsSyncProgressCanceled as string,
-        Math.max(0, p.remote.total - p.remote.done),
-      )
+    case "canceled": {
+      // 本地阶段就被取消时 remote 还没开始，剩余数必须看 local，否则会谎报「剩余 0 个」
+      const remaining = p.remote.total > 0
+        ? Math.max(0, p.remote.total - p.remote.done)
+        : Math.max(0, p.local.total - p.local.done)
+      return fmtTemplate(props.i18n.needsSyncProgressCanceled as string, remaining)
+    }
     case "done":
       if (p.budgetExceeded) {
         return fmtTemplate(props.i18n.needsSyncProgressBudget as string, p.remote.skipped)

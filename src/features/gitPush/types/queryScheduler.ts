@@ -78,15 +78,21 @@ export interface RemoteRefreshOptions {
   force?: boolean
   /** 单远程 fetch 超时（ms）；后台批量检测传短超时 */
   timeoutMs?: number
-  /** true 时按平台优先级短路 fetch：确认无需拉取才停 */
+  /** true 时按平台优先级短路 fetch：确认无需拉取才停（仅供需要「是否需要拉取」判定的调用方） */
   shortCircuit?: boolean
   /** true 时跳过 `git remote -v`（自动/后台路径用） */
   skipRemoteDetection?: boolean
   /**
    * true 时只 fetch 当前分支（后台「需同步」检查用）：
    * 不传 `--prune`、不拉 tag/子模块，只更新 `refs/remotes/<remote>/<branch>`。
+   *
+   * ⚠️ 该模式会**逐个远程执行、不走拉取短路**：后台检查要的是所有平台的完整状态，
+   * 若某个高优先级平台已最新就跳过后续平台，多远程项目的 behind 会漏报。
+   * 逐远程的 behind 也不在此计算，由调用方随后一次 `loadPushStatus` 统一算完。
    */
   branchOnly?: boolean
+  /** 已知当前分支名（调用方缓存命中时传入，省掉 fetch 前的一次 rev-parse） */
+  branch?: string
   /** 取消信号（切视图/暂停/卸载时中止在飞 fetch）；中止后不写新鲜度 */
   signal?: AbortSignal
 }

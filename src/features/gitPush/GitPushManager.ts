@@ -1048,14 +1048,13 @@ export class GitPushManager {
   }
 
   /**
-   * 「需拉取」专用短路 fetch：按平台优先级逐个尝试。
-   * 短路语义见 RemoteOps.fetchUntilMoved：确认**无需拉取**才停；需拉取则继续下一个平台。
-   * `branchOnly` 时为后台「需同步」检查：只更新当前分支的跟踪 ref，不传 `--prune`。
+   * 按平台逐个 fetch。默认按拉取判定的短路语义执行；`branchOnly` 为后台「需同步」
+   * 检查模式：逐个远程只 fetch 当前分支，不短路（避免多远程漏报 behind）。
    * 返回值含 fetch 失败/无法判定的平台数，供调用方做「部分项目查不到」提示。
    */
   async fetchUntilMoved(
     id: string,
-    opts?: { timeoutMs?: number, signal?: AbortSignal, branchOnly?: boolean },
+    opts?: { timeoutMs?: number, signal?: AbortSignal, branchOnly?: boolean, branch?: string },
   ): Promise<{ moved: boolean, attempted: number, failures: number, unknown: number }> {
     return this.remoteOps.fetchUntilMoved(id, opts)
   }

@@ -1,4 +1,4 @@
-// 「需同步」视图的检查编排：阶段进度 + 本地→远程串行 + 可取消 + 单分支 fetch
+// 「需同步」视图的检查编排：阶段进度 + 本地→远程串行 + 可取消 + 逐个远程单分支 fetch
 //
 // 背景（两次事故后固化，勿回退）：
 //   ① 进入视图的 await 链里绝不做全量 fetch —— fetch 是网络往返，N 个项目串下来
@@ -7,8 +7,8 @@
 //   ③ 本地状态补载与远程检查必须**串行**：本地池真正结束（不是渲染预算到期）后才开网络。
 //
 // 本 composable 只负责编排，不直接发 git 命令：
-//   本地补载由调用方注入（ensureSmartViewData），网络检查走 scheduler.refreshRemote
-//   （单飞 / 新鲜度 / 迟到结果丢弃仍由调度器唯一权威）。
+//   本地补载由调用方注入（ensureSmartViewData），远程取消时通过 stopLocal 通知调用方作废本地池；
+//   网络检查走 scheduler.refreshRemote（单飞 / 新鲜度 / 迟到结果丢弃仍由调度器唯一权威）。
 import type { Ref } from "vue"
 import type { ProjectQueryScheduler } from "../types/queryScheduler"
 import type { GitProject } from "../types/storage"
@@ -16,7 +16,7 @@ import type { NeedsSyncProgressView } from "../types/syncProgress"
 import { reactive } from "vue"
 import { TimerRegistry } from "@/utils/timerRegistry"
 import { REMOTE_CHECK_FRESH_MS } from "../types/queryScheduler"
-import { createNeedsSyncProgress } from "../types/syncProgress"
+import { createNeedsSyncProgress, isNeedsSyncActivePhase } from "../types/syncProgress"
 import { poolProcess } from "../utils/runtime"
 
 /** 单次远程检查并发上限（网络命令走独立网络池，此处再限一层避免一次性打满远程） */
@@ -59,6 +59,13 @@ export interface NeedsSyncCheckDeps {
   showArchived: () => boolean
   /** 本地状态补载（调用方注入 ensureSmartViewData 等；只在 budget 内 await） */
   loadLocal: (list: GitProject[], hooks: NeedsSyncLocalHooks) => Promise<void>
+  /**
+   * 停掉本地补载（取消 / 切视图 / 重排 / 卸载时调用）。
+   *
+   * 必须由调用方提供：本 composable 只持有远程的 AbortController，无法直接中断
+   * 调用方自己的本地查询池。缺了它，点「停止检查」或切走时本地 git 会继续跑到整池结束。
+   */
+  stopLocal?: () => void
   /** 远程检查并发（默认 4；测试可调小） */
   concurrency?: number
   /** 新鲜度窗口（默认 REMOTE_CHECK_FRESH_MS） */
@@ -92,26 +99,23 @@ export function useNeedsSyncCheck(deps: NeedsSyncCheckDeps) {
   let controller: AbortController | null = null
 
   function isActivePhase(): boolean {
-    return progress.phase === "preparing" || progress.phase === "local" || progress.phase === "remote"
+    return isNeedsSyncActivePhase(progress.phase)
   }
 
   /** 恢复初始视图（保留 lastCheckedAt：空态需要区分「查过」与「从未查过」） */
   function resetToIdle(): void {
     progress.phase = "idle"
     progress.local = {
-      active: false,
       done: 0,
       total: 0,
     }
     progress.remote = {
-      active: false,
       done: 0,
       total: 0,
       failed: 0,
       skipped: 0,
     }
     progress.elapsedMs = 0
-    progress.currentProjectName = ""
     progress.budgetExceeded = false
   }
 
@@ -119,15 +123,25 @@ export function useNeedsSyncCheck(deps: NeedsSyncCheckDeps) {
     timers.clearAll()
   }
 
-  /** 完成/中止后的汇总：保留计数供 UI 展示，短暂停留后自动收起 */
+  /**
+   * 完成/中止后的汇总：保留计数供 UI 展示，短暂停留后自动收起。
+   *
+   * `lastCheckedAt` 只在一轮**完整且可信**时推进：预算中止、有跳过、有失败都意味着
+   * 结果不完整，空态不能据此宣称「所有项目均已最新」。否则 3 秒后 resetToIdle
+   * 清掉 budgetExceeded/skipped，用户只会看到一句错误的「全部最新」。
+   */
   function finish(phase: "done" | "canceled"): void {
     clearRoundTimers()
     progress.phase = phase
-    progress.local.active = false
-    progress.remote.active = false
-    progress.currentProjectName = ""
     progress.elapsedMs = startedAt > 0 ? now() - startedAt : 0
-    if (phase === "done") progress.lastCheckedAt = now()
+    if (
+      phase === "done"
+      && !progress.budgetExceeded
+      && progress.remote.skipped === 0
+      && progress.remote.failed === 0
+    ) {
+      progress.lastCheckedAt = now()
+    }
     timers.setTimeout(() => {
       if (progress.phase === phase) resetToIdle()
     }, doneVisibleMs)
@@ -143,15 +157,13 @@ export function useNeedsSyncCheck(deps: NeedsSyncCheckDeps) {
     })
   }
 
-  /** 远程阶段：逐项目 fetch（单分支、短超时、可中止） */
+  /** 远程阶段：逐项目 fetch（逐个远程、单分支、短超时、可中止） */
   async function runRemote(runToken: number, force: boolean): Promise<void> {
     if (token !== runToken) return
     // 捕获本轮 signal：controller 变量会被下一轮替换，闭包里必须用本轮的那个
     const signal = controller?.signal
-    progress.local.active = false
     const queue = buildRemoteQueue(force)
     progress.remote = {
-      active: queue.length > 0,
       done: 0,
       total: queue.length,
       failed: 0,
@@ -181,20 +193,21 @@ export function useNeedsSyncCheck(deps: NeedsSyncCheckDeps) {
         progress.remote.done++
         return
       }
-      progress.currentProjectName = project.name
       try {
         const outcome = await deps.scheduler.refreshRemote(project.id, {
           timeoutMs: fetchTimeoutMs,
-          shortCircuit: true,
           // 后台扫描不逐项目重探远程配置：已有远程名时 `git remote -v` 纯属多余进程
           skipRemoteDetection: true,
-          // 只 fetch 当前分支：不传 --prune、不拉 tag/子模块
+          // 后台检查模式：逐个远程只 fetch 当前分支，不做拉取短路。
+          // 单分支 + 短路会让低优先级平台（如 github）在 gitee 已最新时被完全跳过，
+          // 多远程项目因此漏掉 behind；这里把完整性交给一次统一的 loadPushStatus。
           branchOnly: true,
           signal,
         })
         if (token !== runToken) return
-        // 失败计数必须取自返回值：fetchUntilMoved 把单平台失败吞进 failures 并正常 resolve
-        if (outcome && outcome.failures + outcome.unknown > 0) progress.remote.failed++
+        // 失败计数只取真实 failures：unknown 是 detached / 首次推送尚无远端分支，
+        // 不是检查失败，不能计入「N 个检查失败」。
+        if (outcome && outcome.failures > 0) progress.remote.failed++
       } catch {
         if (token !== runToken) return
         if (signal?.aborted) progress.remote.skipped++
@@ -226,7 +239,6 @@ export function useNeedsSyncCheck(deps: NeedsSyncCheckDeps) {
     progress.phase = "preparing"
     const list = [...deps.projects.value]
     progress.local = {
-      active: true,
       done: 0,
       total: list.length,
     }
@@ -262,20 +274,18 @@ export function useNeedsSyncCheck(deps: NeedsSyncCheckDeps) {
       }))
     } catch {
       localTask = Promise.resolve()
+      // 同步抛错（路径失效等）：没有本地池可等，直接按失败兜底启动远程
+      startRemote()
     }
 
+    // ⚠️ 不在这里按「localTask resolve」启动远程：loadLocal 的约定是预算到期即可 resolve
+    //    （不能把切视图阻塞到整池跑完），此时本地池往往仍在跑。真正的起点只有 onSettled；
+    //    只有 loadLocal 失败（永远等不到 onSettled）才兜底启动，否则本地/远程会并发。
     void localTask
       .catch(() => {
-        // 本地补载失败不阻断远程检查（远程检查自带失败计数与提示）
+        if (token === runToken) startRemote()
       })
-      .finally(() => {
-        if (token === runToken) {
-          progress.local.active = false
-          // 兜底：调用方未触发 onSettled 时也要启动远程，避免整轮卡在 local 阶段
-          startRemote()
-        }
-        resolveLocal()
-      })
+      .finally(resolveLocal)
 
     return localSettled
   }
@@ -298,9 +308,9 @@ export function useNeedsSyncCheck(deps: NeedsSyncCheckDeps) {
     token++
     controller?.abort()
     controller = null
-    progress.local.active = false
-    progress.remote.active = false
-    progress.currentProjectName = ""
+    // 通知调用方作废本地查询池：本 composable 只握有远程 AbortController，
+    // 不通知的话「停止检查 / 切视图」期间本地 git 仍会跑到整池结束。
+    deps.stopLocal?.()
     if (opts?.silent) {
       clearRoundTimers()
       resetToIdle()
@@ -320,7 +330,5 @@ export function useNeedsSyncCheck(deps: NeedsSyncCheckDeps) {
     start,
     cancel,
     dispose,
-    /** 是否有一轮检查正在进行（preparing / local / remote） */
-    isActive: isActivePhase,
   }
 }

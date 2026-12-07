@@ -76,7 +76,14 @@ export interface PushStatusStats {
   noRemote: number
 }
 
-/** 单远程待推送计数（统计视图与待处理表格共用同一形状） */
+/** 工作区变更计数（未提交项目 / 待处理项目 / 待处理表格行共用） */
+export interface ChangeCounts {
+  staged: number
+  unstaged: number
+  untracked: number
+}
+
+/** 单远程待推送/待拉取计数（统计视图与待处理表格共用同一形状） */
 export interface RemoteAheadCount {
   key: PlatformKey
   ahead: number
@@ -88,12 +95,17 @@ export interface RemoteBehindCount {
   behind: number
 }
 
+/** 待处理项目的远程同步计数（列表「需同步」与统计表格行共用） */
+export interface RemoteSyncTotals {
+  aheadByRemote: RemoteAheadCount[]
+  totalAhead: number
+  behindByRemote: RemoteBehindCount[]
+  totalBehind: number
+}
+
 /** 有未提交变更的项目项 */
-export interface UncommittedItem {
+export interface UncommittedItem extends ChangeCounts {
   project: GitProject
-  staged: number
-  unstaged: number
-  untracked: number
 }
 
 /**
@@ -102,15 +114,8 @@ export interface UncommittedItem {
  * 「需同步」列表视图直接取其中 `totalAhead > 0 || totalBehind > 0` 的子集，
  * 不再维护独立的待推送 / 待拉取集合与类型，避免同一批 ahead/behind 被两个数组各存一份。
  */
-export interface PendingProjectItem {
+export interface PendingProjectItem extends RemoteSyncTotals, ChangeCounts {
   project: GitProject
-  aheadByRemote: RemoteAheadCount[]
-  totalAhead: number
-  behindByRemote: RemoteBehindCount[]
-  totalBehind: number
-  staged: number
-  unstaged: number
-  untracked: number
 }
 
 /** 平台配置状态明细项 */
@@ -161,15 +166,7 @@ export interface StatsTableRow {
 }
 
 /** 待处理项目表格行视图（PendingProjectsSection 消费） */
-export interface PendingProjectRowView extends StatsTableRow {
-  aheadByRemote: RemoteAheadCount[]
-  totalAhead: number
-  behindByRemote: RemoteBehindCount[]
-  totalBehind: number
-  staged: number
-  unstaged: number
-  untracked: number
-}
+export interface PendingProjectRowView extends StatsTableRow, RemoteSyncTotals, ChangeCounts {}
 
 /** 平台单元格视图（icon 为空串时渲染占位符 -） */
 export interface PlatformTableCellView {

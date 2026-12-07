@@ -111,17 +111,11 @@ const COUNT_COLUMNS = [
 
 /** 表格行视图：把 PendingProjectItem 的嵌套 project 展平为 StatsTable 需要的 id/name/path，
  * 其余计数字段原样带出（row 插槽按 field 取用）。 */
-const rows = computed<PendingProjectRowView[]>(() => props.stats.pendingProjects.map((item) => ({
-  id: item.project.id,
-  name: item.project.name,
-  path: item.project.path,
-  aheadByRemote: item.aheadByRemote,
-  totalAhead: item.totalAhead,
-  behindByRemote: item.behindByRemote,
-  totalBehind: item.totalBehind,
-  staged: item.staged,
-  unstaged: item.unstaged,
-  untracked: item.untracked,
+const rows = computed<PendingProjectRowView[]>(() => props.stats.pendingProjects.map(({ project, ...counts }) => ({
+  id: project.id,
+  name: project.name,
+  path: project.path,
+  ...counts,
 })))
 
 /** 逐远程明细 tooltip："GitHub ↑3 · Gitee ↑1"（平台名取统一 platformLabel，缺失时回落 key） */

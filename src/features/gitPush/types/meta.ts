@@ -786,6 +786,8 @@ export interface BfgPreflight {
   javaOk: boolean
   /** Java 版本串（如 openjdk 17.0.2） */
   javaVersion: string
+  /** Java 主版本号（0 = 解析失败；BFG 1.15 要求 >= 11，见 BFG_MIN_JAVA_MAJOR） */
+  javaMajor: number
   /** 实际解析的 java 可执行文件路径 */
   javaPath: string
   /** bfg.jar 已就绪（文件存在） */

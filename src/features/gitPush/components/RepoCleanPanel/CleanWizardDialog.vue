@@ -564,7 +564,7 @@ import { useCloneLog } from "../../composables/useCloneLog"
 import { useDialogClose } from "../../composables/useDialogClose"
 import { useGenericConfirm } from "../../composables/useGenericConfirm"
 import { fmtTemplate } from "../../utils/i18nFormat"
-import { REPO_CLEAN_STEPS, thresholdOptionsOf } from "../../utils/repoClean"
+import { BFG_MIN_JAVA_MAJOR, REPO_CLEAN_STEPS, thresholdOptionsOf } from "../../utils/repoClean"
 import { resolveValidPath } from "../../utils/project"
 import { openLocalPath, revealLocalPath } from "../../utils"
 
@@ -663,6 +663,21 @@ const preflight = ref<BfgPreflight | null>(null)
 const jarDownloading = ref(false)
 const jarProgress = ref(0)
 
+/** Java 版本低于 BFG 要求（只在确认版本过低时为真；解析失败不拦） */
+const javaTooOld = computed(() => {
+  const pre = preflight.value
+  return !!pre?.javaOk && pre.javaMajor > 0 && pre.javaMajor < BFG_MIN_JAVA_MAJOR
+})
+
+/** Java 检查行文案：版本过低时当场给出可操作提示，而不是等执行时才失败 */
+function javaCheckLabel(pre: BfgPreflight | null): string {
+  if (!pre?.javaOk) return String(props.i18n.bfgCheckJava)
+  if (pre.javaMajor > 0 && pre.javaMajor < BFG_MIN_JAVA_MAJOR) {
+    return fmt(String(props.i18n.bfgCheckJavaTooOld ?? ""), pre.javaVersion, BFG_MIN_JAVA_MAJOR)
+  }
+  return `${props.i18n.bfgCheckJava} (${pre.javaVersion})`
+}
+
 /** 检查清单条目（key 对齐 i18n 键 bfgCheckWorkspace 等） */
 const checkItems = computed(() => {
   const pre = preflight.value
@@ -671,7 +686,7 @@ const checkItems = computed(() => {
     { key: "rebase", ok: !!pre && !pre.rebaseStuck, label: props.i18n.bfgCheckRebase },
     { key: "detached", ok: !!pre && !pre.detached, label: props.i18n.bfgCheckDetached },
     { key: "shallow", ok: !!pre && !pre.shallow, label: props.i18n.bfgCheckShallow },
-    { key: "java", ok: pre?.javaOk ?? false, label: pre?.javaOk ? `${props.i18n.bfgCheckJava} (${pre.javaVersion})` : props.i18n.bfgCheckJava },
+    { key: "java", ok: !!pre?.javaOk && !javaTooOld.value, label: javaCheckLabel(pre) },
     { key: "jar", ok: pre?.jarOk ?? false, label: props.i18n.bfgCheckJar },
   ]
 })

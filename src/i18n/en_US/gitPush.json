@@ -1368,6 +1368,7 @@
     "bfgCheckDetached": "HEAD is on a branch (not detached)",
     "bfgCheckShallow": "Full clone (not a shallow repository)",
     "bfgCheckJava": "Java runtime available",
+    "bfgCheckJavaTooOld": "Java {0} is too old: BFG needs Java {1} or later. Upgrade Java, or set a java path in settings.",
     "bfgCheckJar": "bfg.jar ready",
     "bfgDownloadJar": "Download",
     "bfgWarnDestructive": "DANGER: rewrites all history commit hashes; collaborators must re-clone. A full bundle backup is created automatically before the operation",

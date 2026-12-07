@@ -9,6 +9,14 @@
 export const REPO_CLEAN_THRESHOLD_MB = [1, 5, 10, 50, 100] as const
 
 /**
+ * BFG 1.15 起要求的最低 Java 主版本。
+ *
+ * 依据：1.15.0 把 JGit 升到 6.10（JGit 6.x 要求 Java 11），1.14.0 及更早只要 Java 8。
+ * 放在这里而不是 BfgOps：preflight、清理闸门与向导检查页三处都要用同一份数字。
+ */
+export const BFG_MIN_JAVA_MAJOR = 11
+
+/**
  * BFG 五步工作流（顺序必须与 RepoCleanOps.cleanRepo 调 onStep 的顺序一致）。
  * 步骤序号由数组下标推导，UI 不再自己维护编号。
  */

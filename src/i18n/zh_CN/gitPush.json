@@ -1368,6 +1368,7 @@
     "bfgCheckDetached": "HEAD 在分支上（非 detached）",
     "bfgCheckShallow": "完整克隆（非 shallow 仓库）",
     "bfgCheckJava": "Java 运行时可用",
+    "bfgCheckJavaTooOld": "Java {0} 太旧：BFG 需要 Java {1} 或更高，请升级 Java，或在设置中指定 java 路径",
     "bfgCheckJar": "bfg.jar 就绪",
     "bfgDownloadJar": "下载",
     "bfgWarnDestructive": "危险操作：将重写全部历史提交 hash，协作者须重新克隆；操作前已自动创建 bundle 全量备份",

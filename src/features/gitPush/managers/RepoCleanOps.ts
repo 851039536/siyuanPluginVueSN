@@ -9,6 +9,7 @@ import { getNodeFsPathOs } from "@/utils/nodeModules"
 import { createBlobTimeParser } from "../utils/blobTimes"
 import { BlobCandidates, parseBatchCheckLine, parseCountObjects, parseLsTreeLine, parseRevListObjectLine } from "../utils/repoScanParse"
 import type { RepoCleanStep } from "../utils/repoClean"
+import { BFG_MIN_JAVA_MAJOR } from "../utils/repoClean"
 
 /** 体检扫描超时（大仓库对象遍历耗时较长） */
 const SCAN_TIMEOUT_MS = 120000
@@ -282,6 +283,7 @@ export class RepoCleanOps {
       shallow,
       javaOk: java.ok,
       javaVersion: java.version,
+      javaMajor: java.major,
       javaPath: java.path,
       jarOk: jar.jarOk,
       jarPath: jar.jarPath,
@@ -487,6 +489,10 @@ export class RepoCleanOps {
     }
     if (!pre.javaOk) {
       throw new Error("未检测到可用的 Java 运行时，请安装 Java 后重试")
+    }
+    // 只在「确认低于门槛」时拦截：版本串解析不出来（major = 0）宁可放行，交给 BFG 自己报错
+    if (pre.javaMajor > 0 && pre.javaMajor < BFG_MIN_JAVA_MAJOR) {
+      throw new Error(`BFG 需要 Java ${BFG_MIN_JAVA_MAJOR} 或更高（当前 Java ${pre.javaMajor}）：请升级 Java，或在设置中指定 java 路径`)
     }
     if (!pre.jarOk) {
       throw new Error("bfg.jar 不存在，请先下载或手动指定路径")

@@ -1,18 +1,27 @@
 // BFG Repo-Cleaner 运行时层：Java 探测 + bfg.jar 下载缓存 + bfg 进程执行
 import type { BfgOutputWarning, BfgPrefs } from "../types/meta"
 import type { ChildProcess } from "node:child_process"
-import { getNodeFsPathOs, getNodeHttp, getNodeProcessModules } from "@/utils/nodeModules"
+import { getNodeCrypto, getNodeFsPathOs, getNodeHttp, getNodeProcessModules } from "@/utils/nodeModules"
 import { getWorkspaceDir } from "@/api"
 import type { Plugin } from "siyuan"
 import { createBfgWarningCollector } from "../utils/bfgOutput"
 import { createLineSplitter } from "../utils/lineSplitter"
 
-/** BFG 版本（升级时同步更换下载 URL） */
+/** BFG 版本（升级时同步更换下载 URL、体积与 SHA-1） */
 const BFG_VERSION = "1.15.0"
-/** Maven Central 主源 */
-const BFG_URL_PRIMARY = `https://repo1.maven.org/maven2/com/madgag/bfg/${BFG_VERSION}/bfg-${BFG_VERSION}.jar`
-/** GitHub Release 备源（主源失败时切换） */
-const BFG_URL_FALLBACK = `https://github.com/rtyley/bfg-repo-cleaner/releases/download/v${BFG_VERSION}/bfg-${BFG_VERSION}.jar`
+/** 官方产物体积（字节）：用于「下载是否完整」的校验，也防代理错误页被当成 jar 落盘 */
+const BFG_JAR_BYTES = 14721936
+/** 官方 SHA-1（Maven Central 的 .sha1 文件；三个下载源必须是同一份产物） */
+const BFG_JAR_SHA1 = "ac4b73d6f9c596fc5a5ecec37c632ae4c51144ae"
+/**
+ * 下载源（按顺序尝试）：Maven Central 为主源，国内镜像作备源。
+ * 不再用 GitHub Release：官方从 v1.14 起只往 Maven 发布，Release 里没有附件（实测 404）。
+ */
+const BFG_DOWNLOAD_URLS = [
+  `https://repo1.maven.org/maven2/com/madgag/bfg/${BFG_VERSION}/bfg-${BFG_VERSION}.jar`,
+  `https://maven.aliyun.com/repository/central/com/madgag/bfg/${BFG_VERSION}/bfg-${BFG_VERSION}.jar`,
+  `https://mirrors.cloud.tencent.com/nexus/repository/maven-public/com/madgag/bfg/${BFG_VERSION}/bfg-${BFG_VERSION}.jar`,
+]
 /** bfg 进程默认超时（大仓库历史重写耗时较长） */
 const BFG_TIMEOUT_MS = 600000
 /** java -version 探测超时 */
@@ -22,13 +31,30 @@ const JAVA_DETECT_TIMEOUT_MS = 5000
 export interface JavaDetectResult {
   ok: boolean
   version: string
+  /** 解析出的主版本号（Java 8 → 8；"1.8.0_291" 归一为 8；解析失败为 0，调用方不要据此拦截） */
+  major: number
   path: string
 }
 
 /** 解析 java -version 输出中的版本串（输出在 stderr，如 openjdk version "17.0.2"） */
-function parseJavaVersion(output: string): string {
+export function parseJavaVersion(output: string): string {
   const m = output.match(/(?:openjdk|java|version)\s+version\s+"([^"]+)"/i) || output.match(/"(\d+[\d._]*)"/)
   return m ? m[1] : ""
+}
+
+/**
+ * 版本串 → 主版本号。
+ *
+ * 兼容两种命名：Java 9+ 是 "17.0.2"，Java 8 及更早是 "1.8.0_291"（主版本在第二段）。
+ * 解析不出来返回 0：宁可放行，也不要因为输出格式少见就把可用的 Java 拦掉。
+ */
+export function parseJavaMajor(version: string): number {
+  const m = version.match(/^(\d+)(?:\.(\d+))?/)
+  if (!m) return 0
+  const [, first, second] = m
+  if (first === "1" && second) return Number(second)
+  const n = Number(first)
+  return Number.isFinite(n) ? n : 0
 }
 
 export class BfgOps {
@@ -77,7 +103,7 @@ export class BfgOps {
    */
   async detectJava(): Promise<JavaDetectResult> {
     const cp = getNodeProcessModules()?.child_process
-    if (!cp) return { ok: false, version: "", path: "" }
+    if (!cp) return { ok: false, version: "", major: 0, path: "" }
 
     const javaPath = await this.resolveJavaPath()
     return new Promise<JavaDetectResult>((resolve) => {
@@ -88,14 +114,15 @@ export class BfgOps {
           (error: (Error & { killed?: boolean }) | null, _stdout: string, stderr: string) => {
             // java -version 成功时也输出到 stderr（error 为 null 即探测成功）
             if (error) {
-              resolve({ ok: false, version: "", path: javaPath })
+              resolve({ ok: false, version: "", major: 0, path: javaPath })
               return
             }
-            resolve({ ok: true, version: parseJavaVersion(stderr), path: javaPath })
+            const version = parseJavaVersion(stderr)
+            resolve({ ok: true, version, major: parseJavaMajor(version), path: javaPath })
           },
         )
       } catch {
-        resolve({ ok: false, version: "", path: javaPath })
+        resolve({ ok: false, version: "", major: 0, path: javaPath })
       }
     })
   }
@@ -128,7 +155,9 @@ export class BfgOps {
     if (!jarDir) return { jarPath: "", jarOk: false }
     const jarPath = node.path.join(jarDir, `bfg-${BFG_VERSION}.jar`)
     try {
-      return { jarPath, jarOk: fs.existsSync(jarPath) }
+      // 体积对不上 = 上次下载被截断 / 代理把错误页当 jar 写盘：当作未就绪，引导重新下载
+      const stat = fs.statSync(jarPath)
+      return { jarPath, jarOk: stat.isFile() && stat.size === BFG_JAR_BYTES }
     } catch {
       return { jarPath, jarOk: false }
     }
@@ -151,9 +180,10 @@ export class BfgOps {
     const tmpPath = `${jarPath}.download`
 
     let lastError: Error | null = null
-    for (const url of [BFG_URL_PRIMARY, BFG_URL_FALLBACK]) {
+    for (const url of BFG_DOWNLOAD_URLS) {
       try {
         await this.downloadToFile(url, tmpPath, onProgress)
+        this.verifyJarFile(tmpPath)
         fs.renameSync(tmpPath, jarPath)
         return jarPath
       } catch (e) {
@@ -161,7 +191,29 @@ export class BfgOps {
         try { fs.rmSync(tmpPath, { force: true }) } catch { /* 忽略 */ }
       }
     }
-    throw new Error(`bfg.jar 下载失败（主源与备源均不可达）：${lastError?.message || "未知错误"}\n可手动下载 bfg-${BFG_VERSION}.jar 后在 gitPush 设置中指定 jar 路径`)
+    throw new Error(`bfg.jar 下载失败（主源与镜像均不可用）：${lastError?.message || "未知错误"}\n可手动下载 bfg-${BFG_VERSION}.jar 后在 gitPush 设置中指定 jar 路径`)
+  }
+
+  /**
+   * 校验下载产物：体积 + SHA-1。
+   *
+   * 只信 HTTP 200 不够：公司代理或异常镜像可能把 HTML 错误页当 200 返回，写盘后会被
+   * 当成「jar 已就绪」，直到执行时才报 Invalid or corrupt jarfile。
+   */
+  private verifyJarFile(filePath: string): void {
+    const node = getNodeFsPathOs()
+    const cryptoMod = getNodeCrypto()
+    if (!node || !cryptoMod) throw new Error("当前环境无法校验下载文件")
+    const { fs } = node
+
+    const size = fs.statSync(filePath).size
+    if (size !== BFG_JAR_BYTES) {
+      throw new Error(`下载文件体积不符（期望 ${BFG_JAR_BYTES} B，实际 ${size} B）`)
+    }
+    const hash = cryptoMod.crypto.createHash("sha1").update(fs.readFileSync(filePath)).digest("hex")
+    if (hash !== BFG_JAR_SHA1) {
+      throw new Error("SHA-1 校验失败，产物可能被代理或镜像替换")
+    }
   }
 
   /** Node https 直连下载到文件（跟随 30x 重定向，流式写盘防大文件驻留内存） */

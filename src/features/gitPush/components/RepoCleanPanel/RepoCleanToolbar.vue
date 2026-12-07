@@ -16,6 +16,16 @@
         :disabled="scanning || pruning"
         @change="onProjectChange"
       />
+      <!-- 打开项目目录：紧贴项目选择（对当前项目生效），系统文件管理器打开，不影响扫描读写 -->
+      <Button
+        variant="ghost"
+        size="xsmall"
+        dense
+        icon="folderOpen"
+        :title="i18n.repoCleanOpenProjectFolder"
+        :aria-label="i18n.repoCleanOpenProjectFolder"
+        @click="emit('openFolder')"
+      />
       <!-- 大文件阈值选择（tooltip："扫描大于该体积的文件"） -->
       <Select
         :model-value="thresholdMb"
@@ -126,6 +136,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   runScan: []
+  /** 在系统文件管理器中打开当前项目目录 */
+  openFolder: []
   updateProject: [projectId: string]
   updateThreshold: [mb: number]
   updateAutoPrune: [value: boolean]

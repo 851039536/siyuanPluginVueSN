@@ -90,18 +90,27 @@
             >{{ row.total }}</span>
           </span>
           <span class="grcp-batch-metric">
-            <span class="grcp-batch-metric-label">{{ i18n.repoCleanSecretBatchCritical }}</span>
+            <span
+              class="grcp-batch-metric-label"
+              :title="i18n.repoCleanSecretSeverityCritical"
+            >{{ i18n.repoCleanSecretBatchCritical }}</span>
             <span
               class="grcp-batch-metric-value"
               :class="{ 'is-danger': row.critical > 0 }"
             >{{ row.critical }}</span>
           </span>
           <span class="grcp-batch-metric">
-            <span class="grcp-batch-metric-label">{{ i18n.repoCleanSecretBatchHigh }}</span>
+            <span
+              class="grcp-batch-metric-label"
+              :title="i18n.repoCleanSecretSeverityHigh"
+            >{{ i18n.repoCleanSecretBatchHigh }}</span>
             <span class="grcp-batch-metric-value">{{ row.high }}</span>
           </span>
           <span class="grcp-batch-metric">
-            <span class="grcp-batch-metric-label">{{ i18n.repoCleanSecretBatchMedium }}</span>
+            <span
+              class="grcp-batch-metric-label"
+              :title="i18n.repoCleanSecretSeverityMedium"
+            >{{ i18n.repoCleanSecretBatchMedium }}</span>
             <span class="grcp-batch-metric-value">{{ row.medium }}</span>
           </span>
           <span class="grcp-batch-metric">

@@ -56,6 +56,9 @@
       </span>
     </div>
 
+    <!-- 来源三态的常驻释义：远程引用直接决定要不要强推，不能只藏在悬停提示里 -->
+    <p class="grcp-item-anchor-legend">{{ i18n.repoCleanAnchorLegend }}</p>
+
     <!-- 远端残留分支：解释「远程引用」到底来自哪几个分支（BFG 只重写本地，远端独有分支它碰不到）。
          判定基于本地 refs/remotes/*（体检离线）；「重新校验」联网 prune 后才反映远端真实状态。 -->
     <div
@@ -92,7 +95,7 @@
         <span aria-hidden="true" />
         <span>{{ i18n.repoCleanColSize }}</span>
         <span v-if="hasTime">{{ i18n.repoCleanColTime }}</span>
-        <span>{{ i18n.repoCleanColShare }}</span>
+        <span :title="i18n.repoCleanColShareTip">{{ i18n.repoCleanColShare }}</span>
         <span>{{ i18n.repoCleanAnchorCol }}</span>
         <span>{{ i18n.repoCleanColPath }}</span>
         <span aria-hidden="true" />
@@ -227,7 +230,7 @@ const props = defineProps<{
   remoteStale: RepoRemoteRef[]
   /** 远端残留分支完整条数（remoteStale 被截断时用于文案） */
   remoteStaleCount: number
-  /** 扫描进行中：此时不允许发起联网复核（避免读写引用交错） */
+  /** 扫描/全部体检进行中：此时不允许发起联网复核（避免读写引用交错） */
   busy: boolean
   /** fetch --prune 复核进行中 */
   pruning: boolean

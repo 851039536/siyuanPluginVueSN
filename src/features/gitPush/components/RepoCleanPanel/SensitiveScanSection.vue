@@ -183,11 +183,19 @@
             class="grcp-secret-filter"
             :class="{ 'is-active': severityFilter === tab.value }"
             :aria-pressed="severityFilter === tab.value"
+            :title="tab.value === 'all' ? '' : severityText(tab.value)"
             @click="severityFilter = tab.value"
           >
             <span>{{ tab.label }}</span>
             <span class="grcp-secret-filter-count">{{ tab.count }}</span>
           </button>
+          <!-- 严重度口径：三档由规则决定，不是主观分级；点开看每档实际覆盖，顺带解释「测试路径降一档」 -->
+          <HelpPopover
+            :i18n="i18n"
+            :title="i18n.repoCleanSecretSeverityTitle"
+            :items="severityHelpItems"
+            placement="down"
+          />
         </div>
 
         <!-- 标签释义：徽章含义只藏在悬停 title 里没人会发现，直接在列表上方给出两种状态的含义，
@@ -253,6 +261,7 @@
               <Tag
                 :variant="severityVariant(finding.severity)"
                 size="xsmall"
+                :title="severityText(finding.severity)"
               >{{ severityLabel(finding.severity) }}</Tag>
               <!-- 分类放 title：规则名已经足够识别，分类只做补充信息 -->
               <span
@@ -536,6 +545,13 @@ const filterTabs = computed(() => {
   return tabs.filter((tab) => tab.value === "all" || tab.count > 0)
 })
 
+/** 某一档的口径文案键（字面量表：动态拼接键会让 i18n 覆盖率护栏失效） */
+const SEVERITY_TEXT_KEY: Record<SecretSeverity, string> = {
+  critical: "repoCleanSecretSeverityCritical",
+  high: "repoCleanSecretSeverityHigh",
+  medium: "repoCleanSecretSeverityMedium",
+}
+
 /** 当前筛选下的展示行 */
 const filteredFindings = computed(() =>
   severityFilter.value === "all"
@@ -545,6 +561,19 @@ const filteredFindings = computed(() =>
 
 /** 可加入清理计划的命中（跟随当前筛选；全部加入只处理看得见的范围） */
 const addable = computed(() => filteredFindings.value.filter((finding) => canCleanFinding(finding)))
+
+/** 某一档的口径说明（挂到筛选片与 Tag 的 title 上，避免只靠颜色分级） */
+function severityText(severity: SecretSeverity): string {
+  return String(props.i18n[SEVERITY_TEXT_KEY[severity]] ?? "")
+}
+
+/** 严重度帮助条目（点筛选条右侧的 ? 打开；三档由规则决定，不是主观分级） */
+const severityHelpItems = computed(() => [
+  { icon: "mdi:shield-alert-outline", text: severityText("critical") },
+  { icon: "mdi:alert-circle-outline", text: severityText("high") },
+  { icon: "mdi:information-outline", text: severityText("medium") },
+  { icon: "mdi:flask-outline", text: String(props.i18n.repoCleanSecretSeverityDowngrade ?? "") },
+])
 
 /** 进度文案：阶段优先（统计范围 / HEAD 复查），否则报数字 */
 const progressText = computed(() => {

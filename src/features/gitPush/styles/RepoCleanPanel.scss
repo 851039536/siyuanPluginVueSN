@@ -407,6 +407,13 @@
   color: var(--b3-theme-on-surface-light, var(--b3-theme-on-surface));
   white-space: nowrap;
 }
+// 来源三态释义（纯文字，紧跟 HEAD 释义之后；不再重复一组徽章样本，避免列表上方堆两排）
+.grcp-item-anchor-legend {
+  margin: -$s-1 0 $s-2;
+  font-size: $t-2xs;
+  line-height: $lh-normal;
+  opacity: 0.6;
+}
 
 // 文件路径（超长省略，title 保留全文）
 .grcp-item-path {

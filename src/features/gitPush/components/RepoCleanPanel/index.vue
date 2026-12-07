@@ -20,6 +20,7 @@
           :scanning="scanning"
           :scanned="hasRun"
           :result="result"
+          :pruning="pruning"
           @update-project="updateProject"
           @update-threshold="updateThreshold"
           @run-scan="runScan"
@@ -101,8 +102,12 @@
             :pack-size="result.packSize"
             :remote-stale="result.remoteStale ?? []"
             :remote-stale-count="result.remoteStaleCount ?? 0"
+            :busy="scanning"
+            :pruning="pruning"
+            :prune-error="pruneError"
             @delete-blob="onDeleteBlob"
             @delete-blobs="onDeleteBlobs"
+            @prune="runPruneRemotes"
           />
         </div>
 
@@ -129,7 +134,7 @@
       :summary="secretBatchSummary"
       :stale="secretBatchStale"
       :scope="secretBatchScope"
-      :busy="scanning || secretScanning"
+      :busy="scanning || pruning || secretScanning"
       @run="runSecretBatch"
       @cancel="cancelSecretBatch"
       @open-project="openProjectFromSecretBatch"
@@ -145,7 +150,7 @@
       :progress="secretProgress"
       :result="secretResult"
       :error="secretError"
-      :busy="scanning || secretBatchRunning"
+      :busy="scanning || pruning || secretBatchRunning"
       :stale-after-clean="secretStaleAfterClean"
       :ignored-count="secretIgnoredCount"
       @run="runSecretScan"
@@ -215,6 +220,8 @@ import StatCardGrid from "../common/StatCardGrid.vue"
 import { Icon } from "@iconify/vue"
 import { formatBytes } from "@/utils/format"
 import { getErrorMessage } from "@/utils/stringUtils"
+import { showMessage } from "siyuan"
+import { fmtTemplate } from "../../utils/i18nFormat"
 
 const props = defineProps<{
   i18n: Record<string, any>
@@ -373,6 +380,7 @@ watch(
   () => {
     if (props.projects.some((p) => p.id === projectId.value)) return
     cancelScan()
+    cancelPrune()
     resetSecretScan()
     secretStaleAfterClean.value = false
     projectId.value = resolveRepoCleanProjectId(props.projects, "", props.contextProjectId ?? "")
@@ -401,9 +409,25 @@ function cancelScan() {
   scanning.value = false
 }
 
+/** 远端引用复核状态（fetch --prune 联网动作，独立于扫描） */
+const pruning = ref(false)
+const pruneError = ref("")
+let pruneToken = 0
+let pruneController: AbortController | null = null
+
+/** 取消在飞复核：切项目/卸载时调用，避免旧项目的 fetch 结果串到新界面 */
+function cancelPrune() {
+  pruneToken++
+  pruneController?.abort()
+  pruneController = null
+  pruning.value = false
+  pruneError.value = ""
+}
+
 function updateProject(id: string) {
   if (id === projectId.value) return
   cancelScan()
+  cancelPrune()
   resetSecretScan()
   secretStaleAfterClean.value = false
   projectId.value = id
@@ -487,7 +511,7 @@ function onWizardClose(cleaned: boolean) {
 /** 执行体检扫描（纯 git 只读，无需写锁）；切换项目/阈值/卸载时由 signal 取消 */
 function runScan() {
   const project = currentProject.value
-  if (!project || scanning.value) return
+  if (!project || scanning.value || pruning.value) return
   // 多设备兼容：优先用本机实际存在的路径（主路径 → localPaths），否则公司电脑路径在本机会 spawn ENOENT
   const repoPath = resolveValidPath(project)
   const token = ++scanToken
@@ -532,17 +556,59 @@ function runScan() {
   })
 }
 
+/**
+ * 复核「远程引用」：对全部远程 fetch --prune 后重扫。
+ *
+ * 体检判定基于本地 refs/remotes/*（离线、零网络成本），远端删除分支不会回写本地；
+ * 用户点这个按钮才联网同步一次，避免把过期缓存一直展示成「远端仍有旧历史」。
+ * 单个远程失败不阻断其余远程：成功的远程已 prune，失败原因留在提示行并弹一次错误。
+ */
+function runPruneRemotes() {
+  const project = currentProject.value
+  if (!project || pruning.value || scanning.value) return
+  const repoPath = resolveValidPath(project)
+  const token = ++pruneToken
+  const controller = new AbortController()
+  pruneController = controller
+  pruning.value = true
+  pruneError.value = ""
+  void props.manager.refreshRemoteTrackingRefs(repoPath, controller.signal)
+    .then(({ fetchErrors }) => {
+      if (token !== pruneToken) return
+      if (fetchErrors.length > 0) {
+        pruneError.value = fmtTemplate(
+          props.i18n.repoCleanPruneFailed,
+          fetchErrors.map((e) => `${e.remote}: ${e.error}`).join("；"),
+        )
+        showMessage(pruneError.value, 6000, "error")
+        return
+      }
+      showMessage(props.i18n.repoCleanPruneDone, 3000, "info")
+    })
+    .catch((e: unknown) => {
+      if (token !== pruneToken) return
+      pruneError.value = getErrorMessage(e) || String(e)
+    })
+    .finally(() => {
+      if (token !== pruneToken) return
+      pruning.value = false
+      pruneController = null
+      // 失败/取消也要重扫：取消时 token 已变，走不到这里；部分远程失败时成功的远程已同步
+      runScan()
+    })
+}
+
 /** 启动敏感信息扫描（与大文件体检/全部项目扫描互斥，避免多轮长扫描抢本地 git 池） */
 function runSecretScan(scope: SecretScanScope) {
   const project = currentProject.value
-  if (!project || scanning.value || secretScanning.value || secretBatchRunning.value) return
+  if (!project || scanning.value || pruning.value || secretScanning.value || secretBatchRunning.value) return
   secretStaleAfterClean.value = false
   void runSecretScanTask(resolveValidPath(project), scope)
 }
 
 /** 启动全部项目扫描（与单项目扫描/大文件体检互斥） */
 function runSecretBatch(scope: SecretScanScope) {
-  if (scanning.value || secretScanning.value || secretBatchRunning.value) return
+  if (scanning.value || pruning.value || secretScanning.value || secretBatchRunning.value) return
   void runSecretBatchAll(scope)
 }
 
@@ -597,6 +663,7 @@ function openProjectFromSecretBatch(id: string) {
 // 视图卸载（切走）时取消在飞扫描：否则长扫描的命令还会继续跑，结果却已无处安放
 onBeforeUnmount(() => {
   cancelScan()
+  cancelPrune()
   resetSecretScan()
   cancelSecretBatch()
 })

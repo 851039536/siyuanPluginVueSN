@@ -548,12 +548,35 @@
   color: $c-warning;
 }
 
-// 远端残留分支提示（大文件列表顶部）：与批量体检的「口径过期」同为警示色
-.grcp-remote-stale-note {
+// 远端残留分支提示（大文件列表顶部）：与批量体检的「口径过期」同为警示色。
+// 文案必须能换行、按钮不能被挤出视线（窄面板下也保持可点）。
+// 类名不能复用 .grcp-remote-stale —— 清理向导的同名清单是纵向 flex，串用会改掉向导布局。
+.grcp-remote-stale-row {
+  display: flex;
+  align-items: flex-start;
+  gap: $s-1;
+  margin: 0 0 $s-1;
+
+  .grcp-remote-stale-note {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+    font-size: $t-2xs;
+    line-height: $lh-normal;
+    color: $c-warning;
+  }
+
+  > .si-button {
+    flex: 0 0 auto;
+  }
+}
+
+// 复核失败（fetch --prune 部分远程失败）：失败属于需要处理的信息，用错误色而非警示色
+.grcp-remote-stale-error {
   margin: 0 0 $s-1;
   font-size: $t-2xs;
   line-height: $lh-normal;
-  color: $c-warning;
+  color: $c-danger;
 }
 
 .grcp-batch-list {

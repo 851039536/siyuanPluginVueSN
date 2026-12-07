@@ -693,6 +693,36 @@ export class RepoCleanOps {
   }
 
   /**
+   * 对全部远程执行 `fetch --prune`，只同步远程跟踪引用（不 gc）。
+   *
+   * 体检的「远程引用」判定完全基于本地 `refs/remotes/*`：远端删除分支不会回写本地，
+   * 过期缓存会让体检一直报告「远端仍有旧历史」。这个动作是唯一的离线补正手段，
+   * 由体检面板的「重新校验」与 BFG 强推收尾共用。
+   *
+   * @param timeoutMs 单远程超时；缺省走 GitExecutor 的网络超时（用户显式触发的复核不额外放宽）
+   * @param signal 中止信号：取消会一路上抛，不会被记成某个远程的 fetch 失败
+   * @returns fetchErrors 逐远程失败记录：单个远程失败不阻断其余远程
+   */
+  async pruneRemoteTrackingRefs(
+    projectPath: string,
+    opts: { timeoutMs?: number, onOutput?: (chunk: string) => void, signal?: AbortSignal } = {},
+  ): Promise<{ fetchErrors: BfgFetchError[] }> {
+    const remotesRaw = await this.executor.execGit(projectPath, ["remote"])
+    const remotes = remotesRaw.split("\n").map((s) => s.trim()).filter(Boolean)
+
+    const fetchErrors: BfgFetchError[] = []
+    for (const remote of remotes) {
+      try {
+        await this.executor.execGit(projectPath, ["fetch", "--prune", remote], opts.signal, opts.timeoutMs, opts.onOutput)
+      } catch (e) {
+        if (isCanceled(e)) throw e
+        fetchErrors.push({ remote, error: e instanceof Error ? e.message : String(e) })
+      }
+    }
+    return { fetchErrors }
+  }
+
+  /**
    * BFG 强推后收尾：fetch --prune 同步全部远程跟踪引用（推送已更新的引用随 push 即时刷新，
    * 远端已删除的分支被 prune）+ reflog 过期 + gc 物理清除本地残留。
    *
@@ -704,19 +734,11 @@ export class RepoCleanOps {
     onOutput?: (chunk: string) => void,
     signal?: AbortSignal,
   ): Promise<{ fetchErrors: BfgFetchError[] }> {
-    const remotesRaw = await this.executor.execGit(projectPath, ["remote"])
-    const remotes = remotesRaw.split("\n").map((s) => s.trim()).filter(Boolean)
-
-    const fetchErrors: BfgFetchError[] = []
-    for (const remote of remotes) {
-      try {
-        await this.executor.execGit(projectPath, ["fetch", "--prune", remote], signal, CLEAN_TIMEOUT_MS, onOutput)
-      } catch (e) {
-        // 单个远程 fetch 失败不阻断收尾（其余远程 + gc 照常执行）
-        fetchErrors.push({ remote, error: e instanceof Error ? e.message : String(e) })
-      }
-    }
-
+    const { fetchErrors } = await this.pruneRemoteTrackingRefs(projectPath, {
+      timeoutMs: CLEAN_TIMEOUT_MS,
+      onOutput,
+      signal,
+    })
     await this.expireAndGc(projectPath, onOutput, false)
     return { fetchErrors }
   }

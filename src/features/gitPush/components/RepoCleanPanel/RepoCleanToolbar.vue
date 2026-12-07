@@ -13,6 +13,7 @@
         :max-height="200"
         :filterable="projects.length >= 10"
         :filter-placeholder="i18n.searchPlaceholder"
+        :disabled="scanning || pruning"
         @change="onProjectChange"
       />
       <!-- 大文件阈值选择（tooltip："扫描大于该体积的文件"） -->
@@ -22,6 +23,7 @@
         size="xsmall"
         :options="thresholdOptions"
         :title="i18n.repoCleanThresholdTitle"
+        :disabled="scanning || pruning"
         @change="onThresholdChange"
       />
       <!-- 主操作：体检（次要）+ 历史清理（主色）。
@@ -35,7 +37,7 @@
           dense
           :icon="scanning ? 'loading' : 'magnify'"
           :loading="scanning"
-          :disabled="scanning"
+          :disabled="scanning || pruning"
           @click="emit('runScan')"
         >{{ scanned ? i18n.auditRerun : i18n.repoCleanRun }}</Button>
         <Button
@@ -43,6 +45,7 @@
           size="xsmall"
           dense
           icon="databaseRemoveOutline"
+          :disabled="scanning || pruning"
           @click="emit('openWizard')"
         >{{ i18n.bfgOpenWizard }}</Button>
       </div>
@@ -99,6 +102,8 @@ const props = defineProps<{
   scanned: boolean
   /** 体检结果（null = 未扫描或扫描失败；用于第二行概要数字） */
   result: RepoScanResult | null
+  /** 远端引用复核（fetch --prune）进行中：期间禁用项目/阈值切换与扫描入口 */
+  pruning: boolean
 }>()
 
 const emit = defineEmits<{
@@ -119,11 +124,12 @@ const thresholdOptions = computed(() =>
 )
 
 /**
- * 状态文案（四态：扫描中 / 上次扫描相对时间 / 扫描失败 / 未扫描）。
+ * 状态文案（五态：同步远程引用中 / 扫描中 / 上次扫描相对时间 / 扫描失败 / 未扫描）。
  * 失败态不再显示「未扫描」误导用户（具体原因在主栏顶部错误条里）。
  */
 const statusText = computed(() => {
   if (props.scanning) return props.i18n.repoCleanScanning
+  if (props.pruning) return props.i18n.repoCleanPruning
   const scannedAt = props.result?.scannedAt ?? ""
   if (scannedAt) return fmtTemplate(props.i18n.repoCleanLastScan, relativeTime(scannedAt, props.i18n))
   if (props.scanned) return props.i18n.repoCleanFailed

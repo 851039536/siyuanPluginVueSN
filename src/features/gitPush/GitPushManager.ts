@@ -1907,6 +1907,22 @@ export class GitPushManager {
   }
 
   /**
+   * 体检「远程引用」复核：fetch --prune 全部远程，清掉远端已删除分支留下的本地跟踪引用。
+   *
+   * 体检本身是离线的，远端删除不会回写本地；只有 prune 才能让「远程引用」结论回到真实状态。
+   * fetch 会写 refs/remotes，故与其它写操作同锁串行；完成后推送状态缓存过期。
+   */
+  async refreshRemoteTrackingRefs(
+    projectPath: string,
+    signal?: AbortSignal,
+  ): Promise<{ fetchErrors: BfgFetchError[] }> {
+    const result = await this.writeLock.runExclusive(projectPath, () =>
+      this.repoCleanOps.pruneRemoteTrackingRefs(projectPath, { signal }))
+    void this.invalidatePushStatusCacheByPath(projectPath)
+    return result
+  }
+
+  /**
    * BFG 强推后收尾：fetch --prune 全部远程 + reflog 过期 + gc 物理清除本地残留
    * （远端仍存在的未重写分支不会被 prune，结果页用 getBfgRemoteCoverage 列出具体分支）
    */

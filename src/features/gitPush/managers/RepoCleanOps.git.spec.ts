@@ -206,6 +206,50 @@ describe("RepoCleanOps.getRemoteRefCoverage（远端残留诊断）", () => {
   }, 180_000)
 })
 
+describe("RepoCleanOps.pruneRemoteTrackingRefs（体检复核）", () => {
+  it("远端已删除的分支被 prune；单个远程失败不阻断其余远程", async () => {
+    const repo = newRepo("prune")
+    writeFileSync(join(repo, "a.txt"), "a")
+    git(repo, ["add", "-A"])
+    git(repo, ["commit", "-q", "-m", "one"])
+
+    const bare = join(ROOT, "prune-origin.git")
+    execFileSync("git", ["init", "-q", "--bare", bare], { encoding: "utf8", env: process.env })
+    git(repo, ["remote", "add", "origin", bare])
+    git(repo, ["push", "-q", "origin", "main"])
+
+    // 推一条分支后在远端删除（直接操作裸仓库，避免 git push --delete 顺带清掉本地跟踪 ref）
+    git(repo, ["branch", "old"])
+    git(repo, ["push", "-q", "origin", "old"])
+    git(repo, ["branch", "-D", "old"])
+    git(bare, ["branch", "-D", "old"])
+    expect(git(repo, ["for-each-ref", "--format=%(refname)", "refs/remotes/origin/old"]).trim())
+      .toBe("refs/remotes/origin/old")
+
+    // 坏远程指向不存在的本地路径（不依赖网络，fetch 立即失败）
+    git(repo, ["remote", "add", "broken", join(ROOT, "missing-repo.git")])
+
+    const { fetchErrors } = await ops().pruneRemoteTrackingRefs(repo)
+    expect(fetchErrors.map((e) => e.remote)).toEqual(["broken"])
+    expect(git(repo, ["for-each-ref", "--format=%(refname)", "refs/remotes/origin/old"]).trim())
+      .toBe("")
+  }, 60_000)
+
+  it("取消信号：reject 且不被记成远程失败", async () => {
+    const repo = newRepo("prune-cancel")
+    writeFileSync(join(repo, "a.txt"), "a")
+    git(repo, ["add", "-A"])
+    git(repo, ["commit", "-q", "-m", "one"])
+    git(repo, ["remote", "add", "origin", join(ROOT, "cancel-origin.git")])
+
+    const controller = new AbortController()
+    controller.abort()
+    await expect(
+      ops().pruneRemoteTrackingRefs(repo, { signal: controller.signal }),
+    ).rejects.toThrow("操作已取消")
+  })
+})
+
 describe("RepoCleanOps.cleanRepo 前置守卫", () => {
   it("detached HEAD：直接拒绝（BFG 不会重写它，清理等于没做）", async () => {
     const repo = newRepo("detached")

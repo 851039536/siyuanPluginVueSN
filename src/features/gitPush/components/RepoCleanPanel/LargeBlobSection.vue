@@ -56,12 +56,32 @@
       </span>
     </div>
 
-    <!-- 远端残留分支：解释「远程引用」到底来自哪几个分支（BFG 只重写本地，远端独有分支它碰不到） -->
-    <p
+    <!-- 远端残留分支：解释「远程引用」到底来自哪几个分支（BFG 只重写本地，远端独有分支它碰不到）。
+         判定基于本地 refs/remotes/*（体检离线）；「重新校验」联网 prune 后才反映远端真实状态。 -->
+    <div
       v-if="remoteStale.length > 0"
-      class="grcp-remote-stale-note"
-      :title="remoteStale.map(remoteRefLabel).join('\n')"
-    >{{ remoteStaleText }}</p>
+      class="grcp-remote-stale-row"
+    >
+      <p
+        class="grcp-remote-stale-note"
+        :title="remoteStale.map(remoteRefLabel).join('\n')"
+      >{{ remoteStaleText }}</p>
+      <Button
+        variant="ghost"
+        size="xsmall"
+        dense
+        :icon="pruning ? 'loading' : 'refresh'"
+        :loading="pruning"
+        :disabled="pruning || busy"
+        :title="i18n.repoCleanPruneRemotesTip"
+        @click="emit('prune')"
+      >{{ i18n.repoCleanPruneRemotes }}</Button>
+    </div>
+    <!-- 复核失败单独一行：部分远程失败时成功的远程已 prune，残留清单可能整体消失，错误不能跟着消失 -->
+    <p
+      v-if="pruneError"
+      class="grcp-remote-stale-error"
+    >{{ pruneError }}</p>
 
     <div
       class="grcp-list"
@@ -207,6 +227,12 @@ const props = defineProps<{
   remoteStale: RepoRemoteRef[]
   /** 远端残留分支完整条数（remoteStale 被截断时用于文案） */
   remoteStaleCount: number
+  /** 扫描进行中：此时不允许发起联网复核（避免读写引用交错） */
+  busy: boolean
+  /** fetch --prune 复核进行中 */
+  pruning: boolean
+  /** 上一次复核的失败说明（空串 = 无失败） */
+  pruneError: string
 }>()
 
 const emit = defineEmits<{
@@ -214,6 +240,8 @@ const emit = defineEmits<{
   deleteBlob: [blob: RepoBlobItem]
   /** 批量删除：把所选 blob 交给父面板合并成一个「按文件名删除」清理计划 */
   deleteBlobs: [blobs: RepoBlobItem[]]
+  /** 远端状态复核：fetch --prune 全部远程后由父面板重扫 */
+  prune: []
 }>()
 
 /** 远端引用展示名（`github/1.0.0.0`） */

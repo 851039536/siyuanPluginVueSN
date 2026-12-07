@@ -4,6 +4,7 @@
     :visible="visible"
     :header="i18n.openCodeGoGuideTitle || 'OpenCode Go 第三方配置'"
     size="medium"
+    header-size="small"
     :style="dialogStyle"
     dismissable-mask
     @update:visible="emit('update:visible', $event)"

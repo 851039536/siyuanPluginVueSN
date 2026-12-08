@@ -59,6 +59,32 @@ export const ARTIFACT_RULES: readonly ArtifactRule[] = [
     dirNames: ["__pycache__", ".venv", "venv", ".pytest_cache", ".mypy_cache", ".tox"],
   },
   {
+    id: "unity",
+    labelKey: "repoCleanRuleUnity",
+    dirNames: ["library", "temp", "logs"],
+  },
+  {
+    id: "unreal",
+    labelKey: "repoCleanRuleUnreal",
+    dirNames: ["binaries", "intermediate", "saved", "deriveddatacache"],
+  },
+  {
+    id: "flutter",
+    labelKey: "repoCleanRuleFlutter",
+    dirNames: [".dart_tool"],
+  },
+  {
+    id: "cpp",
+    labelKey: "repoCleanRuleCpp",
+    dirNames: [
+      "cmakefiles",
+      "cmake-build-debug",
+      "cmake-build-release",
+      "cmake-build-relwithdebinfo",
+      "cmake-build-minsizerel",
+    ],
+  },
+  {
     id: "risky-build",
     labelKey: "repoCleanRuleRiskyBuild",
     dirNames: ["build", "out", "vendor"],

@@ -29,6 +29,15 @@ describe("artifactRules：路径匹配", () => {
     expect(ids("build/target/output.zip").sort()).toEqual(["jvm", "risky-build"])
   })
 
+  it("补充生态：Unity / Unreal / Flutter / C++ 目录", () => {
+    expect(ids("Assets/Library/ScriptAssemblies/Game.dll")).toEqual(["unity"])
+    expect(ids("Game/Intermediate/Shader/x.pch")).toEqual(["unreal"])
+    expect(ids("Game/Saved/Logs/Game.log")).toEqual(["unity", "unreal"])
+    expect(ids(".dart_tool/package_config.json")).toEqual(["flutter"])
+    expect(ids("cmake-build-debug/CMakeCache.txt")).toEqual(["cpp"])
+    expect(ids("CMakeFiles/3.28/CompilerIdCXX/a.cpp")).toEqual(["cpp"])
+  })
+
   it("风险目录带 risky 标记", () => {
     const risky = ARTIFACT_RULES.filter((rule) => rule.risky).map((rule) => rule.id)
     expect(risky).toEqual(["risky-build", "risky-ide"])

@@ -2655,6 +2655,7 @@
     "viewModeNeedsSync": "Needs sync",
     "viewModeUncommitted": "Changed",
     "viewModeStarred": "Starred",
+    "viewModeStarredEmpty": "No starred projects yet; click the star on a project card to star it",
     "viewModeArchived": "Archived",
     "toggleArchivedTip": "Show/hide archived projects",
     "archivedIncluded": "Incl. archived",

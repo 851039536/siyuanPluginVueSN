@@ -58,7 +58,12 @@ export function useProjectFilters(options: UseProjectFiltersOptions) {
   onUnmounted(() => {
     searchTimers.clearAll()
   })
-  const viewMode = ref<ViewMode>("all")
+  /**
+   * 视图模式初值：进入页面默认落在「收藏」（用户需求），其余视图靠点击切换。
+   * 仅作初值、不做持久化 —— 会话内切到别的视图后不会被拉回收藏；
+   * 初值不触发 watch(viewMode)，首屏补载由 index.vue 的 onMounted 负责。
+   */
+  const viewMode = ref<ViewMode>("starred")
   const showArchived = ref(false)
   const selectedTags = ref<Set<string>>(new Set())
 

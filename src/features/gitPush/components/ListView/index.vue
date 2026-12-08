@@ -67,7 +67,7 @@
   <!-- 空态提示：搜索零命中 / 未选择分类 / 智能视图为空。文案由 index.vue 计算，本组件保持纯渲染 -->
   <EmptyState
     v-if="emptyHint"
-    :icon="searchActive ? 'mdi:file-search-outline' : 'mdi:folder-multiple-outline'"
+    :icon="emptyIcon"
     :text="emptyHint"
     :spin="syncActive"
   >
@@ -184,6 +184,12 @@ const showArchived = defineModel<boolean>("showArchived", { required: true })
 const gitOpsPaused = defineModel<boolean>("gitOpsPaused", { required: true })
 const cardLayout = defineModel<CardLayout>("cardLayout", { required: true })
 const cardCompact = defineModel<boolean>("cardCompact", { required: true })
+
+/** 空态图标：搜索零命中用查找图标，收藏空态用星标（默认落地视图，图标要能自我解释），其余沿用文件夹 */
+const emptyIcon = computed(() => {
+  if (props.searchActive) return "mdi:file-search-outline"
+  return viewMode.value === "starred" ? "mdi:star-outline" : "mdi:folder-multiple-outline"
+})
 
 /** 手风琴上下文：一次只展开一张卡片（会话内恢复上次展开项） */
 const accordion = provideCardAccordion(() => cardLayout.value)

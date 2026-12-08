@@ -1024,7 +1024,11 @@ const listEmptyHint = computed(() => {
     // idle：本轮已完成过 → 确实为空；否则尚未完成一轮可信检查
     return p.lastCheckedAt > 0 ? tf("needsSyncEmpty") : tf("needsSyncNotFetched")
   }
-  if (viewMode.value !== "all") return null
+  if (viewMode.value !== "all") {
+    // 收藏是默认落地视图：没有星标项目时必须给出可执行提示，不能把整个列表区留白
+    if (viewMode.value === "starred") return props.i18n.viewModeStarredEmpty
+    return null
+  }
   if (activeCategory.value) return null
   return props.i18n.selectCategoryHint
 })
@@ -1540,9 +1544,13 @@ onMounted(async () => {
   // 可见性门控：先做一次元素级校正并挂观察器，再启动探测（探测启动时 isActive() 已是真实状态）
   setupPanelVisibilityObserver()
   syncPanelVisible()
+  // 默认视图是「收藏」：viewMode 的初值不会触发 watch(viewMode)，首屏在这里补一次，
+  // 等价于用户点选「收藏」（markProjectsDisplayed 同步生效，随后由补载池按域取数、预算内先渲染）。
+  if (viewMode.value !== "all") void ensureListViewData()
   gitProbe.start()
-  // 不自动选择分类、不预加载任何项目：等用户点选分类 TAB 后由 watch(activeCategory) 按需加载该分类。
-  // 故此处无需首屏批量加载（原 200ms initTimer 已随之移除）。
+  // 不自动选择分类：等用户点选分类 TAB 后由 watch(activeCategory) 按需加载该分类。
+  // 默认「收藏」视图的命中项目已在上方按域补载，其余视图/分类一律等到用户点选再加载
+  //（原 200ms initTimer 已随之移除）。
 })
 
 onUnmounted(() => {

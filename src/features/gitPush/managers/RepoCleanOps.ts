@@ -17,8 +17,9 @@ const SCAN_TIMEOUT_MS = 120000
 /** 清理各阶段超时（mirror clone/bundle/gc 视仓库大小，统一放宽） */
 const CLEAN_TIMEOUT_MS = 600000
 /**
- * 远端引用逐条祖先判定的预算：每条一次 `merge-base --is-ancestor` 进程，
- * 分叉引用通常只有个位数；超出预算的按「不一致」保守处理，不能让体检被上百个分支拖死。
+ * 远端引用逐条祖先判定的预算：每条一次 `rev-list --left-right --count`
+ * （一次给出「本地独有 / 远端独有」两边的数量，取代原先两次 merge-base）。
+ * 分叉/落后的引用通常只有个位数；超出预算的按「不一致」保守处理，不能让体检被上百个分支拖死。
  */
 const MAX_ANCESTRY_CHECKS = 50
 
@@ -328,6 +329,9 @@ export class RepoCleanOps {
    * 旧实现只统计「其它本地分支 + 标签」，既看不到它们，也无法判断远端是否真的指向新历史——
    * 这正是「强推完成、重扫仍显示远程引用」的根源。
    *
+   * 除「远端仍是旧历史」外还区分两种相对位置：`behind`（本地领先，正常未推送）与
+   * `ahead`（本地落后：清理后强推会覆盖远端独有提交，向导检查页必须阻断）。
+   *
    * @param signal 中止信号（体检/结果页刷新时随视图取消）
    */
   async getRemoteRefCoverage(projectPath: string, signal?: AbortSignal): Promise<BfgRemoteCoverage> {
@@ -370,9 +374,9 @@ export class RepoCleanOps {
         state = "synced"
       } else if (ancestryChecks < MAX_ANCESTRY_CHECKS) {
         ancestryChecks++
-        state = await this.isAncestor(projectPath, item.sha, localSha, signal) ? "behind" : "diverged"
+        state = await this.classifyRemoteRef(projectPath, localSha, item.sha, signal)
       } else {
-        // 超过预算不再逐条跑 merge-base：按「不一致」保守计入，避免把远端旧历史漏报成已同步
+        // 超过预算不再逐条判定：按「不一致」保守计入，避免把远端旧历史漏报成已同步
         state = "diverged"
       }
       refs.push({ remote: item.remote, branch: item.branch, state, localSha, remoteSha: item.sha })
@@ -388,15 +392,39 @@ export class RepoCleanOps {
     }
   }
 
-  /** remoteSha 是否为 localSha 的祖先：区分「正常的未推送提交」与「历史已分叉」 */
-  private async isAncestor(projectPath: string, ancestor: string, descendant: string, signal?: AbortSignal): Promise<boolean> {
+  /**
+   * 判定某个远端跟踪引用相对本地同名分支的位置（一次 `rev-list --left-right --count`）。
+   *
+   * 输出 `<left> <right>`：左 = 只在本地分支的提交数，右 = 只在远端的提交数。
+   * `behind` = 本地独有（正常的未推送提交）；`ahead` = 远端独有（本地落后，清理后强推会覆盖它们）；
+   * 两边都有 → `diverged`。用一条命令替代两次 `merge-base --is-ancestor`：
+   * 预算按「每条引用一次」计，也不会把 rev-list 的真实错误当成「不是祖先」静默吞掉。
+   */
+  private async classifyRemoteRef(
+    projectPath: string,
+    localSha: string,
+    remoteSha: string,
+    signal?: AbortSignal,
+  ): Promise<RepoRemoteRefState> {
     try {
-      await this.executor.execGit(projectPath, ["merge-base", "--is-ancestor", ancestor, descendant], signal, SCAN_TIMEOUT_MS)
-      return true
+      // 两端用本地...远端顺序：与 rev-list --left-right 的左右字段一一对应，勿按直觉颠倒
+      const raw = await this.executor.execGit(
+        projectPath,
+        ["rev-list", "--left-right", "--count", `${localSha}...${remoteSha}`],
+        signal,
+        SCAN_TIMEOUT_MS,
+      )
+      const [left = "0", right = "0"] = raw.trim().split(/\s+/)
+      const localOnly = Number.parseInt(left, 10) || 0
+      const remoteOnly = Number.parseInt(right, 10) || 0
+      if (localOnly > 0 && remoteOnly === 0) return "behind"
+      if (localOnly === 0 && remoteOnly > 0) return "ahead"
+      // 两边都有独有提交（无法判定时也走这里）：交给「分叉」告警而不是已同步
+      return "diverged"
     } catch {
-      // 取消不能被当成「不是祖先」吞掉：否则扫描会在已取消的状态下继续跑完
+      // 取消不能被当成「分叉」吞掉：否则扫描会在已取消的状态下继续跑完
       if (signal?.aborted) throw new Error("操作已取消")
-      return false
+      return "diverged"
     }
   }
 

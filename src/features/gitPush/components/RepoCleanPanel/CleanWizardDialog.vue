@@ -229,49 +229,126 @@
 
           <!-- ── 阶段 2：前置检查 ── -->
           <template v-else-if="phase === 'check'">
-            <div class="grcp-wizard-block">
-              <!-- 区块标签："执行前检查" -->
-              <label class="gp-label">{{ i18n.bfgChecks }}</label>
-              <div class="grcp-check-list">
-                <div
-                  v-for="item in checkItems"
-                  :key="item.key"
-                  class="grcp-check-item"
-                >
-                  <Icon
-                    :icon="item.ok ? 'mdi:check-circle-outline' : 'mdi:close-circle-outline'"
-                    height="12"
-                    :class="item.ok ? 'grcp-check-ok' : 'grcp-check-fail'"
-                  />
-                  <span>{{ item.label }}</span>
-                  <!-- jar 缺失时内联下载按钮 -->
-                  <Button
-                    v-if="item.key === 'jar' && !item.ok && !jarDownloading"
-                    variant="ghost"
-                    size="xsmall"
-                    dense
-                    icon="downloadOutline"
-                    @click="downloadJar"
-                  >
-                    <!-- 按钮文案："下载" -->
-                    {{ i18n.bfgDownloadJar }}
-                  </Button>
-                  <span
-                    v-if="item.key === 'jar' && jarDownloading"
-                    class="grcp-check-progress"
-                  >{{ jarProgress }}%</span>
-                </div>
-              </div>
+            <!-- 首次进入：fetch --prune 与 Java/jar 探测在跑，先给一行 loading，避免先闪一排红叉 -->
+            <div
+              v-if="checking"
+              class="gp-loading"
+            >
+              <Loader />
+              <span class="gp-loading-text">{{ remoteCheck.state === 'loading' ? i18n.bfgCheckRemoteLoading : i18n.bfgChecks }}</span>
             </div>
 
-            <!-- 破坏性警告 -->
-            <div class="grcp-wizard-warning grcp-wizard-warning--danger">
+            <template v-else-if="preflight">
+              <div class="grcp-wizard-block">
+                <!-- 区块标签："执行前检查" -->
+                <label class="gp-label">{{ i18n.bfgChecks }}</label>
+                <div class="grcp-check-list">
+                  <div
+                    v-for="item in checkItems"
+                    :key="item.key"
+                    class="grcp-check-item"
+                  >
+                    <Icon
+                      :icon="checkIcon(item.status)"
+                      height="12"
+                      :class="`grcp-check-${item.status}`"
+                    />
+                    <span :title="item.title">{{ item.label }}</span>
+                    <!-- 远端校验失败/落后时可就地重刷，不必关掉向导重开 -->
+                    <Button
+                      v-if="item.key === 'remote' && hasConfiguredRemotes && item.status !== 'loading'"
+                      variant="ghost"
+                      size="xsmall"
+                      dense
+                      icon="refresh"
+                      @click="runChecks"
+                    >{{ i18n.bfgRefreshRemote }}</Button>
+                    <!-- jar 缺失时内联下载按钮 -->
+                    <Button
+                      v-if="item.key === 'jar' && item.status === 'fail' && !jarDownloading"
+                      variant="ghost"
+                      size="xsmall"
+                      dense
+                      icon="downloadOutline"
+                      @click="downloadJar"
+                    >
+                      <!-- 按钮文案："下载" -->
+                      {{ i18n.bfgDownloadJar }}
+                    </Button>
+                    <span
+                      v-if="item.key === 'jar' && jarDownloading"
+                      class="grcp-check-progress"
+                    >{{ jarProgress }}%</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 本地落后远端：清理后强推会覆盖远端独有提交 → remote 检查项为 fail，阻断开始清理 -->
+              <div
+                v-if="freshness.ahead.length > 0"
+                class="grcp-wizard-warning grcp-wizard-warning--danger"
+                :title="freshness.ahead.map(refLabel).join('\n')"
+              >
+                <Icon icon="mdi:alert-circle-outline" height="12" />
+                <div class="grcp-remote-stale">
+                  <span class="grcp-backup-path">{{ fmt(i18n.bfgCheckRemoteAheadDetail, freshness.ahead.map(refLabel).join("、")) }}</span>
+                  <span class="grcp-backup-path">{{ i18n.bfgCheckRemoteAheadHint }}</span>
+                </div>
+              </div>
+              <!-- 已分叉：上一轮清理尚未强推时属正常状态，只告警不阻断 -->
+              <div
+                v-if="freshness.diverged.length > 0"
+                class="grcp-wizard-warning"
+                :title="freshness.diverged.map(refLabel).join('\n')"
+              >
+                <Icon icon="mdi:alert-circle-outline" height="12" />
+                <div class="grcp-remote-stale">
+                  <span class="grcp-backup-path">{{ fmt(i18n.bfgCheckRemoteDivergedDetail, freshness.diverged.map(refLabel).join("、")) }}</span>
+                  <span class="grcp-remote-hint">{{ i18n.bfgCheckRemoteDivergedHint }}</span>
+                </div>
+              </div>
+              <!-- fetch 失败：远端状态无法确认，允许继续（强推仍由 --force-with-lease 兜底） -->
+              <div
+                v-if="configuredFetchErrors.length > 0"
+                class="grcp-wizard-warning"
+                :title="configuredFetchErrors.map((e) => `${e.remote}: ${e.error}`).join('\n')"
+              >
+                <Icon icon="mdi:cloud-off-outline" height="12" />
+                <span class="grcp-backup-path">{{ fmt(i18n.bfgCheckRemoteFetchDetail, configuredFetchErrors.map((e) => `${e.remote}: ${e.error}`).join("；")) }}</span>
+              </div>
+              <div
+                v-else-if="hasConfiguredRemotes && remoteCheck.state === 'ok' && !checkCoverage"
+                class="grcp-wizard-warning"
+              >
+                <Icon icon="mdi:alert-circle-outline" height="12" />
+                <span>{{ i18n.bfgCheckRemoteUnavailable }}</span>
+              </div>
+
+              <!-- 破坏性警告 -->
+              <div class="grcp-wizard-warning grcp-wizard-warning--danger">
+                <Icon icon="mdi:alert-circle-outline" height="12" />
+                <span>{{ i18n.bfgWarnDestructive }}</span>
+              </div>
+              <div class="grcp-wizard-warning">
+                <Icon icon="mdi:shield-lock-outline" height="12" />
+                <span>{{ i18n.bfgWarnHeadProtected }}</span>
+              </div>
+            </template>
+
+            <!-- 检查项本身没取到（git 命令失败）：给出原因与重试入口，不能让按钮永久灰着 -->
+            <div
+              v-else
+              class="grcp-wizard-warning grcp-wizard-warning--danger"
+            >
               <Icon icon="mdi:alert-circle-outline" height="12" />
-              <span>{{ i18n.bfgWarnDestructive }}</span>
-            </div>
-            <div class="grcp-wizard-warning">
-              <Icon icon="mdi:shield-lock-outline" height="12" />
-              <span>{{ i18n.bfgWarnHeadProtected }}</span>
+              <span>{{ actionError || i18n.bfgChecks }}</span>
+              <Button
+                variant="ghost"
+                size="xsmall"
+                dense
+                icon="refresh"
+                @click="runChecks"
+              >{{ i18n.bfgRefreshRemote }}</Button>
             </div>
           </template>
 
@@ -463,6 +540,14 @@
               <Icon icon="mdi:alert-circle-outline" height="12" />
               <span>{{ i18n.bfgWarnForcePushAfter }}</span>
             </div>
+            <!-- 强推的安全网：清理期间远端若又出现新提交，lease 会拒绝而不是覆盖 -->
+            <div
+              v-if="hasAnyRemote && !remoteFullySynced"
+              class="grcp-wizard-note"
+            >
+              <Icon icon="mdi:shield-lock-outline" height="12" />
+              <span>{{ i18n.bfgForcePushLeaseHint }}</span>
+            </div>
 
             <!-- 执行/收尾实时日志（保留清理过程输出，收尾 fetch/gc 追加显示） -->
             <CloneLogPanel
@@ -476,7 +561,10 @@
 
         <div class="gp-dialog-footer">
           <!-- 底部提示（结果阶段显示各阶段耗时） -->
-          <span class="grcp-wizard-hint">{{ footerHint }}</span>
+          <span
+            class="grcp-wizard-hint"
+            :title="footerHint"
+          >{{ footerHint }}</span>
           <div class="gp-grow" />
 
           <!-- 阶段 1：下一步 -->
@@ -486,7 +574,7 @@
             size="xsmall"
             dense
             :disabled="!hasAnyStrategy"
-            @click="goCheck"
+            @click="runChecks"
           >
             <!-- 按钮文案："下一步" -->
             {{ i18n.bfgNext }}
@@ -498,7 +586,7 @@
               variant="ghost"
               size="xsmall"
               dense
-              @click="phase = 'plan'"
+              @click="backToPlan"
             >
               <!-- 按钮文案："返回" -->
               {{ i18n.bfgBack }}
@@ -586,6 +674,7 @@ import CloneLogPanel from "../common/CloneLogPanel.vue"
 import Button from "@/components/Button.vue"
 import ConfirmDialog from "@/components/ConfirmDialog.vue"
 import Input from "@/components/Input.vue"
+import Loader from "@/components/Loader.vue"
 import Select from "@/components/Select.vue"
 import StatCardGrid from "../common/StatCardGrid.vue"
 import { formatBytes } from "@/utils/format"
@@ -594,7 +683,7 @@ import { useCloneLog } from "../../composables/useCloneLog"
 import { useDialogClose } from "../../composables/useDialogClose"
 import { useGenericConfirm } from "../../composables/useGenericConfirm"
 import { fmtTemplate } from "../../utils/i18nFormat"
-import { BFG_MIN_JAVA_MAJOR, REPO_CLEAN_STEPS, thresholdOptionsOf } from "../../utils/repoClean"
+import { BFG_MIN_JAVA_MAJOR, REPO_CLEAN_STEPS, remoteFreshness, thresholdOptionsOf } from "../../utils/repoClean"
 import { resolveValidPath } from "../../utils/project"
 import { openLocalPath, revealLocalPath } from "../../utils"
 
@@ -694,6 +783,30 @@ const hasAnyStrategy = computed(() =>
 const preflight = ref<BfgPreflight | null>(null)
 const jarDownloading = ref(false)
 const jarProgress = ref(0)
+/** 检查阶段的 fetch/探测是否在跑：模板据此显示 loading，而不是先闪一排红叉 */
+const checking = ref(false)
+/** 远端刷新状态（无配置远程时直接 ok：本次不联网） */
+const remoteCheck = ref<{ state: "idle" | "loading" | "ok" | "failed", errors: BfgFetchError[] }>({
+  state: "idle",
+  errors: [],
+})
+/** 检查阶段读到的远端覆盖度（与结果页的 remoteCoverage 分开：两者取数时机不同） */
+const checkCoverage = ref<BfgRemoteCoverage | null>(null)
+
+/** 已配置的平台远程名（只对它们负责；仓库里可能还有 origin 等本应用不管的远程） */
+const configuredRemoteNames = computed(() => new Set(
+  [props.project.githubRemote, props.project.giteeRemote, props.project.giteaRemote, props.project.cnbRemote]
+    .filter((name): name is string => !!name),
+))
+const hasConfiguredRemotes = computed(() => configuredRemoteNames.value.size > 0)
+
+/** 只保留「本应用会强推的远程」的刷新失败：未配置远程的失败与本流程无关 */
+const configuredFetchErrors = computed(() =>
+  remoteCheck.value.errors.filter((e) => e.remote === "-" || configuredRemoteNames.value.has(e.remote)),
+)
+
+/** 清理前的远端新鲜度：ahead 阻断、diverged 告警（只关心会被强推的远程） */
+const freshness = computed(() => remoteFreshness(checkCoverage.value, configuredRemoteNames.value))
 
 /** Java 版本低于 BFG 要求（只在确认版本过低时为真；解析失败不拦） */
 const javaTooOld = computed(() => {
@@ -710,21 +823,81 @@ function javaCheckLabel(pre: BfgPreflight | null): string {
   return `${props.i18n.bfgCheckJava} (${pre.javaVersion})`
 }
 
+/** 检查项状态：loading 也阻断开始（检查没跑完就点「开始清理」等于绕过闸门） */
+type CheckStatus = "ok" | "warn" | "fail" | "loading"
+interface CheckItem {
+  key: string
+  status: CheckStatus
+  label: string
+  /** 悬停补充（长分支名 / 逐远程错误） */
+  title?: string
+}
+
+/** 检查项状态 → 图标（loading 用云同步图标，避免转圈依赖动画） */
+function checkIcon(status: CheckStatus): string {
+  if (status === "ok") return "mdi:check-circle-outline"
+  if (status === "fail") return "mdi:close-circle-outline"
+  if (status === "warn") return "mdi:alert-circle-outline"
+  return "mdi:cloud-sync-outline"
+}
+
+/**
+ * 远端新鲜度检查项：ahead 是唯一会阻断「开始清理」的状态。
+ * 刷新失败/覆盖度读不到都只告警——离线时清理本身仍可执行，强推还有 --force-with-lease 兜底。
+ */
+const remoteCheckItem = computed<CheckItem>(() => {
+  if (!hasConfiguredRemotes.value) {
+    return { key: "remote", status: "ok", label: props.i18n.bfgCheckRemoteNoRemote }
+  }
+  if (checking.value || remoteCheck.value.state === "loading") {
+    return { key: "remote", status: "loading", label: props.i18n.bfgCheckRemoteLoading }
+  }
+  const { ahead, diverged } = freshness.value
+  if (ahead.length > 0) {
+    return {
+      key: "remote",
+      status: "fail",
+      label: fmt(props.i18n.bfgCheckRemoteAhead, ahead.length),
+      title: ahead.map(refLabel).join("\n"),
+    }
+  }
+  if (configuredFetchErrors.value.length > 0) {
+    return { key: "remote", status: "warn", label: props.i18n.bfgCheckRemoteFetchFailed }
+  }
+  if (!checkCoverage.value) {
+    return { key: "remote", status: "warn", label: props.i18n.bfgCheckRemoteUnavailable }
+  }
+  if (diverged.length > 0) {
+    return {
+      key: "remote",
+      status: "warn",
+      label: fmt(props.i18n.bfgCheckRemoteDiverged, diverged.length),
+      title: diverged.map(refLabel).join("\n"),
+    }
+  }
+  return { key: "remote", status: "ok", label: props.i18n.bfgCheckRemoteOk }
+})
+
 /** 检查清单条目（key 对齐 i18n 键 bfgCheckWorkspace 等） */
-const checkItems = computed(() => {
+const checkItems = computed<CheckItem[]>(() => {
   const pre = preflight.value
+  if (!pre) return []
   return [
-    { key: "workspace", ok: !!pre && !pre.dirty, label: props.i18n.bfgCheckWorkspace },
-    { key: "rebase", ok: !!pre && !pre.rebaseStuck, label: props.i18n.bfgCheckRebase },
-    { key: "detached", ok: !!pre && !pre.detached, label: props.i18n.bfgCheckDetached },
-    { key: "shallow", ok: !!pre && !pre.shallow, label: props.i18n.bfgCheckShallow },
-    { key: "java", ok: !!pre?.javaOk && !javaTooOld.value, label: javaCheckLabel(pre) },
-    { key: "jar", ok: pre?.jarOk ?? false, label: props.i18n.bfgCheckJar },
+    { key: "workspace", status: pre.dirty ? "fail" : "ok", label: props.i18n.bfgCheckWorkspace },
+    { key: "rebase", status: pre.rebaseStuck ? "fail" : "ok", label: props.i18n.bfgCheckRebase },
+    { key: "detached", status: pre.detached ? "fail" : "ok", label: props.i18n.bfgCheckDetached },
+    { key: "shallow", status: pre.shallow ? "fail" : "ok", label: props.i18n.bfgCheckShallow },
+    remoteCheckItem.value,
+    { key: "java", status: pre.javaOk && !javaTooOld.value ? "ok" : "fail", label: javaCheckLabel(pre) },
+    { key: "jar", status: pre.jarOk ? "ok" : "fail", label: props.i18n.bfgCheckJar },
   ]
 })
 
-/** 检查项是否全部通过 */
-const allChecksOk = computed(() => checkItems.value.every((c) => c.ok))
+/** 检查项是否全部通过：warn 放行（远端无法确认/已分叉），fail 与 loading 阻断 */
+const allChecksOk = computed(() =>
+  !checking.value
+  && !!preflight.value
+  && checkItems.value.every((c) => c.status === "ok" || c.status === "warn"))
 
 // ── 执行状态 ──
 const log = useCloneLog()
@@ -761,6 +934,8 @@ interface BfgPushRow {
   ok: boolean
   skipped: boolean
   canceled: boolean
+  /** --force-with-lease 拒绝：远端在清理期间又出现了本地未包含的提交 */
+  leaseRejected: boolean
   reason: string
 }
 
@@ -769,11 +944,6 @@ const pushResults = ref<BfgPushRow[]>([])
 /** 目标文件是否仍在 HEAD（BFG 默认保护最新提交） */
 const headResidue = ref<BfgHeadResidue | null>(null)
 
-/** 已配置的平台远程名（只对它们负责；仓库里可能还有 origin 等本应用不管的远程） */
-const configuredRemoteNames = computed(() => new Set(
-  [props.project.githubRemote, props.project.giteeRemote, props.project.giteaRemote, props.project.cnbRemote]
-    .filter((name): name is string => !!name),
-))
 /** 仍与本地不一致的远端分支（diverged / remote-only；只看已配置远程） */
 const staleRefs = computed(() =>
   (remoteCoverage.value?.stale ?? []).filter((ref) => configuredRemoteNames.value.has(ref.remote)),
@@ -868,15 +1038,71 @@ const { onMaskClick } = useDialogClose({
   busy: dialogBusy,
 })
 
-/** 进入检查阶段：一次取齐工作区 / rebase / Java / jar 状态（与执行前判定同源） */
-async function goCheck() {
+/** 检查阶段在飞请求的取消句柄与代号：重进检查/关闭弹窗时作废旧结果 */
+let checkController: AbortController | null = null
+let checkToken = 0
+
+/**
+ * 进入检查阶段：先刷新远端（仅单个项目、且项目配置了本应用会强推的远程时才联网），
+ * 再读取远端覆盖度与本地前置检查。
+ *
+ * 为什么必须先刷新：强推固定用 `--force-with-lease`，刷新会让它的期望值等于远端当前值；
+ * 本地若落后，清理后的强推就会覆盖远端独有提交。只有刷新后立刻按覆盖度判定，才能把这条路堵住。
+ * 刷新失败不阻断：远端状态未知时以 lease 兜底，而清理本身仍是纯本地操作。
+ */
+async function runChecks() {
+  const my = ++checkToken
+  checkController?.abort()
+  const controller = new AbortController()
+  checkController = controller
   phase.value = "check"
+  checking.value = true
   preflight.value = null
+  checkCoverage.value = null
+  actionError.value = ""
+  remoteCheck.value = { state: hasConfiguredRemotes.value ? "loading" : "ok", errors: [] }
+
   try {
-    preflight.value = await props.manager.preflightBfg(repoPath.value)
-  } catch (e) {
-    actionError.value = getErrorMessage(e)
+    if (hasConfiguredRemotes.value) {
+      let errors: BfgFetchError[] = []
+      try {
+        const res = await props.manager.refreshRemoteTrackingRefs(repoPath.value, controller.signal)
+        errors = res.fetchErrors
+      } catch (e) {
+        // 取消优先：关闭弹窗/重进检查时不能再把结果写回旧界面
+        if (controller.signal.aborted || my !== checkToken) return
+        // 致命失败（路径不可用等）按「该项目刷新失败」处理，而不是让检查页整个打不开
+        errors = [{ remote: "-", error: getErrorMessage(e) || String(e) }]
+      }
+      if (my !== checkToken) return
+      remoteCheck.value = { state: errors.length > 0 ? "failed" : "ok", errors }
+    }
+
+    // 覆盖度与本地前置检查互不依赖：并行取；覆盖度失败只少一行远端结论，不影响其它检查项
+    const [coverage, pre] = await Promise.all([
+      hasConfiguredRemotes.value
+        ? props.manager.getBfgRemoteCoverage(repoPath.value).catch(() => null)
+        : Promise.resolve(null),
+      props.manager.preflightBfg(repoPath.value).catch((e: unknown) => {
+        if (my === checkToken) actionError.value = getErrorMessage(e) || String(e)
+        return null
+      }),
+    ])
+    if (my !== checkToken) return
+    checkCoverage.value = coverage
+    if (pre) preflight.value = pre
+  } finally {
+    if (my === checkToken) checking.value = false
   }
+}
+
+/** 返回策略页：作废在飞的检查请求，避免回到表单后检查结果又写回来 */
+function backToPlan() {
+  checkToken++
+  checkController?.abort()
+  checkController = null
+  checking.value = false
+  phase.value = "plan"
 }
 
 /** 下载 bfg.jar（进度回显） */
@@ -976,6 +1202,23 @@ async function refreshCoverage(): Promise<void> {
   if (coverage) remoteCoverage.value = coverage
 }
 
+/**
+ * `--force-with-lease` 拒绝的特征：远端在清理期间又出现了新提交（远端跟踪引用与远端实际值不符）。
+ * 刻意不收 `[rejected]` / `non-fast-forward`：分支保护等拒绝也带这些字样，误判会把真正原因
+ * 掩盖成「远端有新提交」。
+ */
+const LEASE_REJECT_RE = /stale info|fetch first|cannot lock ref/i
+
+/**
+ * 从 stderr 里挑第一条可读原因。
+ * git push 的首行常是 `To <url>`，直接取首行会把「为什么失败」显示成远端地址。
+ */
+function firstErrorLine(stderr: string): string {
+  const lines = stderr.split("\n").map((line) => line.trim()).filter(Boolean)
+  const hit = lines.find((line) => /error|fatal|rejected|denied|failed/i.test(line))
+  return (hit ?? lines[0] ?? "").slice(0, 120)
+}
+
 /** 把 AllPlatformResult 投影成逐平台行（当前分支与其余分支强推共用） */
 function toPushRows(res: AllPlatformResult): BfgPushRow[] {
   return PLATFORM_META
@@ -987,12 +1230,13 @@ function toPushRows(res: AllPlatformResult): BfgPushRow[] {
       ok: result.ok,
       skipped: !!result.skipped,
       canceled: !!result.canceled,
-      reason: (result.stderr || "").split("\n")[0].slice(0, 120),
+      leaseRejected: !result.ok && LEASE_REJECT_RE.test(result.stderr || ""),
+      reason: firstErrorLine(result.stderr || ""),
     }))
 }
 
 /** 应用一次强推结果：逐平台行 + 当前分支是否已成功 + 提示文案 */
-function applyPushResult(res: AllPlatformResult, updateCurrentBranch = true): { message: string } {
+function applyPushResult(res: AllPlatformResult, updateCurrentBranch = true): { message: string, leaseRejected: boolean } {
   const rows = toPushRows(res)
   pushResults.value = rows
   const attempted = rows.filter((row) => !row.skipped)
@@ -1006,6 +1250,7 @@ function applyPushResult(res: AllPlatformResult, updateCurrentBranch = true): { 
     message: failed.length > 0
       ? `${props.i18n.bfgForcePushDone}（${failed.length} ${props.i18n.bfgForcePushFailedCount}）`
       : props.i18n.bfgForcePushDone,
+    leaseRejected: rows.some((row) => row.leaseRejected),
   }
 }
 
@@ -1016,8 +1261,9 @@ async function forcePush() {
   actionError.value = ""
   try {
     const res = await props.manager.forcePushToAll(props.project.id)
-    const { message } = applyPushResult(res)
-    await runFinalize(message)
+    const { message, leaseRejected } = applyPushResult(res)
+    // lease 拒绝是「远端未被覆盖」的正面结果，必须讲清楚，否则用户以为清理失败
+    await runFinalize(leaseRejected ? `${message}；${props.i18n.bfgForcePushLeaseRejected}` : message)
   } catch (e) {
     actionError.value = getErrorMessage(e)
   } finally {
@@ -1046,8 +1292,8 @@ async function doForcePushBranches(): Promise<void> {
   actionError.value = ""
   try {
     const res = await props.manager.forcePushBranchesToAll(props.project.id, staleLocalBranches.value)
-    const { message } = applyPushResult(res, false)
-    await runFinalize(`${message}；${props.i18n.bfgPushBranchesDone}`)
+    const { message, leaseRejected } = applyPushResult(res, false)
+    await runFinalize(`${leaseRejected ? `${props.i18n.bfgForcePushLeaseRejected}；` : ""}${message}；${props.i18n.bfgPushBranchesDone}`)
   } catch (e) {
     actionError.value = getErrorMessage(e)
   } finally {
@@ -1118,6 +1364,10 @@ function onDoneClick(): void {
   )
 }
 
-// 卸载（关闭窗口/切换视图）时中止清理：否则 java 会继续写 %TEMP%，Promise 也无人收尾
-onBeforeUnmount(() => { cleanController?.abort() })
+// 卸载（关闭窗口/切换视图）时中止清理与检查：否则 java 会继续写 %TEMP%、fetch 还在跑网络，
+// Promise 也无人收尾
+onBeforeUnmount(() => {
+  checkController?.abort()
+  cleanController?.abort()
+})
 </script>

@@ -717,11 +717,14 @@ export interface BlobTimeSummary {
 }
 
 /**
- * 远端分支相对本地同名分支的位置（BFG 清理后的残留诊断）：
+ * 远端分支相对本地同名分支的位置（BFG 清理后的残留诊断 + 清理前的远端新鲜度校验）：
  * "synced" = 两边 sha 相同；"behind" = 远端跟踪引用是本地分支的祖先（正常的未推送提交）；
- * "diverged" = 两边分叉（BFG 重写后远端仍是旧历史就是这一态）；"remote-only" = 本地没有同名分支。
+ * "ahead" = 本地分支是远端跟踪引用的祖先（本地落后：远端有本地未包含的提交，
+ *          清理后强推会覆盖它们——必须先拉取合并，见 utils/repoClean 的 remoteFreshness）；
+ * "diverged" = 两边分叉（BFG 重写后远端仍是旧历史就是这一态；上一轮清理未强推时也属正常）；
+ * "remote-only" = 本地没有同名分支。
  */
-export type RepoRemoteRefState = "synced" | "behind" | "diverged" | "remote-only"
+export type RepoRemoteRefState = "synced" | "behind" | "ahead" | "diverged" | "remote-only"
 
 /** 一条远端跟踪引用（`refs/remotes/<remote>/<branch>`）的覆盖状态（已排除各远程的 HEAD 符号引用） */
 export interface RepoRemoteRef {
@@ -856,7 +859,11 @@ export interface BfgRemoteCoverage {
   currentBranch: string
   /** 全部 refs/remotes/<remote>/<branch>（已排除各远程的 HEAD 符号引用） */
   refs: RepoRemoteRef[]
-  /** state 为 diverged / remote-only 的项：远端可能仍是旧历史 */
+  /**
+   * state 为 diverged / remote-only 的项：远端可能仍是旧历史。
+   * 刻意不含 "ahead"：本地落后不是「清理后待强推」，而是「清理前必须先拉取合并」，
+   * 由向导检查页单独阻断（见 utils/repoClean 的 remoteFreshness）。
+   */
   stale: RepoRemoteRef[]
   /** 本地标签名（强推不推 tag，只列出供用户决定是否手动推送） */
   tags: string[]

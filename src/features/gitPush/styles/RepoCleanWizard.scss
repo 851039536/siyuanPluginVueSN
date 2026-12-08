@@ -185,6 +185,16 @@
   color: var(--b3-theme-error, $c-danger);
 }
 
+// 告警项（远端无法确认 / 已分叉）：警告色，与阻断的红色区分开
+.grcp-check-warn {
+  color: var(--b3-theme-warning, $c-warning);
+}
+
+// 检查进行中：降透明度表示「结论未出」
+.grcp-check-loading {
+  opacity: 0.6;
+}
+
 .grcp-check-progress {
   font-family: $ff-mono;
   font-variant-numeric: tabular-nums;

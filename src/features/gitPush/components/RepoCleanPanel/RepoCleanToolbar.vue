@@ -55,6 +55,18 @@
       <!-- 主操作：体检（次要）+ 历史清理（主色）。
            原实现把清理入口放在页面最底部，滚动列表时就看不见；这里是全视图唯一 CTA。 -->
       <div class="grcp-toolbar-actions">
+        <!-- 刷新远程（单个项目）：fetch --prune 当前项目的全部远程，让体检的「远程引用」与
+             清理前的新鲜度判断都基于最新跟踪引用；全部项目体检/批量敏感扫描仍保持纯离线。 -->
+        <Button
+          variant="ghost"
+          size="xsmall"
+          dense
+          :icon="pruning ? 'loading' : 'refresh'"
+          :loading="pruning"
+          :disabled="scanning || pruning"
+          :title="i18n.repoCleanRefreshRemoteTip"
+          @click="emit('refreshRemotes')"
+        >{{ i18n.repoCleanRefreshRemote }}</Button>
         <!-- 按钮文案："开始体检"/"重新体检"（扫描中走共享 Button 的 loading 态保宽；
              图标用已注册的 magnify（体检=扫描分析），原 mdi:broom 未登记在 IconKey 中） -->
         <Button
@@ -156,6 +168,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   runScan: []
+  /** 对当前项目（单个）的全部远程执行 fetch --prune */
+  refreshRemotes: []
   /** 在系统文件管理器中打开当前项目目录 */
   openFolder: []
   updateProject: [projectId: string]

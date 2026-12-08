@@ -4,6 +4,7 @@
 // 五步流程的 key 在 RepoCleanOps 的 `RepoCleanStep` 与向导的 `STEPS` 各写一份，
 // 靠注释约束「改一边记得改另一边」。收敛到一处后，新增档位/步骤只改这里。
 // 本文件只放常量与类型，不 import 任何运行时模块，Ops 侧可以安全地 `import type`。
+import type { BfgRemoteCoverage, RepoRemoteRef } from "../types/meta"
 
 /** 大文件阈值档位（MB）：工具栏下拉与清理向导共用 */
 export const REPO_CLEAN_THRESHOLD_MB = [1, 5, 10, 50, 100] as const
@@ -108,4 +109,36 @@ export function blobDeleteGlobs(paths: string[]): { globs: string[], rejected: s
     globs.push(glob)
   }
   return { globs: globs.slice(0, BFG_DELETE_GLOB_LIMIT), rejected }
+}
+
+/**
+ * 按「远端相对本地」的位置把远端分支分成两类，供清理前的新鲜度闸门使用。
+ *
+ * 为什么只认这两类：
+ * - `ahead`（本地落后）是硬风险：清理重写本地历史后强推，会把远端上本地没有的提交整段覆盖掉。
+ *   而 `--force-with-lease` 在刷新过远程之后恰好会**放行**这种覆盖（期望值=远端当前值），
+ *   所以「刷新远程」必须配套这次校验，否则刷新本身反而拆掉了原来的保护。
+ * - `diverged`（双方各有独有提交）只告警：上一轮 BFG 清理尚未强推时就是这个状态，
+ *   硬拦会让重复清理无法进行；是否保留远端那些提交交给用户判断。
+ * - `behind`（远端落后）是正常的未推送提交，`synced` 无需处理，`remote-only` 本地无同名分支、
+ *   本应用不会强推它，都不参与判定。
+ *
+ * @param coverage 远端覆盖度（null = 读取失败，返回空：无法确认时不在 UI 层硬拦）
+ * @param remotes 只关心这些远程名（本应用会强推的远程）；省略 = 不按远程过滤
+ */
+export function remoteFreshness(
+  coverage: BfgRemoteCoverage | null,
+  remotes?: ReadonlySet<string>,
+): { ahead: RepoRemoteRef[], diverged: RepoRemoteRef[] } {
+  const ahead: RepoRemoteRef[] = []
+  const diverged: RepoRemoteRef[] = []
+  if (!coverage) return { ahead, diverged }
+  // 空集合表示「本应用没有会强推的远程」：远端再新也不存在被覆盖的路径
+  if (remotes && remotes.size === 0) return { ahead, diverged }
+  for (const ref of coverage.refs) {
+    if (remotes && !remotes.has(ref.remote)) continue
+    if (ref.state === "ahead") ahead.push(ref)
+    else if (ref.state === "diverged") diverged.push(ref)
+  }
+  return { ahead, diverged }
 }

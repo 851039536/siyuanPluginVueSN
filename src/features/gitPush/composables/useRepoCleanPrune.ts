@@ -4,11 +4,15 @@
 // refs/remotes/*，只有 prune 之后离线扫描的「远程残留 / 命中」结论才可靠。
 // 语义：单个远程失败不阻断其余远程；复核失败也不阻断后续扫描（远程状态未知时离线结果仍有效），
 // 只有取消（切项目/卸载）才丢弃后续动作。
+//
+// 手动刷新时额外读一次覆盖度：刷新远程会让 --force-with-lease 的期望值等于远端当前值，
+// 若本地落后，后续清理/强推就会覆盖远端新提交。这里把「本地是否包含远端最新」提前告诉用户。
 import type { GitPushManager } from "../types"
 import { onUnmounted, ref } from "vue"
 import { getErrorMessage } from "@/utils/stringUtils"
 import { showMessage } from "siyuan"
 import { fmtTemplate } from "../utils/i18nFormat"
+import { remoteFreshness } from "../utils/repoClean"
 
 export interface RepoCleanPruneRunOptions {
   /** 自动体检不弹成功提示，避免每次扫描都冒一条 toast */
@@ -28,6 +32,37 @@ export function useRepoCleanPrune(manager: GitPushManager, i18n: Record<string, 
     controller = null
     pruning.value = false
     pruneError.value = ""
+  }
+
+  /**
+   * 手动刷新成功后提示「本地是否包含远端最新提交」。
+   * 自动扫描前奏（silentSuccess）不调用：每次扫描都弹一条 toast 会淹没其它提示。
+   */
+  async function notifyFreshness(repoPath: string, my: number): Promise<void> {
+    const coverage = await manager.getBfgRemoteCoverage(repoPath).catch(() => null)
+    // 读覆盖度期间可能已切项目/卸载：提示属于旧项目，不能再弹
+    if (my !== token) return
+    // 读不到覆盖度时仍要给出「刷新成功」的反馈，不能把「查不了」当成「已是最新」
+    if (!coverage) {
+      showMessage(i18n.repoCleanPruneDone, 3000, "info")
+      return
+    }
+    if (coverage.refs.length === 0) {
+      showMessage(i18n.repoCleanRefreshRemoteNoTracking, 4000, "info")
+      return
+    }
+    const { ahead } = remoteFreshness(coverage)
+    if (ahead.length > 0) {
+      // 最多列 5 个：提示条不是清单，完整分支名在向导检查页里给
+      const names = ahead.slice(0, 5).map((ref) => `${ref.remote}/${ref.branch}`).join("、")
+      showMessage(
+        fmtTemplate(i18n.repoCleanRefreshRemoteAhead, ahead.length, names),
+        6000,
+        "info",
+      )
+      return
+    }
+    showMessage(i18n.repoCleanPruneDone, 3000, "info")
   }
 
   /**
@@ -55,7 +90,8 @@ export function useRepoCleanPrune(manager: GitPushManager, i18n: Record<string, 
         )
         showMessage(pruneError.value, 6000, "error")
       } else if (!options.silentSuccess) {
-        showMessage(i18n.repoCleanPruneDone, 3000, "info")
+        // 刷新会写 refs/remotes，这里顺带给出「本地是否落后」的结论（见 notifyFreshness）
+        await notifyFreshness(repoPath, my)
       }
     } catch (e) {
       if (my !== token) return false

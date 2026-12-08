@@ -16,6 +16,7 @@ import type { BfgOps } from "./BfgOps"
 import { GitExecutor } from "./GitExecutor"
 import { RepoCleanOps } from "./RepoCleanOps"
 import type { WorktreeOps } from "./WorktreeOps"
+import { remoteFreshness } from "../utils/repoClean"
 
 /** 隔离全局/系统 git 配置（executor 用 process.env，故本文件在 worker 内改环境） */
 const CFG_DIR = mkdtempSync(join(tmpdir(), "gp-repoclean-cfg-"))
@@ -189,14 +190,28 @@ describe("RepoCleanOps.getRemoteRefCoverage（远端残留诊断）", () => {
     git(repo, ["add", "-A"])
     git(repo, ["commit", "-q", "--amend", "-m", "one amended"])
 
+    // ahead：远端领先本地（推一条后本地 reset 回退，tracking 仍指向那条新提交）
+    git(repo, ["checkout", "-q", "-b", "lagging", "main"])
+    writeFileSync(join(repo, "lagging.txt"), "1")
+    git(repo, ["add", "-A"])
+    git(repo, ["commit", "-q", "-m", "lagging one"])
+    git(repo, ["push", "-q", "origin", "lagging"])
+    git(repo, ["reset", "-q", "--hard", "HEAD~1"])
+
     const coverage = await ops().getRemoteRefCoverage(repo)
     const stateOf = (name: string) =>
       coverage.refs.find((ref) => `${ref.remote}/${ref.branch}` === name)?.state
     expect(stateOf("origin/main")).toBe("diverged")
     expect(stateOf("origin/feature")).toBe("behind")
+    expect(stateOf("origin/lagging")).toBe("ahead")
     expect(stateOf("origin/release")).toBe("remote-only")
     expect(coverage.stale.map((ref) => `${ref.remote}/${ref.branch}`).sort())
       .toEqual(["origin/main", "origin/release"])
+
+    // 清理前的远端新鲜度：本地落后必须能被单独挑出来（向导检查页据此阻断强推前清理）
+    const freshness = remoteFreshness(coverage, new Set(["origin"]))
+    expect(freshness.ahead.map((ref) => `${ref.remote}/${ref.branch}`)).toEqual(["origin/lagging"])
+    expect(freshness.diverged.map((ref) => `${ref.remote}/${ref.branch}`)).toEqual(["origin/main"])
 
     // 体检结果同样带出远端残留清单（用户看到的「远程引用」要能落到具体分支）
     const result = await ops().scan(repo, 1)

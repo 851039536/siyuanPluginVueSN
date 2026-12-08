@@ -102,6 +102,8 @@ pnpm audit:storage  # 存储键 ↔ src/config/storage/ 注册表双向核对
 
 > ✅ **`pnpm test` 是例外：AI 可运行**。它是纯 Node 进程内的行为断言，不触发构建、不写产物，
 > 与上述 `lint` / `vite build` 的禁令无关。改动纯函数（解析 / 换算 / 聚合 / 签名）后应主动跑一次。
+> ⚠️ **但只跑目标 spec**：`pnpm test` 不带路径 = 全量，**必须由用户点名**才可运行；
+> 见 [AGENTS_BUILD.md § 硬性禁区](./AGENTS_BUILD.md#构建与验证)。
 
 > ⛔ **禁止新建临时校验脚本**（`.tmp-*.mjs` / `.tmp-*.js` 等一次性脚本，包括「离线编译 SCSS 校验 Token」这类做法）。
 > 验证只走既有入口：`read_lints`（IDE 诊断）+ `pnpm typecheck` / `pnpm i18n:verify` / `pnpm validate:icons` / `pnpm audit:storage` / `pnpm test`；

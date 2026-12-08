@@ -23,13 +23,26 @@
 | --- | --- |
 | 单个 `.ts` 纯函数 / 单个 `.vue` 组件内部 | `pnpm typecheck` + `npx vitest run <文件或目录>` |
 | `features/<某功能>/` 内部逻辑 | `pnpm typecheck` + `npx vitest run src/features/<该功能>` |
-| 公共层：`utils/`、`components/kit/`、`config/`、别名、`vitest.config.ts` | `pnpm typecheck` + `pnpm test` 全量 |
+| 公共层：`utils/`、`components/kit/`、`config/`、别名、`vitest.config.ts` | `pnpm typecheck` + 全量（须用户点名，见硬性禁区） |
 | i18n 文案 / 分片 | `pnpm i18n:verify` + 相关 spec（改分片必须同时确认合并产物一致） |
-| `src/api.ts`、`src/index.ts`、插件入口、构建配置 | `pnpm typecheck` + `pnpm test` 全量（`build` / `lint` 仍交用户） |
+| `src/api.ts`、`src/index.ts`、插件入口、构建配置 | `pnpm typecheck` + 全量（须用户点名；`build` / `lint` 仍交用户） |
 
-- **全量默认加 `--maxWorkers=4`**：`pnpm test --maxWorkers=4`。实测默认并发两遍各有 5 条 60s 超时，限并发后一次全绿。
-- **假红先复跑失败的那几个文件**（`npx vitest run <file>`），两次都在同一处复现才当真问题；不要一红就再跑两遍全量。
-- 只在合并前、跨模块改动、或要确认「到底是不是抖动」时才跑全量。纯只读审计不跑任何门禁。
+- **全量必须限并发**：用户点名跑全量时用 `pnpm test --maxWorkers=4`。实测默认并发两遍各有 5 条 60s 超时，限并发后一次全绿。
+- **假红只复跑失败的那几个文件**（`npx vitest run <file>`），两次都在同一处复现才当真问题；禁止一红就再跑全量。
+- 纯只读审计不跑任何门禁。
+
+#### 硬性禁区：全量只能由用户点名（2026-12-08 定死）
+
+- **禁止**在无用户明确指令时跑全量：`pnpm test` 不带路径、`npx vitest run` 不带路径 / 目录（仓库级），
+  以及任何等价的全仓跑法。桌面端（`GitDesk`）同一条规则，那边写在仓库根 `AGENTS.md`。
+- 默认只跑「目标 spec」：一次一个文件，或与被改文件同目录的最小集合；先 `pnpm typecheck`，再跑它。
+- 只有两种情况允许全量，且都必须先问、说明理由，得到点头后再跑：
+  1. 用户明确说「跑全量 / 全量跑一遍」；
+  2. 改动同时命中两类以上「公共层 / 入口 / 构建配置」（跨模块重构）。
+- 全量红灯不等于改动有问题：只复跑失败的那几个文件，两次都在同一处复现才当真问题；
+  **禁止**因为一红就再跑一遍全量，也禁止把全量当成「确认一下」的默认动作。
+- 交付回复里必须写明**实际执行过的测试命令与范围**（如 `vitest run <路径>`），
+  不得用「测试全绿」概括没跑的全量。
 
 ### 样式审计：`pnpm audit:scss`
 
@@ -62,7 +75,7 @@ pnpm audit:scss -- --refresh-theme-vars "C:/xxx/SiYuan"
 用 **Vitest** 覆盖**纯函数层**（解析 / 换算 / 聚合 / 签名 / 转义）。目标不是覆盖率，而是给「类型正确但算错」的逻辑加回归护栏。
 
 ```bash
-pnpm test        # vitest run（单次，AI 可执行）
+pnpm test        # vitest run（全量；仅用户点名时运行，AI 默认只跑 npx vitest run <路径>）
 pnpm test:watch  # vitest（监听模式）
 ```
 

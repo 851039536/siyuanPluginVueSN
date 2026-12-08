@@ -481,7 +481,7 @@
           <span
             v-if="addable.length > 0"
             class="grcp-secret-check"
-            :title="i18n.repoCleanSecretSelectAll"
+            :title="fmt(i18n.repoCleanSecretSelectAll, addable.length)"
           >
             <Checkbox
               binary

@@ -224,6 +224,7 @@ import { useRepoSecretScanBatch } from "../../composables/useRepoSecretScanBatch
 import { REPO_SCAN_STAGE_PLAN } from "../../utils/opPipeline"
 import { resolveRepoCleanProjectId } from "../../utils/repoCleanContext"
 import { blobDeleteGlob, blobDeleteGlobs } from "../../utils/repoClean"
+import type { BlobRuleSelection } from "../../utils/artifactRules"
 import { openLocalPath, resolveValidPath } from "../../utils/project"
 import { canCleanFinding, buildSecretCleanup } from "../../utils/secretScan"
 import { secretRuleLabel } from "../../utils/secretRules"
@@ -520,7 +521,7 @@ function onDeleteBlob(blob: RepoBlobItem) {
  * 与行内删除同一语义：只处理本次选中的文件/目录、关闭阈值清理；
  * 目录规则会按名称删除任意层级的同名目录（含列表外的小文件），向导里负责讲清风险。
  */
-function onDeleteBlobs(blobs: RepoBlobItem[], rules?: { folderGlobs?: string[] }) {
+function onDeleteBlobs(blobs: RepoBlobItem[], rules?: BlobRuleSelection) {
   // 与行内删除共用同一份 glob 判定（元字符/全角逗号/去重/上限都在 utils 里）
   const { globs } = blobDeleteGlobs(blobs.map((blob) => blob.path))
   const folderGlobs = rules?.folderGlobs ?? []
@@ -606,7 +607,9 @@ function runScan(opts: { skipAutoPrune?: boolean } = {}) {
   if (!project || scanning.value || pruning.value) return
   // 多设备兼容：优先用本机实际存在的路径（主路径 → localPaths），否则公司电脑路径在本机会 spawn ENOENT
   const repoPath = resolveValidPath(project)
-  if (opts.skipAutoPrune || !autoPruneRemote.value) {
+  // 路径不可用（项目被移动/删除）时直接进扫描：联网前奏在空路径上会直接 return，
+  // 静默吞掉这次点击，用户看不到「路径不可用」的错误。
+  if (!repoPath || opts.skipAutoPrune || !autoPruneRemote.value) {
     startScan(repoPath)
     return
   }
@@ -638,7 +641,13 @@ function pruneThenScan(repoPath: string, opts: { silentSuccess?: boolean } = {})
 function runPruneRemotes() {
   const project = currentProject.value
   if (!project || pruning.value || scanning.value) return
-  void pruneThenScan(resolveValidPath(project))
+  const repoPath = resolveValidPath(project)
+  // 同 runScan：空路径先走扫描让错误可见，不让 fetch 前奏静默返回
+  if (!repoPath) {
+    startScan(repoPath)
+    return
+  }
+  void pruneThenScan(repoPath)
 }
 
 /** 直接执行单项目敏感扫描（不含联网前奏） */
@@ -657,18 +666,25 @@ function startSecretScan(scope: SecretScanScope) {
 function runSecretScan(scope: SecretScanScope) {
   const project = currentProject.value
   if (!project || scanning.value || pruning.value || secretScanning.value || secretBatchRunning.value) return
-  if (!autoPruneRemote.value) {
+  const repoPath = resolveValidPath(project)
+  // 空路径直接扫：让「路径不可用」由扫描器报出来，而不是被 fetch 前奏静默吞掉
+  if (!repoPath || !autoPruneRemote.value) {
     startSecretScan(scope)
     return
   }
-  void runPrune(resolveValidPath(project), () => startSecretScan(scope), { silentSuccess: true })
+  void runPrune(repoPath, () => startSecretScan(scope), { silentSuccess: true })
 }
 
 /** 手动「校验远程并重扫」：仅在自动校验关闭时由敏感区块触发 */
 function runSecretPrune(scope: SecretScanScope) {
   const project = currentProject.value
   if (!project || scanning.value || pruning.value || secretScanning.value || secretBatchRunning.value) return
-  void runPrune(resolveValidPath(project), () => startSecretScan(scope))
+  const repoPath = resolveValidPath(project)
+  if (!repoPath) {
+    startSecretScan(scope)
+    return
+  }
+  void runPrune(repoPath, () => startSecretScan(scope))
 }
 
 /** 启动全部项目扫描（与单项目扫描/大文件体检互斥） */

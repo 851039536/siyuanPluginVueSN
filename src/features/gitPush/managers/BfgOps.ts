@@ -4,7 +4,7 @@ import type { ChildProcess } from "node:child_process"
 import { getNodeCrypto, getNodeFsPathOs, getNodeHttp, getNodeProcessModules } from "@/utils/nodeModules"
 import { getWorkspaceDir } from "@/api"
 import type { Plugin } from "siyuan"
-import { createBfgWarningCollector } from "../utils/bfgOutput"
+import { createBfgWarningCollector, isBfgNoopLine } from "../utils/bfgOutput"
 import { createLineSplitter } from "../utils/lineSplitter"
 
 /** BFG 版本（升级时同步更换下载 URL、体积与 SHA-1） */
@@ -292,7 +292,7 @@ export class BfgOps {
    *
    * @param cwd 工作目录（bfg 对 cwd 敏感度低，传仓库所在目录即可）
    * @param onOutput 流式输出回调（bfg 进度日志走 stdout、SLF4J 错误走 stderr）
-   * @returns 告警汇总（结果页用）+ 输出尾部（错误文案用）
+   * @returns 告警汇总（结果页用）+ 输出尾部（错误文案用）+ noop（BFG 未改写任何提交）
    */
   async runBfg(
     jarPath: string,
@@ -301,14 +301,19 @@ export class BfgOps {
     cwd: string,
     onOutput?: (chunk: string) => void,
     signal?: AbortSignal,
-  ): Promise<{ warnings: BfgOutputWarning | null, outputTail: string }> {
+  ): Promise<{ warnings: BfgOutputWarning | null, outputTail: string, noop: boolean }> {
     const cp = getNodeProcessModules()?.child_process
     if (!cp) throw new Error("Node 环境不可用")
     if (signal?.aborted) return Promise.reject(new Error("操作已取消"))
     return new Promise((resolve, reject) => {
       const collector = createBfgWarningCollector()
+      /** BFG 是否报告「没有提交需要改写」（退出码仍为 0，必须单独识别） */
+      let noop = false
       // BFG 用 \r 原地刷新进度，故把单独 \r 也当行结束
-      const splitter = createLineSplitter((line) => collector.feed(line), { carriageReturn: true })
+      const splitter = createLineSplitter((line) => {
+        collector.feed(line)
+        if (!noop && isBfgNoopLine(line)) noop = true
+      }, { carriageReturn: true })
       let tail = ""
       let settled = false
       let timedOut = false
@@ -358,7 +363,7 @@ export class BfgOps {
         signal?.removeEventListener("abort", onAbort)
         this.activeChildren.delete(child)
         if (error) reject(error)
-        else resolve({ warnings: collector.result(), outputTail: tail })
+        else resolve({ warnings: collector.result(), outputTail: tail, noop })
       }
 
       // setEncoding 用 StringDecoder 解码：chunk 边界不会把中文截成替换字符

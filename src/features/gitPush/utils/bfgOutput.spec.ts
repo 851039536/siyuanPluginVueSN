@@ -1,6 +1,6 @@
 // BFG 运行输出解析单测（纯函数，无 DOM / 无 git）
 import { describe, expect, it } from "vitest"
-import { createBfgWarningCollector } from "./bfgOutput"
+import { createBfgWarningCollector, isBfgNoopLine } from "./bfgOutput"
 
 /** 整段文本喂进流式 collector（生产链路只走 collector，这里只为断言方便） */
 function extractBfgWarnings(raw: string, sampleLimit = 3) {
@@ -63,5 +63,18 @@ describe("extractBfgWarnings", () => {
   it("兼容 CRLF 与空行", () => {
     const raw = "\r\n[w] ERROR org.eclipse.jgit.X - a\r\n\r\njava.io.IOException: b\r\n"
     expect(extractBfgWarnings(raw)?.count).toBe(2)
+  })
+})
+
+describe("isBfgNoopLine", () => {
+  it("识别 BFG 无提交可改写的收尾提示（退出码仍为 0）", () => {
+    expect(isBfgNoopLine("BFG aborting: No refs to update - no dirty commits found??")).toBe(true)
+    expect(isBfgNoopLine("no dirty commits found")).toBe(true)
+  })
+
+  it("正常运行与错误行不算 noop", () => {
+    expect(isBfgNoopLine("BFG run is complete!")).toBe(false)
+    expect(isBfgNoopLine("[w] ERROR org.eclipse.jgit.X - boom")).toBe(false)
+    expect(isBfgNoopLine("")).toBe(false)
   })
 })

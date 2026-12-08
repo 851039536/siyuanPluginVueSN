@@ -915,6 +915,13 @@ export interface BfgCleanResult {
    * null = 没有命中错误行。
    */
   warnings: BfgOutputWarning | null
+  /**
+   * BFG 没有改写任何提交（输出 `No refs to update - no dirty commits found`）。
+   *
+   * 这种情形退出码仍是 0：不单独识别就会把「规则没命中 / 目录名大小写不匹配」
+   * 显示成清理成功。true = 历史与体积实际未变化。
+   */
+  noop: boolean
 }
 
 // ── 敏感信息扫描（SecretScanOps 产出 / RepoCleanPanel 消费）──

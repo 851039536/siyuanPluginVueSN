@@ -112,10 +112,11 @@ export class SecretScanOps {
     const skippedBinaryFiles = new Set<string>()
     const skippedLargeFiles = new Set<string>()
     /**
-     * 当前文件已累计的新增内容长度（字符数近似字节）与是否已触顶。
-     * `git log -p` 只给出新增行，无法得到整文件大小，因此这是「单文件新增内容」口径。
+     * 当前文件已累计的新增内容字节数与是否已触顶。
+     * `git log -p` 只给出新增行，无法得到整文件大小，因此这是「单文件新增内容」口径；
+     * 按 UTF-8 字节计（`Buffer.byteLength`），与界面上「2MB / 256KB」的文案一致。
      */
-    let currentFileChars = 0
+    let currentFileBytes = 0
     let skippingCurrentFile = false
     let lastEmitAt = 0
     let currentCommit: SecretCommitMeta | null = null
@@ -156,7 +157,7 @@ export class SecretScanOps {
       },
       onFile: (path) => {
         currentPath = path
-        currentFileChars = 0
+        currentFileBytes = 0
         skippingCurrentFile = false
         const pathMatch = matchSecretPath(path)
         if (pathMatch) addMatch(pathMatch, path, 0)
@@ -169,12 +170,13 @@ export class SecretScanOps {
         // 单文件新增内容超过上限：停止后续匹配，保留已发现的命中
         if (skippingCurrentFile) return
         // 压缩 bundle 的单行可能有几 MB：跳过并计数，避免正则把渲染线程钉死
-        if (line.length > SECRET_SCAN_MAX_MATCH_LINE) {
+        const lineBytes = Buffer.byteLength(line, "utf8")
+        if (lineBytes > SECRET_SCAN_MAX_MATCH_LINE) {
           skippedLongLines++
           return
         }
-        currentFileChars += line.length + 1
-        if (currentFileChars > SECRET_SCAN_MAX_FILE_BYTES) {
+        currentFileBytes += lineBytes + 1
+        if (currentFileBytes > SECRET_SCAN_MAX_FILE_BYTES) {
           skippingCurrentFile = true
           if (currentPath) skippedLargeFiles.add(currentPath)
           return

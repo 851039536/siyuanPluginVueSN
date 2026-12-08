@@ -74,9 +74,9 @@ function fakeWorktree(dirty = false): WorktreeOps {
 
 function fakeBfg(javaOk = true): BfgOps {
   return {
-    detectJava: async () => ({ ok: javaOk, version: "openjdk 17", path: "java" }),
+    detectJava: async () => ({ ok: javaOk, version: "openjdk 17", major: 17, path: "java" }),
     getJarState: async () => ({ jarPath: "/tmp/bfg.jar", jarOk: true }),
-    runBfg: async () => ({ warnings: null, outputTail: "" }),
+    runBfg: async () => ({ warnings: null, outputTail: "", noop: false }),
   } as unknown as BfgOps
 }
 

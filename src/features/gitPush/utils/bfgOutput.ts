@@ -18,6 +18,19 @@ const EXCEPTION_LINE_RE = /^(?:[A-Za-z_$][\w$]*\.)+[A-Z][\w$]*(?:Exception|Error
 /** 单条样例的最大长度（悬停提示用，避免整段堆栈撑爆 tooltip） */
 const SAMPLE_MAX_LEN = 240
 
+/**
+ * BFG「没有提交被改写」的收尾提示：`BFG aborting: No refs to update - no dirty commits found??`
+ *
+ * 这种情形 BFG 仍以退出码 0 结束，只看退出码会把「规则没命中 / 目录名大小写写错」展示成
+ * 清理成功。这里单独识别一行，结果页据此提示「历史未发生变化」。
+ */
+const BFG_NOOP_RE = /No refs to update|no dirty commits found/i
+
+/** 是否为 BFG 的「无提交可改写」提示行（与告警收集互相独立） */
+export function isBfgNoopLine(line: string): boolean {
+  return BFG_NOOP_RE.test(line)
+}
+
 /** 增量告警收集器：逐行喂入，最后取结果 */
 export interface BfgWarningCollector {
   feed: (rawLine: string) => void

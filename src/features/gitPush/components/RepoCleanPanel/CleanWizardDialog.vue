@@ -409,6 +409,15 @@
               <span>{{ fmt(i18n.bfgHeadResidueWarn, headResidue.count) }}</span>
             </div>
 
+            <!-- BFG 未改写任何提交：退出码 0，但历史/体积没变（规则没命中或目录名大小写不符） -->
+            <div
+              v-if="resultData?.noop"
+              class="grcp-wizard-warning grcp-wizard-warning--danger"
+            >
+              <Icon icon="mdi:alert-circle-outline" height="12" />
+              <span>{{ i18n.bfgOutputNoop }}</span>
+            </div>
+
             <!-- BFG 内部报错（对象写盘失败等）：BFG 退出码仍为 0，必须显式提示重跑 -->
             <div
               v-if="resultData?.warnings"

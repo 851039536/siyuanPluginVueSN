@@ -14,9 +14,10 @@ describe("artifactRules：路径匹配", () => {
     expect(ids("pkg/__pycache__/mod.pyc")).toEqual(["python"])
   })
 
-  it("大小写不敏感；.vs 与普通 vs 区分", () => {
+  it("目录名按小写比较：大写/小写写法都能命中", () => {
     expect(ids("src/BIN/app.dll")).toEqual(["dotnet"])
     expect(ids(".VS/launch.json")).toEqual(["dotnet"])
+    expect(ids("Assets/LIBRARY/ScriptAssemblies/Game.dll")).toEqual(["unity"])
     expect(ids("vs/readme.md")).toEqual([])
   })
 
@@ -56,9 +57,36 @@ describe("artifactRules：目录合并", () => {
     ])
   })
 
-  it("ARTIFACT_DIR_NAMES 覆盖全部规则目录且去重", () => {
-    const expected = new Set(ARTIFACT_RULES.flatMap((rule) => rule.dirNames))
+  it("目录名保留真实大小写（BFG 区分大小写）", () => {
+    expect(artifactFolderGlobs(["unity"])).toEqual(["Library", "Temp", "Logs"])
+    expect(artifactFolderGlobs(["unreal"])).toEqual(["Binaries", "Intermediate", "Saved", "DerivedDataCache"])
+    expect(artifactFolderGlobs(["cpp"])).toEqual([
+      "CMakeFiles",
+      "cmake-build-debug",
+      "cmake-build-release",
+      "cmake-build-relwithdebinfo",
+      "cmake-build-minsizerel",
+    ])
+  })
+
+  it("有仓库实际路径时优先用仓库里的大小写", () => {
+    // 仓库把 Unity 的目录写成了小写：按实际写法传，BFG 才匹配得上
+    expect(artifactFolderGlobs(["unity"], ["Assets/library/Game.dll", "Temp/x"])).toEqual([
+      "library", "Temp", "Logs",
+    ])
+    // 没有实际路径（或没命中该目录）时回退到规范名
+    expect(artifactFolderGlobs(["unity"], ["src/app.ts"])).toEqual(["Library", "Temp", "Logs"])
+    // 同一规则重复传入：目录只保留一次（去重按小写比较）
+    expect(artifactFolderGlobs(["unity", "unity"], ["Game/Saved/Logs/g.log"])).toEqual([
+      "Library", "Temp", "Logs",
+    ])
+  })
+
+  it("ARTIFACT_DIR_NAMES 覆盖全部规则目录（小写）且去重", () => {
+    const expected = new Set(ARTIFACT_RULES.flatMap((rule) => rule.dirNames.map((name) => name.toLowerCase())))
     expect(new Set(ARTIFACT_DIR_NAMES)).toEqual(expected)
     expect(ARTIFACT_DIR_NAMES.length).toBe(expected.size)
+    expect(ARTIFACT_DIR_NAMES).toContain("library")
+    expect(ARTIFACT_DIR_NAMES).not.toContain("Library")
   })
 })

@@ -55,6 +55,8 @@
         class="grcp-rule-chip"
         :class="{ 'is-active': ruleHashes.has(rule.id) }"
         :aria-pressed="ruleHashes.has(rule.id)"
+        :disabled="ruleDisabled(rule.id)"
+        :title="ruleDisabled(rule.id) ? i18n.repoCleanRuleEmptyTip : ''"
         @click="toggleRule(rule.id)"
       >
         <span>{{ i18n[rule.labelKey] }}</span>
@@ -83,6 +85,8 @@
         class="grcp-rule-chip grcp-rule-chip--risky"
         :class="{ 'is-active': ruleHashes.has(rule.id) }"
         :aria-pressed="ruleHashes.has(rule.id)"
+        :disabled="ruleDisabled(rule.id)"
+        :title="ruleDisabled(rule.id) ? i18n.repoCleanRuleEmptyTip : ''"
         @click="toggleRule(rule.id)"
       >
         <span>{{ i18n[rule.labelKey] }}</span>
@@ -339,8 +343,15 @@ const selectedHashes = computed(() => {
   return union
 })
 
-/** 规则带来的 BFG --delete-folders 目录名（已去重） */
-const folderGlobs = computed(() => artifactFolderGlobs(appliedRuleIds.value))
+/** 规则带来的 BFG --delete-folders 目录名（已去重；按命中行校准仓库里的大小写） */
+const folderGlobs = computed(() => {
+  const ids = appliedRuleIds.value
+  if (ids.length === 0) return []
+  const paths = props.blobs
+    .filter((blob) => matchArtifactRules(blob.path).some((rule) => ids.includes(rule.id)))
+    .map((blob) => blob.path)
+  return artifactFolderGlobs(ids, paths)
+})
 const normalRules = ARTIFACT_RULES.filter((rule) => !rule.risky)
 const riskyRules = ARTIFACT_RULES.filter((rule) => rule.risky)
 
@@ -419,25 +430,39 @@ function toggleSelectAll(): void {
   manualHashes.value = new Set(selectableBlobs.value.map((blob) => blob.hash))
 }
 
-/** 某条规则在当前列表里的匹配数与可勾选数 */
-function ruleStats(ruleId: string): { matched: number, selectable: number } {
-  const matched = props.blobs.filter((blob) => matchArtifactRules(blob.path).some((rule) => rule.id === ruleId))
-  return {
-    matched: matched.length,
-    selectable: matched.filter(rowSelectable).length,
+/** 每条规则在当前列表里的匹配数与可勾选数（一次遍历算完，供 chip 文案/禁用态共用） */
+const ruleStatsMap = computed(() => {
+  const stats = new Map<string, { matched: number, selectable: number }>()
+  for (const rule of ARTIFACT_RULES) stats.set(rule.id, { matched: 0, selectable: 0 })
+  for (const blob of props.blobs) {
+    const selectable = rowSelectable(blob)
+    for (const rule of matchArtifactRules(blob.path)) {
+      const item = stats.get(rule.id)
+      if (!item) continue
+      item.matched++
+      if (selectable) item.selectable++
+    }
   }
+  return stats
+})
+
+/** 当前列表零匹配的规则不可应用：避免用户在无关仓库里点一下就把同名目录从历史整片删掉 */
+function ruleDisabled(ruleId: string): boolean {
+  return (ruleStatsMap.value.get(ruleId)?.matched ?? 0) === 0
 }
 
 /** 规则 chip 文案："匹配 N / 可选 M" */
 function ruleMatchText(ruleId: string): string {
-  const stats = ruleStats(ruleId)
+  const stats = ruleStatsMap.value.get(ruleId)
+  if (!stats) return ""
   return fmtTemplate(String(props.i18n.repoCleanRuleMatch ?? ""), stats.matched, stats.selectable)
 }
 
 /**
  * 应用/撤销规则：
  * - 应用：把当前列表里匹配且可选的行并入该规则集合；目录规则会额外带入 --delete-folders；
- * - 撤销：只移除该规则自动勾选的行，手选行保留。
+ * - 撤销：只移除该规则自动勾选的行，手选行保留；
+ * - 零匹配规则直接拒绝（UI 已禁用，这里再兜一层，防止模板/脚本改动绕过禁用态）。
  */
 function toggleRule(ruleId: string): void {
   const rules = new Map(ruleHashes.value)
@@ -446,6 +471,7 @@ function toggleRule(ruleId: string): void {
     ruleHashes.value = rules
     return
   }
+  if (ruleDisabled(ruleId)) return
   const hashes = new Set(props.blobs
     .filter((blob) => rowSelectable(blob) && matchArtifactRules(blob.path).some((rule) => rule.id === ruleId))
     .map((blob) => blob.hash))

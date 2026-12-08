@@ -260,6 +260,13 @@
     background: var(--b3-theme-primary-lightest);
   }
 
+  // 当前列表零匹配：禁用（避免在无关仓库里一键删掉同名历史目录）
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    background: transparent;
+  }
+
   &.is-active {
     border-color: var(--b3-theme-primary);
     color: var(--b3-theme-primary);

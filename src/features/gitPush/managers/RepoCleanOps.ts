@@ -10,6 +10,7 @@ import { createBlobTimeParser } from "../utils/blobTimes"
 import { BlobCandidates, parseBatchCheckLine, parseCountObjects, parseLsTreeLine, parseRevListObjectLine } from "../utils/repoScanParse"
 import type { RepoCleanStep } from "../utils/repoClean"
 import { BFG_MIN_JAVA_MAJOR } from "../utils/repoClean"
+import { buildBfgArgs } from "../utils/bfgPlan"
 
 /** 体检扫描超时（大仓库对象遍历耗时较长） */
 const SCAN_TIMEOUT_MS = 120000
@@ -27,11 +28,13 @@ const MAX_ANCESTRY_CHECKS = 50
 export type RepoScanStage = "repoPackScan" | "repoObjectScan" | "repoPathScan" | "repoAnchorScan" | "repoTimeScan"
 
 /**
- * 把清理计划里的 glob 转成正则（只做文件名/目录名匹配，与 BFG 的 `--delete-files` /
- * `--delete-folders` 语义对齐：BFG 匹配的是**名字**而不是完整路径）。
+ * 把清理计划里的 glob 转成正则（只做文件名/目录名匹配）。
  *
- * 有意只支持 `*` 与 `?`：`parseGlobs` 已按逗号拆过值，`{a,b}` 这类花括号语法进不来；
- * 大小写不敏感（Windows 用户预期），与 BFG 在 Windows 上的行为一致。
+ * BFG 的 `--delete-files` / `--delete-folders` 匹配的是**名字**而不是完整路径，且**区分大小写**
+ * （1.15 实测：小写 `library` 删不掉 `Library`）。这里刻意保留 `i` 标志：本函数只用于清理后
+ * 「目标是否仍被 HEAD 引用」的复查，宁可多报残留让用户确认，也不要把实际仍在的文件漏报成干净。
+ *
+ * 有意只支持 `*` 与 `?`：`parseGlobs` 已按逗号拆过值，`{a,b}` 这类花括号语法进不来。
  */
 function globToRegExp(glob: string): RegExp {
   const escaped = glob.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")
@@ -438,16 +441,6 @@ export class RepoCleanOps {
     return count > 0 ? { count, sample } : null
   }
 
-  /** 依据清理计划组装 bfg 命令行参数（多 glob 合并为单值 {g1,g2} — BFG fileMatcher 单值语义） */
-  private buildBfgArgs(plan: BfgCleanPlan, replaceRulesFile?: string): string[] {
-    const args: string[] = []
-    if (plan.stripBiggerThanMb > 0) args.push("--strip-blobs-bigger-than", `${plan.stripBiggerThanMb}M`)
-    if (plan.deleteFileGlobs.length > 0) args.push("--delete-files", `{${plan.deleteFileGlobs.join(",")}}`)
-    if (plan.deleteFolderGlobs.length > 0) args.push("--delete-folders", `{${plan.deleteFolderGlobs.join(",")}}`)
-    if (plan.replaceRules.length > 0 && replaceRulesFile) args.push("--replace-text", replaceRulesFile)
-    return args
-  }
-
   /**
    * BFG 清理五步工作流（全程只读原仓库工作区，回写阶段才动引用）：
    * backup(bundle 全量备份) → mirror(clone --mirror) → bfg(重写) → gc(镜像压缩) → sync(CAS 回写引用 + 本地 gc)
@@ -531,7 +524,7 @@ export class RepoCleanOps {
         replaceFile = path.join(tmpDir, "replace-rules.txt")
         fs.writeFileSync(replaceFile, plan.replaceRules.join("\n"), "utf8")
       }
-      const bfgArgs = this.buildBfgArgs(plan, replaceFile)
+      const bfgArgs = buildBfgArgs(plan, replaceFile)
       if (bfgArgs.length === 0) throw new Error("清理计划为空：至少配置一项清理策略")
       const bfg = await this.bfgOps.runBfg(pre.jarPath, pre.javaPath, [...bfgArgs, mirrorPath], path.dirname(mirrorPath), callbacks.onOutput, signal)
       // BFG 内部错误（典型：杀软占住临时对象导致 jgit 写盘 AccessDenied）不改变退出码，
@@ -583,6 +576,8 @@ export class RepoCleanOps {
         backupPath,
         durations,
         warnings: bfgWarnings,
+        // BFG 在「没有任何提交需要改写」时仍以 0 退出：显式带回，避免空计划/错 glob 被展示成清理成功
+        noop: bfg.noop,
       }
     } finally {
       // 回写失败/取消时也要清掉临时命名空间引用与 mirror 临时目录

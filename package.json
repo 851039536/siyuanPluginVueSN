@@ -39,8 +39,7 @@
     "audit:tokens": "node scripts/audit-token-shorthand.mjs",
     "audit:scss": "node scripts/audit-scss.mjs",
     "audit:encoding": "node scripts/audit-encoding.mjs",
-    "audit:storage": "node scripts/audit-storage.mjs",
-    "migrate:sqlite-to-json": "node scripts/migrate-sqlite-to-json.mjs"
+    "audit:storage": "node scripts/audit-storage.mjs"
   },
   "dependencies": {
     "@iconify-json/mdi": "^1.2.3",

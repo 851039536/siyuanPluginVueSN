@@ -188,8 +188,8 @@ pnpm audit:storage  # 存储键 ↔ src/config/storage/ 注册表双向核对
 全插件**禁止**使用 `node:sqlite` / `plugin.db` 或任何数据库文件。原因：插件数据目录位于思源
 同步目录内，同步引擎用「同目录临时文件 + `os.Rename`」覆盖目标；Windows 下只要 SQLite
 连接持有 `.db` 文件句柄，rename 就会失败，整轮同步报「读写文件或访问网络权限不足」。
-历史 `plugin.db` 数据用 `pnpm migrate:sqlite-to-json`（`scripts/migrate-sqlite-to-json.mjs`）
-一次性迁出为 JSON 槽，确认后删除库文件。
+历史 `plugin.db` 不再提供迁移入口：一次性迁移脚本已于 2026-12-09 删除，运行时也不再读取该库
+（旧备份还原时会跳过）。如确需迁移，请从 git 历史取回 `scripts/migrate-sqlite-to-json.mjs` 执行一次。
 
 **必须覆盖 `PluginSample.onDataChanged`**：思源 3.8.9 对未覆盖该方法的插件会把每次存储数据
 变更升级为**整插件重载**，同步连续触发多次变更时会造成重载风暴 + 410 报错；覆盖后只允许做

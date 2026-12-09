@@ -42,7 +42,8 @@ Windows 上只要目标文件被进程以独占方式打开（SQLite 就是如�
 因此：
 
 - **全插件禁用 SQLite**。原 `plugin.db`（含 `-wal` / `-shm`）已从运行时移除，
-  数据回退为 `saveData` JSON 槽；旧库用 `scripts/migrate-sqlite-to-json.mjs` 一次性迁移。
+  数据回退为 `saveData` JSON 槽；旧库迁移脚本已删除，运行时不再读取 `plugin.db`
+  （如需迁移请从 git 历史取回脚本）。
 - 普通文件只做「打开 → 读完/写完 → 立即关闭」，禁止长期持有句柄。
 - NDJSON 追加写（`git-push-index/`）在写入瞬间打开、写完即关，不跨操作持有。
 
@@ -126,13 +127,10 @@ pnpm audit:storage -- --json  # 机器可读
 
 ## 7. 一次性迁移
 
-- SQLite → JSON：`pnpm migrate:sqlite-to-json`（脚本 `scripts/migrate-sqlite-to-json.mjs`）。
-  - **建议先禁用插件或退出思源后运行**，避免运行中的插件同时写同一份数据；
-  - 默认从 `.env.local` 的 `VITE_SIYUAN_WORKSPACE_PATH` 解析数据目录，也可传
-    `--data-dir` / `--workspace`；
-  - 只读旧 `plugin.db`，写出对应 JSON 槽；目标槽已有非空数据时跳过（`--force` 覆盖）；
-  - 确认无误后加 `--delete-db` 删除 `plugin.db` / `-wal` / `-shm`；
-  - 脚本不参与插件打包，仅 Node 24+ 可运行。
+- SQLite → JSON 迁移入口已移除：`scripts/migrate-sqlite-to-json.mjs` 与
+  `migrate:sqlite-to-json` 命令已于 2026-12-09 删除，`plugin.db` 不再被运行时读取
+  （旧备份还原时跳过）。如确需从旧库迁移，请从 git 历史取回该脚本，并在
+  **禁用插件或退出思源后**执行一次。
 - 运行时**禁止**做「每次启动侦测并导入」；迁移必须由显式脚本或一次性 marker 守卫。
 - 不把迁移逻辑塞进功能初始化路径。
 

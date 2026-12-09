@@ -79,7 +79,7 @@ async addItem(item: Item): Promise<void> {
 
 - **禁止** `node:sqlite` / `plugin.db` / 任何 `.db` 文件。
 - 体积大且只追加的数据用裸 NDJSON（参考 `src/features/gitPush/managers/indexIo.ts`）。
-- 旧 SQLite 数据用 `pnpm migrate:sqlite-to-json` 一次性迁移，运行时禁止启动侦测。
+- 历史 `plugin.db` 不再提供迁移入口（一次性迁移脚本已删除），运行时禁止启动侦测。
 
 ### Dock 面板
 

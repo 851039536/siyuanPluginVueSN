@@ -311,6 +311,7 @@ import {
 import { getErrorMessage } from "@/utils/stringUtils"
 import { buildYearOptions, findProject } from "./utils"
 import { fmtTemplate } from "./utils/i18nFormat"
+import { formatNeedsSyncText } from "./utils/needsSyncText"
 import { ANALYSIS_STAGE_PLAN, isLaneTerminal, REPORT_STAGE_PLAN, STATS_STAGE_PLAN } from "./utils/opPipeline"
 import type { SectionTabItem } from "./components/common/sectionTabs"
 import AddProjectDialog from "./components/common/AddProjectDialog.vue"
@@ -998,35 +999,28 @@ async function ensureSmartViewData(
  * 「需同步」的分阶段文案直接读 needsSyncProgress（与进度条同一数据源）。
  */
 const listEmptyHint = computed(() => {
-  if (projects.value.length === 0) return null
+  // 零项目：列表区不能留白（头部仍有「+」入口，但用户需要知道它在那儿）
+  if (projects.value.length === 0) return props.i18n.noProjectsHint as string
   // 已有命中项目 → 永远不要遮挡列表（无论后台是否还在检查）
   if (filteredGroups.value.length > 0) return null
   // 搜索态零命中：给出明确空态，而不是让列表区空白（历史 bug）
   if (searchActive.value) return tf("searchNoMatch", activeQuery.value)
   if (viewMode.value === "needsSync") {
-    // 暂停中不会有任何检查在跑：不能继续显示「正在检查…」
-    if (gitOpsPaused.value) return props.i18n.gitOpsPausedTip
-    const p = needsSyncProgress
-    if (p.phase === "preparing") return tf("needsSyncProgressPreparing")
-    if (p.phase === "local") return tf("needsSyncLocalProgress", p.local.done, p.local.total)
-    if (p.phase === "remote") return tf("needsSyncRemoteProgress", p.remote.done, p.remote.total)
-    if (p.phase === "canceled") {
-      const remaining = p.remote.total > 0
-        ? Math.max(0, p.remote.total - p.remote.done)
-        : Math.max(0, p.local.total - p.local.done)
-      return tf("needsSyncProgressCanceled", remaining)
-    }
-    if (p.phase === "done") {
-      if (p.budgetExceeded) return tf("needsSyncProgressBudget", p.remote.skipped)
-      if (p.remote.failed > 0) return tf("needsSyncPartialFailed", p.remote.failed)
-      return tf("needsSyncEmpty")
-    }
-    // idle：本轮已完成过 → 确实为空；否则尚未完成一轮可信检查
-    return p.lastCheckedAt > 0 ? tf("needsSyncEmpty") : tf("needsSyncNotFetched")
+    // 暂停中不会有任何检查在跑：不能继续显示「正在检查…」；phase → 文案的映射在 utils/needsSyncText
+    const hint = formatNeedsSyncText({
+      progress: needsSyncProgress,
+      i18n: props.i18n,
+      mode: "empty",
+      paused: gitOpsPaused.value,
+    })
+    if (hint) return hint
   }
   if (viewMode.value !== "all") {
-    // 收藏是默认落地视图：没有星标项目时必须给出可执行提示，不能把整个列表区留白
-    if (viewMode.value === "starred") return props.i18n.viewModeStarredEmpty
+    // 智能视图空态：命中集为空时给出可执行提示，不能把整个列表区留白。
+    // 收藏是默认落地视图，文案已存在（viewModeStarredEmpty），不另建重复键。
+    if (viewMode.value === "starred") return props.i18n.viewModeStarredEmpty as string
+    if (viewMode.value === "uncommitted") return props.i18n.uncommittedEmpty as string
+    if (viewMode.value === "archived") return props.i18n.archivedEmpty as string
     return null
   }
   if (activeCategory.value) return null

@@ -185,10 +185,13 @@ const gitOpsPaused = defineModel<boolean>("gitOpsPaused", { required: true })
 const cardLayout = defineModel<CardLayout>("cardLayout", { required: true })
 const cardCompact = defineModel<boolean>("cardCompact", { required: true })
 
-/** 空态图标：搜索零命中用查找图标，收藏空态用星标（默认落地视图，图标要能自我解释），其余沿用文件夹 */
+/** 空态图标：搜索零命中用查找图标；收藏 / 有变更 / 归档各用能自我解释的图标；其余沿用文件夹 */
 const emptyIcon = computed(() => {
   if (props.searchActive) return "mdi:file-search-outline"
-  return viewMode.value === "starred" ? "mdi:star-outline" : "mdi:folder-multiple-outline"
+  if (viewMode.value === "starred") return "mdi:star-outline"
+  if (viewMode.value === "uncommitted") return "mdi:file-document-edit-outline"
+  if (viewMode.value === "archived") return "mdi:archive-outline"
+  return "mdi:folder-multiple-outline"
 })
 
 /** 手风琴上下文：一次只展开一张卡片（会话内恢复上次展开项） */

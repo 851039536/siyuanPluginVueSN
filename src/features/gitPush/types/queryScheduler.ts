@@ -78,7 +78,13 @@ export interface RemoteRefreshOptions {
   force?: boolean
   /** 单远程 fetch 超时（ms）；后台批量检测传短超时 */
   timeoutMs?: number
-  /** true 时按平台优先级短路 fetch：确认无需拉取才停（仅供需要「是否需要拉取」判定的调用方） */
+  /**
+   * true 时按平台优先级短路 fetch：确认无需拉取才停（仅供需要「是否需要拉取」判定的调用方）。
+   *
+   * ⚠️ 当前生产侧**无调用方**：「需同步」已改为 `branchOnly`（逐远程全 fetch、不短路），
+   * 现存的唯一消费者是 `useProjectQueryScheduler.spec.ts` 的短路用例。保留是为将来恢复
+   * 「需拉取」判定或测试用；若确认该判定不会回归，可连同 `fetchUntilMoved` 的短路分支一起删。
+   */
   shortCircuit?: boolean
   /** true 时跳过 `git remote -v`（自动/后台路径用） */
   skipRemoteDetection?: boolean

@@ -47,6 +47,7 @@ import Button from "@/components/Button.vue"
 import ProgressBar from "@/components/ProgressBar.vue"
 import { isNeedsSyncActivePhase } from "../../types/syncProgress"
 import { fmtTemplate } from "../../utils/i18nFormat"
+import { formatNeedsSyncText } from "../../utils/needsSyncText"
 
 const props = defineProps<{
   i18n: Record<string, any>
@@ -78,37 +79,15 @@ const mode = computed<"determinate" | "indeterminate">(() =>
   counters.value.total > 0 ? "determinate" : "indeterminate",
 )
 
-/** 阶段文案（{0}/{1} 由 fmtTemplate 统一替换，与全库占位约定一致） */
-const text = computed(() => {
-  const p = props.progress
-  switch (p.phase) {
-    case "preparing":
-      return props.i18n.needsSyncProgressPreparing as string
-    case "local":
-      return fmtTemplate(props.i18n.needsSyncLocalProgress as string, p.local.done, p.local.total)
-    case "remote":
-      return fmtTemplate(props.i18n.needsSyncRemoteProgress as string, p.remote.done, p.remote.total)
-    case "canceled": {
-      // 本地阶段就被取消时 remote 还没开始，剩余数必须看 local，否则会谎报「剩余 0 个」
-      const remaining = p.remote.total > 0
-        ? Math.max(0, p.remote.total - p.remote.done)
-        : Math.max(0, p.local.total - p.local.done)
-      return fmtTemplate(props.i18n.needsSyncProgressCanceled as string, remaining)
-    }
-    case "done":
-      if (p.budgetExceeded) {
-        return fmtTemplate(props.i18n.needsSyncProgressBudget as string, p.remote.skipped)
-      }
-      return fmtTemplate(
-        props.i18n.needsSyncProgressDone as string,
-        p.remote.done,
-        p.remote.total,
-        Math.round(p.elapsedMs / 1000),
-      )
-    default:
-      return ""
-  }
-})
+/**
+ * 阶段主文案。phase → 文案键的映射与列表空态共用 `utils/needsSyncText`（单一真源），
+ * 这里只负责取「进度条视角」的文案；失败数 / 用时是附加计数，仍由下方 computed 单独渲染。
+ */
+const text = computed(() => formatNeedsSyncText({
+  progress: props.progress,
+  i18n: props.i18n,
+  mode: "progress",
+}) ?? "")
 
 /** 失败数只在远程阶段且确实有失败时出现 */
 const failedText = computed(() =>

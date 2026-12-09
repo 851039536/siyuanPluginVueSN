@@ -1074,7 +1074,8 @@ export class RemoteOps {
    *     而逐个 remoteBehind 又要为每个平台付一次进程，随后 `loadPushStatus` 还会用一次
    *     `for-each-ref` 重算全部远程。这里把 behind 统一交给调用方一次算完。
    *
-   * @returns `moved` 仅默认短路模式有意义；`attempted` 尝试的平台数；
+   * @returns `moved` 仅默认短路模式有意义（**当前生产无消费者**：需同步已改 branchOnly，
+   *          只剩短路用例读取）；`attempted` 尝试的平台数（同样无生产消费者）；
    *          `failures` fetch 失败（网络/权限/非空 ref 等）的平台数；
    *          `unknown` 无法判定（detached / 首次推送远端尚无该分支）的平台数——**不是失败**。
    * @param opts.branch 已知当前分支（调度器缓存命中时传入，省一次 rev-parse）

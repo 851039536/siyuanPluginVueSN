@@ -71,7 +71,16 @@ export function useProjectQueryScheduler(
   const branchCache = new Map<string, string>()
   /** 脏域集合（非响应式；epoch 负责通知，脏集负责「哪些域」） */
   const dirty = new Map<string, Set<ProjectQueryKind>>()
-  /** 每项目查询代数：clearProject 递增，用于丢弃在飞查询的迟到结果（防旧值回写） */
+  /**
+   * 每项目查询代数：clearProject 递增，用于丢弃在飞查询的迟到结果（防旧值回写）。
+   *
+   * **只增不删**（项目 id 的墓碑）：clearProject 之后旧任务仍可能在飞，它们手里握着
+   * 清除前读到的代数；若此时把条目删掉，`generationOf(id)` 会退回 0，恰好等于这些旧任务
+   * 的发起代数，于是 `isCurrentGeneration` 判定通过，旧结果会被当成当前代写回缓存。
+   * 代价是每次删除/重建项目留一个 string → number 条目，实测可忽略；要清理必须先证明
+   * 该 id 没有任何在飞任务（clearProject 已删 inflight 条目，无法据此判断），收益远小于风险。
+   * 详见 docs/completed/GITPUSH-NEEDS-SYNC-P2-CLEANUP-PLAN-2026-12-07.md 的 P2-3。
+   */
   const generations = new Map<string, number>()
   /** 每 (id, kind) 查询序号：仅最新任务允许落库，防止 force 穿透后旧任务晚到覆盖新结果 */
   const runSeq = new Map<string, number>()

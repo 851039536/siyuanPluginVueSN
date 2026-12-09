@@ -221,6 +221,40 @@ describe("useProjectQueryScheduler —— clearProject 代际守卫", () => {
   })
 })
 
+describe("useProjectQueryScheduler —— 远程检查失败冷却", () => {
+  let projects: Ref<GitProject[]>
+
+  beforeEach(() => {
+    projects = ref<GitProject[]>([makeProject()])
+  })
+
+  it("标记后窗口内为真，过期后自动失效", async () => {
+    vi.useFakeTimers()
+    try {
+      const scheduler = useProjectQueryScheduler({} as never, projects)
+      expect(scheduler.isRemoteCheckCoolingDown("P1", 2000)).toBe(false)
+      scheduler.markRemoteCheckFailed("P1")
+      expect(scheduler.isRemoteCheckCoolingDown("P1", 2000)).toBe(true)
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(scheduler.isRemoteCheckCoolingDown("P1", 2000)).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("成功后清除；clearProject（编辑/删除/导入）也会清除", () => {
+    const scheduler = useProjectQueryScheduler({} as never, projects)
+
+    scheduler.markRemoteCheckFailed("P1")
+    scheduler.clearRemoteCheckFailure("P1")
+    expect(scheduler.isRemoteCheckCoolingDown("P1", 60_000)).toBe(false)
+
+    scheduler.markRemoteCheckFailed("P1")
+    scheduler.clearProject("P1")
+    expect(scheduler.isRemoteCheckCoolingDown("P1", 60_000)).toBe(false)
+  })
+})
+
 describe("useProjectQueryScheduler —— refreshRemote", () => {
   let projects: Ref<GitProject[]>
 

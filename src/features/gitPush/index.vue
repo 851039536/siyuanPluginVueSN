@@ -881,7 +881,7 @@ const { progress: needsSyncProgress } = needsSyncCheck
  *   2) 再发起后台网络检查逐项目刷新，结果到了自然增量更新。
  *   早期实现把 1 和 2 混在一起（都走 refreshRemote），导致「不 fetch 就没有数据 + 等很久」。
  */
-async function ensureNeedsSyncData(): Promise<void> {
+async function ensureNeedsSyncData(opts?: { restart?: boolean }): Promise<void> {
   if (gitOpsPaused.value) return
   // ⚠️ viewMode 与 currentView 相互独立：切到统计/报告后 viewMode 仍是 needsSync。
   // 项目集合变化、编辑保存、导入等入口只判断 viewMode，若不在这里再守一道，
@@ -889,7 +889,11 @@ async function ensureNeedsSyncData(): Promise<void> {
   if (currentView.value !== "list") return
   // 本地按缓存渲染（0 网络）；远程检查由 useNeedsSyncCheck 在本地池**真正结束**后串行启动，
   // 不再用「渲染预算到期」当远程起点（那会让本地 git 与网络 fetch 并发抢资源）。
-  await needsSyncCheck.start()
+  //
+  // 幂等：同一项目集的一轮还在跑时 start() 直接复用 —— 切视图回来不会重置进度或重排；
+  // restart 只用于「id 集合没变但项目状态已变」的入口（编辑远程 / 导入配置）。
+  if (opts?.restart) await needsSyncCheck.restart()
+  else await needsSyncCheck.start()
 }
 
 /**
@@ -1873,8 +1877,8 @@ async function refreshStatsData() {
 
 /** 切换视图时按目标视图补齐数据：列表→当前分类状态；统计→不自动加载（由用户点击）；分析→复用缓存或首次自动分析；行数统计→复用缓存（无缓存需手动分析）；报告→自动生成一次 */
 watch(currentView, async (view) => {
-  // 离开列表：中止「需同步」检查（在飞 fetch 随 AbortController 终止，不再 spawn 新进程）
-  if (view !== "list") needsSyncCheck.cancel({ silent: true })
+  // 不再因「离开列表 / 切到统计等视图」中止「需同步」检查：一轮有 60s 预算，
+  // 让它跑完比「切走中止、切回重排」更省；面板不可见时另有 watch(panelVisible) 兜底。
   if (view === "list") {
     // 按当前 viewMode 补载：智能视图（需同步 / 有变更 / 收藏 / 归档）各有自己的命中域，
     // 不能一律回落到「当前分类」—— 否则从统计页切回列表时，需同步/有变更可能只加载
@@ -1953,8 +1957,8 @@ async function ensureListViewData(): Promise<void> {
  * 预算内先渲染、进入即令上一轮停手、远程检查照旧在后台。
  */
 watch(viewMode, async (mode) => {
-  // 切离「需同步」：静默中止当前轮（重新进入时按新鲜度只补未完成/过期项目）
-  if (mode !== "needsSync") needsSyncCheck.cancel({ silent: true })
+  // 切离「需同步」不中止当前轮：start() 已幂等，切回时直接复用仍在跑的轮次，
+  // 进度不归零、已完成项目不重查（重复加载的主要来源就是这里原来的 cancel）。
   // 「全部」视图不需要补载（分类由 activeCategory 单独驱动），但要先作废上一轮补载池的剩余项目：
   // 切走即停手，不能让「有变更」那一批在用户已经离开后继续扫全量。
   if (mode === "all") {
@@ -1962,6 +1966,22 @@ watch(viewMode, async (mode) => {
     return
   }
   await ensureListViewData()
+})
+
+/**
+ * 面板不可见（最小化 / Dock 被其它页签顶掉 / 窗口隐藏）时中止「需同步」检查，
+ * 重新可见时再按剩余项目补一轮。
+ *
+ * 这是「没人看就不联网」的唯一兜底：面板内切视图不再中止，若连这里也不管，
+ * 用户关掉面板后后台仍会继续 fetch 到 60s 预算用完。重新可见时必须主动补一轮——
+ * 隐藏/显示不会触发 currentView / viewMode 的 watch，否则检查会停在半截。
+ */
+watch(panelVisible, (visible) => {
+  if (!visible) {
+    needsSyncCheck.cancel({ silent: true })
+    return
+  }
+  if (currentView.value === "list" && viewMode.value === "needsSync") void ensureNeedsSyncData()
 })
 
 /** 解除暂停时按当前上下文补载数据（暂停期间跳过的加载在恢复后立即补齐） */
@@ -2160,8 +2180,9 @@ async function handleEditSaved() {
   if (id) scheduler.clearProject(id)
   await loadProjects()
   if (id) void ensureProjectStatus(id)
-  // 远程配置可能已变：在「需同步」视图时重排检查（clearProject 已清该项目新鲜度）
-  if (viewMode.value === "needsSync") void ensureNeedsSyncData()
+  // 远程配置可能已变：在「需同步」视图时重排检查（clearProject 已清该项目新鲜度与失败冷却；
+  // restart 是必须的 —— id 集合没变，幂等 start 会直接复用旧轮）
+  if (viewMode.value === "needsSync") void ensureNeedsSyncData({ restart: true })
 }
 
 /** 仓库链接更新：仅刷新列表，不关闭弹窗 */

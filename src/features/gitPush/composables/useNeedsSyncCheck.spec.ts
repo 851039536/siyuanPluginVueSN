@@ -39,6 +39,8 @@ async function drain(times = 30): Promise<void> {
 interface HarnessOptions {
   fresh?: (id: string) => boolean
   budgetMs?: number
+  /** 预置「已在失败冷却窗口内」的项目 */
+  cooldown?: (id: string) => boolean
   refreshRemote?: (
     id: string,
     opts?: { signal?: AbortSignal },
@@ -47,12 +49,24 @@ interface HarnessOptions {
 
 function makeHarness(opts: HarnessOptions = {}) {
   const projects = ref<GitProject[]>([makeProject("A"), makeProject("B")])
+  /** 失败冷却集合：mark / clear 会真实增删，供「第二轮跳过」类断言使用 */
+  const cooling = new Set<string>()
+  if (opts.cooldown) {
+    for (const p of projects.value) if (opts.cooldown(p.id)) cooling.add(p.id)
+  }
   const refreshRemote = vi.fn(opts.refreshRemote ?? (async () => ({ failures: 0, unknown: 0 })))
+  const markRemoteCheckFailed = vi.fn((id: string) => { cooling.add(id) })
+  const clearRemoteCheckFailure = vi.fn((id: string) => { cooling.delete(id) })
+  const isRemoteCheckCoolingDown = vi.fn((id: string) => cooling.has(id))
   const scheduler = {
     isFresh: vi.fn((id: string) => (opts.fresh ? opts.fresh(id) : false)),
     refreshRemote,
+    markRemoteCheckFailed,
+    clearRemoteCheckFailure,
+    isRemoteCheckCoolingDown,
   } as unknown as ProjectQueryScheduler
 
+  let includeArchived = false
   const hooks: { current: NeedsSyncLocalHooks | null } = { current: null }
   let settleLocal: (() => void) | null = null
   const loadLocal = vi.fn((_list: GitProject[], h: NeedsSyncLocalHooks) => {
@@ -67,7 +81,7 @@ function makeHarness(opts: HarnessOptions = {}) {
     projects,
     scheduler,
     isPaused: () => false,
-    showArchived: () => false,
+    showArchived: () => includeArchived,
     loadLocal,
     stopLocal,
     concurrency: 2,
@@ -80,8 +94,13 @@ function makeHarness(opts: HarnessOptions = {}) {
     check,
     projects,
     refreshRemote,
+    markRemoteCheckFailed,
+    clearRemoteCheckFailure,
+    loadLocal,
     hooks,
     stopLocal,
+    /** 切换「显示归档」开关（影响本轮签名与队列） */
+    setIncludeArchived: (v: boolean) => { includeArchived = v },
     /** 模拟本地补载池真正结束（调用方 onSettled 已触发） */
     finishLocal: () => settleLocal?.(),
   }
@@ -265,6 +284,123 @@ describe("useNeedsSyncCheck —— 取消与预算", () => {
 
     expect(check.progress.remote.failed).toBe(1)
     expect(check.progress.remote.done).toBe(2)
+    finishLocal()
+    check.dispose()
+  })
+})
+
+describe("useNeedsSyncCheck —— 幂等启动与重排", () => {
+  it("重复 start（切视图回来）：复用当前轮，不取消、不重置进度、不重复派发", async () => {
+    const { check, refreshRemote, hooks, finishLocal, stopLocal } = makeHarness()
+    const first = check.start()
+    hooks.current?.onProgress?.(1, 2)
+
+    const second = check.start()
+
+    // 同一 promise：没有重新开一轮；stopLocal 只在 cancel 时调用，这里必须为 0
+    expect(second).toBe(first)
+    expect(stopLocal).not.toHaveBeenCalled()
+    expect(check.progress.phase).toBe("local")
+    expect(check.progress.local).toMatchObject({ done: 1, total: 2 })
+
+    hooks.current?.onSettled?.()
+    await drain()
+    expect(refreshRemote).toHaveBeenCalledTimes(2)
+    finishLocal()
+    check.dispose()
+  })
+
+  it("restart：即使项目集不变也取消旧轮并重排", async () => {
+    const { check, refreshRemote, hooks, stopLocal, finishLocal } = makeHarness()
+    void check.start()
+    hooks.current?.onProgress?.(1, 2)
+
+    void check.restart()
+
+    expect(stopLocal).toHaveBeenCalledTimes(1)
+    expect(check.progress.local.done).toBe(0)
+    hooks.current?.onSettled?.()
+    await drain()
+    expect(refreshRemote).toHaveBeenCalledTimes(2)
+    finishLocal()
+    check.dispose()
+  })
+
+  it("归档开关变化改变签名：重复 start 不再复用当前轮", async () => {
+    const { check, hooks, setIncludeArchived, stopLocal, finishLocal } = makeHarness()
+    void check.start()
+    hooks.current?.onProgress?.(1, 2)
+
+    setIncludeArchived(true)
+    void check.start()
+
+    expect(stopLocal).toHaveBeenCalledTimes(1)
+    finishLocal()
+    check.dispose()
+  })
+})
+
+describe("useNeedsSyncCheck —— 归档口径与失败冷却", () => {
+  it("隐藏归档时，本地补载与远程队列都不含归档项目", async () => {
+    const { check, projects, loadLocal, hooks, refreshRemote, finishLocal } = makeHarness()
+    projects.value.push({ ...makeProject("C"), archived: true } as GitProject)
+
+    void check.start()
+
+    expect(loadLocal.mock.calls[0]?.[0].map((p) => p.id)).toEqual(["A", "B"])
+    expect(check.progress.local.total).toBe(2)
+
+    hooks.current?.onSettled?.()
+    await drain()
+    expect(refreshRemote.mock.calls.map((c) => c[0])).toEqual(["A", "B"])
+    finishLocal()
+    check.dispose()
+  })
+
+  it("冷却窗口内的项目不发 fetch、仍计入 failed", async () => {
+    const { check, refreshRemote, hooks, finishLocal } = makeHarness({ cooldown: (id) => id === "A" })
+    void check.start()
+    hooks.current?.onSettled?.()
+    await drain()
+
+    expect(refreshRemote.mock.calls.map((c) => c[0])).toEqual(["B"])
+    expect(check.progress.remote).toMatchObject({ done: 2, total: 2, failed: 1 })
+    // 有失败 ⇒ 本轮不完整，不推进 lastCheckedAt
+    expect(check.progress.lastCheckedAt).toBe(0)
+    finishLocal()
+    check.dispose()
+  })
+
+  it("force 启动忽略失败冷却", async () => {
+    const { check, refreshRemote, hooks, finishLocal } = makeHarness({ cooldown: (id) => id === "A" })
+    void check.start({ force: true })
+    hooks.current?.onSettled?.()
+    await drain()
+
+    expect(refreshRemote.mock.calls.map((c) => c[0])).toEqual(["A", "B"])
+    finishLocal()
+    check.dispose()
+  })
+
+  it("失败写冷却、成功清冷却（下一轮据此跳过失败项目）", async () => {
+    const {
+      check,
+      refreshRemote,
+      hooks,
+      finishLocal,
+      markRemoteCheckFailed,
+      clearRemoteCheckFailure,
+    } = makeHarness({
+      refreshRemote: async (id) => (id === "A" ? { failures: 1, unknown: 0 } : { failures: 0, unknown: 0 }),
+    })
+
+    void check.start()
+    hooks.current?.onSettled?.()
+    await drain()
+
+    expect(markRemoteCheckFailed).toHaveBeenCalledWith("A")
+    expect(clearRemoteCheckFailure).toHaveBeenCalledWith("B")
+    expect(refreshRemote).toHaveBeenCalledTimes(2)
     finishLocal()
     check.dispose()
   })

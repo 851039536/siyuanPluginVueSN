@@ -65,6 +65,14 @@ export function useProjectQueryScheduler(
   const inflight = new Map<string, { task: Promise<unknown>, force: boolean, writeGen: number }>()
   /** 各域最后一次成功加载时间戳（ms），支撑 ensure 与节流 */
   const lastLoadedAt = new Map<string, number>()
+  /**
+   * 每项目上次后台远程检查失败的时间戳（ms）。
+   *
+   * 失败不写 `lastLoadedAt`（结果不可信，不能算「查过了」），所以没有这层记录时，
+   * 每次切回「需同步」都会对不可达远程重新付一次超时。冷却窗口内后台路径直接跳过，
+   * 但仍计入本轮 failed（空态继续如实提示）；手动刷新与项目编辑不受影响。
+   */
+  const remoteCheckFailedAt = new Map<string, number>()
   /** 每项目「本地写操作」代数（markWrite 递增；只用于 run 的在飞复用判据，无 UI 消费者） */
   const writeGenerations = new Map<string, number>()
   /** 分支名缓存：分支名是 pushStatus / workingTree 的共同前置，缓存后每轮至多 1 次 rev-parse */
@@ -165,6 +173,22 @@ export function useProjectQueryScheduler(
 
   function isFresh(id: string, kind: ProjectQueryKind, withinMs: number): boolean {
     const at = lastLoadedAt.get(queryKey(id, kind))
+    return at !== undefined && Date.now() - at < withinMs
+  }
+
+  /** 记录一次后台远程检查失败（冷却窗口内不再重试） */
+  function markRemoteCheckFailed(id: string): void {
+    remoteCheckFailedAt.set(id, Date.now())
+  }
+
+  /** 清除失败记录：检查成功或手动刷新成功后调用 */
+  function clearRemoteCheckFailure(id: string): void {
+    remoteCheckFailedAt.delete(id)
+  }
+
+  /** 该项目是否仍在失败冷却窗口内（后台路径据此跳过，避免每轮重付超时） */
+  function isRemoteCheckCoolingDown(id: string, withinMs: number): boolean {
+    const at = remoteCheckFailedAt.get(id)
     return at !== undefined && Date.now() - at < withinMs
   }
 
@@ -472,6 +496,8 @@ export function useProjectQueryScheduler(
     branchOnlyTails.delete(id)
     dirty.delete(id)
     writeGenerations.delete(id)
+    // 编辑/删除/导入后必须允许立刻重试：失败冷却随项目状态一起失效
+    remoteCheckFailedAt.delete(id)
     // 递增代数：在飞查询完成时据此丢弃结果，避免旧路径状态回写
     generations.set(id, generationOf(id) + 1)
     const prefix = `${id}:`
@@ -495,6 +521,9 @@ export function useProjectQueryScheduler(
     run,
     has,
     isFresh,
+    markRemoteCheckFailed,
+    clearRemoteCheckFailure,
+    isRemoteCheckCoolingDown,
     invalidate,
     consumeDirty,
     markWrite,

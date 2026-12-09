@@ -25,9 +25,10 @@
     @refresh-remotes="emit('refreshRemotes')"
   />
 
-  <!-- 「需同步」检查进度：阶段 + 计数 + 进度条 + 停止（数据由根组件的 useNeedsSyncCheck 提供） -->
+  <!-- 「需同步」检查进度：阶段 + 计数 + 进度条 + 停止（数据由根组件的 useNeedsSyncCheck 提供）
+       只在「需同步」视图渲染：轮次在面板内切视图时不中止，别的视图不该看到这条进度条 -->
   <NeedsSyncProgress
-    v-if="syncProgress.phase !== 'idle'"
+    v-if="viewMode === 'needsSync' && syncProgress.phase !== 'idle'"
     :i18n="i18n"
     :progress="syncProgress"
     @cancel="emit('cancelSyncCheck')"

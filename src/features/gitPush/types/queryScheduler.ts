@@ -72,6 +72,15 @@ export interface RunQueryOptions {
  */
 export const REMOTE_CHECK_FRESH_MS = 5 * 60 * 1000
 
+/**
+ * 后台远程检查的失败冷却窗口（ms）。
+ *
+ * 失败的项目不写新鲜度（结果不可信），若不做冷却，每次切回「需同步」都会重新付一次
+ * fetch 超时（不可达远程单项目 20s）。窗口内直接跳过并计入「检查失败」；
+ * 手动「刷新远程」（force）不读本值；项目被编辑/删除时由 `clearProject` 清除。
+ */
+export const REMOTE_CHECK_FAILURE_BACKOFF_MS = 2 * 60 * 1000
+
 /** `refreshRemote` 选项 */
 export interface RemoteRefreshOptions {
   /** true 时强制重新解析分支名，并穿透非 force 的在飞刷新 */
@@ -133,6 +142,14 @@ export interface ProjectQueryScheduler {
   has: (id: string, kind: ProjectQueryKind) => boolean
   /** 该域结果是否在 withinMs 内加载过（自动刷新节流用） */
   isFresh: (id: string, kind: ProjectQueryKind, withinMs: number) => boolean
+
+  // ── 远程检查失败冷却 ──
+  /** 记录一次后台远程检查失败（不写新鲜度；冷却窗口内不再重试） */
+  markRemoteCheckFailed: (id: string) => void
+  /** 清除失败记录（检查成功 / 手动刷新成功后调用） */
+  clearRemoteCheckFailure: (id: string) => void
+  /** 该项目的远程检查是否仍在失败冷却窗口内（后台路径跳过；force 不读） */
+  isRemoteCheckCoolingDown: (id: string, withinMs: number) => boolean
 
   // ── 脏标记 ──
   /** 标记指定项目的若干域为脏并递增 epoch（原 bumpCardRefresh） */

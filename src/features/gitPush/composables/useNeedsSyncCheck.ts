@@ -15,7 +15,7 @@ import type { GitProject } from "../types/storage"
 import type { NeedsSyncProgressView } from "../types/syncProgress"
 import { reactive } from "vue"
 import { TimerRegistry } from "@/utils/timerRegistry"
-import { REMOTE_CHECK_FRESH_MS } from "../types/queryScheduler"
+import { REMOTE_CHECK_FAILURE_BACKOFF_MS, REMOTE_CHECK_FRESH_MS } from "../types/queryScheduler"
 import { createNeedsSyncProgress, isNeedsSyncActivePhase } from "../types/syncProgress"
 import { poolProcess } from "../utils/runtime"
 
@@ -70,6 +70,8 @@ export interface NeedsSyncCheckDeps {
   concurrency?: number
   /** 新鲜度窗口（默认 REMOTE_CHECK_FRESH_MS） */
   ttlMs?: number
+  /** 失败冷却窗口（默认 REMOTE_CHECK_FAILURE_BACKOFF_MS；窗口内后台不再重试失败项目） */
+  failureBackoffMs?: number
   /** 本轮时间预算（默认 60s） */
   budgetMs?: number
   /** 汇总展示时长（默认 3s） */
@@ -83,6 +85,7 @@ export interface NeedsSyncCheckDeps {
 export function useNeedsSyncCheck(deps: NeedsSyncCheckDeps) {
   const concurrency = deps.concurrency ?? NEEDS_SYNC_FETCH_CONCURRENCY
   const ttlMs = deps.ttlMs ?? REMOTE_CHECK_FRESH_MS
+  const failureBackoffMs = deps.failureBackoffMs ?? REMOTE_CHECK_FAILURE_BACKOFF_MS
   const budgetMs = deps.budgetMs ?? NEEDS_SYNC_ROUND_BUDGET_MS
   const doneVisibleMs = deps.doneVisibleMs ?? NEEDS_SYNC_DONE_VISIBLE_MS
   const fetchTimeoutMs = deps.fetchTimeoutMs ?? NEEDS_SYNC_FETCH_TIMEOUT_MS
@@ -97,6 +100,20 @@ export function useNeedsSyncCheck(deps: NeedsSyncCheckDeps) {
   let startedAt = 0
   /** 当前轮的取消控制器（fetch 子进程随 abort 被杀） */
   let controller: AbortController | null = null
+  /** 本轮的项目集合签名（id 列表 + 归档开关）：重复 start 时判断是否仍是同一轮 */
+  let activeSignature = ""
+  /** 本轮本地阶段的 completion promise：幂等 start 直接复用它，不重排 */
+  let activePromise: Promise<void> | null = null
+
+  /**
+   * 当前项目集合签名。
+   *
+   * 只比 id + 归档开关：远程地址/路径变化不改变签名，那类改动必须走 restart()
+   * （调用方已 clearProject，新鲜度与失败冷却都清空了）。
+   */
+  function roundSignature(): string {
+    return `${deps.projects.value.map((p) => p.id).join("|")}#${deps.showArchived() ? 1 : 0}`
+  }
 
   function isActivePhase(): boolean {
     return isNeedsSyncActivePhase(progress.phase)
@@ -193,6 +210,13 @@ export function useNeedsSyncCheck(deps: NeedsSyncCheckDeps) {
         progress.remote.done++
         return
       }
+      // 失败冷却窗口内不再重试：不 spawn git，但仍计入 failed（结果仍是「没查成」），
+      // 避免每次切回视图都为同一个不可达远程重新付一次超时。
+      if (!force && deps.scheduler.isRemoteCheckCoolingDown(project.id, failureBackoffMs)) {
+        progress.remote.failed++
+        progress.remote.done++
+        return
+      }
       try {
         const outcome = await deps.scheduler.refreshRemote(project.id, {
           timeoutMs: fetchTimeoutMs,
@@ -207,11 +231,19 @@ export function useNeedsSyncCheck(deps: NeedsSyncCheckDeps) {
         if (token !== runToken) return
         // 失败计数只取真实 failures：unknown 是 detached / 首次推送尚无远端分支，
         // 不是检查失败，不能计入「N 个检查失败」。
-        if (outcome && outcome.failures > 0) progress.remote.failed++
+        if (outcome && outcome.failures > 0) {
+          deps.scheduler.markRemoteCheckFailed(project.id)
+          progress.remote.failed++
+        } else {
+          deps.scheduler.clearRemoteCheckFailure(project.id)
+        }
       } catch {
         if (token !== runToken) return
         if (signal?.aborted) progress.remote.skipped++
-        else progress.remote.failed++
+        else {
+          deps.scheduler.markRemoteCheckFailed(project.id)
+          progress.remote.failed++
+        }
       } finally {
         if (token === runToken) progress.remote.done++
       }
@@ -222,11 +254,19 @@ export function useNeedsSyncCheck(deps: NeedsSyncCheckDeps) {
   }
 
   /**
-   * 开始一轮检查（幂等：进行中再调用会先静默取消旧轮，再按当前项目集重排）。
+   * 开始一轮检查。
+   *
+   * **幂等**：同一项目集的一轮还在跑（preparing/local/remote）时，重复调用直接复用当前轮，
+   * 不 cancel、不重置进度、不重新派发 —— 切视图回来、多个入口叠加触发都属于这种情况，
+   * 旧实现在这里先 cancel 再重排，正是「每次切回都重新加载一遍」的直接原因。
+   * 项目集合或归档开关变化时签名不同，仍会取消旧轮并按新集合重排。
    *
    * @returns 本地阶段结束（渲染预算到期或缓存全命中）即 resolve；远程检查继续在后台跑。
    */
-  function start(opts?: { force?: boolean }): Promise<void> {
+  function start(opts?: { force?: boolean, restart?: boolean }): Promise<void> {
+    if (!opts?.restart && !opts?.force && isActivePhase() && activePromise && roundSignature() === activeSignature) {
+      return activePromise
+    }
     cancel({ silent: true })
     // 暂停中不发起任何检查（恢复暂停时由调用方重新 start）
     if (deps.isPaused()) return Promise.resolve()
@@ -234,10 +274,13 @@ export function useNeedsSyncCheck(deps: NeedsSyncCheckDeps) {
     const force = opts?.force ?? false
     startedAt = now()
     controller = new AbortController()
+    activeSignature = roundSignature()
 
     resetToIdle()
     progress.phase = "preparing"
-    const list = [...deps.projects.value]
+    // 本地池与远程队列同口径：隐藏归档项目不需要 ahead/behind，也不放在进度分母里
+    const includeArchived = deps.showArchived()
+    const list = deps.projects.value.filter((p) => includeArchived || !p.archived)
     progress.local = {
       done: 0,
       total: list.length,
@@ -287,14 +330,28 @@ export function useNeedsSyncCheck(deps: NeedsSyncCheckDeps) {
       })
       .finally(resolveLocal)
 
+    activePromise = localSettled
     return localSettled
+  }
+
+  /**
+   * 强制重排当前轮：取消旧的、按当前项目集重新开始。
+   *
+   * 用于「id 集合没变但项目状态已变」的场景（编辑远程 / 导入配置后已 clearProject），
+   * 这类变化不会体现在签名里，走幂等 start 会被误吞。
+   */
+  function restart(): Promise<void> {
+    return start({ restart: true })
   }
 
   /**
    * 取消当前轮。
    *
-   * @param opts.silent true 用于切视图（直接回到 idle，不展示「已停止」汇总）；
-   *   false 用于用户点「停止检查」（保留计数，展示剩余未检查数）。
+   * @param opts.silent true 用于「不需要展示中止汇总」的中止：暂停、面板不可见、项目集合变化、
+   *   restart 重排；false 用于用户点「停止检查」（保留计数，展示剩余未检查数）。
+   *
+   * 视图切换（列表子视图 / 顶层视图）不再调用本方法：一轮检查有 60s 预算，
+   * 让它在面板可见期间跑完，比「切走中止、切回重排」更省（见 start 的幂等说明）。
    */
   function cancel(opts?: { silent?: boolean }): void {
     if (!isActivePhase()) {
@@ -328,6 +385,7 @@ export function useNeedsSyncCheck(deps: NeedsSyncCheckDeps) {
   return {
     progress,
     start,
+    restart,
     cancel,
     dispose,
   }

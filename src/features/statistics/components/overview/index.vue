@@ -50,11 +50,16 @@
         {{ chartTitle }}
       </h3>
       <BarChart
-        :title="chartTitle"
         :chart-data="displayDailyStats"
         :i18n="i18n"
       />
     </div>
+
+    <!-- 块类型分布（复用核心统计已返回的 blockTypeStats，无需额外查询） -->
+    <BlockTypeDistribution
+      :stats="stats?.blockTypeStats ?? []"
+      :i18n="i18n"
+    />
   </div>
 </template>
 
@@ -72,6 +77,7 @@ import type {
 } from "../../queries/docChangeStats"
 import type { StatisticsData } from "../../types"
 import BarChart from "./BarChart.vue"
+import BlockTypeDistribution from "./BlockTypeDistribution.vue"
 import DocChangeSection from "./DocChangeSection.vue"
 import StatsCardsCompact from "./StatsCardsCompact.vue"
 import ViewModeSection from "./ViewModeSection.vue"

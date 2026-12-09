@@ -29,7 +29,7 @@ export function formatReportPeriod(period: ReportPeriod, i18n: Record<string, an
     .replace("{month}", String(period.month ?? ""))
 }
 
-export function formatTime(ts: string | undefined): string {
+function formatTime(ts: string | undefined): string {
   if (!ts || ts.length < 12) return ""
   return `${ts.substring(8, 10)}:${ts.substring(10, 12)}`
 }
@@ -84,7 +84,10 @@ export function formatShortNumber(num: number): string {
   if (num >= 1000000) {
     return `${(num / 1000000).toFixed(1)}M`
   } else if (num >= 1000) {
-    return `${(num / 1000).toFixed(1)}K`
+    const k = num / 1000
+    // 999950 及以上四舍五入后为 1000.0K，应进位为 1.0M
+    if (k >= 999.95) return `${(num / 1000000).toFixed(1)}M`
+    return `${k.toFixed(1)}K`
   }
   return String(num)
 }
@@ -97,6 +100,8 @@ export function padZero(num: number): string {
  * 计算进度条百分比宽度（默认最小 1%，可指定最小宽度）
  */
 export function barPct(val: number, max: number, minWidth = 1): string {
+  // max 为 0 时 val/max = NaN，Math.max(NaN, 1) 仍是 NaN，会渲染成 "NaN%"
+  if (!Number.isFinite(val) || !Number.isFinite(max) || max <= 0) return "0%"
   return `${Math.max((val / max) * 100, minWidth)}%`
 }
 
@@ -150,7 +155,7 @@ export function isToday(dateStr: string): boolean {
 }
 
 /**
- * 校验日期字符串是否为合法 yyyyMMdd 格式，防止 SQL 注入
+ * 校验日期字符串是否为合法紧凑 yyyyMMdd 格式，防止 SQL 注入
  */
 export function isValidDateStr(dateStr: string): boolean {
   return /^\d{8}$/.test(dateStr)
@@ -165,6 +170,7 @@ export function computeActivityMetrics(
   let totalWords = 0
   let mostActiveNb = ""
   let mostActiveWords = 0
+  let activeNotebooks = 0
   const activeDaysSet = new Set<string>()
 
   const ranking: NotebookRankingRow[] = []
@@ -178,6 +184,7 @@ export function computeActivityMetrics(
         activeDaysSet.add(d.date)
       }
     }
+    if (nbTotal > 0) activeNotebooks++
     totalWords += nbTotal
     if (nbTotal > mostActiveWords) {
       mostActiveWords = nbTotal
@@ -201,7 +208,7 @@ export function computeActivityMetrics(
 
   return {
     summary: {
-      activeCount: notebooks.length,
+      activeCount: activeNotebooks,
       mostActive: mostActiveNb || "-",
       totalWords,
       dailyAvg: activeDaysSet.size > 0 ? Math.round(totalWords / activeDaysSet.size) : 0,

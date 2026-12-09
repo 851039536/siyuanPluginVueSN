@@ -5,12 +5,11 @@ import type {
   BlockTypeStat,
   DailyWordCount,
   StatisticsData,
+  StatsOptions,
+  StatsViewMode,
 } from "../types"
 import { lsNotebooks } from "@/api"
-import {
-  BLOCK_TYPE_LABELS,
-  ZERO_STATISTICS,
-} from "../types/constants"
+import { BLOCK_TYPE_LABELS } from "../types/constants"
 import {
   filterActiveNotebooks,
   formatYmd,
@@ -41,13 +40,9 @@ const TOTAL_TAGS_SUBQUERY = `
 `
 
 async function getNotebookCount(): Promise<number> {
-  try {
-    const data = await lsNotebooks()
-    if (!data || !data.notebooks) return 0
-    return filterActiveNotebooks(data.notebooks).length
-  } catch {
-    return 0
-  }
+  const data = await lsNotebooks()
+  if (!data || !data.notebooks) return 0
+  return filterActiveNotebooks(data.notebooks).length
 }
 
 /**
@@ -66,8 +61,8 @@ async function getWritingActivity(): Promise<{ activeDays: number, writingStreak
   const startStr = formatDateTime(twoYearsAgo)
   const endStr = formatDateTime(today)
 
-  // 连续天数回溯窗口：覆盖任何实际写作连续记录，避免回传两年全量日期
-  const STREAK_WINDOW_DAYS = 400
+  // 连续天数回溯窗口：覆盖长期连续写作（约 10 年），同时约束回传行数
+  const STREAK_WINDOW_DAYS = 3650
   const streakStart = new Date(today)
   streakStart.setDate(streakStart.getDate() - STREAK_WINDOW_DAYS)
   const streakStartStr = formatDateTime(streakStart)
@@ -125,33 +120,30 @@ async function getWritingActivity(): Promise<{ activeDays: number, writingStreak
 }
 
 async function getBlockTypeStats(): Promise<BlockTypeStat[]> {
-  try {
-    const sqlStmt = `
-      SELECT type, COUNT(*) as cnt
-      FROM blocks
-      GROUP BY type
-      ORDER BY cnt DESC
-    `
-    const rows = await executeSql<BlockTypeCountRow>(sqlStmt)
-    if (!rows || rows.length === 0) return []
+  const sqlStmt = `
+    SELECT type, COUNT(*) as cnt
+    FROM blocks
+    GROUP BY type
+    ORDER BY cnt DESC
+  `
+  const rows = await executeSql<BlockTypeCountRow>(sqlStmt)
+  if (!rows || rows.length === 0) return []
 
-    return rows.map((row) => ({
-      name: row.type,
-      count: Number(row.cnt || 0),
-      label: BLOCK_TYPE_LABELS[row.type] || row.type,
-    }))
-  } catch (error) {
-    console.error("获取块类型统计失败:", error)
-    return []
-  }
+  return rows.map((row) => ({
+    name: row.type,
+    count: Number(row.cnt || 0),
+    label: BLOCK_TYPE_LABELS[row.type] || row.type,
+  }))
 }
 
 // 内容块/资源块类型集合：totalBlocks、totalAssets、codeBlocks 由块类型分布派生，避免重复全表扫描。
 // 注：实测该 GROUP BY type 走覆盖索引扫描（SCAN blocks USING COVERING INDEX idx_blocks_type），
 // 20 万块库约 12ms；改用 SUM(CASE WHEN...) 条件聚合反而慢至约 33ms（需读全部列），
 // 故此处维持「一次 GROUP BY + 前端按类型求和」的写法。
-const CONTENT_BLOCK_TYPES = ["p", "h", "l", "i", "t", "c", "html", "query_embed"]
+// b=引述、m=公式、av=数据库、s/super=超级块 均属正文内容，必须计入 totalBlocks。
+const CONTENT_BLOCK_TYPES = ["p", "h", "l", "i", "t", "c", "b", "m", "av", "s", "super", "html", "query_embed"]
 const ASSET_BLOCK_TYPES = ["img", "audio", "video", "widget", "iframe"]
+const CODE_BLOCK_TYPES = ["c"]
 
 function sumCountByTypes(stats: BlockTypeStat[], types: string[]): number {
   return stats.reduce((sum, item) => (types.includes(item.name) ? sum + item.count : sum), 0)
@@ -173,11 +165,7 @@ const MONTH_PERIOD_KEYS: Record<number, string> = {
 }
 
 // 时段统计（柱状图数据）：切换时间范围时单独调用，避免重跑全量统计
-export async function getPeriodStats(viewMode: string, options: {
-  dayRange: number
-  monthYearRange: number
-  selectedYear: number
-}): Promise<Pick<StatisticsData, "dailyStats" | "currentPeriod" | "periodTotalWords">> {
+export async function getPeriodStats(viewMode: StatsViewMode, options: StatsOptions): Promise<Pick<StatisticsData, "dailyStats" | "currentPeriod" | "periodTotalWords">> {
   let dailyStats: DailyWordCount[] = []
   let currentPeriod = ""
 
@@ -198,6 +186,9 @@ export async function getPeriodStats(viewMode: string, options: {
       dailyStats = await getYearlyStats(options.selectedYear)
       currentPeriod = "periodYears"
       break
+    default:
+      console.warn(`未知统计视图模式: ${String(viewMode)}`)
+      currentPeriod = "periodDaysDefault"
   }
 
   return {
@@ -207,11 +198,7 @@ export async function getPeriodStats(viewMode: string, options: {
   }
 }
 
-export async function getStatistics(viewMode: string, options: {
-  dayRange: number
-  monthYearRange: number
-  selectedYear: number
-}): Promise<StatisticsData> {
+export async function getStatistics(viewMode: StatsViewMode, options: StatsOptions): Promise<StatisticsData> {
   try {
     const todayStr = formatYmd(new Date())
 
@@ -223,7 +210,7 @@ export async function getStatistics(viewMode: string, options: {
         (SELECT SUM(length) FROM blocks WHERE type = 'p' AND length > 0) as totalWords,
         (SELECT COUNT(DISTINCT block_id) FROM refs) as totalBacklinks,
         (SELECT COUNT(DISTINCT root_id) FROM blocks WHERE type='d' AND created >= '${todayStr}000000' AND created <= '${todayStr}235959') as todayCreated,
-        (SELECT COUNT(DISTINCT root_id) FROM blocks WHERE type='d' AND updated >= '${todayStr}000000' AND updated <= '${todayStr}235959') as todayModified,
+        (SELECT COUNT(DISTINCT root_id) FROM blocks WHERE type='d' AND updated >= '${todayStr}000000' AND updated <= '${todayStr}235959' AND substr(created, 1, 8) != '${todayStr}') as todayModified,
         (${TOTAL_TAGS_SUBQUERY}) as totalTags
     `
 
@@ -245,7 +232,7 @@ export async function getStatistics(viewMode: string, options: {
     // 块数量指标统一由块类型分布派生，省去 3 次 blocks 全表扫描
     const totalBlocks = sumCountByTypes(blockTypeStats, CONTENT_BLOCK_TYPES)
     const totalAssets = sumCountByTypes(blockTypeStats, ASSET_BLOCK_TYPES)
-    const codeBlocks = sumCountByTypes(blockTypeStats, ["c"])
+    const codeBlocks = sumCountByTypes(blockTypeStats, CODE_BLOCK_TYPES)
 
     const avgWordsPerDoc = totalNotes > 0 ? Math.round(totalWords / totalNotes) : 0
 
@@ -272,6 +259,6 @@ export async function getStatistics(viewMode: string, options: {
     }
   } catch (error) {
     console.error("获取统计数据失败:", error)
-    return { ...ZERO_STATISTICS }
+    throw error
   }
 }

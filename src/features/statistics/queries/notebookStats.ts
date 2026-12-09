@@ -8,6 +8,7 @@ import type {
   NotebookDocCountRow,
   NotebookWordRow,
   NotebookWordStat,
+  ReportData,
 } from "../types"
 import { lsNotebooks } from "@/api"
 import { NOTEBOOK_COLORS } from "../types/constants"
@@ -105,6 +106,8 @@ export async function getNotebookDocStats(): Promise<NotebookDocCount[]> {
       }
     }
 
+    // 补零项追加在末尾，需重新按文档数排序
+    result.sort((a, b) => b.count - a.count)
     return result
   } catch (error) {
     console.error("获取笔记本文档统计失败:", error)
@@ -132,6 +135,11 @@ export async function getNotebookWordStats(): Promise<NotebookWordStat[]> {
     const result: NotebookWordStat[] = []
     const seen = new Set<string>()
     let totalWordsAll = 0
+    // 颜色按笔记本数组下标固定分配：与活跃度图共用同一映射，避免排序变化导致颜色跳动
+    const colorById = new Map<string, string>()
+    notebooks.forEach((nb, idx) => {
+      colorById.set(nb.id, NOTEBOOK_COLORS[idx % NOTEBOOK_COLORS.length])
+    })
 
     if (rows && rows.length > 0) {
       for (const row of rows) {
@@ -142,7 +150,7 @@ export async function getNotebookWordStats(): Promise<NotebookWordStat[]> {
           name,
           words,
           percentage: 0,
-          color: "",
+          color: colorById.get(row.notebook_id) || "",
         })
         seen.add(row.notebook_id)
       }
@@ -154,16 +162,15 @@ export async function getNotebookWordStats(): Promise<NotebookWordStat[]> {
           name: nb.name,
           words: 0,
           percentage: 0,
-          color: "",
+          color: colorById.get(nb.id) || "",
         })
       }
     }
 
-    result.forEach((item, idx) => {
+    result.forEach((item) => {
       item.percentage = totalWordsAll > 0
         ? Math.round((item.words / totalWordsAll) * 1000) / 10
         : 0
-      item.color = NOTEBOOK_COLORS[idx % NOTEBOOK_COLORS.length]
     })
 
     return result
@@ -200,7 +207,7 @@ export async function getNotebookActivityTrend(days: number): Promise<NotebookAc
         AND created <= '${endStr}'
       GROUP BY box, substr(created, 1, 8)
       ORDER BY date ASC
-      LIMIT 2048
+      LIMIT ${days * notebooks.length}
     `)
 
     const pivot = new Map<string, Map<string, number>>()
@@ -251,7 +258,7 @@ export async function getNotebookActivityTrend(days: number): Promise<NotebookAc
 export async function getMostProductiveNotebook(
   startStr: string,
   endStr: string,
-): Promise<{ name: string, words: number }> {
+): Promise<ReportData["mostProductiveNotebook"]> {
   try {
     const {
       notebooks,
@@ -282,7 +289,7 @@ export async function getMostProductiveNotebook(
     }
 
     return {
-      name: notebooks[0].name,
+      name: "",
       words: 0,
     }
   } catch {

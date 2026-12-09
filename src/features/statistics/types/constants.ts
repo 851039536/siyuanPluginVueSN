@@ -1,6 +1,4 @@
-// 统计模块常量（颜色/块类型标签/图片扩展名/零值）
-
-import type { StatisticsData } from "./index"
+// 统计模块常量（颜色/块类型标签）
 
 export const NOTEBOOK_COLORS = [
   "#3b82f6",
@@ -38,25 +36,8 @@ export const BLOCK_TYPE_LABELS: Record<string, string> = {
   widget: "blockTypeWidget",
   iframe: "blockTypeIframe",
   super: "blockTypeSuper",
+  s: "blockTypeSuper",
+  m: "blockTypeM",
+  av: "blockTypeAv",
   tag: "blockTypeTag",
-}
-
-export const ZERO_STATISTICS: StatisticsData = {
-  totalNotes: 0,
-  totalWords: 0,
-  totalBlocks: 0,
-  totalAssets: 0,
-  totalTags: 0,
-  totalBacklinks: 0,
-  todayCreated: 0,
-  todayModified: 0,
-  avgWordsPerDoc: 0,
-  dailyStats: [],
-  currentPeriod: "",
-  periodTotalWords: 0,
-  blockTypeStats: [],
-  notebookCount: 0,
-  codeBlocks: 0,
-  writingStreak: 0,
-  activeDays: 0,
 }

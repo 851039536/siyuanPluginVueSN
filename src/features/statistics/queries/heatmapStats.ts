@@ -1,7 +1,7 @@
 // 热力图数据查询（按指标/笔记本筛选）
 
 import type {
-  ChangedDoc,
+  DateChangedResult,
   DateCountRow,
   HeatmapMetric,
 } from "../types"
@@ -31,8 +31,11 @@ export async function getHeatmapActivityData(
 ): Promise<Map<string, number>> {
   const today = new Date()
   const startDate = new Date(today)
+  // 先置 1 再减月：直接减月会在 29–31 日进位到下月，丢失起始月前几天的数据
+  startDate.setDate(1)
   startDate.setMonth(startDate.getMonth() - months)
   const startStr = formatDateTime(startDate).substring(0, 8)
+  const endStr = formatDateTime(today)
 
   const boxFilter = notebookId ? `AND box = '${notebookId.replace(/'/g, "''")}'` : ''
 
@@ -45,6 +48,7 @@ export async function getHeatmapActivityData(
         FROM blocks
         WHERE type = 'd'
           AND created >= '${startStr}'
+          AND created <= '${endStr}'
           ${boxFilter}
         GROUP BY substr(created, 1, 8)
         ORDER BY date ASC
@@ -58,6 +62,7 @@ export async function getHeatmapActivityData(
         FROM blocks
         WHERE type = 'p'
           AND updated >= '${startStr}'
+          AND updated <= '${endStr}'
           ${boxFilter}
         GROUP BY substr(updated, 1, 8)
         ORDER BY date ASC
@@ -66,12 +71,15 @@ export async function getHeatmapActivityData(
       break
     case 'docsModified':
     default:
+      // 与「文档变更列表」口径一致：创建当天的更新只算新增，不重复算修改
       sql = `
         SELECT substr(updated, 1, 8) as date,
                COUNT(DISTINCT root_id) as cnt
         FROM blocks
         WHERE type = 'd'
           AND updated >= '${startStr}'
+          AND updated <= '${endStr}'
+          AND substr(created, 1, 8) != substr(updated, 1, 8)
           ${boxFilter}
         GROUP BY substr(updated, 1, 8)
         ORDER BY date ASC
@@ -95,10 +103,7 @@ export async function getHeatmapActivityData(
  * 复用 getDateChangedDocs，热力图详情限 256 条
  * @param dateStr 日期字符串 YYYY-MM-DD
  */
-export async function getHeatmapDailyDetail(dateStr: string): Promise<{
-  newDocs: ChangedDoc[]
-  modifiedDocs: ChangedDoc[]
-}> {
+export async function getHeatmapDailyDetail(dateStr: string): Promise<DateChangedResult> {
   const yyyymmdd = dateStr.replace(/-/g, "")
   if (!isValidDateStr(yyyymmdd)) {
     console.warn("getHeatmapDailyDetail: 无效的日期参数", dateStr)

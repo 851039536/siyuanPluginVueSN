@@ -728,6 +728,15 @@ export async function sql(sql: string): Promise<any[]> {
   return request(url, sqldata)
 }
 
+/**
+ * 与 `sql()` 相同，但 SQL 出错（`code !== 0`）时抛出带内核 msg 的错误。
+ * 供需要区分「查询结果为空」与「查询失败」的调用方使用（`sql()` 会把失败吞成 null）。
+ */
+export async function sqlOrThrow(stmt: string): Promise<any[]> {
+  const data = await requestOrThrow("/api/query/sql", { stmt })
+  return (data as any[]) || []
+}
+
 export async function getBlockByID(blockId: string): Promise<Block> {
   const sqlScript = `select * from blocks where id ='${blockId}'`
   const data = await sql(sqlScript)

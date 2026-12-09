@@ -21,6 +21,18 @@
   --stat-color-warning: #d97706;
 }
 
+// 加载失败提示（保留旧数据，右侧重试按钮）
+.statistics-load-error {
+  margin: $s-2 $s-2 0;
+}
+
+.statistics-load-error__content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $s-2;
+}
+
 .statistics-content {
   flex: 1;
   min-height: 0;

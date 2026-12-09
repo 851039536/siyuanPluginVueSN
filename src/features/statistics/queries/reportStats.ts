@@ -20,20 +20,11 @@ import {
 } from "./executeSql"
 import { getMostProductiveNotebook } from "./notebookStats"
 import {
-  derivePeriodStatsFromDaily as derivePeriodStatsCore,
+  daysElapsedInYear,
+  derivePeriodStatsFromDaily,
   linearFit,
   projectSum,
 } from "./reportMath"
-
-/**
- * 由「按日聚合」结果派生时段核心指标。
- * 实现已抽至 reportMath.ts（与思源 API 解耦，便于离线单测），此处仅作类型适配转发。
- */
-export function derivePeriodStatsFromDaily(
-  rows: DateWordsRow[],
-): Pick<PeriodCore, "totalWords" | "activeDays" | "maxWordsDay" | "longestStreak"> {
-  return derivePeriodStatsCore(rows)
-}
 
 /** 时段核心指标（年度/月度报告共用） */
 interface PeriodCore {
@@ -92,7 +83,7 @@ export async function getReportData(year?: number, month?: number): Promise<Repo
         loadPeriodCore(yearStartStr, yearEndStr),
         executeSql<MonthWordsRow>(`
           SELECT substr(created, 1, 6) as month,
-            SUM(length) as words,
+            SUM(CASE WHEN type='p' AND length > 0 THEN length ELSE 0 END) as words,
             COUNT(DISTINCT CASE WHEN type='d' THEN root_id END) as created
           FROM blocks
           WHERE (type = 'p' OR type = 'd')
@@ -114,9 +105,7 @@ export async function getReportData(year?: number, month?: number): Promise<Repo
       }
 
       // 当年按已过天数计日均；往年按全年天数（闰年 366）
-      const daysInYear = today.getFullYear() === reportYear
-        ? Math.ceil((today.getTime() - new Date(reportYear, 0, 1).getTime()) / 86400000) + 1
-        : (new Date(reportYear, 1, 29).getDate() === 29 ? 366 : 365)
+      const daysInYear = daysElapsedInYear(today, reportYear)
 
       return {
         period: { kind: "year", year: reportYear },
@@ -139,7 +128,7 @@ export async function getReportData(year?: number, month?: number): Promise<Repo
         loadPeriodCore(monthStartStr, monthEndStr),
         executeSql<DateWordsRow>(`
           SELECT substr(created, 1, 8) as date,
-            SUM(length) as words,
+            SUM(CASE WHEN type='p' AND length > 0 THEN length ELSE 0 END) as words,
             COUNT(DISTINCT CASE WHEN type='d' THEN root_id END) as created
           FROM blocks
           WHERE (type = 'p' OR type = 'd')
@@ -149,14 +138,18 @@ export async function getReportData(year?: number, month?: number): Promise<Repo
         `),
       ])
 
-      const monthlyBreakdown = (dailyRows || []).map((r) => {
-        const d = String(r.date)
-        return {
-          month: `${d.substring(4, 6)}/${d.substring(6, 8)}`,
-          words: Number(r.words || 0),
-          created: Number(r.created || 0),
-        }
-      })
+      // 按天补零：缺失日也要占位，否则图表按索引排点会把不连续日期显示成相邻
+      const dailyMap = new Map((dailyRows || []).map((r) => [String(r.date), r]))
+      const monthlyBreakdown: Array<{ month: string, words: number, created: number }> = []
+      for (let d = 1; d <= lastDay; d++) {
+        const dayKey = `${reportYear}${padZero(reportMonth)}${padZero(d)}`
+        const row = dailyMap.get(dayKey)
+        monthlyBreakdown.push({
+          month: `${padZero(reportMonth)}/${padZero(d)}`,
+          words: Number(row?.words || 0),
+          created: Number(row?.created || 0),
+        })
+      }
 
       // 日均分母：当月（未过完）按已过天数，其余月份按整月天数。
       // 原实现恒用整月天数（lastDay），导致当月报告的日均被低估——
@@ -179,23 +172,7 @@ export async function getReportData(year?: number, month?: number): Promise<Repo
     }
   } catch (error) {
     console.error("获取报告数据失败:", error)
-    return {
-      period: { kind: "year", year: reportYear },
-      totalWords: 0,
-      totalNotesCreated: 0,
-      avgDailyWords: 0,
-      activeDays: 0,
-      maxWordsDay: {
-        date: "",
-        words: 0,
-      },
-      mostProductiveNotebook: {
-        name: "",
-        words: 0,
-      },
-      longestStreak: 0,
-      monthlyBreakdown: [],
-    }
+    throw error
   }
 }
 
@@ -237,18 +214,8 @@ export async function getTrendPrediction(): Promise<TrendPrediction> {
       })
     }
 
+    // 固定 30 天窗口，n 恒为 30
     const n = historical.length
-    if (n < 2) {
-      return {
-        historical,
-        predicted: [],
-        slope: 0,
-        intercept: 0,
-        rSquared: 0,
-        weeklyProjection: 0,
-        monthlyProjection: 0,
-      }
-    }
 
     // 简单线性回归：y = mx + b（实现见 reportMath.linearFit）
     const ys = historical.map((h) => h.words)
@@ -299,6 +266,32 @@ export async function getTrendPrediction(): Promise<TrendPrediction> {
   }
 }
 
+/** 会话内报告缓存：对比视图来回切换选择器时避免重复跑完整报告（≥5 次 SQL/次） */
+const reportCache = new Map<string, Promise<ReportData>>()
+
+function reportCacheKey(year: number, month?: number): string {
+  return `${year}-${month ?? "year"}`
+}
+
+/** 数据刷新后清空缓存，保证下一次报告读取最新数据 */
+export function clearReportCache(): void {
+  reportCache.clear()
+}
+
+function getReportDataCached(year?: number, month?: number): Promise<ReportData> {
+  const today = new Date()
+  const key = reportCacheKey(year || today.getFullYear(), month)
+  let pending = reportCache.get(key)
+  if (!pending) {
+    pending = getReportData(year, month).catch((error) => {
+      reportCache.delete(key)
+      throw error
+    })
+    reportCache.set(key, pending)
+  }
+  return pending
+}
+
 export async function getComparisonData(
   yearA: number,
   monthA: number | undefined,
@@ -306,8 +299,8 @@ export async function getComparisonData(
   monthB: number | undefined,
 ): Promise<ComparisonData> {
   const [a, b] = await Promise.all([
-    getReportData(yearA, monthA),
-    getReportData(yearB, monthB),
+    getReportDataCached(yearA, monthA),
+    getReportDataCached(yearB, monthB),
   ])
   return {
     periodA: a.period,

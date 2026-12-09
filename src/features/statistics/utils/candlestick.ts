@@ -1,9 +1,9 @@
 // K 线数据计算：历史快照 → OHLC 蜡烛（优先日内采样，缺失时日增量近似）+ 收盘 7 日均线 + 快照采样合并
 import type { HistoricalDataItem } from "../types"
+import { KLINE_METRICS } from "../types/storage"
 import type { KLineMetric, OhlcSample } from "../types/storage"
 
-/** K 线支持的指标清单（累计型指标，与 storage 的 KLineMetric 保持一致） */
-export const KLINE_METRICS: KLineMetric[] = ["totalWords", "totalNotes"]
+export { KLINE_METRICS }
 
 /** K 线最大根数：超过时仅取最近 N 天（画布宽度随根数线性增长） */
 export const STAT_MAX_CANDLES = 180

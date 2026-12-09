@@ -73,8 +73,6 @@ export interface PluginSettings {
   compactModeDensity: 'moderate' | 'compact' | 'extreme' // 密度级别
   compactModeFontScale: number // 字号缩放 100|98|96|94|92|90
   compactModeAreas: Record<string, boolean> // 区域开关: sidebar/editor/tabs/dialogs/controls
-  statisticsTheme: "default" | "github" // 统计面板主题风格
-  statisticsUpdateInterval: number // 统计自动更新时间间隔(毫秒),默认60000(1分钟)
   // 统一的大模型API配置
   aiApiProvider: string // AI API供应商: 'tongyi' | 'deepseek' | 'xiaomi' | 'opencode' | 'custom'
   aiModel: string // AI 模型名称
@@ -149,8 +147,6 @@ export const DEFAULT_SETTINGS: PluginSettings = {
     dialogs: true,
     controls: true,
   },
-  statisticsTheme: "default",
-  statisticsUpdateInterval: 60000,
   // 统一的大模型API配置默认值
   aiApiProvider: "tongyi",
   aiModel: "qwen-plus",

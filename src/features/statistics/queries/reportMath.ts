@@ -26,6 +26,24 @@ export interface DerivedPeriodStats {
   longestStreak: number
 }
 
+/** 是否闰年（公历） */
+export function isLeapYear(year: number): boolean {
+  return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
+}
+
+/**
+ * 某年份已过天数（含当天）。
+ * 用 `Date.UTC` 按日历日相减，避免本地时区毫秒差在夏令时切换日出现非整数天；
+ * 往年返回全年天数（闰年 366）。
+ */
+export function daysElapsedInYear(now: Date, year: number): number {
+  if (now.getFullYear() < year) return 0
+  if (now.getFullYear() > year) return isLeapYear(year) ? 366 : 365
+  const start = Date.UTC(year, 0, 1)
+  const current = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())
+  return Math.floor((current - start) / 86400000) + 1
+}
+
 /** 由日期序列求最长连续段（相邻日相差恰好 1 天，跨月/跨年/闰日均视为连续） */
 export function longestStreakFromDates(dates: string[]): number {
   if (dates.length === 0) return 0
@@ -34,7 +52,8 @@ export function longestStreakFromDates(dates: string[]): number {
   let current = 1
   for (let i = 1; i < sorted.length; i++) {
     const diff = (parseYmd(sorted[i]).getTime() - parseYmd(sorted[i - 1]).getTime()) / 86400000
-    if (diff === 1) {
+    // 夏令时切换日差值为 0.9583/1.0417，四舍五入后再比较
+    if (Math.round(diff) === 1) {
       current++
       longest = Math.max(longest, current)
     } else {

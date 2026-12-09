@@ -2,6 +2,7 @@
 
 import type { Plugin } from "siyuan"
 import type { CustomAchievement, LevelConfig } from "../types/milestoneRules"
+import type { Tier } from "../types/milestoneData"
 import { ref } from "vue"
 import { PluginStorage } from "@/utils/pluginStorage"
 import {
@@ -12,13 +13,35 @@ import {
 } from "../types/milestoneRules"
 
 // ── 模块级共享状态（卡片与编辑弹窗读写同一份） ──
+function cloneDefaultLevelConfig(): LevelConfig {
+  return {
+    tierPoints: { ...DEFAULT_LEVEL_CONFIG.tierPoints },
+    curveMultiplier: DEFAULT_LEVEL_CONFIG.curveMultiplier,
+  }
+}
+
 const customRules = ref<Record<string, number[]>>({})
 const customAchievements = ref<CustomAchievement[]>([])
-const levelConfig = ref<LevelConfig>({ ...DEFAULT_LEVEL_CONFIG })
+const levelConfig = ref<LevelConfig>(cloneDefaultLevelConfig())
 
 let storage: PluginStorage | undefined
 let boundPlugin: Plugin | null = null
 let initPromise: Promise<void> | null = null
+
+/**
+ * 归一化等级配置：损坏/旧版数据可能缺失字段或出现 0/负数曲线乘数。
+ * 曲线乘数为 0 会让等级计算陷入死循环（pointsForLevel 恒为 0），故加载时必须兜底。
+ */
+function normalizeLevelConfig(config: Partial<LevelConfig> | null | undefined): LevelConfig {
+  const tierPoints = { ...DEFAULT_LEVEL_CONFIG.tierPoints, ...(config?.tierPoints || {}) }
+  for (const tier of Object.keys(tierPoints) as Tier[]) {
+    tierPoints[tier] = Math.max(1, Number(tierPoints[tier]) || 1)
+  }
+  return {
+    tierPoints,
+    curveMultiplier: Math.max(1, Number(config?.curveMultiplier) || DEFAULT_LEVEL_CONFIG.curveMultiplier),
+  }
+}
 
 export function useMilestoneStorage() {
   /**
@@ -47,7 +70,7 @@ export function useMilestoneStorage() {
       const ach = await s.load<CustomAchievement[]>(STORAGE_KEY_CUSTOM_ACHIEVEMENTS)
       if (ach) customAchievements.value = ach
       const lc = await s.load<LevelConfig>(STORAGE_KEY_LEVEL_CONFIG)
-      if (lc) levelConfig.value = lc
+      if (lc) levelConfig.value = normalizeLevelConfig(lc)
     } catch (err) {
       console.error("加载里程碑配置失败:", err)
       initPromise = null
@@ -84,9 +107,9 @@ export function useMilestoneStorage() {
   }
 
   async function saveLevelConfig(config: LevelConfig) {
-    levelConfig.value = config
+    levelConfig.value = normalizeLevelConfig(config)
     await waitReady()
-    if (storage) await storage.save(STORAGE_KEY_LEVEL_CONFIG, config)
+    if (storage) await storage.save(STORAGE_KEY_LEVEL_CONFIG, levelConfig.value)
   }
 
   return {
@@ -99,4 +122,14 @@ export function useMilestoneStorage() {
     deleteAchievement,
     saveLevelConfig,
   }
+}
+
+/** 插件卸载时重置模块级状态，避免持有旧 Plugin / 旧配置 */
+export function resetMilestoneStorage(): void {
+  boundPlugin = null
+  storage = undefined
+  initPromise = null
+  customRules.value = {}
+  customAchievements.value = []
+  levelConfig.value = cloneDefaultLevelConfig()
 }

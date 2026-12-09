@@ -6,6 +6,7 @@ import {
   it,
 } from "vitest"
 import {
+  barPct,
   computeActivityMetrics,
   formatDate,
   formatNumber,
@@ -141,7 +142,7 @@ describe("formatShortNumber", () => {
     expect(formatShortNumber(1000)).toBe("1.0K")
     expect(formatShortNumber(1500)).toBe("1.5K")
     expect(formatShortNumber(9999)).toBe("10.0K")
-    expect(formatShortNumber(999999)).toBe("1000.0K")
+    expect(formatShortNumber(999949)).toBe("999.9K")
   })
 
   it("1000000 起缩写为 M", () => {
@@ -149,9 +150,28 @@ describe("formatShortNumber", () => {
     expect(formatShortNumber(1234567)).toBe("1.2M")
   })
 
-  it("档位边界：999999 仍在 K 档，1000000 进位到 M", () => {
-    expect(formatShortNumber(999999)).toBe("1000.0K")
+  it("档位边界：999950 起进位到 M，避免输出 1000.0K", () => {
+    expect(formatShortNumber(999950)).toBe("1.0M")
+    expect(formatShortNumber(999999)).toBe("1.0M")
     expect(formatShortNumber(1000000)).toBe("1.0M")
+  })
+})
+
+describe("barPct", () => {
+  it("正常区间换算百分比", () => {
+    expect(barPct(50, 100)).toBe("50%")
+    expect(barPct(1, 100)).toBe("1%")
+  })
+
+  it("最小宽度生效", () => {
+    expect(barPct(0, 100)).toBe("1%")
+    expect(barPct(0, 100, 0)).toBe("0%")
+  })
+
+  it("max 为 0 或非有限值时不产出 NaN%", () => {
+    expect(barPct(0, 0)).toBe("0%")
+    expect(barPct(10, 0)).toBe("0%")
+    expect(barPct(Number.NaN, 100)).toBe("0%")
   })
 })
 
@@ -181,6 +201,14 @@ describe("computeActivityMetrics", () => {
     ])
     expect(m.summary.activeCount).toBe(2)
     expect(m.summary.totalWords).toBe(40)
+  })
+
+  it("零字数笔记本不计入活跃数", () => {
+    const m = computeActivityMetrics([
+      nb("A", [0, 0]),
+      nb("B", [1]),
+    ])
+    expect(m.summary.activeCount).toBe(1)
   })
 
   it("日均按「有写作的天数」计，而非日历天数", () => {

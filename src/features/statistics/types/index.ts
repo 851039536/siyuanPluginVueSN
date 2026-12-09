@@ -6,6 +6,16 @@ import type { KLineMetric, OhlcSample } from "./storage"
 export * from "./storage"
 export * from "./rows"
 
+/** 概览柱状图的视图模式 */
+export type StatsViewMode = "day" | "week" | "month" | "year"
+
+/** 时段统计的查询参数（全量与时段刷新共用） */
+export interface StatsOptions {
+  dayRange: number
+  monthYearRange: number
+  selectedYear: number
+}
+
 /**
  * 每日字数统计
  */

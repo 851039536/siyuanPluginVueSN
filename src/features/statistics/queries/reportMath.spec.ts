@@ -10,7 +10,9 @@ import {
   it,
 } from "vitest"
 import {
+  daysElapsedInYear,
   derivePeriodStatsFromDaily,
+  isLeapYear,
   linearFit,
   longestStreakFromDates,
   projectSum,
@@ -236,5 +238,41 @@ describe("linearFit", () => {
   it("下降趋势 slope 为负", () => {
     const { slope } = linearFit([100, 80, 60, 40])
     expect(slope).toBeLessThan(0)
+  })
+})
+
+describe("daysElapsedInYear", () => {
+  it("1 月 1 日返回 1（原实现返回 2）", () => {
+    expect(daysElapsedInYear(new Date(2026, 0, 1, 12, 0, 0), 2026)).toBe(1)
+    expect(daysElapsedInYear(new Date(2026, 0, 1, 23, 59, 59), 2026)).toBe(1)
+  })
+
+  it("平年 7 月 1 日返回 182", () => {
+    expect(daysElapsedInYear(new Date(2026, 6, 1), 2026)).toBe(182)
+  })
+
+  it("闰年 7 月 1 日返回 183", () => {
+    expect(daysElapsedInYear(new Date(2024, 6, 1), 2024)).toBe(183)
+  })
+
+  it("往年返回全年天数，未来年份返回 0", () => {
+    const now = new Date(2026, 5, 15)
+    expect(daysElapsedInYear(now, 2025)).toBe(365)
+    expect(daysElapsedInYear(now, 2024)).toBe(366)
+    expect(daysElapsedInYear(now, 2027)).toBe(0)
+  })
+
+  it("闰年判定", () => {
+    expect(isLeapYear(2024)).toBe(true)
+    expect(isLeapYear(2000)).toBe(true)
+    expect(isLeapYear(1900)).toBe(false)
+    expect(isLeapYear(2026)).toBe(false)
+  })
+})
+
+describe("longestStreakFromDates 夏令时边界", () => {
+  it("跨夏令时切换日仍视为连续（毫秒差非整数天）", () => {
+    // 美区/欧区 2026-03-08 为夏令时切换日；本地午夜差为 23 小时
+    expect(longestStreakFromDates(["20260307", "20260308", "20260309"])).toBe(3)
   })
 })

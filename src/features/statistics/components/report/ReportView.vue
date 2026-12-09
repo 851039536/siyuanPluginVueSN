@@ -307,6 +307,8 @@ async function generate() {
     if (reports.value.length > 3) {
       reports.value.splice(3)
     }
+  } catch (error) {
+    console.error("生成报告失败:", error)
   } finally {
     loading.value = false
   }

@@ -1,0 +1,43 @@
+// 块类型分布：标签 + 占比条 + 数量（紧凑三列）
+@use "@/variables.scss" as *;
+@use "../styles/index.scss" as stats;
+
+.block-type-section {
+  display: flex;
+  flex-direction: column;
+  gap: $s-px6;
+}
+
+.block-type-list {
+  display: flex;
+  flex-direction: column;
+  gap: $s-px2;
+}
+
+.block-type-row {
+  display: grid;
+  grid-template-columns: 5.5em 1fr 4em;
+  align-items: center;
+  gap: $s-px6;
+}
+
+.block-type-label {
+  font-size: $t-2xs;
+  color: var(--b3-theme-on-surface);
+  opacity: 0.75;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.block-type-bar {
+  @include stats.progress-bar(5px);
+}
+
+.block-type-count {
+  font-family: stats.$font-mono;
+  font-size: $t-2xs;
+  font-weight: $fw-bold;
+  color: var(--b3-theme-on-surface);
+  text-align: right;
+}

@@ -54,7 +54,11 @@ const heatmapNotebooks = ref<Array<{ id: string, name: string }>>([])
 const cardRef = ref<InstanceType<typeof HeatmapCard> | null>(null)
 
 async function loadNotebooks(): Promise<void> {
-  heatmapNotebooks.value = await getHeatmapNotebooks()
+  try {
+    heatmapNotebooks.value = await getHeatmapNotebooks()
+  } catch (error) {
+    console.error("加载热力图笔记本列表失败:", error)
+  }
 }
 
 // 订阅顶层总刷新：重载笔记本筛选列表 + 让卡片重查日历数据。
@@ -62,11 +66,12 @@ async function loadNotebooks(): Promise<void> {
 let stopRefresh: (() => void) | null = null
 
 onMounted(async () => {
-  await loadNotebooks()
+  // 先订阅再加载：避免 await 期间卸载导致订阅在卸载后才注册而泄漏
   stopRefresh = onStatisticsRefresh(async () => {
     await loadNotebooks()
     cardRef.value?.reload()
   })
+  await loadNotebooks()
 })
 
 onBeforeUnmount(() => {

@@ -1,10 +1,11 @@
 // 文档变更查询（指定日期/范围/最近更新）
 
 import type {
-  ChangedDoc,
+  DateChangedResult,
   DateCountRow,
   DeletedDoc,
   DocBlockRow,
+  RangeStatItem,
   RecentUpdatedDoc,
 } from "../types"
 import {
@@ -25,6 +26,27 @@ import { executeSql } from "./executeSql"
 
 // 删除历史翻页保护上限，防止异常数据导致无限翻页
 const MAX_HISTORY_PAGES = 32
+// 历史条目请求并发上限：快照点可能成百上千，一次性 fan-out 会压垮内核
+const HISTORY_ITEMS_CONCURRENCY = 4
+
+/** 有并发上限的 map，按 items 顺序返回结果 */
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length)
+  let cursor = 0
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (true) {
+      const index = cursor++
+      if (index >= items.length) return
+      results[index] = await fn(items[index])
+    }
+  })
+  await Promise.all(workers)
+  return results
+}
 
 /**
  * 通过思源数据历史获取日期范围内被删除的文档（含所属日期）。
@@ -49,7 +71,7 @@ export async function getDeletedDocsInRange(
       const result = await searchHistory("delete", 0, { page })
       const timestamps = result?.histories ?? []
       if (timestamps.length === 0) break
-      pageCount = result?.pageCount ?? page
+      pageCount = result?.pageCount ?? Number.MAX_SAFE_INTEGER
 
       for (const ts of timestamps) {
         const sec = Number.parseInt(ts, 10)
@@ -71,9 +93,11 @@ export async function getDeletedDocsInRange(
     }
     if (matched.length === 0) return []
 
-    // 逐时间点拉取被删除条目
-    const itemsList = await Promise.all(
-      matched.map((m) => getHistoryItems(m.created, "delete", 0)),
+    // 逐时间点拉取被删除条目（并发受限，避免数百个请求同时打内核）
+    const itemsList = await mapWithConcurrency(
+      matched,
+      HISTORY_ITEMS_CONCURRENCY,
+      (m) => getHistoryItems(m.created, "delete", 0),
     )
 
     const deleted: DeletedDoc[] = []
@@ -104,10 +128,7 @@ export async function getDeletedDocs(dateStr: string): Promise<DeletedDoc[]> {
   return getDeletedDocsInRange(dateStr, dateStr)
 }
 
-export async function getDateChangedDocs(dateStr: string, limit: number = 512): Promise<{
-  newDocs: ChangedDoc[]
-  modifiedDocs: ChangedDoc[]
-}> {
+export async function getDateChangedDocs(dateStr: string, limit: number = 512): Promise<DateChangedResult> {
   if (!isValidDateStr(dateStr)) {
     console.warn("getDateChangedDocs: 无效的日期参数", dateStr)
     return {
@@ -145,9 +166,7 @@ export async function getDateChangedDocs(dateStr: string, limit: number = 512): 
   }
 }
 
-export async function getDateRangeChangeStats(startStr: string, endStr: string): Promise<
-  Array<{ date: string, newCount: number, modifiedCount: number }>
-> {
+export async function getDateRangeChangeStats(startStr: string, endStr: string): Promise<RangeStatItem[]> {
   if (!isValidDateStr(startStr) || !isValidDateStr(endStr)) {
     console.warn("getDateRangeChangeStats: 无效的日期参数", {
       startStr,
@@ -184,7 +203,7 @@ export async function getDateRangeChangeStats(startStr: string, endStr: string):
     executeSql<DateCountRow>(modifiedSql),
   ])
 
-  const result: Array<{ date: string, newCount: number, modifiedCount: number }> = []
+  const result: RangeStatItem[] = []
   const startDate = parseYmd(startStr)
   const endDate = parseYmd(endStr)
 
@@ -242,6 +261,7 @@ export async function getRecentUpdatedDocs(limit: number = 20): Promise<RecentUp
     title: stripTags(r.content || ""),
     created: r.created || "",
     updated: r.updated || "",
-    notebookName: idToName.get(r.box || "") || "",
+    // 已关闭笔记本不在映射表：回退显示 id，避免空徽标
+    notebookName: idToName.get(r.box || "") || r.box || "",
   }))
 }

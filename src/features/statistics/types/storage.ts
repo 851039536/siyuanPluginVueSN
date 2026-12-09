@@ -12,7 +12,8 @@ export const STATISTICS_STORAGE_KEYS = {
 } as const
 
 /** K 线图支持的指标（仅累计型指标具备开盘/收盘语义） */
-export type KLineMetric = "totalWords" | "totalNotes"
+export const KLINE_METRICS = ["totalWords", "totalNotes"] as const
+export type KLineMetric = typeof KLINE_METRICS[number]
 
 /**
  * 单指标日内采样：

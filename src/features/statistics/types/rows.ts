@@ -32,11 +32,9 @@ export interface AggregationRow {
   total?: number
 }
 
-/** 单值聚合行（SUM/COUNT 结果） */
+/** 单值聚合行（COUNT 结果） */
 export interface ScalarRow {
-  total_words?: number
   cnt?: number
-  active_days?: number
 }
 
 /** 按日期聚合的字数/创建数行 */

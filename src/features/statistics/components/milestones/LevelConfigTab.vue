@@ -121,7 +121,10 @@ const {
   saveLevelConfig,
 } = useMilestoneStorage()
 
-const editableLevelConfig = ref<LevelConfig>({ ...DEFAULT_LEVEL_CONFIG })
+const editableLevelConfig = ref<LevelConfig>({
+  tierPoints: { ...DEFAULT_LEVEL_CONFIG.tierPoints },
+  curveMultiplier: DEFAULT_LEVEL_CONFIG.curveMultiplier,
+})
 
 /** i18n 键解析：命中返回译文，未命中返回空串（禁止键名直显） */
 function textByKey(key: string | undefined): string {
@@ -136,7 +139,10 @@ function tierText(tier: Tier): string {
 
 watch(() => [props.visible, levelConfig.value], () => {
   if (props.visible) {
-    editableLevelConfig.value = { ...levelConfig.value }
+    editableLevelConfig.value = {
+      tierPoints: { ...levelConfig.value.tierPoints },
+      curveMultiplier: levelConfig.value.curveMultiplier,
+    }
   }
 }, { immediate: true })
 

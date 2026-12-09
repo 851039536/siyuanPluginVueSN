@@ -353,15 +353,19 @@ function levelTitle(info: { prefixKey: string, titleKey: string }): string {
   return `${props.i18n[info.prefixKey] ?? ""}${props.i18n[info.titleKey] ?? ""}`
 }
 
+/** 等级曲线乘数兜底：损坏配置可能为 0/负数，会导致等级计算死循环 */
+const curveMultiplier = computed(() => Math.max(1, levelConfig.value.curveMultiplier || 1))
+const MAX_LEVEL = 999
+
 const currentLevel = computed(() => {
   let level = 1
-  while (pointsForLevel(level + 1, levelConfig.value.curveMultiplier) <= totalPoints.value) level++
+  while (level < MAX_LEVEL && pointsForLevel(level + 1, curveMultiplier.value) <= totalPoints.value) level++
   const info = getLevelInfo(level)
   return {
     level,
     icon: info.icon,
     title: levelTitle(info),
-    pointsRequired: pointsForLevel(level, levelConfig.value.curveMultiplier),
+    pointsRequired: pointsForLevel(level, curveMultiplier.value),
   }
 })
 
@@ -372,7 +376,7 @@ const nextLevel = computed(() => {
     level: lv,
     icon: info.icon,
     title: levelTitle(info),
-    pointsRequired: pointsForLevel(lv, levelConfig.value.curveMultiplier),
+    pointsRequired: pointsForLevel(lv, curveMultiplier.value),
   }
 })
 

@@ -12,6 +12,27 @@
       @autoRefreshChange="handleAutoRefreshChange"
     />
 
+    <!-- 统计数据加载失败提示（保留旧数据，可重试） -->
+    <Message
+      v-if="statsError"
+      severity="error"
+      class="statistics-load-error"
+    >
+      <div class="statistics-load-error__content">
+        <!-- 文案："统计数据加载失败" -->
+        <span>{{ i18n.loadError }}</span>
+        <!-- 文案："重试" -->
+        <Button
+          size="xsmall"
+          variant="ghost"
+          icon="refresh"
+          @click="refreshData"
+        >
+          {{ i18n.retry }}
+        </Button>
+      </div>
+    </Message>
+
     <!-- Tab 栏 -->
     <div class="tab-bar">
       <button
@@ -113,6 +134,8 @@ import {
   watch,
 } from "vue"
 import Loader from "@/components/Loader.vue"
+import Button from "@/components/Button.vue"
+import Message from "@/components/Message.vue"
 import { getDockPreloadState } from "@/utils/dockPreload"
 import { resolvePluginDataDirSync } from "@/utils/pluginDataDir"
 import ActivityTab from "./components/NotebookActivity/index.vue"
@@ -126,7 +149,7 @@ import StatisticsHeader from "./components/common/StatisticsHeader.vue"
 import { useHistoryData } from "./composables/useHistoryData"
 import { useMilestoneStorage } from "./composables/useMilestoneStorage"
 import { useStatistics } from "./composables/useStatistics"
-import { notifyStatisticsRefresh } from "./composables/useStatisticsRefresh"
+import { refreshAllStatistics } from "./composables/useRefreshCoordinator"
 import {
   getDateChangedDocs,
   getDateRangeChangeStats,
@@ -201,13 +224,13 @@ const activeTab = ref<TabId>("overview")
 const {
   loading,
   stats,
+  statsError,
   lastUpdateTime,
   viewMode,
   dayRange,
   monthYearRange,
   selectedYear,
   periodAvgWords,
-  refreshData: refreshCore,
   refreshPeriodOnly,
 } = useStatistics()
 
@@ -221,7 +244,7 @@ const {
   notesChange,
   wordsChange,
   loadHistoricalData,
-} = useHistoryData(statisticsStorage, stats)
+} = useHistoryData()
 
 // 里程碑自定义规则：与编辑弹窗共享同一份 composable 状态
 const { customRules, initMilestoneStorage } = useMilestoneStorage()
@@ -304,59 +327,66 @@ watch([viewMode, dayRange, monthYearRange, selectedYear], async () => {
     await refreshPeriodOnly()
   } catch (error) {
     console.error("刷新时段统计失败:", error)
+    statsError.value = error instanceof Error ? error.message : String(error)
   } finally {
     loading.value = false
   }
 })
 
-let refreshSeq = 0
-
-/** 手动/兜底全量刷新：核心统计（模块级，含状态栏提示）+ 历史数据 + 自加载子 Tab */
+/** 手动/兜底全量刷新：统一走协调器（核心统计 + 历史快照 + 广播自加载 Tab） */
 async function refreshData(): Promise<void> {
-  const seq = ++refreshSeq
-  loading.value = true
   try {
-    await refreshCore()
-    if (seq !== refreshSeq) return
-    await loadHistoricalData()
-    if (seq !== refreshSeq) return
-    // 广播刷新：热力图等自加载 Tab 据此重查自身数据（否则点刷新后其内容仍为陈旧值）
-    notifyStatisticsRefresh()
+    await refreshAllStatistics()
   } catch (error) {
     console.error("刷新统计数据失败:", error)
-  } finally {
-    if (seq === refreshSeq) {
-      loading.value = false
-    }
+    statsError.value = error instanceof Error ? error.message : String(error)
   }
 }
 
 // 预载等待用 watcher：提升至组件作用域，卸载时必须停止（否则刷新失败时 watcher 泄露）
 let preloadStopWatch: (() => void) | null = null
+let unmounted = false
 
 onMounted(async () => {
-  await initMilestoneStorage(props.plugin)
-  // 启动预载由 dockPreload 注册表统一执行（Dock init 懒加载，启动时不触发 onMounted）：
-  // - ready → 仅补历史数据，避免重复全量刷新
-  // - loading → 等待数据到达后补历史
-  // - idle/error → 兜底全量刷新
   const preloadState = getDockPreloadState("statistics")
-  if (preloadState === "ready") {
-    await loadHistoricalData()
-  } else if (preloadState === "loading") {
+  // 先建 watcher 再 await：避免等待期间卸载导致订阅在卸载后才注册而泄漏
+  if (preloadState === "loading") {
     preloadStopWatch = watch(stats, async (s) => {
       if (!s) return
       preloadStopWatch?.()
       preloadStopWatch = null
-      await loadHistoricalData()
+      try {
+        await loadHistoricalData()
+      } catch (error) {
+        console.error("加载历史数据失败:", error)
+        statsError.value = error instanceof Error ? error.message : String(error)
+      }
     })
-  } else {
+  }
+
+  await initMilestoneStorage(props.plugin)
+  if (unmounted) return
+
+  // 启动预载由 dockPreload 注册表统一执行（Dock init 懒加载，启动时不触发 onMounted）：
+  // - ready → 仅补历史数据，避免重复全量刷新
+  // - loading → 等待数据到达后补历史
+  // - idle/error → 兜底全量刷新
+  if (preloadState === "ready") {
+    try {
+      await loadHistoricalData()
+    } catch (error) {
+      console.error("加载历史数据失败:", error)
+      statsError.value = error instanceof Error ? error.message : String(error)
+    }
+  } else if (preloadState !== "loading") {
     await refreshData()
   }
+  if (unmounted) return
   await initAutoRefresh()
 })
 
 onBeforeUnmount(() => {
+  unmounted = true
   preloadStopWatch?.()
   preloadStopWatch = null
 })

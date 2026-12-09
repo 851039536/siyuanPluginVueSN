@@ -210,7 +210,7 @@ export const JSON_SLOTS = [
   // ==================== statistics ====================
   jsonSlot("statistics.history", ["statistics"], "statistics-history", "统计历史快照", {
     growth: true,
-    notes: "每天 +1 且无裁剪，整份重写（存量风险，暂不迁移）",
+    notes: "每天 +1，写入时裁剪至最近 730 天；整份重写",
   }),
   jsonSlot("statistics.settings", ["statistics"], "statistics-settings", "统计设置"),
   jsonSlot("statistics.milestoneRules", ["statistics"], "milestone-rules", "里程碑规则"),

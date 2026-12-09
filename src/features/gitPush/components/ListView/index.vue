@@ -185,8 +185,10 @@ const gitOpsPaused = defineModel<boolean>("gitOpsPaused", { required: true })
 const cardLayout = defineModel<CardLayout>("cardLayout", { required: true })
 const cardCompact = defineModel<boolean>("cardCompact", { required: true })
 
-/** 空态图标：搜索零命中用查找图标；收藏 / 有变更 / 归档各用能自我解释的图标；其余沿用文件夹 */
+/** 空态图标：零项目 / 搜索零命中 / 收藏 / 有变更 / 归档各用能自我解释的图标；其余沿用文件夹 */
 const emptyIcon = computed(() => {
+  // 零项目时文案是「去添加项目」，不能沿用视图图标：默认落地视图是收藏，会配成星标（图文不符）
+  if (props.groupedProjects.length === 0) return "mdi:folder-multiple-outline"
   if (props.searchActive) return "mdi:file-search-outline"
   if (viewMode.value === "starred") return "mdi:star-outline"
   if (viewMode.value === "uncommitted") return "mdi:file-document-edit-outline"

@@ -4,9 +4,11 @@
 // 一字不变，所以这里用固定 i18n 桩（与 zh_CN.json 的真实文案同形）断言完整输出，
 // 而不是只断言「非空」。
 import type { NeedsSyncProgressView } from "../types/syncProgress"
+import { readFileSync } from "node:fs"
+import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 import { createNeedsSyncProgress } from "../types/syncProgress"
-import { formatNeedsSyncText } from "./needsSyncText"
+import { formatNeedsSyncText, NEEDS_SYNC_TEXT_KEYS } from "./needsSyncText"
 
 /** 与 zh_CN.json 同形的固定文案桩：占位顺序即真实文案的占位顺序 */
 const I18N: Record<string, string> = {
@@ -202,5 +204,21 @@ describe("formatNeedsSyncText —— 空态（empty）", () => {
     ;(progress as { phase: string }).phase = "future-phase"
     expect(formatNeedsSyncText({ progress, i18n: I18N, mode: "empty" })).toBeNull()
     expect(formatNeedsSyncText({ progress, i18n: I18N, mode: "progress" })).toBe("")
+  })
+})
+
+describe("文案键与真实 i18n 对账", () => {
+  // 桌面端与插件端的相对路径相同：features/gitPush/utils 往上三级都是各自的 src 根
+  const zhCN = JSON.parse(
+    readFileSync(fileURLToPath(new URL("../../../i18n/zh_CN.json", import.meta.url)), "utf8"),
+  ) as { gitPush: Record<string, string> }
+
+  it("formatNeedsSyncText 用到的每个键在 zh_CN.json 中都是非空文案", () => {
+    // t() 是动态索引：util 里把键名写错时，死键护栏（json → 源码）抓不到，线上只会显示空白
+    const bad = NEEDS_SYNC_TEXT_KEYS.filter((key) => {
+      const text = zhCN.gitPush?.[key]
+      return typeof text !== "string" || text.length === 0
+    })
+    expect(bad, `以下键在 zh_CN.json 的 gitPush 分组里缺失或为空：${bad.join("、")}`).toEqual([])
   })
 })

@@ -34,6 +34,28 @@ function remainingOf(p: NeedsSyncProgressView): number {
 }
 
 /**
+ * 本模块用到的全部文案键。
+ *
+ * 导出是给单测核对「真实 `zh_CN.json` 里确实存在这些键」用的：`t()` 走动态索引，
+ * i18n 死键护栏只校验 json → 源码方向，util 里写错键名（少个字母）它抓不到，
+ * 线上表现就是文案空白。顺带把 `t()` 的参数类型收窄成联合类型，手写未知键会被 typecheck 拦住。
+ */
+export const NEEDS_SYNC_TEXT_KEYS = [
+  "gitOpsPausedTip",
+  "needsSyncProgressPreparing",
+  "needsSyncLocalProgress",
+  "needsSyncRemoteProgress",
+  "needsSyncProgressCanceled",
+  "needsSyncProgressBudget",
+  "needsSyncProgressDone",
+  "needsSyncPartialFailed",
+  "needsSyncEmpty",
+  "needsSyncNotFetched",
+] as const
+
+type NeedsSyncTextKey = typeof NEEDS_SYNC_TEXT_KEYS[number]
+
+/**
  * 把检查进度格式化成用户文案。
  *
  * @returns 进度条模式恒为字符串（idle 为空串）；空态模式在无法识别的 phase 上返回 null，
@@ -41,7 +63,7 @@ function remainingOf(p: NeedsSyncProgressView): number {
  */
 export function formatNeedsSyncText(opts: NeedsSyncTextOptions): string | null {
   const { progress, i18n, mode } = opts
-  const t = (key: string): string => (i18n[key] as string) ?? ""
+  const t = (key: NeedsSyncTextKey): string => (i18n[key] as string) ?? ""
 
   // 暂停中不会有任何检查在跑：不能继续显示「正在检查…」（仅空态需要）
   if (mode === "empty" && opts.paused) return t("gitOpsPausedTip")

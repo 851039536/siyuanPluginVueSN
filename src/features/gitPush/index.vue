@@ -1013,13 +1013,21 @@ const listEmptyHint = computed(() => {
       mode: "empty",
       paused: gitOpsPaused.value,
     })
-    if (hint) return hint
+    // 本分支绝不能返回 null：该值同时是「是否渲染列表」的开关，null 会让列表区整块空白
+    // （历史 bug 的形态）。未知 phase / 缺文案时退到最保守的提示。
+    return hint ?? (props.i18n.needsSyncNotFetched as string)
   }
   if (viewMode.value !== "all") {
     // 智能视图空态：命中集为空时给出可执行提示，不能把整个列表区留白。
     // 收藏是默认落地视图，文案已存在（viewModeStarredEmpty），不另建重复键。
     if (viewMode.value === "starred") return props.i18n.viewModeStarredEmpty as string
-    if (viewMode.value === "uncommitted") return props.i18n.uncommittedEmpty as string
+    if (viewMode.value === "uncommitted") {
+      // 「有变更」依赖异步 git status：数据没就绪（或已暂停，永远不会就绪）时
+      // 不能断言「没有变更」，否则首屏会显示一个持续数秒的假空态。
+      if (gitOpsPaused.value) return props.i18n.gitOpsPausedTip as string
+      const loaded = projects.value.every((p) => scheduler.has(p.id, "workingTree"))
+      return loaded ? (props.i18n.uncommittedEmpty as string) : null
+    }
     if (viewMode.value === "archived") return props.i18n.archivedEmpty as string
     return null
   }

@@ -8,25 +8,16 @@ import type { Chart, ChartData, ChartOptions, Plugin } from "chart.js"
 import type { DailyCommitStat } from "./types/report"
 import { REPORT_CHART_COLORS } from "./types/report"
 import { MAX_CANDLES } from "./reportMetrics"
+import { candleBodyRange, candleColor, WORK_END_HOUR, WORK_START_HOUR } from "./reportMetrics/candles"
 import { isDayKeyInBucket, localDayKey } from "./utils/analysis"
 
-// K 线配色（canvas 上下文无法解析 CSS 自定义属性，只能在此集中定义；
+// 画布用色（canvas 上下文无法解析 CSS 自定义属性，只能在此集中定义；
 // styles/chartColors.scss 的 $chart-* 变量为 SCSS 侧同值镜像，一致性由
 // reportChartColors.spec.ts 逐色钉死——改色两处同步后跑 pnpm test 校验）
-const UP_COLOR = REPORT_CHART_COLORS.up
-const DOWN_COLOR = REPORT_CHART_COLORS.down
-const FLAT_COLOR = REPORT_CHART_COLORS.flat
 const MA_COLOR = REPORT_CHART_COLORS.ma
 const GRID_COLOR = REPORT_CHART_COLORS.grid
 const AXIS_COLOR = REPORT_CHART_COLORS.axis
 const WORK_BG_COLOR = REPORT_CHART_COLORS.workBg
-
-/** 工作时间区（08:00-18:00）底色区间 */
-const WORK_START_HOUR = 8
-const WORK_END_HOUR = 18
-
-/** 最低实体高度（小时）：单条提交（open==close）时外扩到该厚度保证实体可见 */
-const MIN_BODY_HOURS = 0.3
 
 /** 每根蜡烛最小占地宽度（px）：实体 16px + 左右间距，保证多日期时不被挤压 */
 export const MIN_WIDTH_PER_DAY = 30
@@ -40,36 +31,6 @@ export const MAX_CHART_WIDTH = MAX_CANDLES * MIN_WIDTH_PER_DAY
 
 /** 日提交数标注字号（canvas 字体不受 CSS Token 约束，取与 10px 标签接近的小字号） */
 const LABEL_FONT = "500 9px ui-monospace, SFMono-Regular, Menlo, monospace"
-
-/**
- * 当前蜡烛相对前一根蜡烛的提交量涨跌（首根视为持平）。
- * 注意：分桶压缩后「前一根」是前一个桶，不再是前一日；i18n 文案 reportCandlestickUp/Down
- * 写的是「较前日」，与本实现（较前一活跃日 / 前一桶）不严格一致，属下一轮文案项，此处不改文案。
- */
-function trendOf(list: DailyCommitStat[], i: number): "up" | "down" | "flat" {
-  if (i === 0) return "flat"
-  const prev = list[i - 1].count
-  const cur = list[i].count
-  if (cur > prev) return "up"
-  if (cur < prev) return "down"
-  return "flat"
-}
-
-/** 实体/影线颜色（按涨跌语义） */
-function colorOf(list: DailyCommitStat[], i: number): string {
-  const t = trendOf(list, i)
-  if (t === "up") return UP_COLOR
-  if (t === "down") return DOWN_COLOR
-  return FLAT_COLOR
-}
-
-/** 实体柱范围 [下沿, 上沿]：正常取 [min(open,close), max(open,close)]，跨度过小时外扩保证可见 */
-function bodyRange(s: DailyCommitStat): [number, number] {
-  const lo = Math.min(s.open, s.close)
-  const hi = Math.max(s.open, s.close)
-  if (hi - lo >= MIN_BODY_HOURS) return [lo, hi]
-  return [Math.max(0, lo - MIN_BODY_HOURS), Math.min(24, hi + MIN_BODY_HOURS)]
-}
 
 /** 小时小数 → "HH:mm"（分钟四舍五入，如 9.25 → 09:15） */
 export function formatHour(h: number): string {
@@ -91,9 +52,9 @@ export function formatHour(h: number): string {
  */
 export function buildCandleChartData(list: DailyCommitStat[], ma: number[]): ChartData<"bar"> {
   const barDataset = {
-    data: list.map((s) => bodyRange(s)),
-    backgroundColor: list.map((_, i) => colorOf(list, i)),
-    borderColor: list.map((_, i) => colorOf(list, i)),
+    data: list.map((s) => candleBodyRange(s)),
+    backgroundColor: list.map((_, i) => candleColor(list, i)),
+    borderColor: list.map((_, i) => candleColor(list, i)),
     borderWidth: 1,
     maxBarThickness: 16,
     candlestick: list,
@@ -264,7 +225,7 @@ export function createCandlestickPlugin(bucketDays = 1, todayLabel = "Today"): P
         const x = bar.x
         const yHigh = yScale.getPixelForValue(s.high)
         const yLow = yScale.getPixelForValue(s.low)
-        ctx.strokeStyle = colorOf(list, i)
+        ctx.strokeStyle = candleColor(list, i)
         // 影线竖线（low → high）
         ctx.beginPath()
         ctx.moveTo(x, yHigh)
@@ -287,7 +248,7 @@ export function createCandlestickPlugin(bucketDays = 1, todayLabel = "Today"): P
         const bar = meta.data[i]
         if (!bar) return
         const yBodyTop = yScale.getPixelForValue(Math.max(s.open, s.close))
-        ctx.fillStyle = colorOf(list, i)
+        ctx.fillStyle = candleColor(list, i)
         ctx.fillText(String(s.count), bar.x, yBodyTop - 3)
       })
       ctx.restore()

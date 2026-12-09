@@ -7,7 +7,8 @@
  * 不消毒即等于在该渲染上下文中执行任意脚本。
  */
 import DOMPurify, { type Config } from "dompurify"
-import hljs from "highlight.js"
+// 只引入 36 种常用语言；整包会把 193 种语言（约 1.2 MB）打进产物
+import hljs from "highlight.js/lib/common"
 import {
   Marked,
   type TokenizerAndRendererExtension,

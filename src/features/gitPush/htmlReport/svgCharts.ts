@@ -1,6 +1,7 @@
 // gitPush 单文件 HTML 导出 — 内联 SVG 图表（K 线 / 柱状 / 排行条 / 甜甜圈，无 JS 依赖）
 import type { DailyCommitStat } from "../types/report"
 import { collapseDailyStats } from "../reportMetrics"
+import { candleColor, WORK_END_HOUR, WORK_START_HOUR } from "../reportMetrics/candles"
 import { REPORT_CHART_COLORS } from "../types/report"
 import { isDayKeyInBucket, localDayKey } from "../utils/analysis"
 import { escapeHtml, fmt, num, pct, t } from "./format"
@@ -47,7 +48,7 @@ export function svgCandlestick(list: DailyCommitStat[], i18n: Record<string, any
     parts.push(`<text x="${padL - 6}" y="${(y + 3).toFixed(1)}" font-size="9" text-anchor="end" fill="${REPORT_CHART_COLORS.axis}">${String(h).padStart(2, "0")}:00</text>`)
   }
   // 工作时间区（08:00-18:00）底色
-  parts.push(`<rect x="${padL}" y="${yOf(8).toFixed(1)}" width="${plotW}" height="${(yOf(18) - yOf(8)).toFixed(1)}" fill="${REPORT_CHART_COLORS.workBg}" />`)
+  parts.push(`<rect x="${padL}" y="${yOf(WORK_START_HOUR).toFixed(1)}" width="${plotW}" height="${(yOf(WORK_END_HOUR) - yOf(WORK_START_HOUR)).toFixed(1)}" fill="${REPORT_CHART_COLORS.workBg}" />`)
   // 右侧数量轴刻度（0 / 中值 / 最大值，去重）：标注均线所在的「提交数」量纲
   const countTicks = [0, Math.ceil(maxCount / 2), maxCount].filter((v, idx, arr) => arr.indexOf(v) === idx)
   for (const v of countTicks) {
@@ -67,19 +68,11 @@ export function svgCandlestick(list: DailyCommitStat[], i18n: Record<string, any
     parts.push(`<text x="${cx.toFixed(1)}" y="${padT + 10}" font-size="9" text-anchor="middle" fill="${REPORT_CHART_COLORS.axis}">${escapeHtml(t(i18n, "reportTodayMarker"))}</text>`)
   }
 
-  let prevCount: number | null = null
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i]
     const cx = padL + step * i + step / 2
-    // 涨跌配色：与前一活跃日比较（首日为平）
-    const color = prevCount === null
-      ? REPORT_CHART_COLORS.flat
-      : r.count > prevCount
-        ? REPORT_CHART_COLORS.up
-        : r.count < prevCount
-          ? REPORT_CHART_COLORS.down
-          : REPORT_CHART_COLORS.flat
-    prevCount = r.count
+    // 涨跌配色：与前一活跃日比较（首日为平），与页面 chart.js 共用同一语义
+    const color = candleColor(rows, i)
     // 影线
     const top = yOf(Math.min(r.high, 24))
     const bot = yOf(Math.max(r.low, 0))

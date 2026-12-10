@@ -15,20 +15,23 @@ export function parseHumanSizeToBytes(s: string): number {
 }
 
 /**
- * 解析 `git count-objects -vH` 输出：打包体积 + 对象总数（count + in-pack）。
+ * 解析 `git count-objects -vH` 输出：打包体积 + 松散对象体积 + 对象总数（count + in-pack）。
  *
  * 原先同一段解析在 scan / sizeAfter / measureRepoSize 三处各写一遍（只取字段不同），
- * 抽出来后新增字段只需改这里。
+ * 抽出来后新增字段只需改这里。`size`（松散对象）是快筛「仓库占用」与 packSize 的差额，
+ * 不并入 packSize：既有「打包体积 / 占比」口径只认 size-pack，语义不能悄悄改。
  */
-export function parseCountObjects(raw: string): { packSize: number, objectCount: number } {
+export function parseCountObjects(raw: string): { packSize: number, looseSize: number, objectCount: number } {
   let packSize = 0
+  let looseSize = 0
   let objectCount = 0
   for (const line of raw.split("\n")) {
     const [k, v] = line.split(":").map((p) => p.trim())
-    if (k === "size-pack") packSize = parseHumanSizeToBytes(v || "")
+    if (k === "size") looseSize = parseHumanSizeToBytes(v || "")
+    else if (k === "size-pack") packSize = parseHumanSizeToBytes(v || "")
     else if (k === "count" || k === "in-pack") objectCount += Number(v) || 0
   }
-  return { packSize, objectCount }
+  return { packSize, looseSize, objectCount }
 }
 
 /** `cat-file --batch-check` 行解析结果 */

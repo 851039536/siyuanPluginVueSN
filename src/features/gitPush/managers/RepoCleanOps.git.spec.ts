@@ -155,6 +155,48 @@ describe("RepoCleanOps.scan（流式）", () => {
   })
 })
 
+describe("RepoCleanOps.measureFootprint（全部项目快筛）", () => {
+  it("只读 count-objects：返回打包 + 松散体积与对象数", async () => {
+    const repo = newRepo("footprint")
+    writeFileSync(join(repo, "a.bin"), "x".repeat(4096))
+    git(repo, ["add", "-A"])
+    git(repo, ["commit", "-q", "-m", "one"])
+
+    const footprint = await ops().measureFootprint(repo)
+    expect(footprint.objectCount).toBeGreaterThan(0)
+    expect(footprint.gitBytes).toBe(footprint.packSize + footprint.looseSize)
+    expect(footprint.packSize).toBeGreaterThanOrEqual(0)
+    // 刚提交、尚未 gc：对象都在松散区，size 应大于 0
+    expect(footprint.looseSize).toBeGreaterThan(0)
+    expect(Number.isNaN(Date.parse(footprint.scannedAt))).toBe(false)
+
+    // gc 后对象进 pack：打包体积转正、松散体积归零（快筛口径的两个分支都覆盖）
+    git(repo, ["gc", "-q"])
+    const packed = await ops().measureFootprint(repo)
+    expect(packed.packSize).toBeGreaterThan(0)
+    expect(packed.looseSize).toBe(0)
+  })
+
+  it("空仓库：对象数与占用均为 0", async () => {
+    const repo = newRepo("footprint-empty")
+    const footprint = await ops().measureFootprint(repo)
+    expect(footprint).toEqual({
+      packSize: 0,
+      looseSize: 0,
+      gitBytes: 0,
+      objectCount: 0,
+      scannedAt: expect.any(String),
+    })
+  })
+
+  it("取消信号：reject 且不返回半成品", async () => {
+    const repo = newRepo("footprint-cancel")
+    const controller = new AbortController()
+    controller.abort()
+    await expect(ops().measureFootprint(repo, controller.signal)).rejects.toThrow("操作已取消")
+  })
+})
+
 describe("RepoCleanOps.getRemoteRefCoverage（远端残留诊断）", () => {
   it("区分 synced / behind / diverged / remote-only，并带进体检结果", async () => {
     const repo = newRepo("coverage")

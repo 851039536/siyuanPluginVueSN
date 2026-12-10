@@ -1,5 +1,6 @@
 // 仓库清理编排：体检扫描（纯 git 可达大文件统计）+ BFG mirror 五步清理工作流
 import type { RepoBlobItem, RepoScanResult, BfgCleanPlan, BfgCleanResult, BfgPreflight, BfgRemoteCoverage, BfgHeadResidue, BfgFetchError, RepoRemoteRef, RepoRemoteRefState } from "../types/meta"
+import type { RepoFootprint } from "../types/meta"
 import type { BlobTimeSummary } from "../types/meta"
 import type { GitExecutor } from "./GitExecutor"
 import type { BfgOps } from "./BfgOps"
@@ -689,6 +690,27 @@ export class RepoCleanOps {
       `${refs.map((ref) => `delete ${ref}`).join("\n")}\n`,
       { timeoutMs: CLEAN_TIMEOUT_MS },
     )
+  }
+
+  /**
+   * 仓库占用快照（全部项目快筛）：只读一条 `count-objects -vH`，不枚举对象、不联网。
+   *
+   * 与 scan 的差别是「回答哪个仓库最占空间」而不是「哪个仓库有大文件」：
+   * 不跑 cat-file / rev-list / log，因此 N 个项目也只是 N 条轻量命令。
+   * 口径是 `.git` 总占用 = 松散对象（size）+ 打包体积（size-pack），不含工作区。
+   *
+   * @param signal 取消信号；取消时 reject("操作已取消")
+   */
+  async measureFootprint(projectPath: string, signal?: AbortSignal): Promise<RepoFootprint> {
+    const raw = await this.executor.execGit(projectPath, ["count-objects", "-vH"], signal)
+    const { packSize, looseSize, objectCount } = parseCountObjects(raw)
+    return {
+      packSize,
+      looseSize,
+      gitBytes: packSize + looseSize,
+      objectCount,
+      scannedAt: new Date().toISOString(),
+    }
   }
 
   /** 测量仓库 .git 打包体积（size-pack，字节）：清理前后对比、强推收尾后刷新结果卡都走这里 */

@@ -612,7 +612,7 @@
   opacity: 0.6;
 }
 
-// ── 全部项目体检排行（「哪些项目有大文件」：按超阈值体积排序，点行下钻）──
+// ── 全部项目占用排行（快筛按 .git 占用排序；点行下钻到单项目详细大文件分析）──
 .grcp-batch {
   margin-bottom: $s-2;
   padding: $s-2;
@@ -725,6 +725,17 @@
   align-items: center;
   gap: $s-1;
   min-width: 0;
+}
+
+// 排行序号：等宽数字，弱化到只承担「第几名」的定位作用
+.grcp-batch-rank {
+  flex: 0 0 auto;
+  min-width: 1.4em;
+  font-family: $ff-mono;
+  font-variant-numeric: tabular-nums;
+  font-size: $t-2xs;
+  text-align: right;
+  opacity: 0.45;
 }
 
 .grcp-batch-name {

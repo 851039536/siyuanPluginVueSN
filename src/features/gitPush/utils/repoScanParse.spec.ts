@@ -24,7 +24,7 @@ describe("parseHumanSizeToBytes", () => {
 })
 
 describe("parseCountObjects", () => {
-  it("packSize 取 size-pack，objectCount = count + in-pack", () => {
+  it("packSize 取 size-pack，looseSize 取 size，objectCount = count + in-pack", () => {
     const raw = [
       "count: 1498",
       "size: 4.88 MiB",
@@ -38,10 +38,11 @@ describe("parseCountObjects", () => {
     const result = parseCountObjects(raw)
     expect(result.objectCount).toBe(1498 + 2029)
     expect(result.packSize).toBe(Math.round(3.61 * 1024 * 1024))
+    expect(result.looseSize).toBe(Math.round(4.88 * 1024 * 1024))
   })
 
   it("空输出返回全 0", () => {
-    expect(parseCountObjects("")).toEqual({ packSize: 0, objectCount: 0 })
+    expect(parseCountObjects("")).toEqual({ packSize: 0, looseSize: 0, objectCount: 0 })
   })
 })
 

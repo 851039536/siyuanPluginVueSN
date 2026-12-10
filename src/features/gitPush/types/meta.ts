@@ -762,6 +762,85 @@ export interface RepoScanResult {
   remoteStaleCount?: number
 }
 
+/** 全部项目体检：单个项目的状态 */
+export type RepoBatchScanStatus = "pending" | "scanning" | "ok" | "empty" | "error" | "canceled"
+
+/** 全部项目体检的扫描深度：quick = 只读一条 count-objects；deep = 完整对象枚举 */
+export type RepoBatchScanMode = "quick" | "deep"
+
+/**
+ * 仓库占用快照（快筛产物）：只来自 `git count-objects -vH`，不枚举对象。
+ *
+ * 为什么单独成类型而不并进 RepoScanResult：快筛与详细体检是两级数据，
+ * 快筛行可能只有它、没有 Top N 明细；两者字段生命周期不同，混在一起会让
+ * 「未分析」被误读成「没有大文件」。
+ */
+export interface RepoFootprint {
+  /** .git 打包体积（size-pack，字节） */
+  packSize: number
+  /** 松散对象体积（size，字节；gc 前可能很大） */
+  looseSize: number
+  /** .git 总占用 = packSize + looseSize */
+  gitBytes: number
+  /** 对象总数（count + in-pack） */
+  objectCount: number
+  /** 测量完成时间（ISO） */
+  scannedAt: string
+}
+
+/** 全部项目体检：持久化摘要（不存 Top N 明细，避免 N×50 条目膨胀） */
+export interface RepoBatchScanSummary {
+  packSize: number
+  objectCount: number
+  oversizedCount: number
+  oversizedBytes: number
+  /** 最大可达 blob 的路径（无则空串） */
+  topBlobPath: string
+  /** 最大可达 blob 的字节数（无则 0） */
+  topBlobSize: number
+  scannedAt: string
+  /**
+   * 该行扫描时使用的大文件阈值（MB）。
+   *
+   * 必须逐行保存：批量体检跑到一半改阈值、或之后只重扫单个项目时，最后一行是新口径、
+   * 其余行还是旧口径；只用 cache 顶层的 thresholdMb 会把整轮误标成新口径。
+   * 旧缓存没有该字段，加载时回退到 cache.thresholdMb。
+   */
+  thresholdMb: number
+}
+
+/** 全部项目体检：运行时行（`result` 只在本次会话保留，供下钻直接展示，不落盘） */
+export interface RepoBatchScanRow {
+  projectId: string
+  name: string
+  path: string
+  status: RepoBatchScanStatus
+  error?: string
+  /** 快筛占用（快速模式写；详细模式可能沿用上一轮同路径的快筛结果） */
+  footprint?: RepoFootprint
+  summary?: RepoBatchScanSummary
+  result?: RepoScanResult
+}
+
+/** 全部项目体检缓存（跨会话恢复摘要；阈值变化时由 UI 标记过期） */
+export interface RepoBatchScanCache {
+  /** 本轮体检完成时间（ISO；空串 = 无缓存） */
+  scannedAt: string
+  /** 本轮使用的阈值（MB），与当前偏好不一致时提示重扫 */
+  thresholdMb: number
+  /**
+   * 逐行数据：`summary` 与 `footprint` 至少有一个。
+   * 旧缓存只有 `summary`；新增字段全部可选，旧文件可直接读。
+   */
+  rows: Array<{
+    projectId: string
+    name: string
+    path: string
+    summary?: RepoBatchScanSummary
+    footprint?: RepoFootprint
+  }>
+}
+
 /** 仓库清理视图偏好（上次选中项目 + 大文件阈值，持久化到 git-push-repoclean-prefs） */
 export interface RepoCleanPrefs {
   /** 上次选中的项目 ID（空串 = 取项目列表第一个） */

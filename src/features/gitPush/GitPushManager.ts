@@ -19,6 +19,7 @@ import type {
   BfgPreflight,
   BfgRemoteCoverage,
   PlatformKey,
+  RepoFootprint,
   RepoScanResult,
   SecretScanOptions,
   SecretScanResult,
@@ -1821,6 +1822,14 @@ export class GitPushManager {
     signal?: AbortSignal,
   ): Promise<RepoScanResult> {
     return this.repoCleanOps.scan(projectPath, thresholdMb, onStage, undefined, signal)
+  }
+
+  /**
+   * 仓库占用快照（全部项目快筛）：每个仓库只读一条 count-objects，按 .git 占用排行。
+   * 与 scanRepoObjects 两级配合：先快筛定位「谁最占空间」，再对单个项目做详细大文件分析。
+   */
+  async measureRepoFootprint(projectPath: string, signal?: AbortSignal): Promise<RepoFootprint> {
+    return this.repoCleanOps.measureFootprint(projectPath, signal)
   }
 
   /**

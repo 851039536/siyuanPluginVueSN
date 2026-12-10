@@ -338,7 +338,7 @@ describe("parseDiffLines 词级高亮（markInlineDiff）", () => {
     expect(lines[2].segments).toBeUndefined()
   })
 
-  it("行内多处改动各自独立高亮（token 级对齐，不做整段染色）", () => {
+  it("行内多处改动各自独立高亮（字符级对齐，不做整段染色）", () => {
     const diff = ["@@ -1 +1 @@", "-const a = foo(1) + bar(2)", "+const a = foo(9) + bar(8)"].join("\n")
     const [, del] = parseDiffLines(diff)
     expect(del.segments?.filter((s) => s.changed).map((s) => s.text)).toEqual(["1", "2"])
@@ -352,6 +352,63 @@ describe("parseDiffLines 词级高亮（markInlineDiff）", () => {
     const add = lines.find((l) => l.type === "add")
     expect(del?.segments).toBeUndefined()
     expect(add?.segments?.find((s) => s.changed)?.text).toBe(" && b")
+  })
+
+  it("CJK 按字级对齐：只高亮真正变化的词", () => {
+    const lines = parseDiffLines("@@ -1 +1 @@\n-中文提交信息\n+中文提交内容")
+    expect(lines[1].segments?.filter((s) => s.changed).map((s) => s.text)).toEqual(["信息"])
+    expect(lines[2].segments?.filter((s) => s.changed).map((s) => s.text)).toEqual(["内容"])
+    // 分段必须能拼回原文：渲染层按段拼接，漏一段就是掉字
+    expect(lines[1].segments?.map((s) => s.text).join("")).toBe("中文提交信息")
+  })
+
+  it("超长行只做公共前后缀裁剪（不进 dmp），不产生碎片", () => {
+    const head = "const huge = \""
+    const tail = "\""
+    const del = `${head}${"a".repeat(5000)}${tail}`
+    const add = `${head}${"a".repeat(2500)}b${"a".repeat(2499)}${tail}`
+    const lines = parseDiffLines(["@@ -1 +1 @@", `-${del}`, `+${add}`].join("\n"))
+    const changedDel = lines[1].segments?.filter((s) => s.changed) ?? []
+    expect(changedDel).toHaveLength(1)
+    expect(changedDel[0].text).toBe("a")
+    expect(lines[2].segments?.filter((s) => s.changed).map((s) => s.text)).toEqual(["b"])
+    expect(lines[1].segments?.map((s) => s.text).join("")).toBe(del)
+    // 整段重写（占比 100%）仍退化为不高亮
+    const rewritten = parseDiffLines(["@@ -1 +1 @@", `-${"a".repeat(5000)}`, `+${"b".repeat(5000)}`].join("\n"))
+    expect(rewritten[1].segments).toBeUndefined()
+    expect(rewritten[2].segments).toBeUndefined()
+  })
+
+  it("空串 / 单字符：不抛错，按占比阈值退化", () => {
+    const empty = parseDiffLines("@@ -1 +1 @@\n-\n+x")
+    expect(empty[1].segments).toBeUndefined()
+    expect(empty[2].segments).toBeUndefined()
+    // "a" → "ab"：占比 50% < 60%，add 侧拆出插入段，del 侧无变化不拆段
+    const single = parseDiffLines("@@ -1 +1 @@\n-a\n+ab")
+    expect(single[1].segments).toBeUndefined()
+    expect(single[2].segments?.find((s) => s.changed)?.text).toBe("b")
+  })
+
+  it("已对齐到单字符的改动不被语义清理吞掉（foo_bar → foo_baz）", () => {
+    const lines = parseDiffLines("@@ -1 +1 @@\n-foo_bar\n+foo_baz")
+    expect(lines[1].segments?.filter((s) => s.changed).map((s) => s.text)).toEqual(["r"])
+    expect(lines[2].segments?.filter((s) => s.changed).map((s) => s.text)).toEqual(["z"])
+  })
+
+  it("性能护栏：1000 对 400 字符行的高亮总耗时 < 500ms", () => {
+    // 典型代码行：约 400 字符，两侧只在编号处有一处小改动；真正的重写由占比阈值挡掉，
+    // 这里锁的是「别退化成逐对 O(n²)」——一旦有人拿掉长度上限，这条会先红。
+    const pad = "0123456789abcdef".repeat(22)
+    const body = (i: number) => `const value${i} = compute(alpha, beta, gamma) // ${pad}`
+    const blocks: string[] = []
+    for (let i = 0; i < 1000; i++) blocks.push(`-${body(i)}`)
+    for (let i = 0; i < 1000; i++) blocks.push(`+${body(i + 1)}`)
+    const diff = ["@@ -1,1000 +1,1000 @@", ...blocks].join("\n")
+    const started = performance.now()
+    const lines = parseDiffLines(diff)
+    const elapsed = performance.now() - started
+    expect(lines.filter((l) => l.segments).length).toBe(2000)
+    expect(elapsed).toBeLessThan(500)
   })
 })
 

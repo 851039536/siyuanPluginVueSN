@@ -1,4 +1,5 @@
 // gitPush 差异文本处理（纯函数）：缓存键、着色行解析、词级高亮、AI 上下文预算采样
+import DiffMatchPatch from "diff-match-patch"
 
 /**
  * 差异缓存键（fileDiffs 缓存 / diffLoading 标记 / 面板预取共用同一键空间）。
@@ -80,10 +81,11 @@ const HUNK_RE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$/
 /** `parseDiffLines` 的可选项 */
 export interface ParseDiffOptions {
   /**
-   * 是否做词级高亮（token 级 LCS）。
+   * 是否做词级高亮（diff-match-patch 字符级差分）。
    *
-   * 默认开启。逐行配对的最坏成本是 O(MAX_INLINE_TOKENS²)，万行级补丁上这笔开销
-   * 全压在打开弹窗的那一帧；超大 diff 可传 false，牺牲行内染色换取首屏不卡。
+   * 默认开启。逐行配对的最坏成本随行长方差很大（字符级 Myers 在「长公共前缀 + 长整段重写」
+   * 这类行上是 O(n²)），万行级补丁上这笔开销全压在打开弹窗的那一帧；
+   * 超大 diff 可传 false，牺牲行内染色换取首屏不卡。
    */
   inlineDiff?: boolean
   /**
@@ -351,169 +353,98 @@ function sampleIndices(n: number, k: number): number[] {
   return idxs
 }
 
-// ── 词级高亮：token 级 LCS 对齐 + 变化块首尾字符裁剪 ──
+// ── 词级高亮：diff-match-patch 字符级差分 + 超长行前后缀裁剪 ──
 
 /** 行内变化占比阈值：变化总量超过此比例视为整行重写，不做词级高亮（高亮反而添噪） */
 const INLINE_DIFF_MAX_CHANGED_RATIO = 0.6
-/** 参与 LCS 的最大 token 数：超长单行退化为「整行一个变化块」处理，避免 O(n²) DP 拖慢解析 */
-const MAX_INLINE_TOKENS = 240
-/** token 切分：标识符 / 空白段 / 单个符号（CJK 与标点逐字切分，天然按字级对齐） */
-const TOKEN_RE = /[\w$]+|\s+|[^\w\s$]/g
+/**
+ * 交给 dmp 的单行字符上限，超过只裁公共前后缀。1000 是实测取值：
+ * dmp 的 halfMatch + bisect 在「长公共前缀 + 长整段重写」这类行上最坏 O(n²)，
+ * 4000 字符约 50ms/对、2000 字符约 13ms，几十对就能把打开 diff 的那一帧拖卡；
+ * 1000 以内最坏 < 5ms。超限的几乎都是压缩产物 / 单行 JSON，那里逐字对齐本来也没有意义。
+ */
+const MAX_DMP_LINE_CHARS = 1000
+/** dmp 差分超时（秒）：超时后 dmp 给出粗粒度差异，由占比阈值兜成不高亮；长度上限之外的最后一道闸 */
+const DMP_TIMEOUT_SECONDS = 0.1
 
-/** 对齐后的块：eq 为两侧共有片段，chg 为两侧各自的改动片段（某侧可能为空串） */
-type InlineBlock = { kind: "eq", text: string } | { kind: "chg", del: string, add: string }
+/** 模块级单例：dmp 实例只携带 Diff_Timeout 这类配置、无跨调用状态，省掉每次差分一次构造 */
+const dmp = new DiffMatchPatch()
+dmp.Diff_Timeout = DMP_TIMEOUT_SECONDS
 
-function tokenize(text: string): string[] {
-  return text.match(TOKEN_RE) ?? []
+/** dmp 差分算子：`0` 两侧相同、`-1` 仅 del 侧有、`1` 仅 add 侧有 */
+type DiffOp = [number, string]
+
+/** 并入一个分段（相邻同类分段合并，避免渲染层出现碎片 span） */
+function appendSegment(segs: DiffSegment[], text: string, changed: boolean): void {
+  const prev = segs[segs.length - 1]
+  if (prev && prev.changed === changed) prev.text += text
+  else segs.push({
+    text,
+    changed,
+  })
 }
 
 /**
- * 最长公共子序列对齐：产出 eq / chg 交替的块序列。
- * 比逐字符 diff 稳（不会把 `|| strict` 的零散字母错配到别处），相邻的删/插合并为同一个 chg 块。
+ * 超长行的降级路径：只裁公共前后缀，中间整段算一次改动（O(n)，不碰 dmp）。
+ * 产出与 dmp 同形的算子序列，后面的投影与阈值逻辑不必分叉。
  */
-function alignBlocks(a: string[], b: string[]): InlineBlock[] {
-  const n = a.length
-  const m = b.length
-  const width = m + 1
-  // dp[i * width + j] = a[i..] 与 b[j..] 的 LCS 长度；token 数受 MAX_INLINE_TOKENS 约束，Uint16 足够
-  const dp = new Uint16Array((n + 1) * width)
-  for (let i = n - 1; i >= 0; i--) {
-    for (let j = m - 1; j >= 0; j--) {
-      dp[i * width + j] = a[i] === b[j]
-        ? dp[(i + 1) * width + j + 1] + 1
-        : Math.max(dp[(i + 1) * width + j], dp[i * width + j + 1])
-    }
-  }
-  const blocks: InlineBlock[] = []
-  let delRun = ""
-  let addRun = ""
-  const flush = () => {
-    if (!delRun && !addRun) return
-    blocks.push({
-      kind: "chg",
-      del: delRun,
-      add: addRun,
-    })
-    delRun = ""
-    addRun = ""
-  }
-  let i = 0
-  let j = 0
-  while (i < n && j < m) {
-    if (a[i] === b[j]) {
-      flush()
-      blocks.push({
-        kind: "eq",
-        text: a[i],
-      })
-      i++
-      j++
-      continue
-    }
-    // 相等时偏向「删除」：让两侧片段顺序稳定，避免同一输入产出不同分段
-    if (dp[(i + 1) * width + j] >= dp[i * width + j + 1]) {
-      delRun += a[i++]
-    } else {
-      addRun += b[j++]
-    }
-  }
-  while (i < n) delRun += a[i++]
-  while (j < m) addRun += b[j++]
-  flush()
-  return blocks
-}
-
-/** 公共前缀长度 */
-function commonPrefixLen(a: string, b: string): number {
+function trimCommonAffixes(a: string, b: string): DiffOp[] {
   const max = Math.min(a.length, b.length)
-  let i = 0
-  while (i < max && a[i] === b[i]) i++
-  return i
-}
-
-/** 公共后缀长度（不与已裁掉的前缀重叠） */
-function commonSuffixLen(a: string, b: string, prefix: number): number {
-  const max = Math.min(a.length, b.length) - prefix
-  let i = 0
-  while (i < max && a[a.length - 1 - i] === b[b.length - 1 - i]) i++
-  return i
+  let prefix = 0
+  while (prefix < max && a[prefix] === b[prefix]) prefix++
+  let suffix = 0
+  while (suffix < max - prefix && a[a.length - 1 - suffix] === b[b.length - 1 - suffix]) suffix++
+  const ops: DiffOp[] = []
+  if (prefix) ops.push([0, a.slice(0, prefix)])
+  const delMid = a.slice(prefix, a.length - suffix)
+  const addMid = b.slice(prefix, b.length - suffix)
+  if (delMid) ops.push([-1, delMid])
+  if (addMid) ops.push([1, addMid])
+  if (suffix) ops.push([0, a.slice(a.length - suffix)])
+  return ops
 }
 
 /**
- * 把变化块按公共前后缀再拆细：`line1` / `lineX` → eq"line" + chg"1"/"X"。
- * token 相同但拼写相近的标识符（改后缀、改数字）靠这一步拿到精确的字符级差异。
+ * 对配对的 del/add 行生成词级差异分段；完全相同时返回 null，变化过大时也返回 null（整行重写不做词级高亮）。
+ *
+ * dmp 本身就是字符级差分（Myers + 语义清理），比自研 token LCS 少掉「切 token、块内再裁剪」两层：
+ * 标识符改后缀、数字改一位都能直接对齐。算子序列投影到两侧——相同算子两侧都不染色，
+ * 删除只落在 del 侧、插入只落在 add 侧。
  */
-function refineBlock(del: string, add: string): InlineBlock[] {
-  const prefix = commonPrefixLen(del, add)
-  const suffix = commonSuffixLen(del, add, prefix)
-  const out: InlineBlock[] = []
-  if (prefix) {
-    out.push({
-      kind: "eq",
-      text: del.slice(0, prefix),
-    })
+function buildInlineSegments(del: string, add: string): { del: DiffSegment[], add: DiffSegment[] } | null {
+  if (del === add) return null
+  let ops: DiffOp[]
+  if (del.length > MAX_DMP_LINE_CHARS || add.length > MAX_DMP_LINE_CHARS) {
+    ops = trimCommonAffixes(del, add)
+  } else {
+    ops = dmp.diff_main(del, add)
+    // 语义清理：把零散的单字符差异并成「整词 / 整句」级差异，否则行内高亮看着像打补丁
+    dmp.diff_cleanupSemantic(ops)
   }
-  const delMid = del.slice(prefix, del.length - suffix)
-  const addMid = add.slice(prefix, add.length - suffix)
-  if (delMid || addMid) {
-    out.push({
-      kind: "chg",
-      del: delMid,
-      add: addMid,
-    })
-  }
-  if (suffix) {
-    out.push({
-      kind: "eq",
-      text: del.slice(del.length - suffix),
-    })
-  }
-  return out
-}
-
-/** 把块序列投影到某一侧的差异分段（相邻同类分段合并） */
-function blocksToSegments(blocks: InlineBlock[], side: "del" | "add"): DiffSegment[] {
-  const segs: DiffSegment[] = []
-  for (const b of blocks) {
-    const text = b.kind === "eq" ? b.text : b[side]
-    if (!text) continue
-    const changed = b.kind === "chg"
-    const prev = segs[segs.length - 1]
-    if (prev && prev.changed === changed) prev.text += text
-    else segs.push({
-      text,
-      changed,
-    })
-  }
-  return segs
-}
-
-/** 对配对的 del/add 行生成词级差异分段；完全相同时返回 null，变化过大时也返回 null（整行重写不做词级高亮） */
-function diffSegments(del: string, add: string): { del: DiffSegment[], add: DiffSegment[] } | null {
-  const delTokens = tokenize(del)
-  const addTokens = tokenize(add)
-  // 超长单行跳过 DP：整行当作一个变化块，只做首尾裁剪（O(n)）
-  const raw: InlineBlock[] = delTokens.length > MAX_INLINE_TOKENS || addTokens.length > MAX_INLINE_TOKENS
-    ? refineBlock(del, add)
-    : alignBlocks(delTokens, addTokens).flatMap((b) => (b.kind === "chg" ? refineBlock(b.del, b.add) : [b]))
-
+  const delSegs: DiffSegment[] = []
+  const addSegs: DiffSegment[] = []
   let changedDel = 0
   let changedAdd = 0
-  for (const b of raw) {
-    if (b.kind !== "chg") continue
-    changedDel += b.del.length
-    changedAdd += b.add.length
+  for (const [op, text] of ops) {
+    if (!text) continue
+    if (op === 0) {
+      appendSegment(delSegs, text, false)
+      appendSegment(addSegs, text, false)
+    } else if (op < 0) {
+      appendSegment(delSegs, text, true)
+      changedDel += text.length
+    } else {
+      appendSegment(addSegs, text, true)
+      changedAdd += text.length
+    }
   }
   if (!changedDel && !changedAdd) return null
   const maxLineLen = Math.max(del.length, add.length)
   if (Math.max(changedDel, changedAdd) / maxLineLen > INLINE_DIFF_MAX_CHANGED_RATIO) return null
-
-  const delSegs = blocksToSegments(raw, "del")
-  const addSegs = blocksToSegments(raw, "add")
   // 纯插入/纯删除：无变化的那一侧不拆段（整行同色才是最准确的表达）
   return {
-    del: delSegs.some((s) => s.changed) ? delSegs : [],
-    add: addSegs.some((s) => s.changed) ? addSegs : [],
+    del: changedDel ? delSegs : [],
+    add: changedAdd ? addSegs : [],
   }
 }
 
@@ -609,7 +540,7 @@ function markInlineDiff(lines: DiffLine[], limit = Number.POSITIVE_INFINITY): vo
       if (pair.del < 0 || pair.add < 0) continue
       const delLine = dels[pair.del]
       const addLine = adds[pair.add]
-      const segs = diffSegments(delLine.text, addLine.text)
+      const segs = buildInlineSegments(delLine.text, addLine.text)
       if (!segs) continue
       // 单侧无变化时保持 segments 缺省，渲染层直接输出整行文本
       if (segs.del.length) delLine.segments = segs.del

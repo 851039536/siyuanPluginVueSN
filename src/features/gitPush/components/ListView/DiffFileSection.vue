@@ -424,7 +424,7 @@ const lineCap = ref(STREAM_LINE_INITIAL)
 
 /**
  * 词级高亮的启用阈值（原始 diff 行数）。
- * token 级 LCS 是逐行配对的最坏 O(MAX_INLINE_TOKENS²)，而审阅流一次会挂起多个文件段；
+ * 逐行配对走字符级差分，长行上是 O(n²)，而审阅流一次会挂起多个文件段；
  * 超大补丁保留结构与增删配色、放弃行内染色，避免打开弹窗那一帧被行内对齐占满。
  */
 const INLINE_DIFF_MAX_LINES = 3000

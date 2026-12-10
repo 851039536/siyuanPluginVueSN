@@ -352,6 +352,32 @@ describe("useRepoCleanBatch", () => {
     }
   })
 
+  it("whenIdle：取消在飞轮次后等待收敛，下钻可安全启动单项目扫描", async () => {
+    const { manager } = makeManager(
+      async () => scanResult(0, 0, ""),
+      EMPTY_CACHE,
+      ({ path, signal }) => new Promise<RepoFootprint>((resolve, reject) => {
+        if (path.endsWith("a")) {
+          resolve(footprintResult(100))
+          return
+        }
+        signal?.addEventListener("abort", () => reject(new Error("操作已取消")))
+      }),
+    )
+    const { batch, scope } = run(manager, [project("a"), project("b")])
+    try {
+      const task = batch.runAll("quick")
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      expect(batch.running.value).toBe(true)
+      batch.cancel()
+      await batch.whenIdle()
+      expect(batch.running.value).toBe(false)
+      await task
+    } finally {
+      scope.stop()
+    }
+  })
+
   it("快筛保留同路径上一轮的详细结果；recordResult 不丢 footprint", async () => {
     const { manager, calls, footprintCalls } = makeManager(async () => scanResult(1, 100))
     const { batch, scope } = run(manager, [project("a")])

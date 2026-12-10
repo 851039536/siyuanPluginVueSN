@@ -120,7 +120,7 @@
             size="xsmall"
             dense
             @click.stop="emit('openProject', row.projectId)"
-          >{{ row.summary ? i18n.repoCleanBatchViewProject : i18n.repoCleanBatchAnalyze }}</Button>
+          >{{ row.result ? i18n.repoCleanBatchViewProject : i18n.repoCleanBatchAnalyze }}</Button>
         </div>
       </li>
     </ul>

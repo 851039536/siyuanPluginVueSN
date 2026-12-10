@@ -76,6 +76,20 @@ export function useRepoCleanBatch(
   const cachedAt = ref("")
   let controller: AbortController | null = null
   let cacheLoaded = false
+  /** 等待「当前轮次真正停下」的调用方（下钻时要先取消批量，再启动单项目扫描） */
+  const idleWaiters = new Set<() => void>()
+
+  /** 当前轮次收敛后 resolve；未运行时立即 resolve */
+  function whenIdle(): Promise<void> {
+    if (!running.value) return Promise.resolve()
+    return new Promise((resolve) => idleWaiters.add(resolve))
+  }
+
+  /** 跑完 finally 后唤醒全部等待者（只唤醒一次，清空集合） */
+  function flushIdleWaiters(): void {
+    for (const resolve of idleWaiters) resolve()
+    idleWaiters.clear()
+  }
 
   /**
    * 已展示结果是否过期：逐行比较阈值。
@@ -275,6 +289,7 @@ export function useRepoCleanBatch(
     } finally {
       running.value = false
       controller = null
+      flushIdleWaiters()
     }
   }
 
@@ -318,6 +333,8 @@ export function useRepoCleanBatch(
     hasResult,
     runAll,
     cancel,
+    /** 等待当前轮次收敛（取消后用于「先停批量，再启动单项目扫描」） */
+    whenIdle,
     recordResult,
     loadCache,
   }

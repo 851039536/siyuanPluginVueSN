@@ -75,7 +75,10 @@
         />
 
         <!-- 主体：宽窗两栏（左上概览卡、左下大文件表、右侧概览卡），窄窗单列且概览排在指标卡之后、列表之前 -->
-        <div class="grcp-body">
+        <div
+          ref="detailAnchor"
+          class="grcp-body"
+        >
         <div class="grcp-overview">
           <!-- 扫描失败提示（非空时展示；替代原 alert） -->
           <div
@@ -228,7 +231,7 @@
 import type { GitProject, RepoBlobItem, RepoCleanWizardPreset, RepoScanResult, SecretFinding, SecretScanScope, FileChange } from "../../types"
 import type { GitPushManager } from "../../GitPushManager"
 import type { StatCardItem } from "../common/StatCardGrid.vue"
-import { computed, onBeforeUnmount, ref, watch } from "vue"
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue"
 import CleanWizardDialog from "./CleanWizardDialog.vue"
 import CommitFileDiffDialog from "../common/CommitFileDiffDialog.vue"
 import EmptyState from "../common/EmptyState.vue"
@@ -289,6 +292,12 @@ const scanError = ref("")
 const hasRun = computed(() => !!result.value || !!scanError.value)
 /** 清理向导弹窗开关 */
 const showWizard = ref(false)
+/** 单项目详情区锚点：从排行下钻后滚到这里，避免详情渲染在排行下方却看不见 */
+const detailAnchor = ref<HTMLElement | null>(null)
+/** 视图是否已卸载：等待批量收敛后再发扫描时用，避免离开视图后还 spawn git */
+let disposed = false
+/** 下钻令牌：连续点两行时只让最后一次生效，防止两轮扫描互相覆盖 */
+let drillToken = 0
 /** 打开向导时的预填参数（行内删除 / 推荐计划；null = 默认按当前阈值清理） */
 const wizardPreset = ref<RepoCleanWizardPreset | null>(null)
 
@@ -375,6 +384,7 @@ const {
   hasResult: batchHasResult,
   runAll: runBatchAll,
   cancel: cancelBatch,
+  whenIdle: waitForBatchIdle,
   recordResult: recordBatchResult,
 } = useRepoCleanBatch(props.manager, computed(() => props.projects), thresholdMb)
 
@@ -492,6 +502,8 @@ const { pruning, pruneError, run: runPrune, cancel: cancelPrune } = useRepoClean
 
 function updateProject(id: string) {
   if (id === projectId.value) return
+  // 用户手动换项目：作废还在等待批量收敛的下钻，避免它稍后把项目改回去
+  drillToken++
   cancelScan()
   cancelPrune()
   resetSecretScan()
@@ -727,15 +739,33 @@ function runDeepProjects() {
   void runBatchAll("deep")
 }
 
-/** 从全部项目排行下钻：优先复用本轮明细（阈值一致时），否则对该项目重扫 */
-function openProjectFromBatch(id: string) {
+/** 下钻后滚到详情区：排行在详情上方，项目多时详情可能落在视口外，看起来像「点了没反应」 */
+function scrollToDetail() {
+  void nextTick(() => detailAnchor.value?.scrollIntoView({ behavior: "smooth", block: "center" }))
+}
+
+/**
+ * 从全部项目排行下钻：优先复用本轮明细（阈值一致时），否则对该项目重扫。
+ *
+ * 若批量体检还在跑，必须先 cancel 并等它真正停下：`runScan` 有 `batchRunning` 闸门，
+ * 直接调用会被静默挡下，用户看到的就是「点了查看却没有详情」。
+ */
+async function openProjectFromBatch(id: string) {
   const row = batchRows.value.find((item) => item.projectId === id)
   const project = props.projects.find((p) => p.id === id)
   if (!row || !project) return
+  const token = ++drillToken
+  const wasBatchRunning = batchRunning.value
   cancelScan()
   cancelPrune()
   resetSecretScan()
   secretStaleAfterClean.value = false
+  if (wasBatchRunning) {
+    cancelBatch()
+    await waitForBatchIdle()
+  }
+  // 等待期间可能已卸载 / 又点了别的行：旧下钻作废，不再启动扫描
+  if (disposed || token !== drillToken) return
   projectId.value = id
   emit("update:projectId", id)
   void persistPrefs()
@@ -746,11 +776,13 @@ function openProjectFromBatch(id: string) {
   if (row.result && !batchStale.value && samePath && sameThreshold) {
     result.value = row.result
     scanError.value = ""
+    scrollToDetail()
     return
   }
   result.value = null
   scanError.value = ""
   runScan()
+  scrollToDetail()
 }
 
 /** 直接执行单项目敏感扫描（不含联网前奏） */
@@ -846,6 +878,7 @@ function openProjectFromSecretBatch(id: string) {
 
 // 视图卸载（切走）时取消在飞扫描：否则长扫描的命令还会继续跑，结果却已无处安放
 onBeforeUnmount(() => {
+  disposed = true
   cancelScan()
   cancelPrune()
   cancelBatch()

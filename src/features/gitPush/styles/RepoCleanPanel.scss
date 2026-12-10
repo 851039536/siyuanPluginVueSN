@@ -691,24 +691,25 @@
   display: flex;
   flex-direction: column;
   gap: $s-1;
-  // 排行是概览而不是页面主体：项目多时内部滚动，避免把单项目详情顶到屏幕外
-  max-height: min(360px, 46vh);
-  overflow-y: auto;
-  padding: 0 $s-1 0 0;
   margin: 0;
+  padding: 0;
   list-style: none;
 }
 
+// 占用排行：项目多时内部滚动，避免把单项目详情顶到屏幕外
+.grcp-batch-list--rank {
+  max-height: min(360px, 46vh);
+  overflow-y: auto;
+  padding-right: $s-1;
+}
+
+// 行网格（基础骨架，敏感信息批量扫描复用）：项目 / 指标组 / 操作
 .grcp-batch-item {
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) auto;
-  grid-template-areas:
-    "rank main actions"
-    "bar  bar  bar";
-  align-items: start;
-  column-gap: $s-2;
-  row-gap: $s-1;
-  padding: $s-2;
+  grid-template-columns: minmax(140px, 1fr) minmax(0, 2.4fr) auto;
+  align-items: center;
+  gap: $s-2;
+  padding: $s-1 $s-2;
   border: 1px solid var(--b3-border-color);
   border-radius: $r-sm;
   background: var(--b3-theme-surface);
@@ -726,6 +727,18 @@
   }
 }
 
+// 占用排行行：序号 / 主体 / 操作 + 底部量级条
+.grcp-batch-item--rank {
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  grid-template-areas:
+    "rank main actions"
+    "bar  bar  bar";
+  align-items: start;
+  column-gap: $s-2;
+  row-gap: $s-1;
+  padding: $s-2;
+}
+
 // 排行序号：等宽数字，弱化到只承担「第几名」的定位作用
 .grcp-batch-rank {
   grid-area: rank;
@@ -737,13 +750,19 @@
   opacity: 0.45;
 }
 
-// 主体纵向三段：标题行（名称/状态/主数值）、次要指标句、最大文件或提示
 .grcp-batch-main {
-  grid-area: main;
   display: flex;
-  flex-direction: column;
-  gap: $s-px2;
+  align-items: center;
+  gap: $s-1;
   min-width: 0;
+}
+
+// 排行行主体纵向三段：标题行（名称/状态/主数值）、次要指标句、最大文件或提示
+.grcp-batch-item--rank .grcp-batch-main {
+  grid-area: main;
+  flex-direction: column;
+  align-items: stretch;
+  gap: $s-px2;
 }
 
 .grcp-batch-headline {
@@ -802,7 +821,7 @@
   }
 }
 
-// 次要指标收成一句：超过行宽时整体换行，而不是每个指标各自断行
+// 排行行次要指标收成一句：超过行宽时整体换行，而不是每个指标各自断行
 .grcp-batch-meta {
   display: flex;
   flex-wrap: wrap;
@@ -857,10 +876,43 @@
   color: var(--b3-theme-error, $c-danger);
 }
 
+// 敏感信息批量扫描复用的旧指标组（占用排行不使用，但不要删：删了会破版）
+.grcp-batch-metrics {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: $s-1 $s-2;
+  min-width: 0;
+  font-size: $t-2xs;
+}
+
+.grcp-batch-metric {
+  display: inline-flex;
+  align-items: baseline;
+  gap: $s-1;
+}
+
+.grcp-batch-metric-label {
+  opacity: 0.5;
+}
+
+.grcp-batch-metric-value {
+  font-family: $ff-mono;
+  font-variant-numeric: tabular-nums;
+  color: var(--b3-theme-on-surface);
+
+  &.is-danger {
+    color: var(--b3-theme-error, $c-danger);
+  }
+}
+
 .grcp-batch-actions {
-  grid-area: actions;
   display: flex;
   justify-content: flex-end;
+}
+
+.grcp-batch-item--rank .grcp-batch-actions {
+  grid-area: actions;
   align-self: center;
 }
 
@@ -883,6 +935,14 @@
 
 @media (max-width: 719px) {
   .grcp-batch-item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .grcp-batch-actions {
+    justify-content: flex-start;
+  }
+
+  .grcp-batch-item--rank {
     grid-template-columns: 22px minmax(0, 1fr);
     grid-template-areas:
       "rank main"
@@ -890,7 +950,7 @@
       "actions actions";
   }
 
-  .grcp-batch-actions {
+  .grcp-batch-item--rank .grcp-batch-actions {
     justify-content: flex-end;
   }
 }

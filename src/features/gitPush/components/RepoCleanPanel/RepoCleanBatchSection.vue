@@ -4,7 +4,7 @@
     <div class="grcp-batch-head">
       <span class="grcp-batch-title">{{ i18n.repoCleanBatchTitle }}</span>
       <span class="grcp-section-count">{{ rows.length }}</span>
-      <!-- 运行中显示进度；结束后改为「共 X 个项目，Y 个存在超阈值大文件」 -->
+      <!-- 运行中显示进度；结束后显示「共 X 个项目，合计占用 Y」 -->
       <span
         v-if="running"
         class="grcp-batch-progress"
@@ -14,6 +14,16 @@
         class="grcp-batch-summary"
       >{{ fmt(i18n.repoCleanBatchSummary, summary.total, formatBytes(summary.gitBytes, 1)) }}</span>
       <div class="gp-grow" />
+      <!-- 深度体检是低频的重操作：收进排行卡头，避免工具栏同时排两个 magnify 按钮 -->
+      <Button
+        v-if="!running"
+        variant="ghost"
+        size="xsmall"
+        dense
+        :disabled="busy"
+        :title="i18n.repoCleanBatchDeepTip"
+        @click="emit('runDeep')"
+      >{{ i18n.repoCleanBatchDeepRun }}</Button>
       <Button
         v-if="running"
         variant="ghost"
@@ -38,79 +48,67 @@
         :class="`is-${row.status}`"
         @click="onRowClick(row)"
       >
-        <div class="grcp-batch-main">
-          <span class="grcp-batch-rank">{{ index + 1 }}</span>
-          <span
-            class="grcp-batch-name"
-            :title="row.path"
-          >{{ row.name }}</span>
-          <span
-            class="grcp-batch-status"
-            :class="`is-${row.status}`"
-            :title="statusTitle(row)"
-          >{{ statusText(row) }}</span>
-        </div>
+        <span class="grcp-batch-rank">{{ index + 1 }}</span>
 
-        <div
-          v-if="row.footprint || row.summary"
-          class="grcp-batch-metrics"
-        >
-          <!-- 仓库占用：快筛口径（打包 + 松散），回答「谁最占空间」 -->
-          <span
-            v-if="row.footprint"
-            class="grcp-batch-metric"
-          >
-            <span class="grcp-batch-metric-label">{{ i18n.repoCleanBatchGitSize }}</span>
+        <div class="grcp-batch-main">
+          <!-- 第一行：项目名 + 状态 + 主数值（仓库占用）。数值靠右，扫读时先看项目再看体量 -->
+          <div class="grcp-batch-headline">
             <span
-              class="grcp-batch-metric-value"
+              class="grcp-batch-name"
+              :title="row.path"
+            >{{ row.name }}</span>
+            <span
+              class="grcp-batch-status"
+              :class="`is-${row.status}`"
+              :title="statusTitle(row)"
+            >{{ statusText(row) }}</span>
+            <span
+              v-if="row.footprint"
+              class="grcp-batch-size"
               :title="footprintTitle(row)"
+              :aria-label="i18n.repoCleanBatchGitSize"
             >{{ formatBytes(row.footprint.gitBytes, 1) }}</span>
-          </span>
-          <span class="grcp-batch-metric">
-            <span class="grcp-batch-metric-label">{{ i18n.repoCleanPackSize }}</span>
-            <span class="grcp-batch-metric-value">{{ formatBytes(packSizeOf(row), 1) }}</span>
-          </span>
-          <span class="grcp-batch-metric">
-            <span class="grcp-batch-metric-label">{{ i18n.repoCleanObjectCount }}</span>
-            <span class="grcp-batch-metric-value">{{ objectCountOf(row) }}</span>
-          </span>
-          <!-- 详细体检信息（快筛行没有）：超阈值数 / 累计体积 / 最大文件 -->
-          <template v-if="row.summary">
-            <span class="grcp-batch-metric">
-              <span class="grcp-batch-metric-label">{{ i18n.repoCleanOversized }}</span>
-              <span
-                class="grcp-batch-metric-value"
-                :class="{ 'is-danger': row.summary.oversizedCount > 0 }"
-              >{{ row.summary.oversizedCount }}</span>
-            </span>
-            <span class="grcp-batch-metric">
-              <span class="grcp-batch-metric-label">{{ i18n.repoCleanOversizedBytes }}</span>
-              <span class="grcp-batch-metric-value">{{ formatBytes(row.summary.oversizedBytes, 1) }}</span>
-            </span>
-            <!-- 最大文件：直接给出路径与体积（超长省略，title 保留全文） -->
             <span
-              class="grcp-batch-top"
-              :title="row.summary.topBlobPath"
-            >
-              {{ i18n.repoCleanBatchColTop }}:
-              <template v-if="row.summary.topBlobPath">{{ row.summary.topBlobPath }}</template>
-              <template v-else>{{ i18n.repoCleanBatchTopNone }}</template>
-              <span
-                v-if="row.summary.topBlobSize > 0"
-                class="grcp-batch-top-size"
-              >({{ formatBytes(row.summary.topBlobSize, 1) }})</span>
+              v-else-if="row.summary"
+              class="grcp-batch-size"
+              :aria-label="i18n.repoCleanPackSize"
+            >{{ formatBytes(row.summary.packSize, 1) }}</span>
+          </div>
+
+          <!-- 第二行：次要指标收成一句，避免 6 个 inline 指标在窄面板里乱换行 -->
+          <p
+            v-if="row.footprint || row.summary"
+            class="grcp-batch-meta"
+          >
+            <span>{{ i18n.repoCleanPackSize }} {{ formatBytes(packSizeOf(row), 1) }}</span>
+            <span>{{ i18n.repoCleanObjectCount }} {{ objectCountOf(row) }}</span>
+            <span v-if="row.summary">
+              {{ i18n.repoCleanOversized }} {{ row.summary.oversizedCount }}
+              <span class="grcp-batch-meta-sub">· {{ i18n.repoCleanOversizedBytes }} {{ formatBytes(row.summary.oversizedBytes, 1) }}</span>
             </span>
-          </template>
-        </div>
-        <div
-          v-else
-          class="grcp-batch-metrics"
-        >
-          <span
-            v-if="row.error"
+          </p>
+
+          <!-- 第三行：最大文件独占一行，超长省略；快筛行给一句「还没分析」的下一步提示 -->
+          <p
+            v-if="row.summary?.topBlobPath"
+            class="grcp-batch-top"
+            :title="row.summary.topBlobPath"
+          >
+            {{ i18n.repoCleanBatchColTop }}：{{ row.summary.topBlobPath }}
+            <span
+              v-if="row.summary.topBlobSize > 0"
+              class="grcp-batch-top-size"
+            >({{ formatBytes(row.summary.topBlobSize, 1) }})</span>
+          </p>
+          <p
+            v-else-if="row.error"
             class="grcp-batch-error"
             :title="row.error"
-          >{{ row.error }}</span>
+          >{{ row.error }}</p>
+          <p
+            v-else-if="row.footprint && !row.summary"
+            class="grcp-batch-hint"
+          >{{ i18n.repoCleanBatchDetailHint }}</p>
         </div>
 
         <div class="grcp-batch-actions">
@@ -122,6 +120,18 @@
             @click.stop="emit('openProject', row.projectId)"
           >{{ row.result ? i18n.repoCleanBatchViewProject : i18n.repoCleanBatchAnalyze }}</Button>
         </div>
+
+        <!-- 量级条：相对榜首项目归一化，让「排行」不只靠数字表达 -->
+        <div
+          v-if="row.footprint || row.summary"
+          class="grcp-batch-bar-wrap"
+          aria-hidden="true"
+        >
+          <div
+            class="grcp-batch-bar"
+            :style="{ width: `${barPct(row)}%` }"
+          />
+        </div>
       </li>
     </ul>
   </section>
@@ -130,6 +140,7 @@
 <script setup lang="ts">
 // 全部项目占用排行（纯展示：快筛/深度数据由 useRepoCleanBatch 产出，本组件只管渲染与下钻事件）
 import type { RepoBatchScanRow, RepoBatchScanStatus } from "../../types"
+import { computed } from "vue"
 import Button from "@/components/Button.vue"
 import { formatBytes } from "@/utils/format"
 import { fmtTemplate } from "../../utils/i18nFormat"
@@ -145,13 +156,31 @@ const props = defineProps<{
   summary: { total: number, gitBytes: number }
   /** 当前阈值（stale 提示文案用：结果是逐行记录的，任何一行不等于它都算过期） */
   thresholdMb: number
+  /** 其他扫描/复核进行中：深度体检入口禁用，避免并发压满本地 git 池 */
+  busy: boolean
 }>()
 
 const emit = defineEmits<{
   /** 下钻到单项目（有本轮明细则直接展示，否则父面板重扫） */
   openProject: [projectId: string]
+  /** 全部项目深度体检（完整对象扫描，较慢） */
+  runDeep: []
   cancel: []
 }>()
+
+/** 排行用的空间口径：优先快筛总占用，其次详细体检的打包体积（旧缓存没有 footprint） */
+function spaceOf(row: RepoBatchScanRow): number {
+  return row.footprint?.gitBytes ?? row.summary?.packSize ?? 0
+}
+
+/** 榜首占用（量级条分母） */
+const maxSpace = computed(() => props.rows.reduce((max, row) => Math.max(max, spaceOf(row)), 0))
+
+/** 量级条宽度：相对榜首归一化，非零保底 2% 可见 */
+function barPct(row: RepoBatchScanRow): number {
+  const size = spaceOf(row)
+  return maxSpace.value > 0 && size > 0 ? Math.max(2, (size / maxSpace.value) * 100) : 0
+}
 
 /**
  * 状态 → i18n 键（写成字面量表而不是 `repoCleanBatchStatus${cap}` 拼接：

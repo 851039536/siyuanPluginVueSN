@@ -91,18 +91,6 @@
           :title="i18n.repoCleanBatchQuickTip"
           @click="emit('runAll')"
         >{{ batchRunning && batchMode === 'quick' ? i18n.repoCleanBatchRunning : i18n.repoCleanBatchRun }}</Button>
-        <!-- 深度体检全部：保留原有完整对象扫描，一次列出所有项目的超阈值大文件（较慢） -->
-        <Button
-          v-if="tab === 'blobs'"
-          variant="ghost"
-          size="xsmall"
-          dense
-          icon="magnify"
-          :loading="batchRunning && batchMode === 'deep'"
-          :disabled="scanning || batchRunning || pruning"
-          :title="i18n.repoCleanBatchDeepTip"
-          @click="emit('runDeep')"
-        >{{ batchRunning && batchMode === 'deep' ? i18n.repoCleanBatchRunning : i18n.repoCleanBatchDeepRun }}</Button>
         <Button
           variant="primary"
           size="xsmall"
@@ -200,8 +188,6 @@ const emit = defineEmits<{
   runScan: []
   /** 全部项目快筛（每条 count-objects） */
   runAll: []
-  /** 全部项目深度体检（完整对象扫描，较慢） */
-  runDeep: []
   /** 对当前项目（单个）的全部远程执行 fetch --prune */
   refreshRemotes: []
   /** 在系统文件管理器中打开当前项目目录 */

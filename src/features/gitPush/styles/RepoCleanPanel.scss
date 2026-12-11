@@ -71,6 +71,12 @@
   .grcp-toolbar-actions {
     margin-left: 0;
   }
+
+  // 打开项目目录：窄宿主只留图标。四个字在 400px Dock 里会把操作条多挤出一行，
+  // 而操作条是 sticky 的，多一行就少一行列表可见高度（图标按钮的 title/aria-label 仍在，含义不丢）。
+  .grcp-open-folder .si-button__text {
+    display: none;
+  }
 }
 
 // 项目选择下拉（xsmall 紧凑；下拉面板放宽容纳长项目名）

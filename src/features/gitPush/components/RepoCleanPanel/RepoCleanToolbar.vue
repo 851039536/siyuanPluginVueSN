@@ -16,8 +16,11 @@
         :disabled="scanning || batchRunning || pruning"
         @change="onProjectChange"
       />
-      <!-- 打开项目目录：紧贴项目选择（对当前项目生效），系统文件管理器打开，不影响扫描读写 -->
+      <!-- 打开项目目录：紧贴项目选择（对当前项目生效），系统文件管理器打开，不影响扫描读写。
+           这里必须带文字：原来只有一个 12px 图标，混在项目下拉/阈值/勾选之间根本看不出是可点的按钮。
+           文字标签在窄 Dock（≤480px）下由样式隐藏，只留图标（见 RepoCleanPanel.scss）。 -->
       <Button
+        class="grcp-open-folder"
         variant="ghost"
         size="xsmall"
         dense
@@ -25,7 +28,7 @@
         :title="i18n.repoCleanOpenProjectFolder"
         :aria-label="i18n.repoCleanOpenProjectFolder"
         @click="emit('openFolder')"
-      />
+      >{{ i18n.repoCleanOpenProjectFolder }}</Button>
       <!-- 大文件阈值选择（tooltip："扫描大于该体积的文件"；仅大文件体检使用） -->
       <Select
         v-if="tab === 'blobs'"

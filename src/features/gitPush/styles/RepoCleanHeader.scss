@@ -1,0 +1,110 @@
+@use "@/variables.scss" as *;
+@use "./mixins" as *;
+
+// ── 仓库清理顶部区（RepoCleanHeader）──
+// 只保留「上下文 + 状态 + 扫描设置 + danger 组」；阈值/扫描动作在 Tab 内的 RepoCleanScanBar。
+
+.grcp-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: $s-1 $s-2;
+  min-width: 0;
+}
+
+// 上下文组：项目下拉 / 打开目录 / 状态文案
+.grcp-header-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: $s-1;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+// 项目选择下拉（xsmall 紧凑；下拉面板放宽容纳长项目名）
+.grcp-project-select {
+  flex: 0 1 260px;
+  min-width: 120px;
+
+  .si-select__dropdown {
+    min-width: 260px;
+  }
+
+  .si-select__option {
+    @include text-ellipsis;
+  }
+}
+
+// 打开项目目录：对当前项目生效；常态化操作保持文字，窄宿主只留图标
+.grcp-open-folder {
+  flex: 0 0 auto;
+}
+
+// 状态文案（跨 Tab 的扫描/复核状态；超长省略，title 保留全文）
+.grcp-status {
+  flex: 0 1 auto;
+  min-width: 0;
+  @include text-ellipsis;
+  font-size: $t-xs;
+  opacity: 0.6;
+}
+
+// 操作组：扫描设置与工具靠右；窄窗换行后不再顶到最右
+.grcp-header-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: $s-1;
+  margin-left: auto;
+}
+
+// 体检前自动校验远程：与工具同排的密集勾选项，字号沿用辅助文字档
+.grcp-auto-prune {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+
+  .si-checkbox__label {
+    white-space: nowrap;
+    font-size: $t-2xs;
+    opacity: 0.8;
+  }
+}
+
+// 历史清理 danger 组：用左侧分隔线与常规操作拉开距离，破坏性操作不再抢主操作位
+.grcp-danger-group {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: $s-1;
+  margin-left: $s-1;
+  padding-left: $s-2;
+  border-left: 1px solid var(--b3-border-color);
+
+  // 帮助入口紧贴 danger 按钮，不参与靠右的自动外边距
+  .gp-help-wrap {
+    margin-right: 0;
+  }
+}
+
+// 窄 Dock / 窄窗：操作组跟随换行；danger 组换行后不再保留缩进和分隔线
+@media (max-width: 719px) {
+  .grcp-header-actions {
+    margin-left: 0;
+  }
+
+  .grcp-danger-group {
+    margin-left: 0;
+    padding-left: 0;
+    border-left: none;
+  }
+}
+
+// 400px 级窄宿主：四个字的「打开项目目录」会把操作区多挤出一行。
+// 图标按钮的 title / aria-label 仍在，含义不丢。
+@media (max-width: 480px) {
+  .grcp-open-folder .si-button__text {
+    display: none;
+  }
+}

@@ -1,0 +1,32 @@
+@use "@/variables.scss" as *;
+@use "./mixins" as *;
+
+// ── 仓库清理大文件体检操作条（RepoCleanScanBar）──
+// 阈值 + 全部项目快筛 + 单项目体检；只服务 blobs Tab，不占用全局吸顶区。
+
+.grcp-scanbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: $s-1;
+  min-width: 0;
+}
+
+// 右对齐的主操作组；窄窗跟随换行，不从右侧溢出
+.grcp-scanbar-actions {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  margin-left: auto;
+}
+
+// 阈值选择下拉（窄宽度）
+.grcp-threshold-select {
+  flex: 0 0 auto;
+}
+
+@media (max-width: 719px) {
+  .grcp-scanbar-actions {
+    margin-left: 0;
+  }
+}

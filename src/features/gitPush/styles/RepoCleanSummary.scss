@@ -1,0 +1,25 @@
+@use "@/variables.scss" as *;
+@use "./mixins" as *;
+
+// ── 仓库清理当前项目概览（RepoCleanSummary：错误 / 加载 / 引导 / 空仓库 / KPI 卡）──
+// 数字只在这里出现一次；顶部操作条不再重复指标行。
+
+.grcp-kpis {
+  min-width: 0;
+
+  // 未扫描 / 空仓库 / 首次加载时占位而不是被压缩成一条线
+  .gp-empty,
+  .gp-loading {
+    padding: $s-8 0;
+  }
+}
+
+// 未扫描引导文案（空状态内的流程说明）
+.grcp-guide {
+  max-width: 460px;
+  margin: $s-2 0 0;
+  font-size: $t-2xs;
+  line-height: $lh-normal;
+  text-align: center;
+  opacity: 0.6;
+}

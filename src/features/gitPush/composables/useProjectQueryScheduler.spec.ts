@@ -382,7 +382,8 @@ describe("useProjectQueryScheduler —— 单平台刷新（remotes）", () => {
       getWorkingTreeStatus: vi.fn(),
       checkPushStatus: vi.fn(async () => ({ branch: "main", remotes: {}, needsPush: false })),
       refreshRemotes: vi.fn(async () => makeProject()),
-      fetchAllForProject: vi.fn(fetchImpl ?? (async () => ({ fetched: [], errors: [] }))),
+      // 成功时把请求的远程名回填到 fetched：单平台分支据此区分「真的刷了」与「名字不存在」
+      fetchAllForProject: vi.fn(fetchImpl ?? (async (_id?: string, opts?: any) => ({ fetched: opts?.remotes ?? [], errors: [] }))),
     }
   }
 
@@ -428,10 +429,10 @@ describe("useProjectQueryScheduler —— 单平台刷新（remotes）", () => {
   it("同一平台连点只发一次 fetch", async () => {
     const gate = deferred<void>()
     let calls = 0
-    const manager = makePlatformManager(async () => {
+    const manager = makePlatformManager(async (_id?: string, opts?: any) => {
       calls++
       await gate.promise
-      return { fetched: [], errors: [] }
+      return { fetched: opts?.remotes ?? [], errors: [] }
     })
     const scheduler = useProjectQueryScheduler(manager as any, projects)
 
@@ -451,7 +452,7 @@ describe("useProjectQueryScheduler —— 单平台刷新（remotes）", () => {
       order.push(`start:${name}`)
       if (name === "origin") await gate.promise
       order.push(`end:${name}`)
-      return { fetched: [], errors: [] }
+      return { fetched: opts?.remotes ?? [], errors: [] }
     })
     const scheduler = useProjectQueryScheduler(manager as any, projects)
 
@@ -474,7 +475,7 @@ describe("useProjectQueryScheduler —— 单平台刷新（remotes）", () => {
       order.push(`start:${name}`)
       if (name === "origin") await gate.promise
       order.push(`end:${name}`)
-      return { fetched: [], errors: [] }
+      return { fetched: opts?.remotes ?? [], errors: [] }
     })
     const scheduler = useProjectQueryScheduler(manager as any, projects)
 
@@ -499,7 +500,7 @@ describe("useProjectQueryScheduler —— 单平台刷新（remotes）", () => {
       order.push(`start:${name}`)
       if (name === "all") await gate.promise
       order.push(`end:${name}`)
-      return { fetched: [], errors: [] }
+      return { fetched: opts?.remotes ?? [], errors: [] }
     })
     const scheduler = useProjectQueryScheduler(manager as any, projects)
 
@@ -513,6 +514,33 @@ describe("useProjectQueryScheduler —— 单平台刷新（remotes）", () => {
     gate.resolve()
     await Promise.all([full, platform])
     expect(order).toEqual(["start:all", "end:all", "start:origin", "end:origin"])
+  })
+
+  /**
+   * 单平台刷新是用户点出来的显式动作：fetch 失败必须让调用方拿到错误，
+   * 否则界面既不报错也不成功（用户看到的就是「点了没反应」）。
+   * 首条错误通常是路径回退告警，要抛最后一条（git 的真实报错）。
+   */
+  it("fetch 失败时把真实错误抛给调用方，且仍先重算一次状态", async () => {
+    const manager = makePlatformManager(async () => ({
+      fetched: [],
+      errors: ["项目路径已回退到可用来源", "fatal: unable to access 'https://example.com/x.git/': timeout"],
+    }))
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    await expect(scheduler.refreshRemote("P1", { remotes: ["origin"] }))
+      .rejects.toThrow("fatal: unable to access")
+
+    // 失败前仍用现有 refs 重算了一次状态（本地比对，不会被误当成成功）
+    expect(manager.checkPushStatus).toHaveBeenCalledTimes(1)
+  })
+
+  it("远程名未配置时抛错，不假装刷新成功", async () => {
+    const manager = makePlatformManager(async () => ({ fetched: [], errors: [] }))
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    await expect(scheduler.refreshRemote("P1", { remotes: ["origin"] }))
+      .rejects.toThrow("未找到远程 origin")
   })
 })
 

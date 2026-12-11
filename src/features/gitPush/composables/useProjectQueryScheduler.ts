@@ -407,7 +407,7 @@ export function useProjectQueryScheduler(
         if (opts.signal?.aborted) throw new Error("操作已取消")
         // 代数在真正开跑时才取：排队期间项目可能被编辑 / 删除
         const gen = generationOf(id)
-        await manager.fetchAllForProject(id, {
+        const fetched = await manager.fetchAllForProject(id, {
           timeoutMs: opts.timeoutMs,
           signal: opts.signal,
           remotes: fresh,
@@ -419,9 +419,18 @@ export function useProjectQueryScheduler(
         const branch = opts.force
           ? await resolveBranch(id, { force: true })
           : branchCache.get(id) || await resolveBranch(id)
-        if (!branch) return null
         // 状态重查必须 force：否则会复用 fetch 之前发起的在飞查询，拿回旧 ahead/behind
-        await loadPushStatus(id, { branch, force: true })
+        if (branch) await loadPushStatus(id, { branch, force: true })
+        // 单平台刷新是用户点出来的显式动作：失败必须冒泡给调用方弹提示。
+        // （整卡 / 批量刷新才把错误交给状态徽章与汇总，见 fetchAllForProject 的调用方）
+        // 首条通常是路径回退告警，最后一条才是 git 的真实报错，取后者。
+        if (fetched.errors.length > 0) {
+          throw new Error(fetched.errors[fetched.errors.length - 1])
+        }
+        // 远程名在项目配置里找不到时 git 根本不会执行：不能当成「刷新成功」
+        if (fetched.fetched.length === 0) {
+          throw new Error(`未找到远程 ${fresh.join(" / ")}`)
+        }
         return null
       } finally {
         const set = platformRefreshPending.get(id)

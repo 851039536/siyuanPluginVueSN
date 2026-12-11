@@ -8,7 +8,7 @@ import { FETCH_STAGE_PLAN } from "../utils/opPipeline"
 import { ref } from "vue"
 import { showMessage } from "siyuan"
 import { getErrorMessage } from "@/utils/stringUtils"
-import { acquireFlag, findProject, getProjectRemoteName, releaseFlag } from "../utils"
+import { acquireFlag, findProject, getProjectRemoteName, platformLabel, releaseFlag } from "../utils"
 
 /**
  * 工作区状态快照（用于「刷新后是否需要重载卡片自持数据」的变化判定）。
@@ -227,21 +227,31 @@ export function useRefreshOps(deps: {
    * 其它平台的 `refs/remotes/*` 保持上次快照；fetch 后仍重算整个项目的领先 / 落后
    * （纯本地比对，各平台分别计算，不会串味）。
    *
-   * 为什么这里补 toast 而整卡刷新没有：这是用户对单独一行发起的明确动作，
-   * 静默失败会让按钮看起来没反应；整卡刷新的错误仍由状态徽章承担（保持原语义）。
+   * 成功 / 失败都给 toast：这是双指点击出来的显式动作，状态又未必发生变化
+   * （fetch 之后 ahead/behind 没变时徽章一动不动），没有提示就会像「点了没反应」。
+   * 失败还要把原因带出来——fetch 的错误不会体现在徽章上（refs 没更新而已）。
    */
   async function handleRefreshRemotePlatform(id: string, key: PlatformKey) {
     const project = findProject(projects, id)
     if (!project) return
+    const label = platformLabel(key)
     const remoteName = getProjectRemoteName(project, key)
-    if (!remoteName) return
+    if (!remoteName) {
+      showMessage(tf("refreshRemotePlatformNoRemote", label), 5000, "error")
+      return
+    }
     try {
       await withRecordLoading(remotePlatformLoading, `${id}:${key}`, async () => {
         // force 与整卡手动刷新同口径：用户可能在终端切过分支，缓存的分支名会算错 ahead/behind
         await scheduler.refreshRemote(id, { force: true, remotes: [remoteName] })
       })
+      showMessage(tf("refreshRemotePlatformDone", label), 3000, "info")
     } catch (e: unknown) {
-      showMessage(getErrorMessage(e) || tf("fetchFailed"), 5000, "error")
+      showMessage(
+        tf("refreshRemotePlatformFailed", label, getErrorMessage(e) || tf("fetchFailed")),
+        5000,
+        "error",
+      )
     }
   }
 

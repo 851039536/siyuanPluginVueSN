@@ -2086,6 +2086,8 @@
     "refreshTags": "刷新标签",
     "refreshRemoteStatus": "刷新远程状态",
     "refreshRemotePlatform": "只刷新该远程（其它平台保持上次快照）",
+    "refreshRemotesMenu": "选择要刷新的平台",
+    "refreshAllPlatforms": "全部平台",
     "refreshAll": "全部刷新",
     "statsRefreshHint": "重新检测全部项目的本地状态（不拉取远端）",
     "previewMarkdown": "文档预览",

@@ -2086,6 +2086,8 @@
     "refreshTags": "Refresh Tags",
     "refreshRemoteStatus": "Refresh Remote Status",
     "refreshRemotePlatform": "Refresh this remote only (other platforms keep their last snapshot)",
+    "refreshRemotesMenu": "Choose a platform to refresh",
+    "refreshAllPlatforms": "All platforms",
     "refreshAll": "Refresh All",
     "statsRefreshHint": "Re-check local status of all projects (does not fetch remotes)",
     "previewMarkdown": "Docs Preview",

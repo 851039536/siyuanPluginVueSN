@@ -60,22 +60,23 @@
   margin-left: $s-1;
 }
 
-// 单平台刷新（远程行内的小按钮）：默认隐去，悬停 / 键盘聚焦到该行才显形。
-// 常驻显示会让「平台名 + 状态徽章」旁多出成排刷新图标，把只读的状态区读成工具条；
-// 需要整卡刷新时用标题行那个按钮。
-.gp-remote-refresh {
+// 刷新远程：刷新图标与右侧小箭头拼成一个紧凑控件（两个独立按钮并排会多出一道空隙，
+// 看起来像两个动作；这里用负边距贴合成「刷新 ▾」，箭头只负责展开平台菜单）
+.gp-remotes-refresh {
+  display: inline-flex;
+  align-items: center;
   flex-shrink: 0;
-  opacity: 0;
+}
+
+.git-push-panel .gp-remotes-refresh .gp-remotes-refresh-caret {
+  margin-left: -$s-px2;
+  padding-left: 0;
+  padding-right: $s-px2;
+  opacity: 0.55;
   transition: opacity 0.12s;
 
-  .gp-remote-item:hover &,
-  .gp-remote-item:focus-within &,
-  &.gp-remote-refresh--busy,
+  &:hover,
   &:focus-visible {
-    opacity: 0.75;
-  }
-
-  &:hover {
     opacity: 1;
   }
 }

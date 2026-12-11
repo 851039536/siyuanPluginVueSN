@@ -58,7 +58,7 @@
 
     <ul
       v-if="rows.length > 0"
-      class="grcp-batch-list"
+      class="grcp-batch-list grcp-batch-list--scroll"
     >
       <li
         v-for="row in rows"

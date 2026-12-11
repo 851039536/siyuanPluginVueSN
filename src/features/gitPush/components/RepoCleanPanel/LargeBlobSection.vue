@@ -47,7 +47,13 @@
       role="group"
       :aria-label="i18n.repoCleanRuleTitle"
     >
-      <span class="grcp-rule-bar-title">{{ i18n.repoCleanRuleTitle }}</span>
+      <span class="grcp-rule-bar-title">
+        {{ i18n.repoCleanRuleTitle }}
+        <span
+          v-if="appliedRuleIds.length > 0"
+          class="grcp-rule-chip-count"
+        >· {{ fmtTemplate(i18n.repoCleanRuleApplied, appliedRuleIds.length) }}</span>
+      </span>
       <button
         v-for="rule in normalRules"
         :key="rule.id"
@@ -95,11 +101,6 @@
       <span class="grcp-rule-risky-hint">{{ i18n.repoCleanRuleRiskyHint }}</span>
     </div>
 
-    <p class="grcp-rule-hint">
-      {{ i18n.repoCleanRuleFolderHint }}
-      <span v-if="appliedRuleIds.length > 0">· {{ fmtTemplate(i18n.repoCleanRuleApplied, appliedRuleIds.length) }}</span>
-    </p>
-
     <!-- 标签释义：HEAD 徽章不只影响解读，还决定该行能否勾选/删除，只靠悬停提示没人会发现 -->
     <div class="grcp-item-legend">
       <span class="grcp-item-legend-item">
@@ -114,9 +115,6 @@
         <span class="grcp-item-legend-text">{{ i18n.repoCleanInHeadLegendClean }}</span>
       </span>
     </div>
-
-    <!-- 来源三态的常驻释义：远程引用直接决定要不要强推，不能只藏在悬停提示里 -->
-    <p class="grcp-item-anchor-legend">{{ i18n.repoCleanAnchorLegend }}</p>
 
     <!-- 远端残留分支：解释「远程引用」到底来自哪几个分支（BFG 只重写本地，远端独有分支它碰不到）。
          判定基于本地 refs/remotes/*（体检离线）；「重新校验」联网 prune 后才反映远端真实状态。 -->
@@ -155,7 +153,7 @@
         <span>{{ i18n.repoCleanColSize }}</span>
         <span v-if="hasTime">{{ i18n.repoCleanColTime }}</span>
         <span :title="i18n.repoCleanColShareTip">{{ i18n.repoCleanColShare }}</span>
-        <span>{{ i18n.repoCleanAnchorCol }}</span>
+        <span :title="i18n.repoCleanAnchorLegend">{{ i18n.repoCleanAnchorCol }}</span>
         <span>{{ i18n.repoCleanColPath }}</span>
         <span aria-hidden="true" />
       </div>
@@ -514,11 +512,12 @@ const {
  */
 const hasTime = computed(() => props.blobs.some((b) => !!b.lastChangedAt))
 
-/** 列口径说明（弹层条目）：时间列 / 来源列 / HEAD 标记；长文案放弹层，表格里只留数据 */
+/** 列口径与规则说明（弹层条目）：时间列 / 来源列 / HEAD 标记 / 产物目录规则；长文案放弹层，表格里只留数据 */
 const helpItems = computed(() => [
   { icon: "mdi:clock-outline", text: String(props.i18n.repoCleanHelpTime ?? "") },
   { icon: "mdi:source-branch", text: String(props.i18n.repoCleanHelpAnchor ?? "") },
   { icon: "mdi:alert-circle-outline", text: String(props.i18n.repoCleanHelpHead ?? "") },
+  { icon: "mdi:folder-outline", text: String(props.i18n.repoCleanRuleFolderHint ?? "") },
 ])
 
 /** 时间列文案（YYYY-MM-DD；缺失显示 "—" 保持列对齐） */

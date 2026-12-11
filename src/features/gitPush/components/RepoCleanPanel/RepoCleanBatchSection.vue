@@ -40,7 +40,7 @@
       class="grcp-batch-stale"
     >{{ fmt(i18n.repoCleanBatchStale, thresholdMb) }}</p>
 
-    <ul class="grcp-batch-list grcp-batch-list--rank">
+    <ul class="grcp-batch-list grcp-batch-list--scroll">
       <li
         v-for="(row, index) in rows"
         :key="row.projectId"

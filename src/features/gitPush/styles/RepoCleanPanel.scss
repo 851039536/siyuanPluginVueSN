@@ -306,13 +306,6 @@
   color: var(--b3-theme-warning, $c-warning);
 }
 
-.grcp-rule-hint {
-  margin: 0 0 $s-2;
-  font-size: $t-2xs;
-  line-height: $lh-normal;
-  opacity: 0.6;
-}
-
 // 大文件列表（条目：体积 + 路径行 + 占比条形行）
 .grcp-list {
   display: flex;
@@ -476,7 +469,7 @@
 .grcp-item-legend-item {
   display: flex;
   align-items: center;
-  flex: 1 1 260px;
+  flex: 0 1 auto;
   min-width: 0;
   gap: $s-1;
 }
@@ -502,14 +495,6 @@
   color: var(--b3-theme-on-surface-light, var(--b3-theme-on-surface));
   white-space: nowrap;
 }
-// 来源三态释义（纯文字，紧跟 HEAD 释义之后；不再重复一组徽章样本，避免列表上方堆两排）
-.grcp-item-anchor-legend {
-  margin: -$s-1 0 $s-2;
-  font-size: $t-2xs;
-  line-height: $lh-normal;
-  opacity: 0.6;
-}
-
 // 文件路径（超长省略，title 保留全文）
 .grcp-item-path {
   min-width: 0;
@@ -702,11 +687,17 @@
   list-style: none;
 }
 
-// 占用排行：项目多时内部滚动，避免把单项目详情顶到屏幕外
-.grcp-batch-list--rank {
-  max-height: min(360px, 46vh);
+// 占用排行 / 敏感批量：项目多时内部滚动，避免把当前项目内容顶到屏幕外。
+// 200px 约 3 行，标题行仍保留总数/合计；需要看全部时在卡内滚动。
+.grcp-batch-list--scroll {
+  max-height: min(200px, 28vh);
   overflow-y: auto;
   padding-right: $s-1;
+
+  // 细滚动条：与面板/列表的 4px 槽位一致，避免卡内突然出现一条粗灰条
+  &::-webkit-scrollbar {
+    width: 4px;
+  }
 }
 
 // 行网格（基础骨架，敏感信息批量扫描复用）：项目 / 指标组 / 操作
@@ -741,8 +732,8 @@
     "bar  bar  bar";
   align-items: start;
   column-gap: $s-2;
-  row-gap: $s-1;
-  padding: $s-2;
+  row-gap: $s-px2;
+  padding: $s-1 $s-2;
 }
 
 // 排行序号：等宽数字，弱化到只承担「第几名」的定位作用

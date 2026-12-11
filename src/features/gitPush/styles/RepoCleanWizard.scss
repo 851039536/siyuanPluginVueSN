@@ -97,6 +97,12 @@
   margin-top: 0;
 }
 
+// 「清理前刷新远程」可选项：默认关，需要时再勾（刷新要联网，不应成为清理的必经步骤）
+.grcp-wizard-refresh-opt {
+  margin-top: $s-2;
+  opacity: 0.85;
+}
+
 // 推荐计划区块（默认项：按体积清理，覆盖最常见的「把所有大文件清掉」）
 .grcp-wizard-recommend {
   margin-top: $s-2;

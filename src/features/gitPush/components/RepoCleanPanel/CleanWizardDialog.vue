@@ -219,6 +219,21 @@
                   />
                 </div>
               </template>
+
+              <!-- 清理前刷新远程：可选（默认关）。不勾就不联网，检查阶段直接按本地已有远程引用判定 -->
+              <div
+                v-if="hasConfiguredRemotes"
+                class="grcp-wizard-field grcp-wizard-field--inline grcp-wizard-refresh-opt"
+                :title="i18n.bfgRefreshBeforeCheckTip"
+              >
+                <Checkbox
+                  binary
+                  size="xsmall"
+                  :model-value="refreshBeforeCheck"
+                  :label="i18n.bfgRefreshBeforeCheck"
+                  @update:model-value="refreshBeforeCheck = !!$event"
+                />
+              </div>
             </div>
 
             <!-- 策略为空提示 -->
@@ -233,13 +248,21 @@
 
           <!-- ── 阶段 2：前置检查 ── -->
           <template v-else-if="phase === 'check'">
-            <!-- 首次进入：fetch --prune 与 Java/jar 探测在跑，先给一行 loading，避免先闪一排红叉 -->
+            <!-- 首次进入：Java/jar 探测（勾了「清理前刷新远程」时还有 fetch --prune）在跑，先给一行 loading，避免先闪一排红叉 -->
             <div
               v-if="checking"
               class="gp-loading"
             >
               <Loader />
               <span class="gp-loading-text">{{ remoteCheck.state === 'loading' ? i18n.bfgCheckRemoteLoading : i18n.bfgChecks }}</span>
+              <!-- 刷新只是可选前置：网络卡住时允许就地跳过，按本地已有引用继续检查 -->
+              <Button
+                v-if="remoteCheck.state === 'loading'"
+                variant="ghost"
+                size="xsmall"
+                dense
+                @click="skipRefresh"
+              >{{ i18n.bfgSkipRefresh }}</Button>
             </div>
 
             <template v-else-if="preflight">
@@ -258,15 +281,15 @@
                       :class="`grcp-check-${item.status}`"
                     />
                     <span :title="item.title">{{ item.label }}</span>
-                    <!-- 远端校验失败/落后时可就地重刷，不必关掉向导重开 -->
+                    <!-- 远端校验失败/落后/跳过了刷新时可就地重刷，不必关掉向导重开 -->
                     <Button
                       v-if="item.key === 'remote' && hasConfiguredRemotes && item.status !== 'loading'"
                       variant="ghost"
                       size="xsmall"
                       dense
                       icon="refresh"
-                      @click="runChecks"
-                    >{{ i18n.bfgRefreshRemote }}</Button>
+                      @click="runChecks({ refresh: true })"
+                    >{{ remoteCheck.state === 'skipped' ? i18n.bfgRefreshRemoteNow : i18n.bfgRefreshRemote }}</Button>
                     <!-- jar 缺失时内联下载按钮 -->
                     <Button
                       v-if="item.key === 'jar' && item.status === 'fail' && !jarDownloading"
@@ -351,8 +374,8 @@
                 size="xsmall"
                 dense
                 icon="refresh"
-                @click="runChecks"
-              >{{ i18n.bfgRefreshRemote }}</Button>
+                @click="runChecks()"
+              >{{ i18n.bfgRefreshRemoteNow }}</Button>
             </div>
           </template>
 
@@ -578,7 +601,7 @@
             size="xsmall"
             dense
             :disabled="!hasAnyStrategy"
-            @click="runChecks"
+            @click="runChecks()"
           >
             <!-- 按钮文案："下一步" -->
             {{ i18n.bfgNext }}
@@ -676,6 +699,7 @@ import { getErrorMessage } from "@/utils/stringUtils"
 import { getNodeFsPathOs } from "@/utils/nodeModules"
 import CloneLogPanel from "../common/CloneLogPanel.vue"
 import Button from "@/components/Button.vue"
+import Checkbox from "@/components/Checkbox.vue"
 import ConfirmDialog from "@/components/ConfirmDialog.vue"
 import Input from "@/components/Input.vue"
 import Loader from "@/components/Loader.vue"
@@ -790,8 +814,13 @@ const jarDownloading = ref(false)
 const jarProgress = ref(0)
 /** 检查阶段的 fetch/探测是否在跑：模板据此显示 loading，而不是先闪一排红叉 */
 const checking = ref(false)
-/** 远端刷新状态（无配置远程时直接 ok：本次不联网） */
-const remoteCheck = ref<{ state: "idle" | "loading" | "ok" | "failed", errors: BfgFetchError[] }>({
+/**
+ * 清理前的远端刷新是否可选：默认关（不联网）。
+ * 开启后检查阶段先 fetch --prune 再判定；关闭时直接按本地已有的远程引用校验。
+ */
+const refreshBeforeCheck = ref(false)
+/** 远端刷新状态（无配置远程时直接 ok：本次不联网；skipped = 用户没要求刷新） */
+const remoteCheck = ref<{ state: "idle" | "loading" | "ok" | "skipped" | "failed", errors: BfgFetchError[] }>({
   state: "idle",
   errors: [],
 })
@@ -848,7 +877,8 @@ function checkIcon(status: CheckStatus): string {
 
 /**
  * 远端新鲜度检查项：ahead 是唯一会阻断「开始清理」的状态。
- * 刷新失败/覆盖度读不到都只告警——离线时清理本身仍可执行，强推还有 --force-with-lease 兜底。
+ * 刷新是可选前置：没刷新时只给「按本地已有引用校验」的告警，不阻断；
+ * 刷新失败/覆盖度读不到同样只告警——离线时清理本身仍可执行，强推还有 --force-with-lease 兜底。
  */
 const remoteCheckItem = computed<CheckItem>(() => {
   if (!hasConfiguredRemotes.value) {
@@ -864,6 +894,15 @@ const remoteCheckItem = computed<CheckItem>(() => {
       status: "fail",
       label: fmt(props.i18n.bfgCheckRemoteAhead, ahead.length),
       title: ahead.map(refLabel).join("\n"),
+    }
+  }
+  // 用户没要求刷新（默认）：结论基于本地已有的远程引用，只提示不阻断
+  if (remoteCheck.value.state === "skipped") {
+    return {
+      key: "remote",
+      status: "warn",
+      label: props.i18n.bfgCheckRemoteSkipped,
+      title: props.i18n.bfgRefreshBeforeCheckTip,
     }
   }
   if (configuredFetchErrors.value.length > 0) {
@@ -1048,14 +1087,20 @@ let checkController: AbortController | null = null
 let checkToken = 0
 
 /**
- * 进入检查阶段：先刷新远端（仅单个项目、且项目配置了本应用会强推的远程时才联网），
+ * 进入检查阶段：可选地先刷新远端（勾了「清理前刷新远程」或点检查页「刷新远程」时才联网），
  * 再读取远端覆盖度与本地前置检查。
  *
- * 为什么必须先刷新：强推固定用 `--force-with-lease`，刷新会让它的期望值等于远端当前值；
- * 本地若落后，清理后的强推就会覆盖远端独有提交。只有刷新后立刻按覆盖度判定，才能把这条路堵住。
+ * 刷新是可选项而不是前置条件：默认不联网，直接按本地已有的远程引用判定，网络差/离线时
+ * 也能立刻开始清理。需要联网复核时由用户在策略页勾选，或在检查页点「刷新远程」。
+ *
+ * 刷新后必须立刻按覆盖度判定：强推固定用 `--force-with-lease`，刷新会让它的期望值等于远端
+ * 当前值；本地若落后，清理后的强推就会覆盖远端独有提交。不刷新时 lease 仍以旧引用为期望值，
+ * 远端有新提交推送会被拒绝（不会被覆盖），代价只是「本地落后」只能按上次 fetch 的引用判断。
  * 刷新失败不阻断：远端状态未知时以 lease 兜底，而清理本身仍是纯本地操作。
+ *
+ * @param options.refresh 本次强制刷新（检查页的「刷新远程」按钮），忽略策略页勾选状态
  */
-async function runChecks() {
+async function runChecks(options: { refresh?: boolean } = {}) {
   const my = ++checkToken
   checkController?.abort()
   const controller = new AbortController()
@@ -1065,10 +1110,14 @@ async function runChecks() {
   preflight.value = null
   checkCoverage.value = null
   actionError.value = ""
-  remoteCheck.value = { state: hasConfiguredRemotes.value ? "loading" : "ok", errors: [] }
+  const willRefresh = hasConfiguredRemotes.value && (!!options.refresh || refreshBeforeCheck.value)
+  remoteCheck.value = {
+    state: !hasConfiguredRemotes.value ? "ok" : willRefresh ? "loading" : "skipped",
+    errors: [],
+  }
 
   try {
-    if (hasConfiguredRemotes.value) {
+    if (willRefresh) {
       let errors: BfgFetchError[] = []
       try {
         const res = await props.manager.refreshRemoteTrackingRefs(repoPath.value, controller.signal)
@@ -1099,6 +1148,15 @@ async function runChecks() {
   } finally {
     if (my === checkToken) checking.value = false
   }
+}
+
+/**
+ * 跳过在飞的远程刷新：关掉本次刷新，并按本地已有引用重跑检查。
+ * 刷新只是可选前置，网络卡住时不该逼用户等一个必然失败的 fetch 超时。
+ */
+function skipRefresh() {
+  refreshBeforeCheck.value = false
+  void runChecks()
 }
 
 /** 返回策略页：作废在飞的检查请求，避免回到表单后检查结果又写回来 */

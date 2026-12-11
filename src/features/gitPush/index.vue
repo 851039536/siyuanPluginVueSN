@@ -791,13 +791,14 @@ const {
 const batchPushEligible = computed(() => collectBatchPushTargets().length)
 
 /**
- * 「刷新远程」的目标集合：全部项目，而不是当前列表。
+ * 「刷新远程」的目标集合：全部项目（**不含当前隐藏的归档项目**），而不是当前列表。
  *
  * 「需同步」的判据来自 `refs/remotes/*`，只有 fetch 才更新；
  * 远端被回退时，原本不在「需同步」列表里的项目会变成领先，只刷列表就永远看不到它。
- * 与「需同步」视图的后台检查（useNeedsSyncCheck）同一口径。
+ * 与「需同步」视图的后台检查（useNeedsSyncCheck）同一口径 —— 那条链路也跳过归档项目：
+ * 归档项目默认不展示，为它付网络往返没有意义（重新显示归档后，下一次刷新会自然补上）。
  */
-const remoteRefreshTargets = computed(() => projects.value)
+const remoteRefreshTargets = computed(() => projects.value.filter((p) => showArchived.value || !p.archived))
 
 /** 卡片布局偏好（详细 / 手风琴，持久化；工具栏切换即保存） */
 const { cardLayout, loadCardLayout } = useCardLayout(props.manager.storage.cardLayout)
@@ -1326,22 +1327,17 @@ const {
 
 // ── 刷新操作集群 ──
 const {
-  refreshingIds,
-  fetching,
   remoteStatusLoading,
   remotePlatformLoading,
   refreshingWorkingTree,
   refreshingAllRemotes,
-  handleRefresh,
   handleRefreshWorkingTree,
   handleRefreshRemoteStatus,
   handleRefreshRemotePlatform,
-  handleFetchAll,
   handleRefreshAllRemotes,
 } = useRefreshOps({
   projects, runBatchWithProgress, tf,
   scheduler,
-  bumpCardRefresh,
   runLocalPipeline,
 })
 
@@ -2291,11 +2287,9 @@ provide(CARD_SERVICES_KEY, {
     genStashDescLoading,
     generatedStashMsg,
     tagPushLoading,
-    fetching,
     remoteStatusLoading,
     remotePlatformLoading,
     refreshingWorkingTree,
-    refreshingIds,
   },
   derived: {
     getPushStatus,
@@ -2324,7 +2318,6 @@ provide(CARD_SERVICES_KEY, {
     openMarkdownPreview,
     openProjectGitConfig: handleOpenProjectGitConfig,
     handleOpenTerminal,
-    handleRefresh,
     handleRefreshWorkingTree,
     handleRefreshRemoteStatus,
     refreshRemotePlatform: handleRefreshRemotePlatform,
@@ -2362,7 +2355,6 @@ provide(CARD_SERVICES_KEY, {
     handleForcePushToAll,
     cancelPush,
     clearRemoteOutput,
-    handleFetchAll,
     openRepoWebUrl,
     openLocalPath,
   },

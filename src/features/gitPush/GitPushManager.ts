@@ -1053,11 +1053,11 @@ export class GitPushManager {
     return this.smartPullOps.smartPullSingle(id, target, opts)
   }
 
-  /** fetch 项目远程（可限定远程名：只刷新指定平台的入口） */
+  /** fetch 项目远程（可限定远程名：只刷新指定平台的入口）；failures 为失败的远程数，updated 为本轮是否真有 ref 变动 */
   async fetchAllForProject(
     id: string,
     opts?: { timeoutMs?: number, signal?: AbortSignal, remotes?: string[] },
-  ): Promise<{ fetched: string[], errors: string[] }> {
+  ): Promise<{ fetched: string[], errors: string[], failures: number, updated: boolean }> {
     return this.remoteOps.fetchAllForProject(id, opts)
   }
 

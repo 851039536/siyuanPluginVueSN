@@ -511,10 +511,83 @@ describe("后台单分支 fetch（branchOnly）", () => {
 
     expect(result.fetched).toEqual(["origin"])
     expect(result.errors).toEqual([])
+    expect(result.failures).toBe(0)
     // 指定的远程更新到远端最新
     expect(revParse(two, "refs/remotes/origin/main")).toBe(revParse(advance, "main"))
     expect(revParse(two, "refs/remotes/origin/main")).not.toBe(originBefore)
     // 未指定的平台保持上次快照 —— 这正是「只刷新这个平台」的语义
     expect(revParse(two, "refs/remotes/mirror/main")).toBe(mirrorBefore)
+  }, 120000)
+
+  /**
+   * 批量「刷新远程」的汇总口径：`failures` 必须是**失败的远程数**，
+   * 而不是 `errors.length`（后者可能被插入一条路径回退告警）。
+   * 一个坏远程 + 一个好远程：好远程照常更新，坏远程计 1，整批不中断。
+   */
+  it("fetchAllForProject 汇总：坏远程计入 failures，且不影响其它远程", async () => {
+    const { RemoteOps } = await import("./RemoteOps")
+    const { ProjectWriteLock } = await import("./ProjectWriteLock")
+
+    const mixed = join(root, "mixed-remotes")
+    git(root, ["clone", "-q", remote, mixed])
+    git(mixed, ["remote", "add", "broken", join(root, "no-such-remote.git")])
+
+    const project = {
+      id: "b7",
+      name: "b7",
+      path: mixed,
+      categoryId: "c1",
+      addedAt: 0,
+      giteeRemote: "origin",
+      githubRemote: "broken",
+    }
+    const store = { getProjectById: async () => project } as never
+    const ops = new RemoteOps(executor, store, {} as never, new ProjectWriteLock())
+
+    const result = await ops.fetchAllForProject("b7", { timeoutMs: 5000 })
+
+    expect(result.fetched).toEqual(["origin"])
+    expect(result.errors.length).toBeGreaterThan(0)
+    // 告警行不会让失败数虚高：这里只坏了 1 个远程
+    expect(result.failures).toBe(1)
+  }, 120000)
+
+  /**
+   * `updated` 是「这一轮是否真的动了 refs」的信号，调用方据此跳过状态重算。
+   * 必须用真实 git 验证：解析写错会让批量刷新永远重算（白付 N 次进程），
+   * 或反过来永远跳过（ahead/behind 停在旧值）。
+   */
+  it("fetchAllForProject 报告 updated：远端没变 false，远端推进后 true", async () => {
+    const { RemoteOps } = await import("./RemoteOps")
+    const { ProjectWriteLock } = await import("./ProjectWriteLock")
+
+    const flagRepo = join(root, "updated-flag")
+    git(root, ["clone", "-q", remote, flagRepo])
+    const project = {
+      id: "b8",
+      name: "b8",
+      path: flagRepo,
+      categoryId: "c1",
+      addedAt: 0,
+      giteeRemote: "origin",
+    }
+    const store = { getProjectById: async () => project } as never
+    const ops = new RemoteOps(executor, store, {} as never, new ProjectWriteLock())
+
+    // 刚 clone：没有新对象，fetch 应报告「没动」
+    const same = await ops.fetchAllForProject("b8", { timeoutMs: 30000 })
+    expect(same.updated).toBe(false)
+
+    // 远端推进一个提交 → 下一次 fetch 必须报告 true
+    const advance = join(root, "advance-updated")
+    git(root, ["clone", "-q", remote, advance])
+    git(advance, ["config", "user.email", "advance2@test"])
+    git(advance, ["config", "user.name", "advance2"])
+    writeFileSync(join(advance, "main.txt"), "updated-flag")
+    git(advance, ["commit", "-qam", "main-updated"])
+    git(advance, ["push", "-q", "origin", "main"])
+
+    const changed = await ops.fetchAllForProject("b8", { timeoutMs: 30000 })
+    expect(changed.updated).toBe(true)
   }, 120000)
 })

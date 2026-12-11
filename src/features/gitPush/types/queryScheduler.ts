@@ -206,8 +206,8 @@ export interface ProjectQueryScheduler {
    *  `branchOnly` / `signal` 供后台「需同步」检查使用；中止后不写新鲜度（下次仍会重试）。
    *  `remotes` 非空时走「单平台刷新」分支：只 fetch 列出的远程，其余平台保持旧快照，
    *  且**不写** `remoteRefresh` 新鲜度（理由见 RemoteRefreshOptions.remotes）。
-   *  返回 fetch 失败/无法判定的平台数（供调用方做「部分项目查不到」提示）；完整刷新与
-   *  单平台刷新路径返回 null。 */
+   *  返回 fetch 失败/无法判定的平台数（供调用方做「部分项目查不到」提示与批量汇总）；
+   *  单平台刷新路径在 fetch 失败时**抛错**（调用方要能弹提示），成功返回 null。 */
   refreshRemote: (
     id: string,
     opts?: RemoteRefreshOptions,

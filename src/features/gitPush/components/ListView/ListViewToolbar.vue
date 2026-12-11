@@ -88,8 +88,8 @@
           dense
           icon="cloudRefreshOutline"
           :loading="remoteRefreshing"
-          :disabled="remoteRefreshing || batchPushRunning || remoteRefreshTargets === 0"
-          :title="i18n.refreshRemotesAllHint"
+          :disabled="remoteRefreshing || batchPushRunning || remoteSyncRunning || remoteRefreshTargets === 0"
+          :title="remoteSyncRunning ? i18n.refreshRemotesSyncing : i18n.refreshRemotesAllHint"
           @click="emit('refreshRemotes')"
         >
           {{ i18n.refreshRemotesAll }}
@@ -228,6 +228,8 @@ const props = defineProps<{
   batchPushEligible: number
   /** 批量刷新远程是否运行中（按钮 loading 与禁用判据） */
   remoteRefreshing: boolean
+  /** 「需同步」的远程自动检查进行中（此时禁用批量刷新，避免同一轮两遍网络） */
+  remoteSyncRunning: boolean
   /** 「刷新远程」目标项目数（0 = 没有可刷新的项目，按钮禁用） */
   remoteRefreshTargets: number
 }>()

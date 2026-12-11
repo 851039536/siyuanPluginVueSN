@@ -269,7 +269,7 @@ describe("useProjectQueryScheduler —— refreshRemote", () => {
       getWorkingTreeStatus: vi.fn(),
       checkPushStatus: vi.fn(async () => ({ branch: "main", remotes: {}, needsPush: false })),
       refreshRemotes: vi.fn(async () => updated),
-      fetchAllForProject: vi.fn(async () => ({ fetched: [], errors: [] })),
+      fetchAllForProject: vi.fn(async () => ({ fetched: [], errors: [], failures: 0 })),
     }
     return { manager, updated }
   }
@@ -291,7 +291,7 @@ describe("useProjectQueryScheduler —— refreshRemote", () => {
       getWorkingTreeStatus: vi.fn(),
       checkPushStatus: vi.fn(async () => ({ branch: "main", remotes: {}, needsPush: false })),
       refreshRemotes: vi.fn(async () => ({ ...makeProject() })),
-      fetchAllForProject: vi.fn(async () => ({ fetched: [], errors: [] })),
+      fetchAllForProject: vi.fn(async () => ({ fetched: [], errors: [], failures: 0 })),
     }
     const scheduler = useProjectQueryScheduler(manager as any, projects)
     const before = projects.value[0]
@@ -322,7 +322,7 @@ describe("useProjectQueryScheduler —— refreshRemote", () => {
   })
 
   it("force 刷新可穿透非 force 的在飞刷新（手动不被后台探测吞掉）", async () => {
-    const gate = deferred<{ fetched: string[], errors: string[] }>()
+    const gate = deferred<{ fetched: string[], errors: string[], failures: number }>()
     let fetchCalls = 0
     const manager = {
       getBranch: vi.fn(async () => "main"),
@@ -331,7 +331,7 @@ describe("useProjectQueryScheduler —— refreshRemote", () => {
       refreshRemotes: vi.fn(async () => makeProject()),
       fetchAllForProject: vi.fn(() => {
         fetchCalls++
-        return fetchCalls === 1 ? gate.promise : Promise.resolve({ fetched: [], errors: [] })
+        return fetchCalls === 1 ? gate.promise : Promise.resolve({ fetched: [], errors: [], failures: 0 })
       }),
     }
     const scheduler = useProjectQueryScheduler(manager as any, projects)
@@ -344,7 +344,7 @@ describe("useProjectQueryScheduler —— refreshRemote", () => {
     expect(manager.fetchAllForProject).toHaveBeenCalledTimes(2)
     expect(manager.getBranch).toHaveBeenCalledTimes(1)
 
-    gate.resolve({ fetched: [], errors: [] })
+    gate.resolve({ fetched: [], errors: [], failures: 0 })
     await background
   })
 
@@ -367,6 +367,67 @@ describe("useProjectQueryScheduler —— refreshRemote", () => {
 
     expect(manager.refreshRemotes).toHaveBeenCalledTimes(1)
   })
+
+  /**
+   * 批量「刷新远程」的「成功 N / 失败 M」依赖这个返回值。
+   * fetch 失败被 RemoteOps 收进 errors（不抛错），若这里不把失败数带回，
+   * 汇总永远是「失败 0」——正是审查发现的「提示撒谎」。
+   */
+  it("完整刷新把失败的远程数带回给调用方", async () => {
+    const manager = {
+      getBranch: vi.fn(async () => "main"),
+      getWorkingTreeStatus: vi.fn(),
+      checkPushStatus: vi.fn(async () => ({ branch: "main", remotes: {}, needsPush: false })),
+      refreshRemotes: vi.fn(async () => makeProject()),
+      fetchAllForProject: vi.fn(async () => ({ fetched: ["origin"], errors: ["fatal: timeout"], failures: 1 })),
+    }
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    const outcome = await scheduler.refreshRemote("P1", { skipRemoteDetection: true })
+
+    expect(outcome).toEqual({ failures: 1, unknown: 0 })
+    // 失败也照常重算状态（用现有 refs，不会把旧值当新结果）
+    expect(manager.checkPushStatus).toHaveBeenCalledTimes(1)
+  })
+
+  /**
+   * 批量刷新最常见的结局是「所有项目都没变」。`updated === false` 时跳过 for-each-ref，
+   * N 个项目能省 N 次本地进程（本机约 250ms/次）。
+   */
+  it("非 force 刷新且 fetch 没动任何 ref：跳过状态重算", async () => {
+    const manager = {
+      getBranch: vi.fn(async () => "main"),
+      getWorkingTreeStatus: vi.fn(),
+      checkPushStatus: vi.fn(async () => ({ branch: "main", remotes: {}, needsPush: false })),
+      refreshRemotes: vi.fn(async () => makeProject()),
+      fetchAllForProject: vi.fn(async () => ({ fetched: ["origin"], errors: [], failures: 0, updated: false })),
+    }
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    // 先建立一次状态缓存（也是分支缓存）
+    await scheduler.loadPushStatus("P1")
+    expect(manager.checkPushStatus).toHaveBeenCalledTimes(1)
+
+    await scheduler.refreshRemote("P1", { skipRemoteDetection: true })
+
+    // 没有第二次 for-each-ref
+    expect(manager.checkPushStatus).toHaveBeenCalledTimes(1)
+  })
+
+  it("force 刷新即使没动 ref 也重算状态（终端里可能换过分支）", async () => {
+    const manager = {
+      getBranch: vi.fn(async () => "main"),
+      getWorkingTreeStatus: vi.fn(),
+      checkPushStatus: vi.fn(async () => ({ branch: "main", remotes: {}, needsPush: false })),
+      refreshRemotes: vi.fn(async () => makeProject()),
+      fetchAllForProject: vi.fn(async () => ({ fetched: ["origin"], errors: [], failures: 0, updated: false })),
+    }
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    await scheduler.refreshRemote("P1", { force: true, skipRemoteDetection: true })
+
+    expect(manager.checkPushStatus).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe("useProjectQueryScheduler —— 单平台刷新（remotes）", () => {
@@ -376,14 +437,16 @@ describe("useProjectQueryScheduler —— 单平台刷新（remotes）", () => {
     projects = ref<GitProject[]>([makeProject()])
   })
 
-  function makePlatformManager(fetchImpl?: (id?: string, opts?: any) => Promise<{ fetched: string[], errors: string[] }>) {
+  function makePlatformManager(
+    fetchImpl?: (id?: string, opts?: any) => Promise<{ fetched: string[], errors: string[], failures: number }>,
+  ) {
     return {
       getBranch: vi.fn(async () => "main"),
       getWorkingTreeStatus: vi.fn(),
       checkPushStatus: vi.fn(async () => ({ branch: "main", remotes: {}, needsPush: false })),
       refreshRemotes: vi.fn(async () => makeProject()),
       // 成功时把请求的远程名回填到 fetched：单平台分支据此区分「真的刷了」与「名字不存在」
-      fetchAllForProject: vi.fn(fetchImpl ?? (async (_id?: string, opts?: any) => ({ fetched: opts?.remotes ?? [], errors: [] }))),
+      fetchAllForProject: vi.fn(fetchImpl ?? (async (_id?: string, opts?: any) => ({ fetched: opts?.remotes ?? [], errors: [], failures: 0 }))),
     }
   }
 
@@ -432,7 +495,7 @@ describe("useProjectQueryScheduler —— 单平台刷新（remotes）", () => {
     const manager = makePlatformManager(async (_id?: string, opts?: any) => {
       calls++
       await gate.promise
-      return { fetched: opts?.remotes ?? [], errors: [] }
+      return { fetched: opts?.remotes ?? [], errors: [], failures: 0 }
     })
     const scheduler = useProjectQueryScheduler(manager as any, projects)
 
@@ -452,7 +515,7 @@ describe("useProjectQueryScheduler —— 单平台刷新（remotes）", () => {
       order.push(`start:${name}`)
       if (name === "origin") await gate.promise
       order.push(`end:${name}`)
-      return { fetched: opts?.remotes ?? [], errors: [] }
+      return { fetched: opts?.remotes ?? [], errors: [], failures: 0 }
     })
     const scheduler = useProjectQueryScheduler(manager as any, projects)
 
@@ -475,7 +538,7 @@ describe("useProjectQueryScheduler —— 单平台刷新（remotes）", () => {
       order.push(`start:${name}`)
       if (name === "origin") await gate.promise
       order.push(`end:${name}`)
-      return { fetched: opts?.remotes ?? [], errors: [] }
+      return { fetched: opts?.remotes ?? [], errors: [], failures: 0 }
     })
     const scheduler = useProjectQueryScheduler(manager as any, projects)
 
@@ -500,7 +563,7 @@ describe("useProjectQueryScheduler —— 单平台刷新（remotes）", () => {
       order.push(`start:${name}`)
       if (name === "all") await gate.promise
       order.push(`end:${name}`)
-      return { fetched: opts?.remotes ?? [], errors: [] }
+      return { fetched: opts?.remotes ?? [], errors: [], failures: 0 }
     })
     const scheduler = useProjectQueryScheduler(manager as any, projects)
 
@@ -525,6 +588,7 @@ describe("useProjectQueryScheduler —— 单平台刷新（remotes）", () => {
     const manager = makePlatformManager(async () => ({
       fetched: [],
       errors: ["项目路径已回退到可用来源", "fatal: unable to access 'https://example.com/x.git/': timeout"],
+      failures: 1,
     }))
     const scheduler = useProjectQueryScheduler(manager as any, projects)
 
@@ -536,7 +600,7 @@ describe("useProjectQueryScheduler —— 单平台刷新（remotes）", () => {
   })
 
   it("远程名未配置时抛错，不假装刷新成功", async () => {
-    const manager = makePlatformManager(async () => ({ fetched: [], errors: [] }))
+    const manager = makePlatformManager(async () => ({ fetched: [], errors: [], failures: 0 }))
     const scheduler = useProjectQueryScheduler(manager as any, projects)
 
     await expect(scheduler.refreshRemote("P1", { remotes: ["origin"] }))
@@ -588,7 +652,7 @@ describe("useProjectQueryScheduler —— 并发顺序守卫（run token）", ()
   })
 
   it("被 force 取代的 refresh 在 fetch 后不得再重查状态", async () => {
-    const gate = deferred<{ fetched: string[], errors: string[] }>()
+    const gate = deferred<{ fetched: string[], errors: string[], failures: number }>()
     let fetchCalls = 0
     const manager = {
       getBranch: vi.fn(async () => "main"),
@@ -597,7 +661,7 @@ describe("useProjectQueryScheduler —— 并发顺序守卫（run token）", ()
       refreshRemotes: vi.fn(async () => makeProject()),
       fetchAllForProject: vi.fn(() => {
         fetchCalls++
-        return fetchCalls === 1 ? gate.promise : Promise.resolve({ fetched: [], errors: [] })
+        return fetchCalls === 1 ? gate.promise : Promise.resolve({ fetched: [], errors: [], failures: 0 })
       }),
     }
     const scheduler = useProjectQueryScheduler(manager as any, projects)
@@ -608,7 +672,7 @@ describe("useProjectQueryScheduler —— 并发顺序守卫（run token）", ()
     // 只有手动刷新触发了状态重查
     expect(manager.checkPushStatus).toHaveBeenCalledTimes(1)
 
-    gate.resolve({ fetched: [], errors: [] })
+    gate.resolve({ fetched: [], errors: [], failures: 0 })
     await background
     // 被取代的后台刷新不得派生迟到的状态查询
     expect(manager.checkPushStatus).toHaveBeenCalledTimes(1)
@@ -711,7 +775,7 @@ describe("useProjectQueryScheduler —— 后台单分支检查（branchOnly / s
       checkPushStatus: vi.fn(async () => ({ branch: "main", remotes: {}, needsPush: false })),
       refreshRemotes: vi.fn(async () => makeProject()),
       fetchUntilMoved: vi.fn(() => gate.promise),
-      fetchAllForProject: vi.fn(async () => ({ fetched: [], errors: [] })),
+      fetchAllForProject: vi.fn(async () => ({ fetched: [], errors: [], failures: 0 })),
     }
     const scheduler = useProjectQueryScheduler(manager as any, projects)
 

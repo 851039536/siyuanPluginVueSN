@@ -2729,6 +2729,7 @@
     "refreshRemotesAllHint": "Fetch the latest tracking branches of all projects and recount ahead / behind (status only, no merge)",
     "refreshRemotesAllDone": "Remote status refreshed ({0} projects)",
     "refreshRemotesAllPartial": "Remote refresh complete: {0} succeeded, {1} failed",
+    "refreshRemotesSyncing": "Checking remote status, please wait…",
     "searchPlaceholder": "Search projects...",
     "searchScopeGlobal": "Global search",
     "searchResultCount": "{0} projects found",

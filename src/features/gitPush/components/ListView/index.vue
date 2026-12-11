@@ -18,6 +18,7 @@
     :batch-push-eligible="batchPushEligible"
     :remote-refreshing="remoteRefreshing"
     :remote-refresh-targets="remoteRefreshTargets"
+    :remote-sync-running="remoteSyncRunning"
     @toggle-tag="emit('toggleTag', $event)"
     @clear-tag-filter="emit('clearTagFilter')"
     @batch-push="emit('batchPush')"
@@ -178,6 +179,13 @@ const emit = defineEmits<{
 
 /** 空态图标旋转：只在检查进行中（准备/本地/远程）转，完成后停 */
 const syncActive = computed(() => isNeedsSyncActivePhase(props.syncProgress.phase))
+
+/**
+ * 「需同步」的远程阶段正在跑（自动检查逐项目 fetch）。
+ * 工具栏的「刷新远程」此时要禁用：再点一次会让同一项目先排 branchOnly、再全量 fetch，
+ * 等于同一轮做两次网络往返。
+ */
+const remoteSyncRunning = computed(() => props.syncProgress.phase === "remote")
 
 const viewMode = defineModel<ViewMode>("viewMode", { required: true })
 const activeCategory = defineModel<string>("activeCategory", { required: true })

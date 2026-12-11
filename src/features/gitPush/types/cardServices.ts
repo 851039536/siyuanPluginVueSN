@@ -53,15 +53,11 @@ export interface CardRecordData {
   generatedStashMsg: Ref<Record<string, string>>
   tagPushLoading: Ref<Record<string, string>>
   /** 引用计数（>0 视为 loading） */
-  fetching: Ref<Record<string, number>>
-  /** 引用计数（>0 视为 loading） */
   remoteStatusLoading: Ref<Record<string, number>>
   /** 单平台刷新：`项目id:平台key` → 引用计数（>0 视为 loading；只转被点那一行） */
   remotePlatformLoading: Ref<Record<string, number>>
   /** 引用计数（>0 视为 loading） */
   refreshingWorkingTree: Ref<Record<string, number>>
-  /** 正在「整体刷新」的项目 id 集合（按项目展示旋转图标；不同项目可并行） */
-  refreshingIds: Ref<Set<string>>
 }
 
 /** 派生函数（原函数 props，来自 usePushStatusView / useGitPush） */
@@ -121,7 +117,6 @@ export interface CardOps {
   openProjectGitConfig: (id: string) => void
   /** 在项目目录打开指定终端（useTerminalLaunch 提供） */
   handleOpenTerminal: (path: string, terminal: TerminalEntry) => void
-  handleRefresh: (id: string) => void
   /** 刷新工作区；opts.force 缺省 true（手动/写后刷新），自动触发传 false 以复用调度器单飞 */
   handleRefreshWorkingTree: (id: string, opts?: { force?: boolean }) => Promise<void>
   handleRefreshRemoteStatus: (id: string) => void
@@ -167,7 +162,6 @@ export interface CardOps {
   pushToAll: (id: string) => Promise<Record<string, any>>
   handleForcePushToAll: (id: string) => void
   cancelPush: (id: string) => void
-  handleFetchAll: (id: string) => void
   /** 卡片首次展开/点击时补齐项目状态（ensure 语义 + 最小间隔节流，防首屏批量后立刻重刷同一项目） */
   ensureProjectStatus: (id: string) => Promise<void>
   /**

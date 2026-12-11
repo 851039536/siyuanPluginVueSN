@@ -10,7 +10,7 @@
         dense
         icon="unfoldMoreHorizontal"
         icon-position="right"
-        :class="{ 'gp-action-btn--active': derived.isPulling(project.id) || fetching }"
+        :class="{ 'gp-action-btn--active': derived.isPulling(project.id) || remoteStatusLoading }"
         :disabled="!hasAnyRemote(project) || derived.isPulling(project.id) || derived.isPushing(project.id)"
         :title="`${i18n.pull} — ${i18n.pullVsFetchHint}`"
         aria-haspopup="menu"
@@ -65,10 +65,10 @@
         <button
           class="gp-inline-menu-item gp-inline-menu-item--muted"
           role="menuitem"
-          :class="{ 'gp-inline-menu-item--active': fetching }"
-          :disabled="!hasAnyRemote(project) || derived.isPulling(project.id) || derived.isPushing(project.id) || fetching"
+          :class="{ 'gp-inline-menu-item--active': remoteStatusLoading }"
+          :disabled="!hasAnyRemote(project) || derived.isPulling(project.id) || derived.isPushing(project.id) || remoteStatusLoading"
           :title="i18n.fetchHint"
-          @click="ops.handleFetchAll(project.id); openMenu = null"
+          @click="ops.handleRefreshRemoteStatus(project.id); openMenu = null"
         >
           <Icon
             icon="mdi:cloud-refresh-outline"
@@ -177,7 +177,7 @@ const props = defineProps<{
   project: GitProject
 }>()
 
-const { services, pushStatus, fetching } = useCardServices(() => props.project)
+const { services, pushStatus, remoteStatusLoading } = useCardServices(() => props.project)
 const { shared, derived, ops } = services
 const i18n = shared.i18n
 const remotes = REMOTES

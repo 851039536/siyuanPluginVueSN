@@ -21,7 +21,7 @@ import { redactUrlCredentials } from "../utils/redact"
 import { getProjectRemoteName, getProjectRemoteNames, hasUnpushedCommits, mayAttemptPush, orderRemotesForPullCheck } from "../utils/platform"
 import { parseAheadBehind, parseCherryMark, parseCommitLog, parseCommitNumstatZ, parseNumstatZ } from "../utils/gitOutput"
 import type { CommitNumstat, NumstatEntry } from "../utils/gitOutput"
-import { buildBranchFetchArgs, isMissingRemoteRefError, isUnknownOptionError } from "../utils/fetchArgs"
+import { buildBranchFetchArgs, FETCH_BASE_FLAGS, isMissingRemoteRefError, isUnknownOptionError } from "../utils/fetchArgs"
 import { attachCommitStats, markContentEquivalence, splitDivergedFiles } from "../utils/remoteCompare"
 import { resolveValidPathWithSource } from "../utils/project"
 import { getErrorMessage } from "@/utils/stringUtils"
@@ -1214,13 +1214,16 @@ export class RemoteOps {
    * @param remotes 只 fetch 这些远程名（「只刷新这个平台」入口）。
    *   未列出的远程保持上次快照；未知名称直接忽略（配置里没有就不发请求）。
    *   缺省 / 空数组 = 全量（与旧行为一致）。
+   * @returns `fetched` 成功的远程名；`errors` 供展示的错误文本（可能含路径回退告警）；
+   *   `failures` 失败的**远程数**（不含告警行），供批量刷新汇总「成功 N / 失败 M」；
+   *   `updated` 这一轮是否有 ref 真的变动（无变动时调用方可跳过状态重算）。
    */
   async fetchAllForProject(
     id: string,
     opts?: { timeoutMs?: number, signal?: AbortSignal, remotes?: string[] },
-  ): Promise<{ fetched: string[]; errors: string[] }> {
+  ): Promise<{ fetched: string[], errors: string[], failures: number, updated: boolean }> {
     const project = await this.store.getProjectById(id)
-    if (!project) return { fetched: [], errors: [] }
+    if (!project) return { fetched: [], errors: [], failures: 0, updated: false }
 
     // 路径回退告警前置到错误列表（fetch 失败时用户先看到路径配置问题，而非底层 ENOENT）
     const { cwd, warning } = createPathWarningContext(project)
@@ -1230,14 +1233,25 @@ export class RemoteOps {
     const remotesToFetch = requested ? configured.filter((name) => requested.has(name)) : configured
 
     if (remotesToFetch.length === 0) {
-      return { fetched: [], errors: [] }
+      return { fetched: [], errors: [], failures: 0, updated: false }
     }
 
     const fetched: string[] = []
     const errors: string[] = []
+    /** fetch 的 stderr 片段（git 把进度与「ref 更新行」都写在这里） */
+    const stderrChunks: string[] = []
     const results = await Promise.allSettled(
       remotesToFetch.map((name) => this.executor
-        .execGit(cwd, ["fetch", "--prune", name], opts?.signal, opts?.timeoutMs)
+        .execGit(
+          cwd,
+          // 状态刷新只要 refs/remotes：不拉 tag、不递归子模块（与后台单分支检查同一组基础开关）
+          ["fetch", "--prune", ...FETCH_BASE_FLAGS, name],
+          opts?.signal,
+          opts?.timeoutMs,
+          (chunk, stream) => {
+            if (stream === "stderr") stderrChunks.push(chunk)
+          },
+        )
         .then(() => name)),
     )
 
@@ -1246,8 +1260,13 @@ export class RemoteOps {
       else { errors.push(r.reason?.message || String(r.reason)) }
     }
 
+    // 失败数取 Promise 结果而不是 errors.length：errors 里可能被插入一条路径回退告警
+    const failures = results.filter((r) => r.status === "rejected").length
+    // git 用 `<old>..<new>  branch -> remote/branch` 这类行报告 ref 变动（含 [new branch]/[deleted]）；
+    // 一条 `->` 都没有说明本轮快照没变（如 Everything up-to-date），调用方可省掉一次 for-each-ref。
+    const updated = stderrChunks.join("").includes("->")
     if (warning && errors.length > 0) { errors.unshift(warning) }
-    return { fetched, errors }
+    return { fetched, errors, failures, updated }
   }
 
   /**

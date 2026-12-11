@@ -469,7 +469,8 @@ export function useProjectQueryScheduler(
    *   后台「需同步」检查必须用 `branchOnly`（逐远程全 fetch，不短路），否则多远程会漏报。
    *   完整刷新（用户点 Fetch/刷新）仍需更新全部远程。
    * @returns 远程检查结果摘要（fetch 失败/无法判定的平台数），供调用方累计失败提示。
-   *          完整刷新路径返回 `null`（其语义是「更新全部远程」，不参与拉取检测的成败统计）。
+   *          完整刷新返回 `{ failures: 失败的远程数, unknown: 0 }`（批量「刷新远程」据此汇总）；
+   *          单平台刷新成功返回 null、失败直接抛错（调用方要能弹提示）。
    * @param opts.branchOnly 后台「需同步」检查用：逐个远程只 fetch 当前分支，不短路；
    *   逐远程 behind 不在这里算，由 fetch 后的 `loadPushStatus` 一次 `for-each-ref` 统一算完。
    * @param opts.signal 取消信号；中止后抛错，使 `run` 不写新鲜度（下次进入仍会重试）。
@@ -536,6 +537,8 @@ export function useProjectQueryScheduler(
         ...(knownBranch ? { branch: knownBranch } : {}),
       }
       let outcome: { failures: number, unknown: number } | null = null
+      /** 本轮 fetch 确认没动任何 ref，且已有状态缓存：跳过下面的状态重算 */
+      let skipStatusReload = false
       if (opts?.branchOnly) {
         // 后台「需同步」：逐个远程 fetch 当前分支，不短路、不逐远程算 behind；
         // behind 由下方 loadPushStatus 的一次 for-each-ref 统一算完。
@@ -546,11 +549,19 @@ export function useProjectQueryScheduler(
         const result = await manager.fetchUntilMoved(id, fetchOpts)
         outcome = { failures: result.failures, unknown: result.unknown }
       } else {
-        // 完整刷新：一次网络 fetch 更新全部跟踪分支（失败已在内部收集，此处不透出）
-        await manager.fetchAllForProject(id, {
+        // 完整刷新：一次网络 fetch 更新全部跟踪分支。
+        // 失败不再吞掉——把「失败的远程数」带回调用方，批量「刷新远程」的
+        // 「成功 N / 失败 M」汇总才能如实（此前只统计抛错，表现为永远 0 失败）。
+        const result = await manager.fetchAllForProject(id, {
           timeoutMs: opts?.timeoutMs,
           signal: opts?.signal,
         })
+        outcome = { failures: result.failures, unknown: 0 }
+        // fetch 一条 ref 都没动且已有状态缓存：跳过这次 for-each-ref。
+        // 只对非 force（批量 / 后台）生效：手动刷新要防「终端里换过分支」，
+        // 分支变了 ahead/behind 的基准就变了，必须重算。
+        // 批量刷新的常见结局就是「全都没变」，N 个项目能省 N 次本地进程（本机约 250ms/次）。
+        skipStatusReload = !opts?.force && result.updated === false && has(id, "pushStatus")
       }
       throwIfAborted()
       // fetch 只会更新 refs/remotes，**不会改变 HEAD/当前分支名**，故无需在 fetch 后
@@ -563,7 +574,7 @@ export function useProjectQueryScheduler(
       // 分支解析期间同样可能被抢占：再验一次，避免旧 refresh 触发一次迟到的状态查询
       if (!isLatest() || !isCurrentGeneration(id, gen)) return outcome
       // 状态重查必须 force：若加入别处在飞的状态查询，会拿到 fetch 之前的旧 ahead/behind
-      if (branch) {
+      if (branch && !skipStatusReload) {
         await loadPushStatus(id, {
           branch,
           force: true,

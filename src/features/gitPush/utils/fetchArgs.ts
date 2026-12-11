@@ -4,12 +4,17 @@
 //   1. `--prune` 会拉全部 heads/tags/submodules，而判定 ahead/behind 只需要当前分支；
 //      多分支/多 tag 仓库会白拉大量对象。
 //   2. `--prune` 与单分支 refspec 组合时容易误删其他跟踪 ref —— 手动「刷新远程」
-//      仍走 `fetch --prune <remote>` 负责清理，后台检查刻意不传。
+//      仍走 `fetch --prune`（现同样带 `FETCH_BASE_FLAGS`，见下）负责清理，后台检查刻意不传。
 //   3. `--no-write-fetch-head` / `--no-auto-gc` 避免后台检查改写 FETCH_HEAD 与触发 gc
 //      （二者分别需要 Git 2.29+ / 2.23+，调用方按「失败回退」处理）。
 
-/** 基础开关：不拉 tag、不递归子模块（所有支持的 git 版本都有） */
-const BASE_FLAGS = ["--no-tags", "--no-recurse-submodules"]
+/**
+ * 基础开关：不拉 tag、不递归子模块（所有支持的 git 版本都有）。
+ *
+ * 手动「刷新远程」也复用这组开关：状态刷新只需要 `refs/remotes`，
+ * 逐个远程拉全量 tag / 子模块是纯网络浪费（tag 多、带子模块的仓库尤其明显）。
+ */
+export const FETCH_BASE_FLAGS = ["--no-tags", "--no-recurse-submodules"]
 
 /** 可选开关：老版本 git 可能报 unknown option，需回退到只带 BASE_FLAGS */
 const OPTIONAL_FLAGS = ["--no-write-fetch-head", "--no-auto-gc"]
@@ -31,7 +36,7 @@ export function buildBranchFetchArgs(
   const optionalFlags = opts?.optionalFlags ?? true
   return [
     "fetch",
-    ...BASE_FLAGS,
+    ...FETCH_BASE_FLAGS,
     ...(optionalFlags ? OPTIONAL_FLAGS : []),
     remote,
     `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`,

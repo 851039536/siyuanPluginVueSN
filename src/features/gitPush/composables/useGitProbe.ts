@@ -115,6 +115,14 @@ const MAX_SKIPPED_ROUNDS = 2
 const FOCUS_MIN_INTERVAL_MS = 2000
 
 /**
+ * 网络轮询单项目 fetch 超时（ms）。
+ *
+ * 该轮**串行**遍历全部项目：默认网络超时 240s 时，一台不可达远程就能把整轮拖到小时级。
+ * 30s 与手动「刷新远程」同口径（「需同步」后台检查取 20s，比这里更保守）。
+ */
+const NETWORK_ROUND_FETCH_TIMEOUT_MS = 30000
+
+/**
  * watcher 直接重载 pushStatus / workingTree 的最小间隔（ms）。
  *
  * 本应用自己的写操作（提交、暂存、丢弃、切分支、合并）在完成后已经 force 重查过对应域；
@@ -609,12 +617,15 @@ export function useGitProbe(deps: GitProbeDeps) {
     for (const project of projects.value) {
       if (destroyed) return
       // 「需同步」视图刚查过的项目不再重复 fetch：视图与探测层共用同一个新鲜度窗口。
-      // 探测层保留全量 fetch 语义（含 `git remote -v`），只跳过窗口内的项目。
       if (scheduler.isFresh?.(project.id, "remoteRefresh", REMOTE_CHECK_FRESH_MS) === true) continue
       try {
-        // 5 分钟级低频路径保留 `git remote -v`：远程配置在终端被改时，这里是最便宜的
-        // 自动发现时机（单次本地进程，远小于本次 fetch 的网络开销）。
-        await scheduler.refreshRemote(project.id)
+        // 串行 N 个项目：必须给单项目短超时，否则一台不可达远程可达 240s，整轮变成小时级。
+        // 远程配置变更的自动发现交给两层：文件监听开启时由 .git/config watcher 负责
+        // （此时这里跳过 `git remote -v`，省 N 次本地进程）；未开启时仍逐项目探测兜底。
+        await scheduler.refreshRemote(project.id, {
+          timeoutMs: NETWORK_ROUND_FETCH_TIMEOUT_MS,
+          skipRemoteDetection: cfg.watch.enabled,
+        })
       } catch {
         // 网络失败静默降级：下轮重试（错误呈现由用户主动刷新路径负责）
       }

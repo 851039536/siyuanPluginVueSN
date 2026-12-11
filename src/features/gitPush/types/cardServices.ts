@@ -56,6 +56,8 @@ export interface CardRecordData {
   fetching: Ref<Record<string, number>>
   /** 引用计数（>0 视为 loading） */
   remoteStatusLoading: Ref<Record<string, number>>
+  /** 单平台刷新：`项目id:平台key` → 引用计数（>0 视为 loading；只转被点那一行） */
+  remotePlatformLoading: Ref<Record<string, number>>
   /** 引用计数（>0 视为 loading） */
   refreshingWorkingTree: Ref<Record<string, number>>
   /** 正在「整体刷新」的项目 id 集合（按项目展示旋转图标；不同项目可并行） */
@@ -123,6 +125,8 @@ export interface CardOps {
   /** 刷新工作区；opts.force 缺省 true（手动/写后刷新），自动触发传 false 以复用调度器单飞 */
   handleRefreshWorkingTree: (id: string, opts?: { force?: boolean }) => Promise<void>
   handleRefreshRemoteStatus: (id: string) => void
+  /** 只刷新指定平台（只 fetch 该平台的远程，其它平台保持上次快照） */
+  refreshRemotePlatform: (id: string, key: PlatformKey) => Promise<void>
   handleGitOp: (label: string, fn: () => Promise<void>, id: string) => Promise<void>
   stageItem: (id: string, file: string) => Promise<void>
   unstageItem: (id: string, file: string) => Promise<void>

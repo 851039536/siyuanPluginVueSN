@@ -25,8 +25,8 @@
       :tabindex="r.badge ? 0 : undefined"
       :title="r.badge ? i18n.remoteCommitsOpenHint : undefined"
       @click.stop="openCommits(r.key)"
-      @keydown.enter.stop.prevent="openCommits(r.key)"
-      @keydown.space.stop.prevent="openCommits(r.key)"
+      @keydown.enter.self.stop.prevent="openCommits(r.key)"
+      @keydown.space.self.stop.prevent="openCommits(r.key)"
     >
       <Icon
         :icon="r.icon"
@@ -43,6 +43,19 @@
         size="xsmall"
         :content="r.badge.label"
         :title="r.badge.title"
+      />
+      <!-- 只刷这一个平台：只 fetch 该远程，其它平台的快照保持不动（整卡刷新仍看标题行的刷新按钮） -->
+      <Button
+        class="gp-remote-refresh"
+        :class="{ 'gp-remote-refresh--busy': (remotePlatformLoading[r.key] ?? 0) > 0 }"
+        variant="ghost"
+        size="xsmall"
+        dense
+        icon="refresh"
+        :loading="(remotePlatformLoading[r.key] ?? 0) > 0"
+        :title="i18n.refreshRemotePlatform"
+        :aria-label="i18n.refreshRemotePlatform"
+        @click.stop="ops.refreshRemotePlatform(project.id, r.key)"
       />
     </div>
   </div>
@@ -68,7 +81,7 @@ const emit = defineEmits<{
   openCommits: [key: PlatformKey]
 }>()
 
-const { services, remoteStatusLoading } = useCardServices(() => props.project)
+const { services, remoteStatusLoading, remotePlatformLoading } = useCardServices(() => props.project)
 const { shared, derived, ops } = services
 const i18n = shared.i18n
 

@@ -2,13 +2,13 @@
 import type { Ref } from "vue"
 import type { RunBatch } from "./useBatchProgress"
 import type { LocalPipelineStepper } from "./useOpPipeline"
-import type { GitProject, ProjectQueryKind, ProjectQueryScheduler } from "../types"
+import type { GitProject, PlatformKey, ProjectQueryKind, ProjectQueryScheduler } from "../types"
 import type { PipelineOp, PipelineStageKey } from "../types/pipeline"
 import { FETCH_STAGE_PLAN } from "../utils/opPipeline"
 import { ref } from "vue"
 import { showMessage } from "siyuan"
 import { getErrorMessage } from "@/utils/stringUtils"
-import { acquireFlag, findProject, releaseFlag } from "../utils"
+import { acquireFlag, findProject, getProjectRemoteName, releaseFlag } from "../utils"
 
 /**
  * 工作区状态快照（用于「刷新后是否需要重载卡片自持数据」的变化判定）。
@@ -122,8 +122,15 @@ export function useRefreshOps(deps: {
   }
   /** FETCH 操作加载中 id → 计数 */
   const fetching = ref<Record<string, number>>({})
-  /** 远程状态刷新加载中 id → 计数 */
+  /** 远程状态刷新加载中 id → 计数（整卡：一次刷新该项目全部平台） */
   const remoteStatusLoading = ref<Record<string, number>>({})
+  /**
+   * 单平台刷新加载中 `项目id:平台key` → 计数（卡片远程行的小刷新按钮）。
+   *
+   * 与 remoteStatusLoading 分开：只转被点那一行的图标，不再让整卡 / 其它平台一起转，
+   * 否则用户分不清「在刷这一个」还是「在刷全部」。
+   */
+  const remotePlatformLoading = ref<Record<string, number>>({})
   /** 工作区刷新加载中 id → 计数 */
   const refreshingWorkingTree = ref<Record<string, number>>({})
 
@@ -213,6 +220,31 @@ export function useRefreshOps(deps: {
     await runFetchWithPipeline(id, remoteStatusLoading)
   }
 
+  /**
+   * 只刷新指定平台（卡片远程行的小刷新按钮）。
+   *
+   * 与整卡「刷新远程状态」的差别只在 fetch 目标：这里只 fetch 该平台的远程，
+   * 其它平台的 `refs/remotes/*` 保持上次快照；fetch 后仍重算整个项目的领先 / 落后
+   * （纯本地比对，各平台分别计算，不会串味）。
+   *
+   * 为什么这里补 toast 而整卡刷新没有：这是用户对单独一行发起的明确动作，
+   * 静默失败会让按钮看起来没反应；整卡刷新的错误仍由状态徽章承担（保持原语义）。
+   */
+  async function handleRefreshRemotePlatform(id: string, key: PlatformKey) {
+    const project = findProject(projects, id)
+    if (!project) return
+    const remoteName = getProjectRemoteName(project, key)
+    if (!remoteName) return
+    try {
+      await withRecordLoading(remotePlatformLoading, `${id}:${key}`, async () => {
+        // force 与整卡手动刷新同口径：用户可能在终端切过分支，缓存的分支名会算错 ahead/behind
+        await scheduler.refreshRemote(id, { force: true, remotes: [remoteName] })
+      })
+    } catch (e: unknown) {
+      showMessage(getErrorMessage(e) || tf("fetchFailed"), 5000, "error")
+    }
+  }
+
   /** Fetch 所有远程 + 刷新状态（与 handleRefreshRemoteStatus 共用同一流水线实现） */
   async function handleFetchAll(id: string) {
     try {
@@ -266,11 +298,13 @@ export function useRefreshOps(deps: {
     refreshingIds,
     fetching,
     remoteStatusLoading,
+    remotePlatformLoading,
     refreshingWorkingTree,
     refreshingAllRemotes,
     handleRefresh,
     handleRefreshWorkingTree,
     handleRefreshRemoteStatus,
+    handleRefreshRemotePlatform,
     handleFetchAll,
     handleRefreshAllRemotes,
   }

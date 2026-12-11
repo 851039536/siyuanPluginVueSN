@@ -465,4 +465,56 @@ describe("后台单分支 fetch（branchOnly）", () => {
     expect(result.unknown).toBe(1)
     expect(result.attempted).toBe(1)
   }, 120000)
+
+  /**
+   * 单平台刷新的真实 git 回归：`remotes` 过滤必须**只**更新列出的远程。
+   *
+   * 这条断言的意义：卡片上「只刷新这个平台」若被实现成「还是全量 fetch」，
+   * 用户看到的是所有平台一起更新（与整卡刷新没区别）；若过滤写反，则会出现
+   * 「点了 A 却更新了 B」。两者都是界面语义错误，mock 测不出来。
+   */
+  it("remotes 过滤：只 fetch 指定远程，其他平台的跟踪 ref 保持旧值", async () => {
+    const { RemoteOps } = await import("./RemoteOps")
+    const { ProjectWriteLock } = await import("./ProjectWriteLock")
+
+    const two = join(root, "two-remotes")
+    git(root, ["clone", "-q", remote, two])
+    // 第二个远程指向同一个裸仓库（模拟镜像平台）：验证「未被指定就不动」
+    git(two, ["remote", "add", "mirror", remote])
+    git(two, ["fetch", "-q", "mirror"])
+
+    const mirrorBefore = revParse(two, "refs/remotes/mirror/main")
+    const originBefore = revParse(two, "refs/remotes/origin/main")
+
+    // 另一端再推一个提交：两个跟踪 ref 都变旧
+    const advance = join(root, "advance")
+    git(root, ["clone", "-q", remote, advance])
+    git(advance, ["config", "user.email", "advance@test"])
+    git(advance, ["config", "user.name", "advance"])
+    writeFileSync(join(advance, "main.txt"), "two-remotes")
+    git(advance, ["commit", "-qam", "main-advance"])
+    git(advance, ["push", "-q", "origin", "main"])
+
+    const project = {
+      id: "b6",
+      name: "b6",
+      path: two,
+      categoryId: "c1",
+      addedAt: 0,
+      giteeRemote: "origin",
+      githubRemote: "mirror",
+    }
+    const store = { getProjectById: async () => project } as never
+    const ops = new RemoteOps(executor, store, {} as never, new ProjectWriteLock())
+
+    const result = await ops.fetchAllForProject("b6", { timeoutMs: 30000, remotes: ["origin"] })
+
+    expect(result.fetched).toEqual(["origin"])
+    expect(result.errors).toEqual([])
+    // 指定的远程更新到远端最新
+    expect(revParse(two, "refs/remotes/origin/main")).toBe(revParse(advance, "main"))
+    expect(revParse(two, "refs/remotes/origin/main")).not.toBe(originBefore)
+    // 未指定的平台保持上次快照 —— 这正是「只刷新这个平台」的语义
+    expect(revParse(two, "refs/remotes/mirror/main")).toBe(mirrorBefore)
+  }, 120000)
 })

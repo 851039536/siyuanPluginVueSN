@@ -22,6 +22,7 @@ export {
 
 export {
   findPlatformRemote,
+  getProjectRemoteName,
   getProjectRemoteNames,
   buildCompareUrl,
   hasAnyRemote,

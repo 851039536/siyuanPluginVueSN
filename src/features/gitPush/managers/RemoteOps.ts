@@ -1211,14 +1211,23 @@ export class RemoteOps {
    * @param timeoutMs 单远程 fetch 超时（ms）；缺省走 GitExecutor 的网络超时设置。
    *   后台检测路径应传短超时，避免不可达远程挂满默认 240s。
    * @param signal 取消信号（暂停 / 卸载时中止在飞 fetch）
+   * @param remotes 只 fetch 这些远程名（「只刷新这个平台」入口）。
+   *   未列出的远程保持上次快照；未知名称直接忽略（配置里没有就不发请求）。
+   *   缺省 / 空数组 = 全量（与旧行为一致）。
    */
-  async fetchAllForProject(id: string, opts?: { timeoutMs?: number, signal?: AbortSignal }): Promise<{ fetched: string[]; errors: string[] }> {
+  async fetchAllForProject(
+    id: string,
+    opts?: { timeoutMs?: number, signal?: AbortSignal, remotes?: string[] },
+  ): Promise<{ fetched: string[]; errors: string[] }> {
     const project = await this.store.getProjectById(id)
     if (!project) return { fetched: [], errors: [] }
 
     // 路径回退告警前置到错误列表（fetch 失败时用户先看到路径配置问题，而非底层 ENOENT）
     const { cwd, warning } = createPathWarningContext(project)
-    const remotesToFetch = getProjectRemoteNames(project).map((r) => r.name)
+    const configured = getProjectRemoteNames(project).map((r) => r.name)
+    const requested = opts?.remotes?.length ? new Set(opts.remotes) : null
+    // 按「已配置」过滤而不是按传入名单：名字失效（远程被删）时自然跳过，不会给 git 传垃圾
+    const remotesToFetch = requested ? configured.filter((name) => requested.has(name)) : configured
 
     if (remotesToFetch.length === 0) {
       return { fetched: [], errors: [] }

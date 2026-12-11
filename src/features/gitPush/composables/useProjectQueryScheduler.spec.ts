@@ -369,6 +369,153 @@ describe("useProjectQueryScheduler —— refreshRemote", () => {
   })
 })
 
+describe("useProjectQueryScheduler —— 单平台刷新（remotes）", () => {
+  let projects: Ref<GitProject[]>
+
+  beforeEach(() => {
+    projects = ref<GitProject[]>([makeProject()])
+  })
+
+  function makePlatformManager(fetchImpl?: (id?: string, opts?: any) => Promise<{ fetched: string[], errors: string[] }>) {
+    return {
+      getBranch: vi.fn(async () => "main"),
+      getWorkingTreeStatus: vi.fn(),
+      checkPushStatus: vi.fn(async () => ({ branch: "main", remotes: {}, needsPush: false })),
+      refreshRemotes: vi.fn(async () => makeProject()),
+      fetchAllForProject: vi.fn(fetchImpl ?? (async () => ({ fetched: [], errors: [] }))),
+    }
+  }
+
+  /** 让所有已排队的微任务跑完（用于「此刻不应发生某事」的断言） */
+  const flushMacrotask = () => new Promise<void>((resolve) => { setTimeout(resolve, 0) })
+
+  it("只 fetch 指定远程；不跑 git remote -v，fetch 后重算状态", async () => {
+    const manager = makePlatformManager()
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    await scheduler.refreshRemote("P1", { force: true, remotes: ["origin"] })
+
+    expect(manager.fetchAllForProject).toHaveBeenCalledTimes(1)
+    expect(manager.fetchAllForProject.mock.calls[0][1]).toMatchObject({ remotes: ["origin"] })
+    // 远程名来自卡片当前映射：单平台刷新不做配置重探测（那是整卡刷新的职责）
+    expect(manager.refreshRemotes).not.toHaveBeenCalled()
+    // fetch 完仍要重算整个项目（纯本地比对，按远程分别算，不会串味）
+    expect(manager.checkPushStatus).toHaveBeenCalledTimes(1)
+  })
+
+  it("空数组按「未指定」处理：仍走全量刷新", async () => {
+    const manager = makePlatformManager()
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    await scheduler.refreshRemote("P1", { remotes: [] })
+
+    expect(manager.fetchAllForProject).toHaveBeenCalledTimes(1)
+    expect(manager.fetchAllForProject.mock.calls[0][1]?.remotes).toBeUndefined()
+  })
+
+  it("单平台刷新不写 remoteRefresh 新鲜度（否则后台检查会跳过其余平台）", async () => {
+    const manager = makePlatformManager()
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    await scheduler.refreshRemote("P1", { remotes: ["origin"] })
+    expect(scheduler.isFresh("P1", "remoteRefresh", 60_000)).toBe(false)
+
+    // 对照：全量刷新会写新鲜度
+    await scheduler.refreshRemote("P1")
+    expect(scheduler.isFresh("P1", "remoteRefresh", 60_000)).toBe(true)
+  })
+
+  it("同一平台连点只发一次 fetch", async () => {
+    const gate = deferred<void>()
+    let calls = 0
+    const manager = makePlatformManager(async () => {
+      calls++
+      await gate.promise
+      return { fetched: [], errors: [] }
+    })
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    const first = scheduler.refreshRemote("P1", { remotes: ["origin"] })
+    const second = scheduler.refreshRemote("P1", { remotes: ["origin"] })
+    gate.resolve()
+    await Promise.all([first, second])
+
+    expect(calls).toBe(1)
+  })
+
+  it("不同平台串行执行（并发 fetch 会撞 FETCH_HEAD 锁）", async () => {
+    const order: string[] = []
+    const gate = deferred<void>()
+    const manager = makePlatformManager(async (_id?: string, opts?: any) => {
+      const name = opts?.remotes?.[0] ?? "all"
+      order.push(`start:${name}`)
+      if (name === "origin") await gate.promise
+      order.push(`end:${name}`)
+      return { fetched: [], errors: [] }
+    })
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    const a = scheduler.refreshRemote("P1", { remotes: ["origin"] })
+    const b = scheduler.refreshRemote("P1", { remotes: ["mirror"] })
+    await vi.waitFor(() => expect(order).toEqual(["start:origin"]))
+    // 第一个还没收尾：第二个必须仍排队，不得并发起第二笔 fetch
+    expect(order).toEqual(["start:origin"])
+
+    gate.resolve()
+    await Promise.all([a, b])
+    expect(order).toEqual(["start:origin", "end:origin", "start:mirror", "end:mirror"])
+  })
+
+  it("全量刷新会等在跑的单平台刷新收尾后再 fetch", async () => {
+    const order: string[] = []
+    const gate = deferred<void>()
+    const manager = makePlatformManager(async (_id?: string, opts?: any) => {
+      const name = opts?.remotes?.[0] ?? "all"
+      order.push(`start:${name}`)
+      if (name === "origin") await gate.promise
+      order.push(`end:${name}`)
+      return { fetched: [], errors: [] }
+    })
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    const platform = scheduler.refreshRemote("P1", { remotes: ["origin"] })
+    await vi.waitFor(() => expect(order).toEqual(["start:origin"]))
+
+    const full = scheduler.refreshRemote("P1")
+    await flushMacrotask()
+    // 单平台刷新没结束前，全量刷新不得并发写 refs
+    expect(order).toEqual(["start:origin"])
+
+    gate.resolve()
+    await Promise.all([platform, full])
+    expect(order).toEqual(["start:origin", "end:origin", "start:all", "end:all"])
+  })
+
+  it("全量刷新在飞时发起的单平台刷新，等它收尾后才 fetch", async () => {
+    const order: string[] = []
+    const gate = deferred<void>()
+    const manager = makePlatformManager(async (_id?: string, opts?: any) => {
+      const name = opts?.remotes?.[0] ?? "all"
+      order.push(`start:${name}`)
+      if (name === "all") await gate.promise
+      order.push(`end:${name}`)
+      return { fetched: [], errors: [] }
+    })
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    const full = scheduler.refreshRemote("P1")
+    await vi.waitFor(() => expect(order).toEqual(["start:all"]))
+
+    const platform = scheduler.refreshRemote("P1", { remotes: ["origin"] })
+    await flushMacrotask()
+    expect(order).toEqual(["start:all"])
+
+    gate.resolve()
+    await Promise.all([full, platform])
+    expect(order).toEqual(["start:all", "end:all", "start:origin", "end:origin"])
+  })
+})
+
 describe("useProjectQueryScheduler —— 并发顺序守卫（run token）", () => {
   let projects: Ref<GitProject[]>
 

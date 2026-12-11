@@ -59,3 +59,23 @@
 .git-push-panel .gp-remote-item .gp-status-badge.si-tag {
   margin-left: $s-1;
 }
+
+// 单平台刷新（远程行内的小按钮）：默认隐去，悬停 / 键盘聚焦到该行才显形。
+// 常驻显示会让「平台名 + 状态徽章」旁多出成排刷新图标，把只读的状态区读成工具条；
+// 需要整卡刷新时用标题行那个按钮。
+.gp-remote-refresh {
+  flex-shrink: 0;
+  opacity: 0;
+  transition: opacity 0.12s;
+
+  .gp-remote-item:hover &,
+  .gp-remote-item:focus-within &,
+  &.gp-remote-refresh--busy,
+  &:focus-visible {
+    opacity: 0.75;
+  }
+
+  &:hover {
+    opacity: 1;
+  }
+}

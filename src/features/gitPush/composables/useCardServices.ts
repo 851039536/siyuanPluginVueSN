@@ -39,6 +39,11 @@ export function useCardServices(project: () => GitProject): {
   generatedStashMsg: ComputedRef<string>
   fetching: ComputedRef<boolean>
   remoteStatusLoading: ComputedRef<boolean>
+  /**
+   * 本项目各平台的单平台刷新状态（平台 key → 计数）。
+   * 供远程行只转自己那一行的图标；整卡刷新看 remoteStatusLoading。
+   */
+  remotePlatformLoading: ComputedRef<Record<string, number>>
   refreshingWorkingTree: ComputedRef<boolean>
   /** 当前"全部刷新"的是否为本项目（仅本项目旋转图标） */
   isRefreshing: ComputedRef<boolean>
@@ -80,6 +85,18 @@ export function useCardServices(project: () => GitProject): {
   const generatedStashMsg = computed(() => byId(records.generatedStashMsg.value) ?? "")
   const fetching = computed(() => (byId(records.fetching.value) ?? 0) > 0)
   const remoteStatusLoading = computed(() => (byId(records.remoteStatusLoading.value) ?? 0) > 0)
+  /**
+   * 只取本项目的单平台刷新计数：父层 Record 以 `项目id:平台key` 为键，
+   * 这里剥掉前缀，模板就能直接按 `remotePlatformLoading[r.key]` 读。
+   */
+  const remotePlatformLoading = computed(() => {
+    const out: Record<string, number> = {}
+    const prefix = `${id()}:`
+    for (const [key, count] of Object.entries(records.remotePlatformLoading.value)) {
+      if (key.startsWith(prefix)) out[key.slice(prefix.length)] = count
+    }
+    return out
+  })
   const refreshingWorkingTree = computed(() => (byId(records.refreshingWorkingTree.value) ?? 0) > 0)
   const isRefreshing = computed(() => records.refreshingIds.value.has(id()))
 
@@ -103,6 +120,7 @@ export function useCardServices(project: () => GitProject): {
     generatedStashMsg,
     fetching,
     remoteStatusLoading,
+    remotePlatformLoading,
     refreshingWorkingTree,
     isRefreshing,
   }

@@ -110,6 +110,21 @@ export interface RemoteRefreshOptions {
   branch?: string
   /** 取消信号（切视图/暂停/卸载时中止在飞 fetch）；中止后不写新鲜度 */
   signal?: AbortSignal
+  /**
+   * 只刷新这些远程（git 远程名，如 `origin`）—— 卡片里「只刷新这个平台」的入口。
+   *
+   * 语义：只对列出的远程执行 fetch，其余平台的 `refs/remotes/*` 保持上次快照；
+   * fetch 后仍重算**整个项目**的领先 / 落后（纯本地比对，按远程分别计算，不会串味）。
+   *
+   * 两条与全量刷新不同的约定：
+   *   - **不写** `remoteRefresh` 新鲜度：后台检查 5 分钟窗口的含义是「整个项目的远程快照
+   *     都已是最新」，只刷一个平台不能代表其余平台，否则它们会被一起跳过一轮；
+   *   - **不跑** `git remote -v`：远程名来自卡片当前映射，在终端里改过远程配置时
+   *     应走整卡「刷新远程状态」（它会先重探测再全量 fetch）。
+   *
+   * 传空数组按「未指定」处理（仍走全量）；与 `branchOnly` / `shortCircuit` 互斥。
+   */
+  remotes?: string[]
 }
 
 /**
@@ -189,7 +204,10 @@ export interface ProjectQueryScheduler {
    *  不再每轮付一次本地进程；项目尚无远程名时仍会探测，保证首次发现。远程配置外部变更后
    *  由手动刷新或下次手动路径兜底。
    *  `branchOnly` / `signal` 供后台「需同步」检查使用；中止后不写新鲜度（下次仍会重试）。
-   *  返回 fetch 失败/无法判定的平台数（供调用方做「部分项目查不到」提示）；完整刷新路径返回 null。 */
+   *  `remotes` 非空时走「单平台刷新」分支：只 fetch 列出的远程，其余平台保持旧快照，
+   *  且**不写** `remoteRefresh` 新鲜度（理由见 RemoteRefreshOptions.remotes）。
+   *  返回 fetch 失败/无法判定的平台数（供调用方做「部分项目查不到」提示）；完整刷新与
+   *  单平台刷新路径返回 null。 */
   refreshRemote: (
     id: string,
     opts?: RemoteRefreshOptions,

@@ -100,6 +100,17 @@ export function useProjectQueryScheduler(
    * 等它结束再走完整 fetch，也避免同一 remote 并发 fetch 抢 ref 锁。
    */
   const branchOnlyTails = new Map<string, Promise<unknown>>()
+  /**
+   * 每项目「单平台刷新」串行链。
+   *
+   * 为什么不能复用 `run` 的单飞键：键只有 id+kind，两个**不同平台**的刷新若共用
+   * `remoteRefresh`，后一个会直接复用前一个的 Promise 而被静默跳过（少刷一个平台）；
+   * 而放任两者并发，又会在同一仓库上撞 `.git/FETCH_HEAD` 锁。所以改成「每项目一条
+   * Promise 链」：同项目的远程 fetch 排队执行，不同平台都不会丢。
+   */
+  const platformRefreshChains = new Map<string, Promise<unknown>>()
+  /** 已排队 / 执行中的（项目 → 远程名集合）：同一平台连点只发一次网络请求 */
+  const platformRefreshPending = new Map<string, Set<string>>()
 
   function generationOf(id: string): number {
     return generations.get(id) ?? 0
@@ -359,6 +370,76 @@ export function useProjectQueryScheduler(
   }
 
   /**
+   * 单平台刷新（`refreshRemote` 的 `remotes` 分支）。
+   *
+   * 与全量刷新共用「fetch → 重算该项目全部远程状态」的收尾，但有三处刻意的不同：
+   *   1. 只 fetch 指定远程，其他平台的 `refs/remotes/*` 保持上一次快照；
+   *   2. 不写 `remoteRefresh` 新鲜度（只刷一个平台不能代表整个项目的快照是新的）；
+   *   3. 不跑 `git remote -v`（远程名来自卡片当前映射，配置变更走整卡刷新）。
+   */
+  async function refreshRemoteNames(
+    id: string,
+    opts: RemoteRefreshOptions & { remotes: string[] },
+  ): Promise<{ failures: number, unknown: number } | null> {
+    const names = [...new Set(opts.remotes)]
+    const pending = platformRefreshPending.get(id)
+    const fresh = names.filter((name) => !pending?.has(name))
+    if (fresh.length === 0) {
+      // 同一平台连点：等已排队的那笔收尾即可（按钮 loading 保持到它结束），不再发一次 fetch
+      const tail = platformRefreshChains.get(id)
+      if (tail) await tail.catch(() => {})
+      return null
+    }
+    const pendingSet = pending ?? new Set<string>()
+    for (const name of fresh) pendingSet.add(name)
+    platformRefreshPending.set(id, pendingSet)
+
+    // 排队前先记下**此刻**已在飞的远程刷新：执行时不能再读，否则会与
+    // 「全量刷新等待本链」互相等待（全量等本链、本链又等全量 ⇒ 死锁）。
+    const fullAtQueue = inflight.get(queryKey(id, "remoteRefresh"))?.task
+    const branchOnlyAtQueue = branchOnlyTails.get(id)
+
+    const prev = platformRefreshChains.get(id) ?? Promise.resolve()
+    const task = prev.catch(() => {}).then(async () => {
+      try {
+        if (fullAtQueue) await fullAtQueue.catch(() => {})
+        if (branchOnlyAtQueue) await branchOnlyAtQueue.catch(() => {})
+        if (opts.signal?.aborted) throw new Error("操作已取消")
+        // 代数在真正开跑时才取：排队期间项目可能被编辑 / 删除
+        const gen = generationOf(id)
+        await manager.fetchAllForProject(id, {
+          timeoutMs: opts.timeoutMs,
+          signal: opts.signal,
+          remotes: fresh,
+        })
+        if (opts.signal?.aborted) throw new Error("操作已取消")
+        if (!isCurrentGeneration(id, gen)) return null
+        // fetch 不改 HEAD：手动路径（force）重解析一次（用户可能在终端切过分支）；
+        // 非 force 复用缓存，省掉这次 rev-parse
+        const branch = opts.force
+          ? await resolveBranch(id, { force: true })
+          : branchCache.get(id) || await resolveBranch(id)
+        if (!branch) return null
+        // 状态重查必须 force：否则会复用 fetch 之前发起的在飞查询，拿回旧 ahead/behind
+        await loadPushStatus(id, { branch, force: true })
+        return null
+      } finally {
+        const set = platformRefreshPending.get(id)
+        if (set) {
+          for (const name of fresh) set.delete(name)
+          if (set.size === 0) platformRefreshPending.delete(id)
+        }
+      }
+    })
+    platformRefreshChains.set(id, task)
+    try {
+      return await task
+    } finally {
+      if (platformRefreshChains.get(id) === task) platformRefreshChains.delete(id)
+    }
+  }
+
+  /**
    * 统一远程刷新管线。合并此前两条会各自 fetch 的入口
    * （handleFetchAll 直调 fetchAllForProject 与 handleRefreshRemoteStatus 经 checkPushStatus 内部 fetch）：
    * 单飞后同一项目同时触发两个 force 入口仍只产生一轮网络 fetch；
@@ -393,6 +474,9 @@ export function useProjectQueryScheduler(
       if (opts?.signal?.aborted) throw new Error("操作已取消")
     }
     throwIfAborted()
+    // 单平台刷新走独立分支：不进 `run` 的单飞键（否则不同平台会互相吞请求），
+    // 由 `platformRefreshChains` 保证同项目的 fetch 串行、不撞 FETCH_HEAD 锁。
+    if (opts?.remotes?.length) return refreshRemoteNames(id, { ...opts, remotes: opts.remotes })
     // 手动/全量刷新不得复用后台单分支任务（那会被静默降级为只刷当前分支）；
     // 先等它收尾，也避免同一 remote 并发 fetch 抢 ref 锁。
     if (!opts?.branchOnly) {
@@ -403,6 +487,10 @@ export function useProjectQueryScheduler(
       const gen = generationOf(id)
       const project = findProject(projects, id)
       if (!project) return null
+      // 单平台刷新也在写同一批 refs（含 FETCH_HEAD）：等它收尾再 fetch。
+      // 它只等「排队前已在飞的全量刷新」，不会反过来等本任务，故无循环等待。
+      const platformTail = platformRefreshChains.get(id)
+      if (platformTail) await platformTail.catch(() => {})
       // 自动/后台路径（需拉取检测、网络轮询）跳过 `git remote -v`：项目已有远程名时
       // 每轮付一次本地进程没有收益。项目尚无远程名时仍探测，保证首次发现。
       const hasConfiguredRemote = PLATFORM_META.some((pm) => !!project[pm.remoteProp])

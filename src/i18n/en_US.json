@@ -2085,6 +2085,7 @@
     "commitStatDeletions": "{0} deletion(s) (−)",
     "refreshTags": "Refresh Tags",
     "refreshRemoteStatus": "Refresh Remote Status",
+    "refreshRemotePlatform": "Refresh this remote only (other platforms keep their last snapshot)",
     "refreshAll": "Refresh All",
     "statsRefreshHint": "Re-check local status of all projects (does not fetch remotes)",
     "previewMarkdown": "Docs Preview",

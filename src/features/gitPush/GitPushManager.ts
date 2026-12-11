@@ -1062,18 +1062,14 @@ export class GitPushManager {
   }
 
   /**
-   * 按平台逐个 fetch。默认按拉取判定的短路语义执行；`branchOnly` 为后台「需同步」
-   * 检查模式：逐个远程只 fetch 当前分支，不短路（避免多远程漏报 behind）。
+   * 后台「需同步」检查：逐个远程只 fetch 当前分支（不传 --prune、不拉 tag/子模块）。
    * 返回值含 fetch 失败/无法判定的平台数，供调用方做「部分项目查不到」提示。
-   *
-   * 注：默认短路路径当前生产侧无调用方（需同步走 `branchOnly`），`moved` / `attempted`
-   * 只剩测试读取；保留原因见 `types/queryScheduler.ts` 的 `shortCircuit` 注释。
    */
-  async fetchUntilMoved(
+  async fetchCurrentBranchForProject(
     id: string,
-    opts?: { timeoutMs?: number, signal?: AbortSignal, branchOnly?: boolean, branch?: string },
-  ): Promise<{ moved: boolean, attempted: number, failures: number, unknown: number }> {
-    return this.remoteOps.fetchUntilMoved(id, opts)
+    opts?: { timeoutMs?: number, signal?: AbortSignal, branch?: string },
+  ): Promise<{ failures: number, unknown: number }> {
+    return this.remoteOps.fetchCurrentBranchForProject(id, opts)
   }
 
   /** 按路径 fetch 指定远程（--prune 可选，支持取消），供一致性分析使用 */

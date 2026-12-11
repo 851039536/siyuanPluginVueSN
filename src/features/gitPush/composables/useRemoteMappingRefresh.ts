@@ -10,7 +10,7 @@
 // （ProjectStore.refreshRemotes 已实现），这里再实现一遍只会多一份竞态源。
 import type { Ref } from "vue"
 import type { GitProject } from "../types/storage"
-import { PLATFORM_META } from "../types/meta"
+import { applyRemoteMapping } from "../utils/project"
 
 /**
  * 同一项目两次远程检测的最小间隔（ms）。
@@ -63,19 +63,13 @@ export function useRemoteMappingRefresh(deps: RemoteMappingRefreshDeps) {
       if (!updated) {
         return
       }
-      const index = deps.projects.value.findIndex((project) => project.id === projectId)
-      if (index === -1) {
+      // 与 scheduler.refreshRemote 共用同一回写逻辑：映射没变时返回 null，
+      // 既不动数组（避免无谓全列表重算），也不多付一次 for-each-ref。
+      const next = applyRemoteMapping(deps.projects.value, projectId, updated)
+      if (!next) {
         return
       }
-      const current = deps.projects.value[index]
-      const mappingChanged = PLATFORM_META.some((pm) => current[pm.remoteProp] !== updated[pm.remoteProp])
-      if (!mappingChanged) {
-        return
-      }
-      // 只替换这一项并换数组引用：与调度器 refreshRemote 的处理一致，
-      // 既让卡片拿到新远程名，也不触发全列表外的额外渲染路径
-      deps.projects.value[index] = updated
-      deps.projects.value = [...deps.projects.value]
+      deps.projects.value = next
       await deps.scheduler.loadPushStatus(projectId, { force: true })
     } catch {
       // 探测/落盘失败（路径失效、写锁超时等）：保持旧映射，

@@ -3,6 +3,7 @@ import type { Ref } from "vue"
 // 直连 types/storage 而非 "../types" 桶：桶含 GitPushManager 等运行时模块（需 require 运行时
 // siyuan 包），会使本纯函数模块无法在 Node 单测环境加载，进而拖累 reportMetrics 等被测模块。
 import type { GitProject } from "../types/storage"
+import { PLATFORM_META } from "../types/meta"
 import { openExternalUrl } from "@/utils/domUtils"
 import { getElectronModules, getNodeFsPathOs } from "@/utils/nodeModules"
 
@@ -21,6 +22,34 @@ export function requireProject(projects: Ref<GitProject[]>, id: string): GitProj
   const project = findProject(projects, id)
   if (!project) throw new Error("项目未找到")
   return project
+}
+
+/**
+ * 把「重新探测后的项目快照」同步回列表 —— 仅当远程映射（4 个 *Remote 字段）真的变化时才替换。
+ *
+ * 两处调用同一语义：`scheduler.refreshRemote`（请求前先刷 `git remote -v`）与
+ * `useRemoteMappingRefresh`（`.git/config` 变化时自愈）。此前各写一份 findIndex + 字段比对，
+ * 容易一处改了另一处忘。
+ *
+ * ⚠️ 按调用方给的 `id` 定位，而不是 `updated.id`：探测结果可能已过期
+ * （并发删除/重建），必须只在「当前列表确有这个 id」时才回写。
+ *
+ * @returns 新数组（引用已换，Vue 可追踪）；映射未变或项目不在列表时返回 null，
+ *   调用方据此跳过渲染与「映射变了才重查状态」的后续动作。
+ */
+export function applyRemoteMapping(
+  list: readonly GitProject[],
+  id: string,
+  updated: GitProject,
+): GitProject[] | null {
+  const index = list.findIndex((p) => p.id === id)
+  if (index === -1) return null
+  const current = list[index]
+  const changed = PLATFORM_META.some((pm) => current[pm.remoteProp] !== updated[pm.remoteProp])
+  if (!changed) return null
+  const next = [...list]
+  next[index] = updated
+  return next
 }
 
 /** 规范化路径用于去重比较（统一斜杠 + 去除末尾斜杠 + 小写） */

@@ -144,128 +144,6 @@ describe("需拉取判据链路（真实 git + 真实 GitExecutor）", () => {
     }
     expect(failed).toBe(true)
   })
-
-  /**
-   * 短路语义回归（用户明确定义，勿按直觉改）：
-   *   - 前面平台**需要拉取** ⇒ 后面的平台**照常执行**（其他镜像可能有额外提交）；
-   *   - 前面平台**无需拉取** ⇒ 跳过后面平台（已是最新，省网络往返）。
-   *
-   * 本用例构造：gitee(origin) 有更新 → 必须继续尝试下一个平台（attempted ≥ 2）。
-   */
-  it("fetchUntilMoved：首个平台需拉取时，后续平台必须继续执行", async () => {
-    const { RemoteOps } = await import("./RemoteOps")
-    const { ProjectWriteLock } = await import("./ProjectWriteLock")
-
-    const project = {
-      id: "p1",
-      name: "p1",
-      path: local,
-      categoryId: "c1",
-      addedAt: 0,
-      // gitee 优先级最高且真实存在（origin，已 fetch 且落后）→ 需拉取
-      // github 指向不存在的远程名 → 失败但也算「尝试过」
-      giteeRemote: "origin",
-      githubRemote: "no-such-github",
-    }
-    const store = {
-      getProjectById: async () => project,
-    } as never
-    const ops = new RemoteOps(executor, store, {} as never, new ProjectWriteLock())
-
-    const result = await ops.fetchUntilMoved("p1", { timeoutMs: 30000 })
-    // gitee 需拉取 ⇒ moved=true，且**不能**在第 1 个平台后停下（必须继续试 github）
-    expect(result.moved).toBe(true)
-    expect(result.attempted).toBeGreaterThanOrEqual(2)
-  }, 120000)
-
-  /**
-   * 反向语义：所有平台都确认无更新时，应当在第一个成功且无更新的平台后短路，
-   * 不再尝试后续平台（attempted === 1）。
-   */
-  it("fetchUntilMoved：首个平台无更新时跳过后面的平台", async () => {
-    const { RemoteOps } = await import("./RemoteOps")
-    const { ProjectWriteLock } = await import("./ProjectWriteLock")
-
-    // 新建一个「完全同步」的仓库：本地与远程一致 → behind=0
-    const synced = join(root, "synced")
-    git(root, ["clone", "-q", remote, synced])
-    git(synced, ["config", "user.email", "synced@test"])
-    git(synced, ["config", "user.name", "synced"])
-    git(synced, ["checkout", "-q", "main"])
-    // 先 fetch 让 refs 与远程一致，再 reset 到远程 HEAD（确保 behind=0）
-    git(synced, ["fetch", "-q", "origin"])
-    git(synced, ["reset", "-q", "--hard", "origin/main"])
-
-    const project = {
-      id: "p2",
-      name: "p2",
-      path: synced,
-      categoryId: "c1",
-      addedAt: 0,
-      giteeRemote: "origin",
-      githubRemote: "no-such-github",
-      cnbRemote: "no-such-cnb",
-    }
-    const store = {
-      getProjectById: async () => project,
-    } as never
-    const ops = new RemoteOps(executor, store, {} as never, new ProjectWriteLock())
-
-    const result = await ops.fetchUntilMoved("p2", { timeoutMs: 30000 })
-    expect(result.moved).toBe(false)
-    // 第一个平台（gitee=origin）确认无更新 ⇒ 短路，不应再试 github/cnb
-    expect(result.attempted).toBe(1)
-  }, 120000)
-
-  /**
-   * 高严重度回归：**「无法判定」不得当作「确认无更新」而短路**。
-   *
-   * 场景：某平台 fetch 成功，但它的跟踪 ref 不存在（远程换了默认分支 / 指向另一个仓库 /
-   * detached HEAD）。此时 `remoteBehind` 返回 null（未知），绝不能 break——
-   * 否则后面平台（github）里真实的 behind>0 会被漏掉，
-   * 表现就是用户抱怨的「明明有更新却显示没有」。
-   *
-   * 构造：第一个平台（gitee=origin）的跟踪 ref 指向一个**不存在的分支** ⇒ behind 未知；
-   *       第二个平台（github）配成真实有效的 origin ⇒ 它才是有更新的那个。
-   */
-  it("fetchUntilMoved：某平台无法判定 behind 时必须继续下一个平台，不得短路", async () => {
-    const { RemoteOps } = await import("./RemoteOps")
-    const { ProjectWriteLock } = await import("./ProjectWriteLock")
-
-    // 新建仓库，切到一个本地分支（远程没有该分支对应 ref）⇒ gitee 的 ref 不存在
-    const unknownBranchRepo = join(root, "unknown-branch")
-    git(root, ["clone", "-q", remote, unknownBranchRepo])
-    git(unknownBranchRepo, ["config", "user.email", "ub@test"])
-    git(unknownBranchRepo, ["config", "user.name", "ub"])
-    git(unknownBranchRepo, ["checkout", "-q", "-b", "local-only-branch"])
-
-    const project = {
-      id: "p3",
-      name: "p3",
-      path: unknownBranchRepo,
-      categoryId: "c1",
-      addedAt: 0,
-      // 第一个平台用 origin（它的 refs/remotes/origin/local-only-branch 不存在 → 未知）
-      giteeRemote: "origin",
-      // 第二个平台也指向 origin，但优先级更低；它同样未知。
-      // 关键是断言：不得因第一个平台「未知」就停在 attempted===1。
-      githubRemote: "origin2",
-    }
-    // 追加一个有效远程名，让第二个平台 fetch 成功（但 ref 仍不存在 → 仍未知）
-    git(unknownBranchRepo, ["remote", "add", "origin2", remote])
-
-    const store = {
-      getProjectById: async () => project,
-    } as never
-    const ops = new RemoteOps(executor, store, {} as never, new ProjectWriteLock())
-
-    const result = await ops.fetchUntilMoved("p3", { timeoutMs: 30000 })
-    // 两个平台都 fetch 成功但都无法判定 ⇒ 必须都尝试（attempted === 2），且上报 unknown
-    expect(result.attempted).toBe(2)
-    expect(result.unknown).toBe(2)
-    // 未知不得被当成「有更新」
-    expect(result.moved).toBe(false)
-  }, 120000)
 })
 
 /**
@@ -357,7 +235,7 @@ describe("后台单分支 fetch（branchOnly）", () => {
     const store = { getProjectById: async () => project } as never
     const ops = new RemoteOps(executor, store, {} as never, new ProjectWriteLock())
 
-    const result = await ops.fetchUntilMoved("b1", { timeoutMs: 30000, branchOnly: true })
+    const result = await ops.fetchCurrentBranchForProject("b1", { timeoutMs: 30000 })
 
     // 当前分支（main）更新到远端最新
     expect(revParse(local, "refs/remotes/origin/main")).toBe(revParse(peer, "main"))
@@ -369,7 +247,7 @@ describe("后台单分支 fetch（branchOnly）", () => {
     expect(fetchHeadAfter).toBe(fetchHeadBefore)
     // 不拉 tag
     expect(git(local, ["tag"]).trim()).toBe("")
-    expect(result.attempted).toBe(1)
+    expect(result.failures).toBe(0)
   }, 120000)
 
   it("手动全量 fetchAllForProject 仍更新全部分支", async () => {
@@ -387,9 +265,15 @@ describe("后台单分支 fetch（branchOnly）", () => {
     const store = { getProjectById: async () => project } as never
     const ops = new RemoteOps(executor, store, {} as never, new ProjectWriteLock())
 
+    // `--no-write-fetch-head`（Git 2.29+）让并行刷新不抢 FETCH_HEAD 锁：刷新前后内容必须一致
+    const fetchHead = join(local, ".git", "FETCH_HEAD")
+    const fetchHeadBefore = existsSync(fetchHead) ? readFileSync(fetchHead, "utf8") : null
+
     await ops.fetchAllForProject("b2", { timeoutMs: 30000 })
 
     expect(revParse(local, "refs/remotes/origin/feature")).toBe(revParse(peer, "feature"))
+    const fetchHeadAfter = existsSync(fetchHead) ? readFileSync(fetchHead, "utf8") : null
+    expect(fetchHeadAfter).toBe(fetchHeadBefore)
   }, 120000)
 
   it("detached HEAD：branchOnly 不发网络请求，按「无法判定」上报", async () => {
@@ -411,11 +295,9 @@ describe("后台单分支 fetch（branchOnly）", () => {
     const store = { getProjectById: async () => project } as never
     const ops = new RemoteOps(executor, store, {} as never, new ProjectWriteLock())
 
-    const result = await ops.fetchUntilMoved("b3", { timeoutMs: 30000, branchOnly: true })
-    expect(result.attempted).toBe(0)
+    const result = await ops.fetchCurrentBranchForProject("b3", { timeoutMs: 30000 })
     expect(result.unknown).toBe(1)
     expect(result.failures).toBe(0)
-    expect(result.moved).toBe(false)
   }, 120000)
 
   it("branchOnly：逐个远程都 fetch，不因首个平台已最新而跳过后续平台", async () => {
@@ -434,9 +316,8 @@ describe("后台单分支 fetch（branchOnly）", () => {
     const store = { getProjectById: async () => project } as never
     const ops = new RemoteOps(executor, store, {} as never, new ProjectWriteLock())
 
-    const result = await ops.fetchUntilMoved("b4", { timeoutMs: 30000, branchOnly: true })
-    // gitee 先 fetch；即便它已最新也不能短路，github（不存在的远程）仍必须被尝试
-    expect(result.attempted).toBe(2)
+    const result = await ops.fetchCurrentBranchForProject("b4", { timeoutMs: 30000 })
+    // gitee 先 fetch；即便它已最新也不能跳过，github（不存在的远程）仍必须被尝试并计失败
     expect(result.failures).toBe(1)
     expect(result.unknown).toBe(0)
   }, 120000)
@@ -460,10 +341,9 @@ describe("后台单分支 fetch（branchOnly）", () => {
     const store = { getProjectById: async () => project } as never
     const ops = new RemoteOps(executor, store, {} as never, new ProjectWriteLock())
 
-    const result = await ops.fetchUntilMoved("b5", { timeoutMs: 30000, branchOnly: true })
+    const result = await ops.fetchCurrentBranchForProject("b5", { timeoutMs: 30000 })
     expect(result.failures).toBe(0)
     expect(result.unknown).toBe(1)
-    expect(result.attempted).toBe(1)
   }, 120000)
 
   /**

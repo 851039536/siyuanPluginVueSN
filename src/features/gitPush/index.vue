@@ -1336,7 +1336,9 @@ const {
   handleRefreshRemotePlatform,
   handleRefreshAllRemotes,
 } = useRefreshOps({
-  projects, runBatchWithProgress, tf,
+  projects,
+  getConcurrency: () => props.manager.getGitConcurrency(),
+  tf,
   scheduler,
   runLocalPipeline,
 })

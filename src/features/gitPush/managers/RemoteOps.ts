@@ -18,10 +18,10 @@ import { createGitProgressParser } from "../utils/gitProgress"
 import { redactUrlCredentials } from "../utils/redact"
 // 直连纯模块而非 "../utils" 桶：桶会转出依赖运行时 "siyuan" 的模块，
 // 使 RemoteOps 无法在 Node 单测环境加载（fetchBehind.git.spec.ts 需要真实实例）
-import { getProjectRemoteName, getProjectRemoteNames, hasUnpushedCommits, mayAttemptPush, orderRemotesForPullCheck } from "../utils/platform"
+import { getProjectRemoteName, getProjectRemoteNames, hasUnpushedCommits, mayAttemptPush } from "../utils/platform"
 import { parseAheadBehind, parseCherryMark, parseCommitLog, parseCommitNumstatZ, parseNumstatZ } from "../utils/gitOutput"
 import type { CommitNumstat, NumstatEntry } from "../utils/gitOutput"
-import { buildBranchFetchArgs, FETCH_BASE_FLAGS, isMissingRemoteRefError, isUnknownOptionError } from "../utils/fetchArgs"
+import { buildBranchFetchArgs, buildFullFetchArgs, isMissingRemoteRefError, isUnknownOptionError } from "../utils/fetchArgs"
 import { attachCommitStats, markContentEquivalence, splitDivergedFiles } from "../utils/remoteCompare"
 import { resolveValidPathWithSource } from "../utils/project"
 import { getErrorMessage } from "@/utils/stringUtils"
@@ -221,13 +221,14 @@ export class RemoteOps {
   private static readonly PUSH_STATUS_CACHE_TTL_MS = 30_000
 
   /**
-   * 当前 git 是否不支持后台单分支 fetch 的可选开关。
+   * 当前 git 是否不支持 fetch 的可选开关。
    *
    * `--no-write-fetch-head`（2.29+）与 `--no-auto-gc`（2.23+）在更老的 git 上会报
    * unknown option。首次带开关失败后置 true，本实例后续直接走基础参数，
    * 避免每个项目都白试一次、也避免把「不支持」误判成网络失败。
+   * 全量刷新与后台单分支检查共用这个能力位（它们用同一组可选开关）。
    */
-  private branchFetchOptionalFlagsUnsupported = false
+  private fetchOptionalFlagsUnsupported = false
 
   constructor(executor: GitExecutor, store: ProjectStore, storage: GitPushStorage, writeLock: ProjectWriteLock) {
     this.executor = executor
@@ -1064,83 +1065,51 @@ export class RemoteOps {
   }
 
   /**
-   * 按平台优先级逐个 fetch，并给出失败/无法判定计数。
+   * 后台「需同步」检查：逐个远程只 fetch 当前分支，返回失败/无法判定计数。
    *
-   * 两种模式：
-   *   - 默认（`branchOnly` false）：拉取判定短路语义，某平台确认 behind === 0 就跳过后续平台；
-   *   - `branchOnly` true：后台「需同步」检查专用。**逐个远程都 fetch 当前分支，不短路、
-   *     不逐远程计算 behind**。原因：后台检查面对的是「所有已配置平台」的完整状态，
-   *     若沿用拉取短路，gitee 已最新时 github 根本不会被 fetch，多远程项目会漏掉 behind；
-   *     而逐个 remoteBehind 又要为每个平台付一次进程，随后 `loadPushStatus` 还会用一次
-   *     `for-each-ref` 重算全部远程。这里把 behind 统一交给调用方一次算完。
+   * 为什么逐个远程都 fetch：检查面对的是「所有已配置平台」的完整状态，任一平台都不能跳过
+   * （某平台已最新不代表镜像平台也最新）。单分支 + 不传 `--prune`、不拉 tag/子模块，
+   * 把网络体积压到只更新 `refs/remotes/<remote>/<branch>`。
+   * 逐远程 behind 不在这里算：调用方随后一次 `loadPushStatus`（for-each-ref）统一算完，
+   * 避免每个平台各付一次进程。
    *
-   * @returns `moved` 仅默认短路模式有意义（**当前生产无消费者**：需同步已改 branchOnly，
-   *          只剩短路用例读取）；`attempted` 尝试的平台数（同样无生产消费者）；
-   *          `failures` fetch 失败（网络/权限/非空 ref 等）的平台数；
+   * @returns `failures` fetch 失败（网络/权限/非空 ref 等）的平台数；
    *          `unknown` 无法判定（detached / 首次推送远端尚无该分支）的平台数——**不是失败**。
    * @param opts.branch 已知当前分支（调度器缓存命中时传入，省一次 rev-parse）
-   * @param opts.branchOnly 后台「需同步」检查模式：只 fetch 当前分支，不传 `--prune`、
-   *   不拉 tag/子模块；逐个远程执行，不短路。
    */
-  async fetchUntilMoved(
+  async fetchCurrentBranchForProject(
     id: string,
-    opts?: { timeoutMs?: number, signal?: AbortSignal, branchOnly?: boolean, branch?: string },
-  ): Promise<{ moved: boolean, attempted: number, failures: number, unknown: number }> {
+    opts?: { timeoutMs?: number, signal?: AbortSignal, branch?: string },
+  ): Promise<{ failures: number, unknown: number }> {
     const project = await this.store.getProjectById(id)
-    if (!project) return { moved: false, attempted: 0, failures: 0, unknown: 0 }
+    if (!project) return { failures: 0, unknown: 0 }
 
     const { cwd } = createPathWarningContext(project)
-    const remotes = orderRemotesForPullCheck(project)
-    if (remotes.length === 0) return { moved: false, attempted: 0, failures: 0, unknown: 0 }
+    const remotes = getProjectRemoteNames(project)
+    if (remotes.length === 0) return { failures: 0, unknown: 0 }
 
     // 分支名优先用调用方缓存值（调度器已解析过）；否则解析一次
     const branch = opts?.branch ?? await this.executor.getCurrentBranch(cwd)
     // 单分支模式必须先知道分支：detached / unborn 无法构造 refspec，直接按「无法判定」上报
-    if (opts?.branchOnly && !branch) return { moved: false, attempted: 0, failures: 0, unknown: 1 }
-    let attempted = 0
+    if (!branch) return { failures: 0, unknown: 1 }
     let failures = 0
     let unknown = 0
-    let moved = false
     for (const { name } of remotes) {
       if (opts?.signal?.aborted) break
-      attempted++
       try {
         // 短超时 fetch：不可达远程快速失败，不拖住整批
-        if (opts?.branchOnly) {
-          await this.fetchCurrentBranchOnly(cwd, name, branch, opts)
-        } else {
-          await this.executor.execGit(cwd, ["fetch", "--prune", name], opts?.signal, opts?.timeoutMs)
-        }
+        await this.fetchCurrentBranchOnly(cwd, name, branch, opts)
       } catch (e: unknown) {
         // 首次推送：远端还没有该分支，fetch 必然报错；这是已知状态，不是检查失败
-        if (opts?.branchOnly && isMissingRemoteRefError(getErrorMessage(e))) {
+        if (isMissingRemoteRefError(getErrorMessage(e))) {
           unknown++
         } else {
-          // 该平台不可用（已失效/网络不通/无权限）：视为「未知」，继续尝试下一个平台
+          // 该平台不可用（已失效/网络不通/无权限）：计失败，继续尝试下一个平台
           failures++
         }
-        continue
       }
-
-      // 后台检查模式：不逐远程算 behind（调用方随后一次 for-each-ref 算完全部远程）
-      if (opts?.branchOnly) continue
-
-      const behind = await this.remoteBehind(cwd, name, branch)
-      if (behind === null) {
-        // fetch 成功但无法判定（detached / ref 不存在）：**不能短路**，当作未知继续下一个平台
-        unknown++
-        continue
-      }
-      if (behind > 0) {
-        // 该平台**需要拉取** ⇒ 记录结果并**继续执行后续平台**（用户要求：其他平台也要执行）
-        moved = true
-        continue
-      }
-      // 该平台确认**无需拉取** ⇒ 用户要求：跳过后续平台
-      // （gitee 已是最新，镜像通常同步；继续查只会白付网络往返）
-      break
     }
-    return { moved, attempted, failures, unknown }
+    return { failures, unknown }
   }
 
   /**
@@ -1158,7 +1127,7 @@ export class RemoteOps {
     branch: string,
     opts?: { timeoutMs?: number, signal?: AbortSignal },
   ): Promise<void> {
-    const withOptional = !this.branchFetchOptionalFlagsUnsupported
+    const withOptional = !this.fetchOptionalFlagsUnsupported
     try {
       await this.executor.execGit(
         cwd,
@@ -1168,40 +1137,13 @@ export class RemoteOps {
       )
     } catch (e) {
       if (!withOptional || !isUnknownOptionError(getErrorMessage(e))) throw e
-      this.branchFetchOptionalFlagsUnsupported = true
+      this.fetchOptionalFlagsUnsupported = true
       await this.executor.execGit(
         cwd,
         buildBranchFetchArgs(remoteName, branch, { optionalFlags: false }),
         opts?.signal,
         opts?.timeoutMs,
       )
-    }
-  }
-
-  /**
-   * 读取某远程跟踪 ref 相对 HEAD 的 behind。
-   *
-   * @param branch 已解析的当前分支（由调用方解析一次后传入，避免每平台重复 rev-parse）
-   * @returns `>0` 有更新可拉取；`0` **确认**无更新（可安全短路）；
-   *          `null` 无法判定（空分支/detached / ref 不存在 / 命令失败）——调用方**不得**据此短路。
-   *
-   * 只看该远程自己的 ref（`refs/remotes/<remote>/<branch>`），避免把其他远程的更新
-   * 误算到本远程头上。
-   */
-  private async remoteBehind(cwd: string, remoteName: string, branch: string): Promise<number | null> {
-    if (!branch) return null
-    try {
-      const raw = await this.executor.execGit(cwd, [
-        "for-each-ref",
-        "--format=%(refname:short)%00%(ahead-behind:HEAD)",
-        `refs/remotes/${remoteName}/${branch}`,
-      ])
-      const map = parseAheadBehind(raw)
-      const entry = map.get(`${remoteName}/${branch}`)
-      // 格式为 <behind> <ahead>；ref 不存在时 for-each-ref 静默缺行 → 映射中无该键 → null
-      return entry ? entry.behind : null
-    } catch {
-      return null
     }
   }
 
@@ -1241,18 +1183,35 @@ export class RemoteOps {
     /** fetch 的 stderr 片段（git 把进度与「ref 更新行」都写在这里） */
     const stderrChunks: string[] = []
     const results = await Promise.allSettled(
-      remotesToFetch.map((name) => this.executor
-        .execGit(
-          cwd,
-          // 状态刷新只要 refs/remotes：不拉 tag、不递归子模块（与后台单分支检查同一组基础开关）
-          ["fetch", "--prune", ...FETCH_BASE_FLAGS, name],
-          opts?.signal,
-          opts?.timeoutMs,
-          (chunk, stream) => {
-            if (stream === "stderr") stderrChunks.push(chunk)
-          },
-        )
-        .then(() => name)),
+      remotesToFetch.map(async (name) => {
+        const capture = (chunk: string, stream: "stdout" | "stderr"): void => {
+          if (stream === "stderr") stderrChunks.push(chunk)
+        }
+        // 状态刷新只要 refs/remotes：不拉 tag、不递归子模块（与后台单分支检查同一组基础开关）。
+        // `--no-write-fetch-head` 让同项目多远程并行刷新不再抢 FETCH_HEAD 锁；
+        // 老版本 git 不认该开关时去掉重试一次，并记住结果。
+        const withOptional = !this.fetchOptionalFlagsUnsupported
+        try {
+          await this.executor.execGit(
+            cwd,
+            buildFullFetchArgs(name, { optionalFlags: withOptional }),
+            opts?.signal,
+            opts?.timeoutMs,
+            capture,
+          )
+        } catch (e) {
+          if (!withOptional || !isUnknownOptionError(getErrorMessage(e))) throw e
+          this.fetchOptionalFlagsUnsupported = true
+          await this.executor.execGit(
+            cwd,
+            buildFullFetchArgs(name, { optionalFlags: false }),
+            opts?.signal,
+            opts?.timeoutMs,
+            capture,
+          )
+        }
+        return name
+      }),
     )
 
     for (const r of results) {

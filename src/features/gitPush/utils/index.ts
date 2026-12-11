@@ -30,10 +30,8 @@ export {
   hasUnpushedCommits,
   mayAttemptPush,
   normalizeGitUrl,
-  orderRemotesForPullCheck,
   PLATFORM_FLAG_BY_KEY,
   platformLabel,
-  PULL_CHECK_REMOTE_ORDER,
   resolveRemoteMapping,
   resolveRemotePlatform,
 } from "./platform"

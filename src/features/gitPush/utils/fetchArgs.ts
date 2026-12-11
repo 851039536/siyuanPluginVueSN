@@ -49,6 +49,26 @@ export function isUnknownOptionError(message: string): boolean {
 }
 
 /**
+ * 全量刷新（手动「刷新远程」/ 批量）的 fetch 参数。
+ *
+ * `--no-write-fetch-head` 让同一仓库的多远程并行刷新不再抢 `FETCH_HEAD.lock`
+ * （应用侧不读 FETCH_HEAD；分支比较全走显式 refspec/for-each-ref）。
+ * 该开关需 Git 2.29+：调用方在 unknown option 时去掉它重试一次，并记住结果。
+ *
+ * @param opts.optionalFlags 是否带 `--no-write-fetch-head`（默认 true）
+ */
+export function buildFullFetchArgs(remote: string, opts?: { optionalFlags?: boolean }): string[] {
+  const optionalFlags = opts?.optionalFlags ?? true
+  return [
+    "fetch",
+    "--prune",
+    ...FETCH_BASE_FLAGS,
+    ...(optionalFlags ? ["--no-write-fetch-head"] : []),
+    remote,
+  ]
+}
+
+/**
  * 远端不存在该分支的报错（首次推送 / 本地新分支尚未 push）。
  *
  * 这不是「检查失败」：远程本来就没有这个 ref，fetch 必然报错。调用方应把它归为

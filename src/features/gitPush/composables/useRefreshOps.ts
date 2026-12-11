@@ -1,6 +1,5 @@
 // Git 刷新操作集群（单项/工作区/远程；去重与分支复用统一由 useProjectQueryScheduler 承担）
 import type { Ref } from "vue"
-import type { RunBatch } from "./useBatchProgress"
 import type { LocalPipelineStepper } from "./useOpPipeline"
 import type { GitProject, PlatformKey, ProjectQueryScheduler } from "../types"
 import type { PipelineOp, PipelineStageKey } from "../types/pipeline"
@@ -8,7 +7,7 @@ import { FETCH_STAGE_PLAN } from "../utils/opPipeline"
 import { ref } from "vue"
 import { showMessage } from "siyuan"
 import { getErrorMessage } from "@/utils/stringUtils"
-import { acquireFlag, findProject, getProjectRemoteName, platformLabel, releaseFlag } from "../utils"
+import { acquireFlag, findProject, getProjectRemoteName, platformLabel, poolProcess, releaseFlag } from "../utils"
 
 /**
  * 手动「刷新远程」类操作的单次网络超时（ms）。
@@ -22,7 +21,8 @@ const REFRESH_TIMEOUT_MS = 30000
 
 export function useRefreshOps(deps: {
   projects: Ref<GitProject[]>
-  runBatchWithProgress: RunBatch
+  /** 批量刷新的批内并发（缺省 3；调用方传 manager.getGitConcurrency） */
+  getConcurrency?: () => number
   tf: (key: string, ...args: (string | number)[]) => string
   /** 查询调度器：唯一的状态查询 / 远程刷新入口（单飞 + 分支复用 + 脏标记） */
   scheduler: ProjectQueryScheduler
@@ -37,7 +37,6 @@ export function useRefreshOps(deps: {
 }) {
   const {
     projects,
-    runBatchWithProgress,
     tf,
     scheduler,
     runLocalPipeline,
@@ -165,6 +164,10 @@ export function useRefreshOps(deps: {
    * 每个项目多跑一次 `git remote -v`（本机实测约 220ms）在 N 个项目上是纯进程费。
    * 尚无远程名的项目调度器仍会自动探测一次（保证首次发现），不会漏掉新远程。
    *
+   * 为什么不用 `useBatchProgress.runBatch`：它的跨批次串行链是全局的，
+   * 一批 N × 30s 的网络刷新会把随后「推送全部 / 统计刷新 / 首屏补载」全部堵在队列里。
+   * 这里改用独立并发池（只共享 `refreshingAllRemotes` 这个按钮态）。
+   *
    * @param targets 要刷新的项目（调用方传全量项目；空数组直接忽略）
    * @returns 汇总（总数 / 失败数）；已有批次在跑或目标为空时返回 null
    */
@@ -177,7 +180,7 @@ export function useRefreshOps(deps: {
     refreshingAllRemotes.value = true
     let failed = 0
     try {
-      await runBatchWithProgress(list, tf("refreshingLabel"), async (p) => {
+      await poolProcess(list, Math.max(1, deps.getConcurrency?.() ?? 3), async (p) => {
         try {
           // 失败的远程数由调度器带回（fetch 内部已 allSettled，不会抛）：据此汇总才有意义
           const outcome = await scheduler.refreshRemote(p.id, {

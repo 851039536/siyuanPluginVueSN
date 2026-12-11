@@ -87,21 +87,13 @@ export interface RemoteRefreshOptions {
   force?: boolean
   /** 单远程 fetch 超时（ms）；后台批量检测传短超时 */
   timeoutMs?: number
-  /**
-   * true 时按平台优先级短路 fetch：确认无需拉取才停（仅供需要「是否需要拉取」判定的调用方）。
-   *
-   * ⚠️ 当前生产侧**无调用方**：「需同步」已改为 `branchOnly`（逐远程全 fetch、不短路），
-   * 现存的唯一消费者是 `useProjectQueryScheduler.spec.ts` 的短路用例。保留是为将来恢复
-   * 「需拉取」判定或测试用；若确认该判定不会回归，可连同 `fetchUntilMoved` 的短路分支一起删。
-   */
-  shortCircuit?: boolean
   /** true 时跳过 `git remote -v`（自动/后台路径用） */
   skipRemoteDetection?: boolean
   /**
    * true 时只 fetch 当前分支（后台「需同步」检查用）：
    * 不传 `--prune`、不拉 tag/子模块，只更新 `refs/remotes/<remote>/<branch>`。
    *
-   * ⚠️ 该模式会**逐个远程执行、不走拉取短路**：后台检查要的是所有平台的完整状态，
+   * ⚠️ 该模式会**逐个远程执行**：后台检查要的是所有平台的完整状态，
    * 若某个高优先级平台已最新就跳过后续平台，多远程项目的 behind 会漏报。
    * 逐远程的 behind 也不在此计算，由调用方随后一次 `loadPushStatus` 统一算完。
    */
@@ -122,7 +114,7 @@ export interface RemoteRefreshOptions {
    *   - **不跑** `git remote -v`：远程名来自卡片当前映射，在终端里改过远程配置时
    *     应走整卡「刷新远程状态」（它会先重探测再全量 fetch）。
    *
-   * 传空数组按「未指定」处理（仍走全量）；与 `branchOnly` / `shortCircuit` 互斥。
+   * 传空数组按「未指定」处理（仍走全量）；与 `branchOnly` 互斥。
    */
   remotes?: string[]
 }
@@ -198,8 +190,6 @@ export interface ProjectQueryScheduler {
   loadStatus: (id: string, opts?: LoadProjectStatusOptions) => Promise<void>
   /** 统一远程刷新：refreshRemotes(配置) → fetch(网络) → loadPushStatus(纯本地比对)。
    *  `timeoutMs` 为单远程 fetch 超时——后台批量检测传短超时，避免不可达远程挂满默认 240s。
-   *  `shortCircuit` 为 true 时按平台优先级短路 fetch：**确认无需拉取才停**（需拉取则继续下一个平台），
-   *  仅供「需拉取」检测使用。
    *  `skipRemoteDetection` 为 true 时跳过 `git remote -v`（自动/后台路径用）：项目已有远程名时
    *  不再每轮付一次本地进程；项目尚无远程名时仍会探测，保证首次发现。远程配置外部变更后
    *  由手动刷新或下次手动路径兜底。

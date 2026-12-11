@@ -18,6 +18,7 @@ import { ref } from "vue"
 //    （useProjectQueryScheduler.spec.ts 会直接报 siyuan 包导出错误）。
 //    project.ts 只依赖 types/storage（纯类型）与 nodeModules，无副作用。
 import {
+  applyRemoteMapping,
   findProject,
   resolveValidPath,
 } from "../utils/project"
@@ -463,15 +464,10 @@ export function useProjectQueryScheduler(
    *   省掉的这次进程在批量场景（N 个项目）下等于 N 次进程创建。
    * @param opts.timeoutMs 单远程 fetch 超时（ms）。后台批量检测应传短超时，
    *   避免不可达远程各自挂满默认 240s 造成「整批永久无结果」。
-   * @param opts.shortCircuit true 时用「按平台优先级短路 fetch」：
-   *   某平台确认**无需拉取**（behind===0）才停止；若**需拉取**（behind>0）则继续下一个平台
-   *   （镜像可能有独有提交）；fetch 失败视为未知继续。仅供需要「是否需要拉取」判定的调用方——
-   *   后台「需同步」检查必须用 `branchOnly`（逐远程全 fetch，不短路），否则多远程会漏报。
-   *   完整刷新（用户点 Fetch/刷新）仍需更新全部远程。
    * @returns 远程检查结果摘要（fetch 失败/无法判定的平台数），供调用方累计失败提示。
    *          完整刷新返回 `{ failures: 失败的远程数, unknown: 0 }`（批量「刷新远程」据此汇总）；
    *          单平台刷新成功返回 null、失败直接抛错（调用方要能弹提示）。
-   * @param opts.branchOnly 后台「需同步」检查用：逐个远程只 fetch 当前分支，不短路；
+   * @param opts.branchOnly 后台「需同步」检查用：逐个远程只 fetch 当前分支；
    *   逐远程 behind 不在这里算，由 fetch 后的 `loadPushStatus` 一次 `for-each-ref` 统一算完。
    * @param opts.signal 取消信号；中止后抛错，使 `run` 不写新鲜度（下次进入仍会重试）。
    */
@@ -512,15 +508,10 @@ export function useProjectQueryScheduler(
         // 未变化时不替换数组：避免后台批量检查为每个项目触发一次全列表重算，
         // 也避免覆盖并发产生的非远程字段编辑（如收藏）。
         // 期间被 clearProject（编辑/删除）或被更新的刷新抢占则跳过。
+        // 回写逻辑与 useRemoteMappingRefresh 共用 applyRemoteMapping（映射未变返回 null）。
         if (refreshed && isLatest() && isCurrentGeneration(id, gen)) {
-          const idx = projects.value.findIndex((p) => p.id === id)
-          const current = idx === -1 ? undefined : projects.value[idx]
-          const remotesChanged = !!current
-            && PLATFORM_META.some((pm) => current[pm.remoteProp] !== refreshed[pm.remoteProp])
-          if (current && remotesChanged) {
-            projects.value[idx] = refreshed
-            projects.value = [...projects.value]
-          }
+          const next = applyRemoteMapping(projects.value, id, refreshed)
+          if (next) projects.value = next
         }
       }
       // 已知分支名：force 必须现在重解析（fetch 不改 HEAD，解析结果同时喂给 fetch 与状态重查）；
@@ -540,13 +531,9 @@ export function useProjectQueryScheduler(
       /** 本轮 fetch 确认没动任何 ref，且已有状态缓存：跳过下面的状态重算 */
       let skipStatusReload = false
       if (opts?.branchOnly) {
-        // 后台「需同步」：逐个远程 fetch 当前分支，不短路、不逐远程算 behind；
+        // 后台「需同步」：逐个远程 fetch 当前分支（不传 --prune、不拉 tag/子模块）；
         // behind 由下方 loadPushStatus 的一次 for-each-ref 统一算完。
-        const result = await manager.fetchUntilMoved(id, { ...fetchOpts, branchOnly: true })
-        outcome = { failures: result.failures, unknown: result.unknown }
-      } else if (opts?.shortCircuit) {
-        // 短路 fetch：无需拉取即停（需拉取则继续下一个平台），并把失败/未知数带回给调用方
-        const result = await manager.fetchUntilMoved(id, fetchOpts)
+        const result = await manager.fetchCurrentBranchForProject(id, { ...fetchOpts })
         outcome = { failures: result.failures, unknown: result.unknown }
       } else {
         // 完整刷新：一次网络 fetch 更新全部跟踪分支。

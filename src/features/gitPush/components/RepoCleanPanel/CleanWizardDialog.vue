@@ -5,7 +5,11 @@
       class="gp-mask"
       @click.self="onMaskClick"
     >
-      <div class="gp-dialog grcp-wizard">
+      <!-- 执行阶段加 --fill：整窗高度给实时日志（见 RepoCleanWizard.scss） -->
+      <div
+        class="gp-dialog grcp-wizard"
+        :class="{ 'grcp-wizard--fill': phase === 'running' }"
+      >
         <div class="gp-dialog-header">
           <!-- 弹窗标题："历史清理（BFG）" -->
           <span class="gp-dialog-title">{{ i18n.bfgTitle }}</span>

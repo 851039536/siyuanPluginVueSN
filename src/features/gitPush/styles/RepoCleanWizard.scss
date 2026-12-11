@@ -7,6 +7,56 @@
   // 520 → 780（+50%）：计划/检查/结果页都有长路径与规则清单，窄窗会频繁换行
   width: 780px;
   max-width: calc(100vw - #{$s-4 * 2});
+  // 限高 + 正文独立滚动。遮罩是 fixed inset:0 且不滚动，弹窗再高就只能被视口裁掉：
+  // 矮窗口下标题栏与底部按钮一起消失，中间的信息区（检查清单 / 结果告警 / 日志）看不到，
+  // 用户既读不全也点不到下一步。四页内容高度差很大（计划页会随「高级规则」展开翻倍），
+  // 所以只封顶不固定高度：内容少时仍旧贴内容，超出 86vh 才滚动（与 RemoteCommitsDialog 同口径）。
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+
+  // 限高后 flex 子项默认可压缩：标题栏和页脚按钮必须始终完整（页脚是唯一出口）
+  > .gp-dialog-header,
+  > .gp-dialog-footer {
+    flex-shrink: 0;
+  }
+
+  // 唯一滚动容器：只滚信息区，标题与按钮留在原位
+  > .gp-dialog-body {
+    min-height: 0;
+    overflow-y: auto;
+  }
+}
+
+// 执行阶段：把整窗高度给「步骤条 + 实时日志」。
+// 这一步界面本身没有别的可看——BFG 的进度、告警、错误行全在日志里，
+// 而共享日志面板限高 140px（约十行），进度被截断时用户根本判断不出卡在哪一步。
+.gp-dialog.grcp-wizard--fill {
+  // 大屏（4K 垂直 2000+ CSS px）下 86vh 会把进度窗拉成一整屏，900px 封顶保持控制台观感
+  height: min(86vh, 900px);
+
+  // 日志面板自己滚，正文别再出现第二层滚动条（两层滚动在滚轮下会互相抢）
+  > .gp-dialog-body {
+    overflow: hidden;
+  }
+
+  .grcp-steps {
+    flex-shrink: 0;
+  }
+
+  // 步骤条以下的剩余高度全部给日志
+  .gp-clone-log {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .gp-clone-log-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+  }
 }
 
 // 项目信息行（向导顶部）

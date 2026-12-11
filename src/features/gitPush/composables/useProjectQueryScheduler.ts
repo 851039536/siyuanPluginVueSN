@@ -35,6 +35,15 @@ function queryKey(id: string, kind: ProjectQueryKind): string {
 }
 
 /**
+ * 单卡 / 非 force 刷新跳过 `git remote -v` 的窗口。
+ *
+ * 远程映射的外部变更由文件监听（`.git/config`）兜底；60s 内的重复手动刷新再探测一次
+ * 只是白付进程（本机约 220ms/次）。force（整卡刷新 / 单平台刷新）不受限，
+ * 所以外部改名最迟 60s 后自愈。
+ */
+const REMOTE_DETECTION_TTL_MS = 60_000
+
+/**
  * 项目查询调度器。
  *
  * 收敛此前分散在 5 处的调度关注点：
@@ -74,6 +83,8 @@ export function useProjectQueryScheduler(
    * 但仍计入本轮 failed（空态继续如实提示）；手动刷新与项目编辑不受影响。
    */
   const remoteCheckFailedAt = new Map<string, number>()
+  /** 每项目最近一次 `git remote -v` 探测时间（ms）；TTL 内跳过重复探测，见 REMOTE_DETECTION_TTL_MS */
+  const remoteDetectionAt = new Map<string, number>()
   /** 每项目「本地写操作」代数（markWrite 递增；只用于 run 的在飞复用判据，无 UI 消费者） */
   const writeGenerations = new Map<string, number>()
   /** 分支名缓存：分支名是 pushStatus / workingTree 的共同前置，缓存后每轮至多 1 次 rev-parse */
@@ -499,10 +510,14 @@ export function useProjectQueryScheduler(
       if (platformTail) await platformTail.catch(() => {})
       // 自动/后台路径（需拉取检测、网络轮询）跳过 `git remote -v`：项目已有远程名时
       // 每轮付一次本地进程没有收益。项目尚无远程名时仍探测，保证首次发现。
+      // 非 force 刷新在 TTL 内也跳过：外部改 remote 由 watcher 兜底，重复手动刷新不必再付进程。
       const hasConfiguredRemote = PLATFORM_META.some((pm) => !!project[pm.remoteProp])
-      if (!opts?.skipRemoteDetection || !hasConfiguredRemote) {
+      const detectionFresh = !opts?.force
+        && Date.now() - (remoteDetectionAt.get(id) ?? 0) < REMOTE_DETECTION_TTL_MS
+      if (!detectionFresh && (!opts?.skipRemoteDetection || !hasConfiguredRemote)) {
         // 先刷新远程配置（本地 git remote -v），避免后续用陈旧远程名 fetch
         const refreshed = await manager.refreshRemotes(id)
+        remoteDetectionAt.set(id, Date.now())
         // store 已更新但 projects Ref 仍指向旧对象（卡片上的远程名会滞后）：
         // 仅在远程配置确实变化时就地替换，保持列表顺序。
         // 未变化时不替换数组：避免后台批量检查为每个项目触发一次全列表重算，
@@ -545,10 +560,15 @@ export function useProjectQueryScheduler(
         })
         outcome = { failures: result.failures, unknown: 0 }
         // fetch 一条 ref 都没动且已有状态缓存：跳过这次 for-each-ref。
-        // 只对非 force（批量 / 后台）生效：手动刷新要防「终端里换过分支」，
-        // 分支变了 ahead/behind 的基准就变了，必须重算。
+        // 只对非 force（批量 / 后台）生效；且必须确认缓存状态就是按当前分支算的 ——
+        // 分支缓存可能已过期（终端切分支而监听/轮询都关），此时宁可多付一次进程，
+        // 也不要把旧分支的 ahead/behind 当新结果。
         // 批量刷新的常见结局就是「全都没变」，N 个项目能省 N 次本地进程（本机约 250ms/次）。
-        skipStatusReload = !opts?.force && result.updated === false && has(id, "pushStatus")
+        const cachedStatus = pushStatuses.value[id]
+        skipStatusReload = !opts?.force
+          && result.updated === false
+          && !!knownBranch
+          && cachedStatus?.branch === knownBranch
       }
       throwIfAborted()
       // fetch 只会更新 refs/remotes，**不会改变 HEAD/当前分支名**，故无需在 fetch 后
@@ -593,6 +613,7 @@ export function useProjectQueryScheduler(
     writeGenerations.delete(id)
     // 编辑/删除/导入后必须允许立刻重试：失败冷却随项目状态一起失效
     remoteCheckFailedAt.delete(id)
+    remoteDetectionAt.delete(id)
     // 递增代数：在飞查询完成时据此丢弃结果，避免旧路径状态回写
     generations.set(id, generationOf(id) + 1)
     const prefix = `${id}:`

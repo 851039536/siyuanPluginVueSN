@@ -10,19 +10,30 @@ import { getErrorMessage } from "@/utils/stringUtils"
 import { acquireFlag, findProject, getProjectRemoteName, platformLabel, poolProcess, releaseFlag } from "../utils"
 
 /**
- * 手动「刷新远程」类操作的单次网络超时（ms）。
+ * 批量刷新：N 个项目共享一轮网络预算，单个远程 30s 快速失败（坏的别拖住整批）。
  *
- * 默认网络超时是 240s：单项目手动 Fetch 等得起，但「刷新远程」一次会上全部项目，
- * 只要有几台不可达远程各挂满 4 分钟，整批就变成十几分钟的假死；单平台刷新同样会
- * 让一个坏远程把按钮转满 4 分钟。30s 足够正常网络完成一次 fetch
+ * 默认网络超时是 240s：一次会上全部项目，只要有几台不可达远程各挂满 4 分钟，
+ * 整批就变成十几分钟的假死；30s 足够正常网络完成一次 fetch
  * （「需同步」后台检查取 20s，比这里更保守）。
  */
-const REFRESH_TIMEOUT_MS = 30000
+const BATCH_REFRESH_TIMEOUT_MS = 30000
+
+/**
+ * 单平台刷新：只有一次网络请求，大仓库首次 fetch 正常就可能超过 30s；
+ * 给到 120s，既不会挂满默认 240s，也不至于把正常的慢仓库误报为失败。
+ */
+const PLATFORM_REFRESH_TIMEOUT_MS = 120000
 
 export function useRefreshOps(deps: {
   projects: Ref<GitProject[]>
   /** 批量刷新的批内并发（缺省 3；调用方传 manager.getGitConcurrency） */
   getConcurrency?: () => number
+  /**
+   * 文件监听是否开启（决定批量刷新能否跳过 `git remote -v`）。
+   * 监听开着时 `.git/config` 变化会被 watcher 自愈；关着时批量仍逐项目探测，
+   * 否则终端里新加的远程永远进不了映射。
+   */
+  isWatchEnabled?: () => boolean
   tf: (key: string, ...args: (string | number)[]) => string
   /** 查询调度器：唯一的状态查询 / 远程刷新入口（单飞 + 分支复用 + 脏标记） */
   scheduler: ProjectQueryScheduler
@@ -106,8 +117,13 @@ export function useRefreshOps(deps: {
   async function handleRefreshRemoteStatus(id: string) {
     const project = findProject(projects, id)
     if (!project) return
-    // 与 handleFetchAll（已合并到此）同一套阶段；错误仍交给调用方（该入口原本就没有 toast）
-    await runFetchWithPipeline(id)
+    // 失败要 toast：管线 lane 会变红，但一次性提示更不容易错过。
+    // （合并前拉取菜单的 Fetch 入口带 toast，合并到这条管线时漏掉了）
+    try {
+      await runFetchWithPipeline(id)
+    } catch (e: unknown) {
+      showMessage(getErrorMessage(e) || tf("fetchFailed"), 5000, "error")
+    }
   }
 
   /**
@@ -134,7 +150,7 @@ export function useRefreshOps(deps: {
       await withRecordLoading(remotePlatformLoading, `${id}:${key}`, async () => {
         // force 与整卡手动刷新同口径：用户可能在终端切过分支，缓存的分支名会算错 ahead/behind；
         // 超时统一 30s（不传会落到默认 240s，一个不可达平台能把按钮转满 4 分钟）
-        await scheduler.refreshRemote(id, { force: true, remotes: [remoteName], timeoutMs: REFRESH_TIMEOUT_MS })
+        await scheduler.refreshRemote(id, { force: true, remotes: [remoteName], timeoutMs: PLATFORM_REFRESH_TIMEOUT_MS })
       })
       showMessage(tf("refreshRemotePlatformDone", label), 3000, "info")
     } catch (e: unknown) {
@@ -146,8 +162,10 @@ export function useRefreshOps(deps: {
     }
   }
 
-  /** 批量刷新远程是否运行中（按钮 loading / 防连点；跨批排队由 runBatch 的串行链承担） */
+  /** 批量刷新远程是否运行中（按钮 loading / 防连点；不占用全局批次链） */
   const refreshingAllRemotes = ref(false)
+  /** 本轮批量刷新已完成的项目数（工具栏显示 done/total） */
+  const refreshingAllRemotesDone = ref(0)
 
   /**
    * 批量刷新远程状态（「刷新远程」按钮入口）。
@@ -178,19 +196,24 @@ export function useRefreshOps(deps: {
     // 复制快照：批次运行期间增删项目不影响本轮遍历
     const list = [...targets]
     refreshingAllRemotes.value = true
+    refreshingAllRemotesDone.value = 0
     let failed = 0
     try {
       await poolProcess(list, Math.max(1, deps.getConcurrency?.() ?? 3), async (p) => {
         try {
           // 失败的远程数由调度器带回（fetch 内部已 allSettled，不会抛）：据此汇总才有意义
           const outcome = await scheduler.refreshRemote(p.id, {
-            timeoutMs: REFRESH_TIMEOUT_MS,
-            skipRemoteDetection: true,
+            timeoutMs: BATCH_REFRESH_TIMEOUT_MS,
+            // 监听开着才敢跳过配置探测：关监听时这是批量刷新唯一能发现“终端里新加远程”的机会
+            skipRemoteDetection: deps.isWatchEnabled?.() ?? true,
           })
           if (outcome && outcome.failures > 0) failed++
         } catch {
           // 路径失效 / 取消等抛出：同样计入失败，整批不能被一个坏仓库打断
           failed++
+        } finally {
+          // 工具栏按钮用 done/total 显示进度（并发池不提供统一进度，逐项目自增即可）
+          refreshingAllRemotesDone.value++
         }
       })
     } finally {
@@ -204,6 +227,7 @@ export function useRefreshOps(deps: {
     remotePlatformLoading,
     refreshingWorkingTree,
     refreshingAllRemotes,
+    refreshingAllRemotesDone,
     handleRefreshWorkingTree,
     handleRefreshRemoteStatus,
     handleRefreshRemotePlatform,

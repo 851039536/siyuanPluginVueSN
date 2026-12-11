@@ -12,6 +12,7 @@ import {
   getProjectRemoteNames,
   hasUnpushedCommits,
   mayAttemptPush,
+  orderRemotesForBackgroundCheck,
   resolveRemoteMapping,
 } from "./platform"
 
@@ -36,6 +37,31 @@ describe("getProjectRemoteNames —— 按 PLATFORM_META 固定顺序", () => {
     })
     // PLATFORM_META 顺序：github → gitee → gitea → cnb
     expect(getProjectRemoteNames(project).map((r) => r.key)).toEqual(["github", "gitee", "gitea", "cnb"])
+  })
+})
+
+describe("orderRemotesForBackgroundCheck —— 后台检查的国内优先顺序", () => {
+  it("全部平台配置时按 gitee → cnb → github → gitea 排序", () => {
+    const project = makeProject({
+      githubRemote: "github",
+      giteeRemote: "gitee",
+      giteaRemote: "gitea",
+      cnbRemote: "cnb",
+    })
+
+    expect(orderRemotesForBackgroundCheck(project).map((r) => r.key))
+      .toEqual(["gitee", "cnb", "github", "gitea"])
+  })
+
+  it("只配置部分平台时按优先级子集排序，且不修改原列表顺序", () => {
+    const project = makeProject({ githubRemote: "github", giteeRemote: "gitee" })
+
+    expect(orderRemotesForBackgroundCheck(project).map((r) => r.key)).toEqual(["gitee", "github"])
+    expect(getProjectRemoteNames(project).map((r) => r.key)).toEqual(["github", "gitee"])
+  })
+
+  it("无远程时返回空数组", () => {
+    expect(orderRemotesForBackgroundCheck(makeProject())).toEqual([])
   })
 })
 

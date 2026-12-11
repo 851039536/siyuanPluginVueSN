@@ -146,6 +146,28 @@ export function getProjectRemoteNames(project: GitProject): ProjectRemoteName[] 
   return result
 }
 
+/**
+ * 后台「需同步」检查的远程顺序：国内直连平台优先（gitee → cnb → github → gitea）。
+ *
+ * 为什么不沿用 PLATFORM_META 顺序：该轮单项目预算 60s、单远程 20s，
+ * github 排在最后能避免它把预算吃光、导致后续项目全被跳过。
+ * 所有平台都会 fetch（不短路），顺序只决定预算耗尽前先完成谁。
+ *
+ * 与 UI 展示顺序无关：`getProjectRemoteNames` 仍按 PLATFORM_META，卡片不受影响。
+ */
+const BACKGROUND_CHECK_ORDER: Record<PlatformKey, number> = {
+  gitee: 0,
+  cnb: 1,
+  github: 2,
+  gitea: 3,
+}
+
+/** 按后台检查优先级排序（返回副本，不修改 getProjectRemoteNames 的结果） */
+export function orderRemotesForBackgroundCheck(project: GitProject): ProjectRemoteName[] {
+  const rank = (key: PlatformKey): number => BACKGROUND_CHECK_ORDER[key]
+  return [...getProjectRemoteNames(project)].sort((a, b) => rank(a.key) - rank(b.key))
+}
+
 /** 平台 key → 展示名（缺失/未识别时回落为 key 原文）。
  * 消除 ProjectCard / useRemoteProgress / PendingProjectsSection 等多处
  * `PLATFORM_META.find(pm => pm.key === key)?.label ?? key` 的重复写法。 */

@@ -17,6 +17,7 @@
     :batch-push-total="batchPushTotal"
     :batch-push-eligible="batchPushEligible"
     :remote-refreshing="remoteRefreshing"
+    :remote-refresh-done="remoteRefreshDone"
     :remote-refresh-targets="remoteRefreshTargets"
     :remote-sync-running="remoteSyncRunning"
     @toggle-tag="emit('toggleTag', $event)"
@@ -158,6 +159,8 @@ const props = defineProps<{
   batchPushEligible: number
   /** 批量刷新远程是否运行中（工具栏按钮 loading） */
   remoteRefreshing: boolean
+  /** 本轮批量刷新已完成的项目数（运行中显示 done/total） */
+  remoteRefreshDone: number
   /** 「刷新远程」目标项目数（0 = 禁用按钮） */
   remoteRefreshTargets: number
   /** 「需同步」检查进度（idle 时组件不渲染；空态图标据此旋转） */
@@ -181,11 +184,11 @@ const emit = defineEmits<{
 const syncActive = computed(() => isNeedsSyncActivePhase(props.syncProgress.phase))
 
 /**
- * 「需同步」的远程阶段正在跑（自动检查逐项目 fetch）。
- * 工具栏的「刷新远程」此时要禁用：再点一次会让同一项目先排 branchOnly、再全量 fetch，
- * 等于同一轮做两次网络往返。
+ * 「需同步」检查的任何活动阶段（准备 / 本地 / 远程）都禁用工具栏「刷新远程」。
+ * 只拦远程阶段不够：本地阶段点下去会先起一批全量 fetch，等远程阶段再起自动检查，
+ * 同一轮里两次网络往返。
  */
-const remoteSyncRunning = computed(() => props.syncProgress.phase === "remote")
+const remoteSyncRunning = computed(() => isNeedsSyncActivePhase(props.syncProgress.phase))
 
 const viewMode = defineModel<ViewMode>("viewMode", { required: true })
 const activeCategory = defineModel<string>("activeCategory", { required: true })

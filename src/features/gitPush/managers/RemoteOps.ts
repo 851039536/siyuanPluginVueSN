@@ -18,7 +18,7 @@ import { createGitProgressParser } from "../utils/gitProgress"
 import { redactUrlCredentials } from "../utils/redact"
 // 直连纯模块而非 "../utils" 桶：桶会转出依赖运行时 "siyuan" 的模块，
 // 使 RemoteOps 无法在 Node 单测环境加载（fetchBehind.git.spec.ts 需要真实实例）
-import { getProjectRemoteName, getProjectRemoteNames, hasUnpushedCommits, mayAttemptPush } from "../utils/platform"
+import { getProjectRemoteName, getProjectRemoteNames, hasUnpushedCommits, mayAttemptPush, orderRemotesForBackgroundCheck } from "../utils/platform"
 import { parseAheadBehind, parseCherryMark, parseCommitLog, parseCommitNumstatZ, parseNumstatZ } from "../utils/gitOutput"
 import type { CommitNumstat, NumstatEntry } from "../utils/gitOutput"
 import { buildBranchFetchArgs, buildFullFetchArgs, isMissingRemoteRefError, isUnknownOptionError } from "../utils/fetchArgs"
@@ -221,14 +221,13 @@ export class RemoteOps {
   private static readonly PUSH_STATUS_CACHE_TTL_MS = 30_000
 
   /**
-   * 当前 git 是否不支持 fetch 的可选开关。
-   *
-   * `--no-write-fetch-head`（2.29+）与 `--no-auto-gc`（2.23+）在更老的 git 上会报
-   * unknown option。首次带开关失败后置 true，本实例后续直接走基础参数，
-   * 避免每个项目都白试一次、也避免把「不支持」误判成网络失败。
-   * 全量刷新与后台单分支检查共用这个能力位（它们用同一组可选开关）。
+   * 全量刷新是否不支持 fetch 的可选开关（`--no-write-fetch-head`，2.29+）。
+   * 与后台单分支检查分开记录：后者还用 `--no-auto-gc`，一次全量的失败不该牵连它。
    */
-  private fetchOptionalFlagsUnsupported = false
+  private fullFetchOptionalUnsupported = false
+
+  /** 后台单分支检查是否不支持可选开关（`--no-write-fetch-head` + `--no-auto-gc`） */
+  private branchFetchOptionalUnsupported = false
 
   constructor(executor: GitExecutor, store: ProjectStore, storage: GitPushStorage, writeLock: ProjectWriteLock) {
     this.executor = executor
@@ -1085,7 +1084,8 @@ export class RemoteOps {
     if (!project) return { failures: 0, unknown: 0 }
 
     const { cwd } = createPathWarningContext(project)
-    const remotes = getProjectRemoteNames(project)
+    // 国内直连平台优先：60s 预算内先完成 gitee/cnb，github 最慢，放最后（所有平台仍都会 fetch）
+    const remotes = orderRemotesForBackgroundCheck(project)
     if (remotes.length === 0) return { failures: 0, unknown: 0 }
 
     // 分支名优先用调用方缓存值（调度器已解析过）；否则解析一次
@@ -1127,7 +1127,7 @@ export class RemoteOps {
     branch: string,
     opts?: { timeoutMs?: number, signal?: AbortSignal },
   ): Promise<void> {
-    const withOptional = !this.fetchOptionalFlagsUnsupported
+    const withOptional = !this.branchFetchOptionalUnsupported
     try {
       await this.executor.execGit(
         cwd,
@@ -1137,7 +1137,7 @@ export class RemoteOps {
       )
     } catch (e) {
       if (!withOptional || !isUnknownOptionError(getErrorMessage(e))) throw e
-      this.fetchOptionalFlagsUnsupported = true
+      this.branchFetchOptionalUnsupported = true
       await this.executor.execGit(
         cwd,
         buildBranchFetchArgs(remoteName, branch, { optionalFlags: false }),
@@ -1180,17 +1180,25 @@ export class RemoteOps {
 
     const fetched: string[] = []
     const errors: string[] = []
-    /** fetch 的 stderr 片段（git 把进度与「ref 更新行」都写在这里） */
-    const stderrChunks: string[] = []
+    /**
+     * 本轮是否有 ref 真正变动：git 用 `<old>..<new> ... -> ...` 行报告（含 [new branch]/[deleted]）。
+     * 只为判断存在性，不攒全文：大仓库/慢网络下 stderr 可能有很多进度行。
+     */
+    let updated = false
+    /** 上一块的末字符：`->` 可能被输出分块切成两半 */
+    let stderrTail = ""
     const results = await Promise.allSettled(
       remotesToFetch.map(async (name) => {
         const capture = (chunk: string, stream: "stdout" | "stderr"): void => {
-          if (stream === "stderr") stderrChunks.push(chunk)
+          if (stream !== "stderr") return
+          const text = stderrTail + chunk
+          if (text.includes("->")) updated = true
+          stderrTail = text.slice(-1)
         }
         // 状态刷新只要 refs/remotes：不拉 tag、不递归子模块（与后台单分支检查同一组基础开关）。
         // `--no-write-fetch-head` 让同项目多远程并行刷新不再抢 FETCH_HEAD 锁；
         // 老版本 git 不认该开关时去掉重试一次，并记住结果。
-        const withOptional = !this.fetchOptionalFlagsUnsupported
+        const withOptional = !this.fullFetchOptionalUnsupported
         try {
           await this.executor.execGit(
             cwd,
@@ -1201,7 +1209,7 @@ export class RemoteOps {
           )
         } catch (e) {
           if (!withOptional || !isUnknownOptionError(getErrorMessage(e))) throw e
-          this.fetchOptionalFlagsUnsupported = true
+          this.fullFetchOptionalUnsupported = true
           await this.executor.execGit(
             cwd,
             buildFullFetchArgs(name, { optionalFlags: false }),
@@ -1221,9 +1229,6 @@ export class RemoteOps {
 
     // 失败数取 Promise 结果而不是 errors.length：errors 里可能被插入一条路径回退告警
     const failures = results.filter((r) => r.status === "rejected").length
-    // git 用 `<old>..<new>  branch -> remote/branch` 这类行报告 ref 变动（含 [new branch]/[deleted]）；
-    // 一条 `->` 都没有说明本轮快照没变（如 Everything up-to-date），调用方可省掉一次 for-each-ref。
-    const updated = stderrChunks.join("").includes("->")
     if (warning && errors.length > 0) { errors.unshift(warning) }
     return { fetched, errors, failures, updated }
   }

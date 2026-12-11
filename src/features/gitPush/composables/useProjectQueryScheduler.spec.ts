@@ -368,6 +368,31 @@ describe("useProjectQueryScheduler —— refreshRemote", () => {
     expect(manager.refreshRemotes).toHaveBeenCalledTimes(1)
   })
 
+  it("单卡非 force 刷新：60s 内不重复探测远程配置，force 仍探测", async () => {
+    const { manager } = makeRemoteManager()
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    await scheduler.refreshRemote("P1")
+    expect(manager.refreshRemotes).toHaveBeenCalledTimes(1)
+
+    await scheduler.refreshRemote("P1")
+    expect(manager.refreshRemotes).toHaveBeenCalledTimes(1)
+
+    await scheduler.refreshRemote("P1", { force: true })
+    expect(manager.refreshRemotes).toHaveBeenCalledTimes(2)
+  })
+
+  it("无远程项目：TTL 内批量不再反复探测（首轮仍探测以发现新远程）", async () => {
+    const { manager } = makeRemoteManager()
+    manager.refreshRemotes.mockImplementation(async () => makeProject())
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    await scheduler.refreshRemote("P1", { skipRemoteDetection: true })
+    await scheduler.refreshRemote("P1", { skipRemoteDetection: true })
+
+    expect(manager.refreshRemotes).toHaveBeenCalledTimes(1)
+  })
+
   /**
    * 批量「刷新远程」的「成功 N / 失败 M」依赖这个返回值。
    * fetch 失败被 RemoteOps 收进 errors（不抛错），若这里不把失败数带回，
@@ -427,6 +452,26 @@ describe("useProjectQueryScheduler —— refreshRemote", () => {
     await scheduler.refreshRemote("P1", { force: true, skipRemoteDetection: true })
 
     expect(manager.checkPushStatus).toHaveBeenCalledTimes(1)
+  })
+
+  it("缓存状态的分支与当前分支不一致：不跳过，照常重算", async () => {
+    const manager = {
+      getBranch: vi.fn(async () => "main"),
+      getWorkingTreeStatus: vi.fn(),
+      checkPushStatus: vi.fn(async () => ({ branch: "main", remotes: {}, needsPush: false })),
+      refreshRemotes: vi.fn(async () => makeProject()),
+      fetchAllForProject: vi.fn(async () => ({ fetched: ["origin"], errors: [], failures: 0, updated: false })),
+    }
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    // 状态按 main 算；随后分支缓存变成 dev（模拟终端切分支、监听/轮询还没跟上）
+    await scheduler.loadPushStatus("P1")
+    scheduler.setBranch("P1", "dev")
+
+    await scheduler.refreshRemote("P1", { skipRemoteDetection: true })
+
+    // 分支对不上时不能把 main 的 ahead/behind 当成 dev 的结果
+    expect(manager.checkPushStatus).toHaveBeenCalledTimes(2)
   })
 })
 

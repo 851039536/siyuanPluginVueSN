@@ -92,7 +92,7 @@
           :title="remoteSyncRunning ? i18n.refreshRemotesSyncing : i18n.refreshRemotesAllHint"
           @click="emit('refreshRemotes')"
         >
-          {{ i18n.refreshRemotesAll }}
+          {{ refreshButtonLabel }}
         </Button>
         <Button
           v-if="!batchPushRunning"
@@ -232,6 +232,8 @@ const props = defineProps<{
   remoteSyncRunning: boolean
   /** 「刷新远程」目标项目数（0 = 没有可刷新的项目，按钮禁用） */
   remoteRefreshTargets: number
+  /** 本轮批量刷新已完成的项目数（运行中按钮显示 done/total） */
+  remoteRefreshDone: number
 }>()
 
 const emit = defineEmits<{
@@ -248,6 +250,14 @@ const batchProgressText = computed(() =>
     .replace("{0}", String(props.batchPushDone))
     .replace("{1}", String(props.batchPushTotal)),
 )
+
+/**
+ * 「刷新远程」按钮文案：运行中显示 done/total，让 N 个项目的批次有可见进度。
+ * 并发池没有统一进度回调，done 由 useRefreshOps 逐项目自增。
+ */
+const refreshButtonLabel = computed(() => props.remoteRefreshing
+  ? `${props.remoteRefreshDone}/${props.remoteRefreshTargets}`
+  : props.i18n.refreshRemotesAll)
 
 /**
  * 是否存在任何项目（工具栏整体显隐判据，原 projects prop 的唯一用途）。

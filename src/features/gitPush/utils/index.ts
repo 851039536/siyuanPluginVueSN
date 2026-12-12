@@ -273,3 +273,8 @@ export type {
   ProjectTransferSlotKey,
   ProjectTransferSlots,
 } from "./projectTransferExport"
+
+export {
+  filterCommitsByKeyword,
+  matchesCommitKeyword,
+} from "./commitFilter"

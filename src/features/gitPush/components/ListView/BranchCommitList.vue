@@ -291,6 +291,7 @@ import { useCopyFeedback } from "../../composables/useCopyFeedback"
 import { usePagedList } from "../../composables/usePagedList"
 import { COMMIT_LOG_ALL_LIMIT } from "../../types/meta"
 import {
+  filterCommitsByKeyword,
   formatDate,
   relativeTime,
 } from "../../utils"
@@ -329,15 +330,12 @@ defineEmits<{
 const searchKeyword = ref("")
 
 /**
- * 展示用列表 = 搜索过滤后的全部日志。
+ * 展示用列表 = 关键字过滤后的全部日志（提交信息子串 **或** 提交 ID 前缀，见 utils/commitFilter）。
  *
  * 条数不再由用户选（原「200 / 300 / … / 全部」下拉已移除）：卡片固定抓取全量（上限
  * COMMIT_LOG_ALL_LIMIT），这里只负责搜索，DOM 层再交给 usePagedList 分页追加。
  */
-const filteredEntries = computed(() => {
-  const kw = searchKeyword.value.trim().toLowerCase()
-  return kw ? props.entries.filter((e) => e.message.toLowerCase().includes(kw)) : props.entries
-})
+const filteredEntries = computed(() => filterCommitsByKeyword(props.entries, searchKeyword.value))
 
 /**
  * 单页渲染条数：数据一次取回，DOM 按页追加。

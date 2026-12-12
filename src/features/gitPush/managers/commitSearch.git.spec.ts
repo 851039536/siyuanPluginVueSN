@@ -123,4 +123,45 @@ describe("CommitSearchOps", () => {
     expect(result.commits).toHaveLength(2)
     expect(result.truncated).toBe(true)
   }, 30_000)
+
+  it("按完整提交 ID 查：只返回这一条，且不受其他条件影响", async () => {
+    const repo = initRepo()
+    const fullHash = git(repo, ["rev-parse", "HEAD~1"]).trim()
+
+    const result = await createOps().searchCommits(repo, {
+      id: fullHash,
+      message: "不存在的关键字",
+    })
+
+    expect(result.commits).toHaveLength(1)
+    expect(result.commits[0].hash).toBe(fullHash)
+    expect(result.commits[0].message).toBe("fix: beta")
+    expect(result.truncated).toBe(false)
+  }, 30_000)
+
+  it("按 ID 前缀查：唯一前缀可直接命中，大小写不敏感", async () => {
+    const repo = initRepo()
+    const fullHash = git(repo, ["rev-parse", "HEAD"]).trim()
+    const prefix = fullHash.slice(0, 8)
+
+    const result = await createOps().searchCommits(repo, { id: prefix.toUpperCase() })
+
+    expect(result.commits.map((entry) => entry.hash)).toEqual([fullHash])
+  }, 30_000)
+
+  it("ID 格式不合法（非十六进制 / 太短）直接拒绝，不退化成 rev 解析", async () => {
+    const repo = initRepo()
+
+    await expect(createOps().searchCommits(repo, { id: "HEAD~2" })).rejects.toThrow("十六进制")
+    await expect(createOps().searchCommits(repo, { id: "abc" })).rejects.toThrow("十六进制")
+    await expect(createOps().searchCommits(repo, { id: "--all" })).rejects.toThrow("十六进制")
+  }, 30_000)
+
+  it("不存在的 ID 报「找不到」而不是抛出 git 原文", async () => {
+    const repo = initRepo()
+
+    await expect(
+      createOps().searchCommits(repo, { id: "ffffffffffffffffffffffffffffffffffffffff" }),
+    ).rejects.toThrow("找不到该提交 ID")
+  }, 30_000)
 })

@@ -3,6 +3,29 @@
 
 // gitPush 提交搜索弹窗：紧凑条件行 + 结果列表
 
+// 自定义标题栏：标题定宽，项目名占满剩余空间并省略（长项目名不得把标题挤换行）
+.gp-cs__title-row {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  flex: 1;
+  min-width: 0;
+}
+
+.gp-cs__title {
+  flex-shrink: 0;
+  font-weight: $fw-semibold;
+}
+
+.gp-cs__title-context {
+  min-width: 0;
+  font-family: $ff-mono;
+  font-size: $t-2xs;
+  font-weight: normal;
+  opacity: 0.55;
+  @include text-ellipsis;
+}
+
 .gp-cs {
   display: flex;
   flex-direction: column;
@@ -17,6 +40,12 @@
   gap: $s-1 $s-2;
   align-items: end;
   flex-shrink: 0;
+
+  // 搜索按钮是网格项，默认会被拉满整列宽度，看起来像个输入框；收成内容宽度并靠右
+  > .si-button {
+    justify-self: end;
+    align-self: end;
+  }
 }
 
 .gp-cs__field {
@@ -27,6 +56,17 @@
   font-size: $t-2xs;
   color: var(--b3-theme-on-surface);
   opacity: 0.8;
+}
+
+// 提交 ID 独占整行：定点查找与条件过滤是两种语义，分开排比并排更容易读懂
+.gp-cs__field--wide {
+  grid-column: 1 / -1;
+}
+
+// 字段内的补充说明（如「填了 ID 就忽略其他条件」）：比标签更弱
+.gp-cs__field-tip {
+  font-size: $t-2xs;
+  opacity: 0.7;
 }
 
 .gp-cs__hint {

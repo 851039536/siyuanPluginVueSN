@@ -1,31 +1,38 @@
 @use "@/variables.scss" as *;
 
-// 状态栏「文档动态」chip：沿用 .action-item 的按钮外观，仅收敛颜色（字重与其它监控值一致）
-.activity-item {
-  color: var(--b3-theme-on-surface);
-  opacity: 0.75;
-}
-
-// 抽屉内容：空态垂直居中，列表逐行展示时间 / 动作 / 描述
+// 抽屉内容：上半部分今日统计，下半部分最近动态
 .activity-drawer {
   display: flex;
   flex-direction: column;
-  min-height: 100%;
+}
+
+.activity-summary {
+  flex-shrink: 0;
+  padding-bottom: $s-3;
+  margin-bottom: $s-3;
+  border-bottom: 1px solid var(--b3-border-color);
+}
+
+.activity-section-title {
+  @include si-meta-caps-label;
+  margin-bottom: $s-2;
+}
+
+.activity-summary-text {
+  margin: 0;
+  color: var(--b3-theme-on-surface);
+  font-size: $t-xs;
+  line-height: $lh-normal;
+  white-space: pre-line;
 }
 
 .activity-empty {
-  margin: auto;
   padding: $s-8 $s-4;
   color: var(--b3-theme-on-surface);
   font-size: $t-xs;
   font-style: italic;
   text-align: center;
   opacity: 0.35;
-}
-
-// 浮层已 Teleport 到 body；Toast 默认贴底 16px 会盖住状态栏，抬高到状态栏之上
-.activity-toast.si-toast--bottom-center {
-  bottom: calc(var(--b3-ui-status-height, 32px) + #{$s-3});
 }
 
 .activity-list {
@@ -68,4 +75,9 @@
   font-size: $t-xs;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+// 浮层已 Teleport 到 body；Toast 默认贴底 16px 会盖住状态栏，抬高到状态栏之上
+.activity-toast.si-toast--bottom-center {
+  bottom: calc(var(--b3-ui-status-height, 32px) + #{$s-3});
 }

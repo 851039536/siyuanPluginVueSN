@@ -19,17 +19,12 @@
     >
       {{ totalWordsDisplay }}
     </MonitorItem><!--
-    --><MonitorItem
+    --><TodayActivityPanel
       v-if="visibleMonitors.has('monitor-today')"
-      item-class="statistics-item today-activity-item"
-      :title="todayTooltip"
-    >
-      {{ todayActivityDisplay }}
-    </MonitorItem><!--
-    --><ActivityPanel
-      v-if="visibleMonitors.has('monitor-activity')"
       :i18n="i18n"
       :plugin="plugin"
+      :today-display="todayActivityDisplay"
+      :today-tooltip="todayTooltip"
     /><!--
     --><MonitorItem
       v-if="visibleMonitors.has('monitor-cpu')"
@@ -117,10 +112,10 @@
 import type { Plugin } from "siyuan"
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue"
 import { featureIdToSettingKey } from "@/config/settings"
-import ActivityPanel from "./components/ActivityPanel.vue"
 import CategoryAssignMenu from "./components/CategoryAssignMenu.vue"
 import FeatureDrawer from "./components/FeatureDrawer.vue"
 import MonitorItem from "./components/MonitorItem.vue"
+import TodayActivityPanel from "./components/TodayActivityPanel.vue"
 import { useFeatureCategories } from "./composables/useFeatureCategories"
 import { useStatusBar } from "./composables/useStatusBar"
 import { activeTasks } from "./composables/useStatusBarTask"

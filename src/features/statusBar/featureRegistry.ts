@@ -167,7 +167,6 @@ function buildMonitorEntries(statusBarI18n: Record<string, string>): FeatureRegi
     { id: "monitor-notes", icon: "fileText", color: "#3b82f6", labelKey: "monitorNotes" },
     { id: "monitor-words", icon: "textAa", color: "#8b5cf6", labelKey: "monitorWords" },
     { id: "monitor-today", icon: "chartLineUp", color: "#22c55e", labelKey: "monitorToday" },
-    { id: "monitor-activity", icon: "history", color: "#14b8a6", labelKey: "monitorActivity" },
     { id: "monitor-cpu", icon: "cpuChip", color: "#ef4444", labelKey: "monitorCpu" },
     { id: "monitor-memory", icon: "memoryChip", color: "#f59e0b", labelKey: "monitorMemory" },
     { id: "monitor-uptime", icon: "timerOutline", color: "#6b7280", labelKey: "monitorUptime" },

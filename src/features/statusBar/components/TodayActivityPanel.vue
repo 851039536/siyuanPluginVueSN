@@ -1,0 +1,116 @@
+<!--
+  状态栏「今日活动」：今日统计 chip + 详情抽屉（今日统计 + 最近动态）+ 底部居中 Toast。
+
+  抽屉与 Toast Teleport 到 body，避免继承状态栏的层叠上下文与显隐；
+  文档动态由 useDocActivity 以 30 秒快照 diff 采集，结构变更聚合为一条 Toast。
+-->
+<script setup lang="ts">
+import type { StatusBarI18n } from "../composables/useStatusBar"
+import type { Plugin } from "siyuan"
+import { ref } from "vue"
+import Drawer from "@/components/Drawer.vue"
+import Tag from "@/components/Tag.vue"
+import Toast from "@/components/Toast.vue"
+import { useDocActivity } from "../composables/useDocActivity"
+import MonitorItem from "./MonitorItem.vue"
+
+const props = defineProps<{
+  i18n: StatusBarI18n
+  plugin: Plugin
+  /** 今日新增/修改展示值（与状态栏其它监控项同源） */
+  todayDisplay: string
+  /** 今日统计 tooltip，同时作为抽屉上半部分摘要 */
+  todayTooltip: string
+}>()
+
+const { i18n } = props
+
+const {
+  rows,
+  toastMessages,
+  handleToastUpdate,
+} = useDocActivity(props.plugin, i18n)
+
+const drawerVisible = ref(false)
+</script>
+
+<template>
+  <MonitorItem
+    item-class="action-item today-activity-item"
+    :title="todayTooltip"
+    @click="drawerVisible = true"
+  >
+    {{ todayDisplay }}
+  </MonitorItem>
+
+  <Teleport to="body">
+    <Drawer
+      v-model:visible="drawerVisible"
+      :header="i18n.monitorToday"
+      :aria-label="i18n.monitorToday"
+      :close-label="i18n.activityClose"
+      position="right"
+      size="medium"
+      dismissable-mask
+    >
+      <div class="activity-drawer">
+        <section class="activity-summary">
+          <div class="activity-section-title">
+            {{ i18n.activitySectionToday }}
+          </div>
+          <p class="activity-summary-text">
+            {{ todayTooltip }}
+          </p>
+        </section>
+
+        <section class="activity-recent">
+          <div class="activity-section-title">
+            {{ i18n.activitySectionRecent }}
+          </div>
+          <div
+            v-if="rows.length === 0"
+            class="activity-empty"
+          >
+            {{ i18n.activityEmpty }}
+          </div>
+          <ul
+            v-else
+            class="activity-list"
+          >
+            <li
+              v-for="row in rows"
+              :key="row.key"
+              class="activity-row"
+            >
+              <span class="activity-row__time">{{ row.time }}</span>
+              <Tag
+                size="xsmall"
+                :variant="row.tagVariant"
+              >
+                {{ row.label }}
+              </Tag>
+              <span
+                class="activity-row__desc"
+                :title="row.description"
+              >{{ row.description }}</span>
+            </li>
+          </ul>
+        </section>
+      </div>
+    </Drawer>
+
+    <Toast
+      class="activity-toast"
+      :messages="toastMessages"
+      position="bottom-center"
+      size="small"
+      :close-label="i18n.activityClose"
+      :aria-label="i18n.monitorToday"
+      @update:messages="handleToastUpdate"
+    />
+  </Teleport>
+</template>
+
+<style scoped lang="scss">
+@use "../styles/activity.scss";
+</style>

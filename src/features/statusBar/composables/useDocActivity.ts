@@ -107,22 +107,6 @@ export function useDocActivity(plugin: Plugin, i18n: StatusBarI18n = {}) {
     }
   }
 
-  /** 状态栏 chip 用的紧凑标签：与其它监控项的纯文本数值风格保持一致 */
-  function actionShortLabel(action: DocActivityAction): string {
-    switch (action) {
-      case "created":
-        return t("activityShortCreated", "New")
-      case "deleted":
-        return t("activityShortDeleted", "Del")
-      case "moved":
-        return t("activityShortMoved", "Move")
-      case "renamed":
-        return t("activityShortRenamed", "Rename")
-      default:
-        return t("activityShortModified", "Edit")
-    }
-  }
-
   function describe(activity: DocActivity): string {
     switch (activity.action) {
       case "moved":
@@ -150,19 +134,6 @@ export function useDocActivity(plugin: Plugin, i18n: StatusBarI18n = {}) {
       tagVariant: ACTION_VARIANT[activity.action],
     })),
   )
-
-  const latestLabel = computed(() =>
-    activities.value[0] ? actionShortLabel(activities.value[0].action) : "—",
-  )
-
-  const activityTip = computed(() => {
-    if (!activities.value.length) return t("activityTipEmpty", "No document changes yet")
-    const items = rows.value
-      .slice(0, 3)
-      .map(row => `${row.time} ${row.label} ${row.description}`)
-      .join("\n")
-    return interpolate(t("activityTip", "Recent changes:\n{items}"), { items })
-  })
 
   function diffSnapshot(next: Map<string, DocSnapshotItem>): DocActivity[] {
     const prev = previous
@@ -332,10 +303,7 @@ export function useDocActivity(plugin: Plugin, i18n: StatusBarI18n = {}) {
   })
 
   return {
-    activities,
     rows,
-    latestLabel,
-    activityTip,
     toastMessages,
     handleToastUpdate,
   }

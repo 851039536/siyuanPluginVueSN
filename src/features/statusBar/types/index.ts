@@ -51,6 +51,26 @@ export interface StatusBarState {
   yesterdayModified: number
 }
 
+/** 文档动态动作：快照 diff 得出的五类文档级变更 */
+export type DocActivityAction = "created" | "deleted" | "moved" | "renamed" | "modified"
+
+/** 文档动态条目（会话内存态，不持久化） */
+export interface DocActivity {
+  /** 文档 ID（同时作为列表去重键） */
+  docId: string
+  action: DocActivityAction
+  /** 当前标题；删除类事件保留删除前标题 */
+  title: string
+  /** 重命名前的标题 */
+  fromTitle?: string
+  /** 移动前的可读路径（优先 hpath） */
+  fromPath?: string
+  /** 移动后的可读路径（优先 hpath） */
+  toPath?: string
+  /** 事件时间戳（毫秒） */
+  at: number
+}
+
 // ============================================================
 // 常量
 // ============================================================
@@ -70,3 +90,12 @@ export const MONITOR_INTERVAL_MS = 3000
 export const STATISTICS_INTERVAL_MS = 60000
 export const INITIAL_DELAY_MS = 2000
 export const DEFAULT_TOTAL_MEMORY_GB = 8
+
+/** 文档动态快照比对间隔（全量 doc 快照，30 秒兼顾实时性与查询开销） */
+export const ACTIVITY_INTERVAL_MS = 30000
+/** 首次建立基线前的延迟，避免与状态栏初始化查询叠加 */
+export const ACTIVITY_INITIAL_DELAY_MS = 3000
+/** 会话内动态列表上限（只保留最近 N 条文档级变更） */
+export const MAX_ACTIVITY_ITEMS = 50
+/** 批量变化忽略阈值：超过 max(该值, 快照量 * 20%) 视为索引重建/笔记本开关，不产出动态 */
+export const ACTIVITY_BULK_CHANGE_MIN = 20

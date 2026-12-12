@@ -1,6 +1,16 @@
 # 状态栏
 
-在思源笔记底部状态栏右侧显示系统资源和文档统计信息。包括 CPU 使用率、内存使用情况、系统运行时间、笔记总数/总字数、今日活动统计，并提供密码箱、视频管理器等快捷入口。
+在思源笔记底部状态栏右侧显示系统资源和文档统计信息。包括 CPU 使用率、内存使用情况、系统运行时间、笔记总数/总字数、今日活动统计、文档动态，并提供密码箱、视频管理器等快捷入口。
+
+## 文档动态
+
+监控区的「文档动态」每 30 秒对 `blocks` 中 `type='d'` 的文档做一次 SQL 快照 diff，产出新增/删除/移动/重命名/修改五类事件：
+
+- chip 显示最近一次动作，点击打开最近 50 条变更抽屉（仅会话内存态，重载后清空）
+- 新增/删除/移动/重命名会聚合为一条底部居中 Toast；普通修改只进 chip 与抽屉，避免连续编辑刷屏
+- 笔记本开关（`opened-notebook` / `closed-notebook`）后跳过两轮 diff 并重建基线，避免把索引增删误报为文档变更
+
+> 不订阅 `ws-main` 的原因：文件树通道的 `create` / `rename` / `removeDoc` 不转发给插件，且本窗口自己的 `transactions` 被 `ExcludeSelf` 排除，SQL 快照是覆盖本地操作的唯一可靠来源。
 
 ## 功能抽屉与自定义分类
 
@@ -9,7 +19,7 @@
 ### Tab 结构
 
 - **全部**：未分类的非监控功能项（已分配分类的功能自动隐藏，避免重复显示）
-- **监控**：状态栏监控项（文档数/总字数/今日活动/CPU/内存/运行时间）的显隐控制
+- **监控**：状态栏监控项（文档数/总字数/今日活动/文档动态/CPU/内存/运行时间）的显隐控制
 - **自定义分类**：用户创建的动态分类 Tab，仅显示归属该分类的功能
 
 ### 分类管理
@@ -75,12 +85,14 @@ statusBar/
 │   └── storage.ts                  # StatusBarStorage（TypedStorage 槽位 + 键名集中定义）
 ├── composables/
 │   ├── useStatusBar.ts             # CPU/内存/统计采集 + 显示格式化（tooltip 文案走 i18n）
+│   ├── useDocActivity.ts           # 文档动态：SQL 快照 diff + 会话内列表 + 结构变更 Toast
 │   ├── useStatusBarTask.ts         # 后台任务状态栏展示（跨功能统一入口）
 │   └── useFeatureCategories.ts     # 自定义分类 CRUD 与归属持久化（校验返回 i18n 键）
 ├── components/
 │   ├── MonitorItem.vue             # 状态栏项容器（可点击项渲染为真实 button）
+│   ├── ActivityPanel.vue           # 文档动态 chip + 变更抽屉 + 底部居中 Toast
 │   ├── FeatureDrawer.vue           # 功能抽屉（Tab/搜索/分类管理面板）
 │   ├── DrawerFeatureItem.vue       # 抽屉项（pin/分类/开关角标）
 │   └── CategoryAssignMenu.vue      # 分类分配弹出菜单（TieredMenu 薄封装）
-└── styles/index.scss               # 全部样式
+└── styles/                         # index.scss（状态栏面板）+ activity.scss（文档动态）
 ```

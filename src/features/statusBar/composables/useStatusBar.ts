@@ -30,7 +30,7 @@ const TOTAL_MEMORY_MB = DEFAULT_TOTAL_MEMORY_GB * 1024
 export type StatusBarI18n = Record<string, string>
 
 /** 极简模板替换：把 `{name}` 占位符替换为对应值 */
-function interpolate(template: string, vars: Record<string, string | number>): string {
+export function interpolate(template: string, vars: Record<string, string | number>): string {
   return template.replace(/\{(\w+)\}/g, (whole, key: string) =>
     (key in vars ? String(vars[key]) : whole))
 }

@@ -26,6 +26,11 @@
     >
       {{ todayActivityDisplay }}
     </MonitorItem><!--
+    --><ActivityPanel
+      v-if="visibleMonitors.has('monitor-activity')"
+      :i18n="i18n"
+      :plugin="plugin"
+    /><!--
     --><MonitorItem
       v-if="visibleMonitors.has('monitor-cpu')"
       item-class="cpu-item"
@@ -112,6 +117,7 @@
 import type { Plugin } from "siyuan"
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue"
 import { featureIdToSettingKey } from "@/config/settings"
+import ActivityPanel from "./components/ActivityPanel.vue"
 import CategoryAssignMenu from "./components/CategoryAssignMenu.vue"
 import FeatureDrawer from "./components/FeatureDrawer.vue"
 import MonitorItem from "./components/MonitorItem.vue"

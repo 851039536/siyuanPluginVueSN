@@ -8,6 +8,7 @@
 import type { StatusBarI18n } from "../composables/useStatusBar"
 import type { Plugin } from "siyuan"
 import { ref } from "vue"
+import Button from "@/components/Button.vue"
 import Drawer from "@/components/Drawer.vue"
 import Tag from "@/components/Tag.vue"
 import Toast from "@/components/Toast.vue"
@@ -48,7 +49,7 @@ const drawerVisible = ref(false)
       v-model:visible="drawerVisible"
       :header="i18n.monitorToday"
       :aria-label="i18n.monitorToday"
-      :close-label="i18n.activityClose"
+      :closable="false"
       position="right"
       size="medium"
       dismissable-mask
@@ -97,6 +98,15 @@ const drawerVisible = ref(false)
           </ul>
         </section>
       </div>
+
+      <template #footer>
+        <Button
+          size="small"
+          @click="drawerVisible = false"
+        >
+          {{ i18n.activityClose }}
+        </Button>
+      </template>
     </Drawer>
 
     <Toast

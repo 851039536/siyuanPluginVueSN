@@ -3,7 +3,7 @@ import type { Ref } from "vue"
 import { ref } from "vue"
 import { showMessage } from "siyuan"
 import { showUndoMessage } from "../notify"
-import type { GitProject, ProjectQueryKind, UndoOutcome } from "../types"
+import type { CommitMsgResult, CommitRuleConfig, GitProject, ProjectQueryKind, UndoOutcome } from "../types"
 import type { DiffHunkAction } from "../types/diff"
 import type { PipelineOp, PipelineStageKey } from "../types/pipeline"
 import type { DiscardTarget } from "../types/storage"
@@ -40,9 +40,14 @@ export function useGitHandlers(deps: {
   amendCommit: (id: string, message: string) => Promise<void>
   /** 撤销上一次写操作（日志驱动；提交用 soft，merge/reset 用 hard） */
   undoLastOp: (id: string) => Promise<UndoOutcome>
-  generateCommitMsg: (id: string) => Promise<{ message: string, source: string, fallback?: string, detail?: string }>
+  generateCommitMsg: (id: string) => Promise<CommitMsgResult>
   /** 深度生成提交信息（读取暂存区完整 diff，输出多行标题 + 改动要点） */
-  deepGenerateCommitMsg: (id: string) => Promise<{ message: string, source: string, fallback?: string, detail?: string }>
+  deepGenerateCommitMsg: (id: string) => Promise<CommitMsgResult>
+  /**
+   * 当前提交规则配置（与 AI 生成侧、工作区面板同一份）。
+   * 一键提交的闸门必须按用户配置判定：用默认值会和「生成时按用户配置规范化」打架。
+   */
+  getCommitRuleConfig: () => CommitRuleConfig
   doStashSave: (id: string, msg: string) => Promise<void>
   doStashPop: (id: string, index: number) => Promise<void>
   doStashApply: (id: string, index: number) => Promise<void>
@@ -71,6 +76,7 @@ export function useGitHandlers(deps: {
   const {
     projects, showConfirm, safeGitOp, tf,
     discardFile, discardFiles, stageAllItems, getStagedOverview, doCommit, undoLastOp, generateCommitMsg, deepGenerateCommitMsg,
+    getCommitRuleConfig,
     amendCommit,
     stageHunkItem, unstageHunkItem, discardHunkItem,
     doStashSave, doStashPop, doStashApply, doStashDrop, generateStashDesc,
@@ -82,8 +88,11 @@ export function useGitHandlers(deps: {
 
   /** 提交输出 id → text */
   const commitOutputs = ref<Record<string, string>>({})
-  /** AI 生成状态 id → { generating, deepGenerating, text }（两标记互斥，仅一个为 true） */
-  const generatingMsgs = ref<Record<string, { generating: boolean, deepGenerating: boolean, text: string }>>({})
+  /**
+   * AI 生成状态 id → { generating, deepGenerating, text, seq }（两标记互斥，仅一个为 true）。
+   * seq 每次状态变化递增：文本相同的重复生成也要能写回输入框（见 useGeneratedMsgSync）。
+   */
+  const generatingMsgs = ref<Record<string, { generating: boolean, deepGenerating: boolean, text: string, seq: number }>>({})
   /** 暂存/取消操作加载中 id → 计数（引用计数防止并发同类操作先完成者提前清除标志） */
   const gitOpLoading = ref<Record<string, number>>({})
   /** Stash 描述生成加载中 id → true */
@@ -384,40 +393,50 @@ export function useGitHandlers(deps: {
   }
 
   /**
+   * 生成状态唯一写入口：递增 seq 并整槽替换。
+   *
+   * 为什么要 seq：面板按文本 watch 时，「同一改动重复生成、文本恰好相同」不会触发写入，
+   * 用户看到的是一颗点了没反应的按钮；序号变化保证每次生成都有可观察的事件。
+   */
+  function writeGenerating(id: string, generating: boolean, deepGenerating: boolean, text: string) {
+    const seq = (generatingMsgs.value[id]?.seq ?? 0) + 1
+    generatingMsgs.value = {
+      ...generatingMsgs.value,
+      [id]: { generating, deepGenerating, text, seq },
+    }
+  }
+
+  /** 生成开始：两标记互斥（手动点另一入口时先清掉旧标记，避免两个按钮同时转圈） */
+  function setGenerating(id: string, mode: "generating" | "deepGenerating") {
+    writeGenerating(id, mode === "generating", mode === "deepGenerating", "")
+  }
+
+  /** 生成结束：写入结果（空串 = 无改动/失败，此时不回填输入框，只显示原因文案） */
+  function setGenerated(id: string, text: string) {
+    writeGenerating(id, false, false, text)
+  }
+
+  /**
    * 提交信息生成（常规 / 深度）共用流程：两个入口只是「需要置位的加载标记」与「生成函数」不同，
    * 状态置位、输出清理、启发式提示、失败回置完全同构，故收敛到一处避免双份分支漂移。
    */
   async function runGenerateMsg(
     id: string,
     mode: "generating" | "deepGenerating",
-    generate: (id: string) => Promise<{ message: string, source: string, fallback?: string, detail?: string }>,
+    generate: (id: string) => Promise<CommitMsgResult>,
   ) {
-    // 两标记互斥：手动点击另一入口时先清掉旧标记，避免两个按钮同时转圈
-    generatingMsgs.value = {
-      ...generatingMsgs.value,
-      [id]: {
-        generating: mode === "generating",
-        deepGenerating: mode === "deepGenerating",
-        text: "",
-      },
-    }
+    setGenerating(id, mode)
     commitOutputs.value[id] = ""
     try {
       const result = await generate(id)
-      generatingMsgs.value = {
-        ...generatingMsgs.value,
-        [id]: { generating: false, deepGenerating: false, text: result.message },
-      }
+      setGenerated(id, result.message)
       if (result.source === "heuristic") {
         // 按降级原因给不同提示：没配密钥 / 无改动 / 调用失败 / 输出不合规，不能都压成「AI 未返回有效信息」
         commitOutputs.value[id] = describeAiFallback(result, tf)
       }
     } catch (e: unknown) {
       reportFailure(id, tf("generateFailed", getErrorMessage(e)))
-      generatingMsgs.value = {
-        ...generatingMsgs.value,
-        [id]: { generating: false, deepGenerating: false, text: "" },
-      }
+      setGenerated(id, "")
     }
   }
 
@@ -437,10 +456,7 @@ export function useGitHandlers(deps: {
   async function handleStageGenerateCommit(id: string) {
     commitOutputs.value[id] = ""
     // 复用生成中标记：按钮转圈并阻止重复点击
-    generatingMsgs.value = {
-      ...generatingMsgs.value,
-      [id]: { generating: true, deepGenerating: false, text: "" },
-    }
+    setGenerating(id, "generating")
     try {
       await runLocalPipeline(
         id, "commit", tf("quickCommit"), QUICK_COMMIT_STAGE_PLAN,
@@ -453,16 +469,16 @@ export function useGitHandlers(deps: {
           const overview = await getStagedOverview(id)
           const useDeep = shouldUseDeepCommitMessage(summarizeCommitSize(overview ?? {}))
           const result = await (useDeep ? deepGenerateCommitMsg : generateCommitMsg)(id)
-          generatingMsgs.value = {
-            ...generatingMsgs.value,
-            [id]: { generating: false, deepGenerating: false, text: result.message },
-          }
+          setGenerated(id, result.message)
           if (!result.message.trim() || result.fallback === "no-diff") {
             commitOutputs.value[id] = tf("quickCommitNoChanges")
             return
           }
-          if (checkCommitRule(result.message)) {
-            commitOutputs.value[id] = tf("quickCommitInvalid")
+          if (checkCommitRule(result.message, getCommitRuleConfig())) {
+            // 生成降级时把原因一并说出来：否则用户只看到「不符合提交规则」，
+            // 会以为是 AI 写坏了，而不是「没配 Key / 调不通 / 输出不合规」
+            const reason = result.source === "heuristic" ? `${describeAiFallback(result, tf)}\n` : ""
+            commitOutputs.value[id] = `${reason}${tf("quickCommitInvalid")}`
             return
           }
           stepper.step("commitWrite")
@@ -482,10 +498,7 @@ export function useGitHandlers(deps: {
       )
     } catch (e: unknown) {
       reportFailure(id, tf("quickCommitFailed", getErrorMessage(e)))
-      generatingMsgs.value = {
-        ...generatingMsgs.value,
-        [id]: { generating: false, deepGenerating: false, text: "" },
-      }
+      setGenerated(id, "")
     }
   }
 

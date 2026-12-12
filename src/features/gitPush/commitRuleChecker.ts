@@ -1,4 +1,10 @@
 // gitPush 提交规则检查纯函数（Conventional Commits 校验 + 违规统计聚合）
+//
+// 规则口径分两层，别混：
+// - buildCommitRulePrompt 只下发「AI 能理解并遵守」的语义规则（type 白名单、中文、字数、可选开关）；
+// - checkCommitRule 还额外强制结构细节（冒号后恰好一个空格、标题与正文之间空一行）。
+//   结构细节不进提示词，是因为它们对生成来说确定性可修：normalizeCommitMessageFormat 会补齐，
+//   多写进提示词只会浪费 token，且与「规范化后再校验」的兜底逻辑重复。
 import type {
   CommitAnalysisEntry,
   CommitRuleCheckStats,
@@ -8,6 +14,7 @@ import type {
 } from "./types/meta"
 import { DEFAULT_COMMIT_RULE_CONFIG } from "./types/meta"
 import { COMMIT_TYPE_VALUES } from "./types/storage"
+import { COMMIT_PREFIX_RE, parseCommitPrefix } from "./utils/commitPrefix"
 
 /** 提交类型白名单（Set 加速校验，与 storage.ts 的 COMMIT_TYPE_VALUES 保持一致） */
 const ALLOWED_TYPES = new Set<string>(COMMIT_TYPE_VALUES)
@@ -70,11 +77,14 @@ export function checkCommitRule(
   const raw = message ?? ""
   if (raw !== raw.trim()) return "whitespace"
 
-  // 先尝试识别 type 前缀，带/不带 scope、breaking ! 均可
-  const prefix = /^([A-Za-z]+)(?:\(([^)]*)\))?(!)?:/.exec(raw)
+  // 先尝试识别 type 前缀，带/不带 scope、breaking ! 均可（文法真源见 utils/commitPrefix）
+  const prefix = parseCommitPrefix(raw)
   if (!prefix) return "missingType"
 
-  const [, type, scope] = prefix
+  const {
+    type,
+    scope,
+  } = prefix
   if (!ALLOWED_TYPES.has(type)) return "invalidType"
   if (scope !== undefined) {
     const trimmedScope = scope.trim()
@@ -85,7 +95,7 @@ export function checkCommitRule(
   }
 
   // 冒号后必须恰好一个空格，再接非空描述
-  const afterColon = raw.slice(prefix[0].length)
+  const afterColon = prefix.rest
   if (!afterColon.startsWith(" ")) return "badSeparator"
   if (afterColon.length > 1 && afterColon[1] === " ") return "badSeparator"
 
@@ -179,7 +189,7 @@ function fixSubjectLine(line: string, config: CommitRuleConfig): string {
   const raw = line.trim()
   if (!raw) return ""
 
-  const prefix = /^([A-Za-z]+)(?:\(([^)]*)\))?(!)?:\s*(.*)$/.exec(raw)
+  const prefix = parseCommitPrefix(raw)
   // 缺少 type 前缀：从描述关键词推断 type 补全（描述非中文仍不可修，保持中文强制）
   if (!prefix) {
     if (!HAN_CHAR_REGEX.test(raw)) return ""
@@ -187,13 +197,17 @@ function fixSubjectLine(line: string, config: CommitRuleConfig): string {
     return subject ? `${inferType(subject)}: ${subject}` : ""
   }
 
-  const [, type, scope, bang, rest] = prefix
+  const {
+    type,
+    scope,
+    bang,
+  } = prefix
   // type 大小写规范化（AI/手输大写 type 常见笔误，如 Feat → feat）
   const normalizedType = type.toLowerCase()
   if (!ALLOWED_TYPES.has(normalizedType)) return ""
 
   // 去掉结尾句号（可确定性修正），trim 后为空视为不可修
-  const subject = capitalizeLeadingLatin(rest.trim().replace(/[.。]+$/, "").trim(), config)
+  const subject = capitalizeLeadingLatin(prefix.rest.trim().replace(/[.。]+$/, "").trim(), config)
   if (!subject) return ""
   // 无法自动生成中文描述时视为不可修复，交由 AI 处理
   if (!HAN_CHAR_REGEX.test(subject)) return ""
@@ -224,11 +238,22 @@ function normalizeScope(scope: string | undefined, config: CommitRuleConfig): st
   return /[a-z0-9]/.test(normalized) ? normalized : ""
 }
 
-/** 去掉 AI 偶发包裹的 Markdown 代码块与成对引号（否则合法提交信息会被误判为"缺少 type"并改写成语义错误的 type） */
+/**
+ * 去掉 AI 偶发包裹的 Markdown 代码块与成对引号（否则合法提交信息会被误判为"缺少 type"并改写成语义错误的 type）。
+ *
+ * 代码块只在「整段被包裹」时才旧实现能处理；`"```\nfeat: …\n```\n希望有帮助"` 这种
+ * 「代码块 + 寒暄」会让整条信息被判成缺前缀。这里改为：只要以围栏开头，就取到闭合围栏为止，
+ * 围栏之后的解释性文字一并丢弃（提交信息不需要它）。
+ */
 function stripWrapping(raw: string): string {
   let out = raw.trim()
-  const fence = /^```[a-zA-Z-]*\s*\n([\s\S]*?)\n?```$/.exec(out)
-  if (fence) out = fence[1].trim()
+  if (out.startsWith("```")) {
+    const firstNewline = out.indexOf("\n")
+    if (firstNewline >= 0) {
+      const close = out.indexOf("\n```", firstNewline + 1)
+      out = (close < 0 ? out.slice(firstNewline + 1) : out.slice(firstNewline + 1, close)).trim()
+    }
+  }
   if (out.length >= 2) {
     const pairs: Record<string, string> = { "\"": "\"", "'": "'", "“": "”", "‘": "’" }
     const closing = pairs[out.charAt(0)]
@@ -238,12 +263,29 @@ function stripWrapping(raw: string): string {
 }
 
 /**
+ * 丢掉 AI 写在提交信息之前的寒暄/说明行。
+ *
+ * 典型形态：`好的，以下是提交信息：\n\nfeat: 新增导出功能`。旧实现取首行当标题，
+ * 把「好的，以下是提交信息：」按关键词推断成 chore 提交出去 —— 能过校验，但内容是垃圾。
+ * 判定规则保守：首个非空行已是合法前缀就原样返回；只有后面确实存在前缀行时才切过去，
+ * 避免把「AI 省略了 type、但描述本身合法」的正常输出改坏（那种情况仍走关键词推断）。
+ */
+function stripAiPreamble(raw: string): string {
+  const lines = raw.split("\n")
+  const firstContent = lines.findIndex((line) => line.trim() !== "")
+  if (firstContent < 0) return raw
+  if (COMMIT_PREFIX_RE.test(lines[firstContent].trim())) return raw
+  const prefixed = lines.findIndex((line, index) => index > firstContent && COMMIT_PREFIX_RE.test(line.trim()))
+  return prefixed < 0 ? raw : lines.slice(prefixed).join("\n").trim()
+}
+
+/**
  * AI 输出的确定性后处理：仅对标题行做 type 小写、scope 规范化、句号去除与首字母大写，正文行原样保留；
  * 标题与正文之间缺失空行时确定性补齐（missingBlankLine 规则），避免多行要点因格式细节被整体丢弃；
  * 规范化后仍违规返回空串（交由调用方降级启发式）。
  */
 export function normalizeCommitMessageFormat(message: string, config: CommitRuleConfig): string {
-  const raw = stripWrapping((message ?? "").replace(/\r\n?/g, "\n").trim())
+  const raw = stripAiPreamble(stripWrapping((message ?? "").replace(/\r\n?/g, "\n").trim()))
   if (!raw) return ""
   const newlineIdx = raw.indexOf("\n")
   const subjectLine = newlineIdx === -1 ? raw : raw.slice(0, newlineIdx)

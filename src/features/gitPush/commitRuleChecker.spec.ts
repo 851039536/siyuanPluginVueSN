@@ -82,6 +82,24 @@ describe("normalizeCommitMessageFormat", () => {
       .toBe("feat: 修复登录接口异常问题")
   })
 
+  it("代码块后带寒暄/说明时只取代码块内容", () => {
+    expect(normalizeCommitMessageFormat("```\nfeat: 修复登录接口异常问题\n```\n希望有帮助，如需调整请告诉我", DEFAULT))
+      .toBe("feat: 修复登录接口异常问题")
+  })
+
+  it("丢弃 AI 写在提交信息前面的寒暄行", () => {
+    expect(normalizeCommitMessageFormat("好的，以下是提交信息：\n\nfix: 修复订单列表分页加载异常", DEFAULT))
+      .toBe("fix: 修复订单列表分页加载异常")
+    // 多行要点在跳过寒暄后仍保留
+    expect(normalizeCommitMessageFormat("以下是提交信息：\n\nfeat: 新增导出报表为 PDF 文件的功能支持\n\n- 要点一", DEFAULT))
+      .toBe("feat: 新增导出报表为 PDF 文件的功能支持\n\n- 要点一")
+  })
+
+  it("没有前缀但描述本身合法时仍走关键词推断（不因寒暄逻辑改坏）", () => {
+    expect(normalizeCommitMessageFormat("更新了登录接口相关逻辑", DEFAULT))
+      .toBe("chore: 更新了登录接口相关逻辑")
+  })
+
   it("标题与正文缺失空行时确定性补齐", () => {
     const out = normalizeCommitMessageFormat("feat: 修复登录接口异常问题\n- 要点一", DEFAULT)
     expect(out).toBe("feat: 修复登录接口异常问题\n\n- 要点一")

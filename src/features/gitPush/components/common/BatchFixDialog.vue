@@ -182,6 +182,18 @@
                   >{{ item.aiError }}</span>
                 </div>
 
+                <!-- AI 未返回有效格式、已降级启发式修正的提示（与单条修正弹窗同口径） -->
+                <div
+                  v-if="item.aiNote"
+                  class="gp-fix-warning"
+                >
+                  <Icon
+                    icon="mdi:information-outline"
+                    height="12"
+                  />
+                  <span>{{ item.aiNote }}</span>
+                </div>
+
                 <!-- 历史提交重写警告（非 HEAD 且可修正） -->
                 <div
                   v-if="item.isHistory && !item.blockedReason"
@@ -277,6 +289,7 @@ import { getErrorMessage } from "@/utils/stringUtils"
 import { checkCommitRule } from "../../commitRuleChecker"
 import { computeCommitBlockedReason, useCommitFixCommon } from "../../composables/useCommitFixCommon"
 import { CARD_SERVICES_KEY } from "../../types"
+import { describeAiFallback, fmtTemplate } from "../../utils/i18nFormat"
 import {
   resolveValidPath,
   ruleReasonDesc,
@@ -306,6 +319,8 @@ interface BatchFixItem {
   error: string
   /** AI 批量生成失败文案（成功或重试时清除，与单条修正弹窗同文案） */
   aiError: string
+  /** AI 降级说明（启发式产出时提示用户核对；与单条修正弹窗同口径） */
+  aiNote: string
 }
 
 /** 每个项目的 HEAD/工作区/rebase 前置状态（init 时一次加载） */
@@ -344,6 +359,11 @@ const currentRewrite = ref<{ current: number, total: number } | null>(null)
 const summary = ref<{ succeeded: number, failed: number, skipped: number } | null>(null)
 
 const busy = computed(() => loading.value || generating.value || saving.value)
+
+/** i18n 取值 + {n} 占位替换（降级提示要拼接具体错误，与单条修正弹窗共用同一模板函数） */
+function tf(key: string, ...args: (string | number)[]): string {
+  return fmtTemplate(props.i18n[key] as string, ...args)
+}
 
 /** 提交时间策略 / 规则配置 / Esc 关闭（执行中禁止关闭，与单条修正弹窗共用） */
 const {
@@ -451,6 +471,7 @@ async function init() {
           status: "pending",
           error: "",
           aiError: "",
+          aiNote: "",
         })
       }))
     }))
@@ -472,12 +493,15 @@ async function runAiFixAll() {
   genTotal.value = targets.length
   try {
     for (const item of targets) {
-      // 每条重试前清除上次生成失败标记
+      // 每条重试前清除上次的生成失败/降级标记
       item.aiError = ""
+      item.aiNote = ""
       try {
         const result = await manager.generateCommitFix(item.projectPath, item.hash, item.message)
         if (result.message) {
           item.newMessage = result.message
+          // 与单条修正弹窗同口径：启发式产出要说明原因，避免用户误以为是 AI 原文
+          if (result.source === "heuristic") item.aiNote = describeAiFallback(result, tf)
         } else {
           // AI 与启发式均未产出（与单条修正弹窗一致：提示可重试）
           item.aiError = props.i18n.ruleFixAiFailed

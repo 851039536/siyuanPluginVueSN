@@ -1317,6 +1317,7 @@ const {
 } = useGitHandlers({
   projects, showConfirm, safeGitOp, tf,
   discardFile, discardFiles, stageAllItems, getStagedOverview, doCommit, undoLastOp, generateCommitMsg, deepGenerateCommitMsg,
+  getCommitRuleConfig: () => ruleConfig.value,
   amendCommit,
   stageHunkItem, unstageHunkItem, discardHunkItem,
   doStashSave, doStashPop, doStashApply, doStashDrop, generateStashDesc,
@@ -2275,6 +2276,8 @@ provide(CARD_SERVICES_KEY, {
     detectedTerminals,
     commitTemplates,
     commitDrafts,
+    // 规则配置与生成侧（storage）同源：面板实时校验、一键提交闸门都按用户配置判定
+    commitRuleConfig: ruleConfig,
     // 卡片高亮与列表过滤共用防抖后的生效词，避免「高亮已变、列表未变」两套时间基准
     searchQuery: activeQuery,
     compareBaseBranch,

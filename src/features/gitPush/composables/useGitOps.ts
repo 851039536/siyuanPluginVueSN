@@ -1,6 +1,7 @@
 // Git 底层操作封装（加载/提交/暂存/分支切换；远程推送/拉取已提取到 useRemoteProgress，查询调度已下沉 useProjectQueryScheduler）
 import type { Ref } from "vue"
 import type {
+  CommitMsgResult,
   DiscardTarget,
   GitProject,
   GitPushManager,
@@ -8,7 +9,7 @@ import type {
   ProjectQueryKind,
   UndoOutcome,
 } from "../types"
-import type { CommitMsgResult } from "../managers/CommitMsgGenerator"
+import { NO_DIFF_COMMIT_MESSAGE } from "../types"
 import type { CommitSearchQuery } from "../managers/CommitSearchOps"
 import type { PipelineStageKey } from "../types/pipeline"
 import type { NumstatEntry } from "../utils"
@@ -384,14 +385,14 @@ export function useGitOps(manager: GitPushManager, projects: Ref<GitProject[]>, 
 
   async function generateCommitMsg(id: string): Promise<CommitMsgResult> {
     const project = findProject(projects, id)
-    if (!project) { return { message: "chore: update files", source: "heuristic", fallback: "no-diff" } }
+    if (!project) { return { message: NO_DIFF_COMMIT_MESSAGE, source: "heuristic", fallback: "no-diff" } }
     return manager.generateCommitMessage(resolveValidPath(project))
   }
 
   /** 深度生成提交信息（读取暂存区完整 diff，输出标题行 + 改动要点） */
   async function deepGenerateCommitMsg(id: string): Promise<CommitMsgResult> {
     const project = findProject(projects, id)
-    if (!project) { return { message: "chore: update files", source: "heuristic", fallback: "no-diff" } }
+    if (!project) { return { message: NO_DIFF_COMMIT_MESSAGE, source: "heuristic", fallback: "no-diff" } }
     return manager.generateCommitMessageDeep(resolveValidPath(project))
   }
 

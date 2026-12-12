@@ -14,6 +14,7 @@ import type { RefSyncSnapshot } from "../types/gitRefs"
 import type { NumstatEntry } from "../utils/gitOutput"
 import { COMMIT_LOG_ALL_LIMIT } from "../types/meta"
 import { getNodeFsPathOs } from "@/utils/nodeModules"
+import { getErrorMessage } from "@/utils/stringUtils"
 // 直连纯模块而非 "../utils" 桶：桶会转出依赖运行时 "siyuan" 的模块，
 // 使 WorktreeOps 无法在 Node 单测环境加载（branchDelete.git.spec.ts 需要真实实例）
 import { buildDiffContext, detectBinaryDiff } from "../utils/diffText"
@@ -765,7 +766,10 @@ export class WorktreeOps {
   async getStagedDiff(projectPath: string): Promise<string> {
     try {
       return await this.executor.execGit(projectPath, buildWorktreeDiffArgs({ staged: true })) || ""
-    } catch {
+    } catch (e: unknown) {
+      // 超大改动会撞 maxBuffer、仓库损坏会报错：调用方（AI 生成）会退回 --stat 继续，
+      // 但必须留一条线索，否则「生成结果不含实际改动」永远查不出原因。
+      console.warn("[gitPush] 暂存区完整 diff 读取失败，生成将退回 --stat 摘要:", getErrorMessage(e))
       return ""
     }
   }
@@ -804,7 +808,9 @@ export class WorktreeOps {
       const diffStart = /^diff --git /m.exec(text)?.index ?? -1
       if (diffStart < 0) { return text.substring(0, 10000) }
       return text.substring(0, diffStart) + buildDiffContext(text.substring(diffStart), budget)
-    } catch {
+    } catch (e: unknown) {
+      // 取不到 diff 时 AI 修正会降级为「仅按原信息修正」；留日志才能区分「提交没有 diff」与「git 出错」
+      console.warn("[gitPush] 提交 diff 读取失败，AI 修正将退回原信息启发式:", getErrorMessage(e))
       return ""
     }
   }

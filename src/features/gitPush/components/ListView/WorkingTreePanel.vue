@@ -427,13 +427,18 @@ import {
   TimerRegistry,
 } from "@/utils/timerRegistry"
 import { checkCommitRule } from "../../commitRuleChecker"
+import {
+  applyCommitType,
+  applyTemplatePrefix,
+  isIncompleteCommitMessage,
+} from "../../utils/commitPrefix"
 import { useGeneratedMsgSync } from "../../composables/useGeneratedMsgSync"
 import { usePagedList } from "../../composables/usePagedList"
 import {
   COMMIT_ANALYSIS_TYPE_META,
   COMMIT_TYPE_VALUES,
 } from "../../types"
-import type { DiffStatus } from "../../types"
+import type { CommitRuleConfig, DiffStatus } from "../../types"
 import {
   fileStatusIcon,
   fileStatusIconKey,
@@ -453,6 +458,8 @@ const props = defineProps<{
   /** 深度生成中（读取暂存区完整 diff，耗时高于常规生成） */
   deepGenerating: boolean
   commitOutput: string
+  /** 提交规则配置（与 AI 生成侧读到的同一份；实时校验与生成结果的校验口径必须一致） */
+  ruleConfig: CommitRuleConfig
   fileDiffs: Record<string, string>
   /** 差异加载中标记（与 fileDiffs 同键同构，供弹窗区分「加载中」与「无差异」） */
   diffLoading: Record<string, boolean>
@@ -464,6 +471,8 @@ const props = defineProps<{
    */
   treeVersion: number
   generatedMsg: string
+  /** 生成序号：每次生成递增，保证「文本相同的重复生成」也能写回输入框（见 useGeneratedMsgSync） */
+  generatedMsgSeq: number
   gitOpLoading: boolean
   /** 工作区刷新加载中 */
   refreshingWorkingTree?: boolean
@@ -519,11 +528,7 @@ const emit = defineEmits<{
   saveCommitTemplates: [templates: CommitTemplate[]]
 }>()
 
-/** 已写入的 Conventional Commit 前缀：type + 可选 scope + 可选 `!` 破坏性标记 */
-const TYPE_PREFIX_RE = /^([A-Z]+)((?:\([^)]*\))?!?):\s*/i
-
-/** 「尚未填写完成」：空串 / 纯空白 / 只有 type 前缀而没有描述 */
-const INCOMPLETE_COMMIT_RE = /^(?:[A-Z]+(?:\([^)]*\))?!?:\s*)?$/i
+/** 已写入的 Conventional Commit 前缀文法与「未填写完成」判定统一由 utils/commitPrefix 提供 */
 
 const commitType = ref("chore")
 /** 提交信息（v-model:draft）：草稿由父层按项目持有，卡片折叠 / 切分类卸载面板时不丢 */
@@ -550,18 +555,18 @@ function commitTypeLabel(ct: CommitType): string {
 }
 
 /** 提交信息是否尚未填写完成（空串 / 只有类型前缀）—— 未完成不报违规，也不允许提交 */
-const isCommitIncomplete = computed(() => INCOMPLETE_COMMIT_RE.test(commitMessage.value.trim()))
+const isCommitIncomplete = computed(() => isIncompleteCommitMessage(commitMessage.value))
 
 /**
  * 当前提交信息命中规则问题（合规或尚未填写完成时为 null；硬阻止提交按钮并显示原因）。
  * 校验取 trim 后的文本：提交时本就 trim，避免「刚敲一个空格就闪违规」的噪音。
  */
 const validationReason = computed(() =>
-  isCommitIncomplete.value ? null : checkCommitRule(commitMessage.value.trim()),
+  isCommitIncomplete.value ? null : checkCommitRule(commitMessage.value.trim(), props.ruleConfig),
 )
 
 // 监听外部生成的消息，自动填充
-useGeneratedMsgSync(toRef(props, "generatedMsg"), commitMessage)
+useGeneratedMsgSync(toRef(props, "generatedMsg"), commitMessage, toRef(props, "generatedMsgSeq"))
 
 // ── 状态自动同步（避免停留在外部修改前的旧快照）──
 
@@ -802,12 +807,7 @@ watch(() => props.tree, (tree) => {
  * - 有正文无前缀 → 补上前缀
  */
 async function updateCommitMessage() {
-  const prefix = `${commitType.value}: `
-  const current = commitMessage.value
-  const matched = current.match(TYPE_PREFIX_RE)
-  commitMessage.value = matched
-    ? `${commitType.value}${matched[2]}: ${current.slice(matched[0].length)}`
-    : prefix + current
+  commitMessage.value = applyCommitType(commitMessage.value, commitType.value)
   // 赋值后把焦点交给输入框，用户可以接着写描述
   await nextTick()
   textareaEl.value?.focus()
@@ -841,11 +841,7 @@ async function applyTemplate(value: string | number | boolean | null) {
   const pattern = tpl.pattern
     .replace(/\{branch\}/g, branch)
     .replace(/\{files\}/g, String(files))
-  const current = commitMessage.value
-  const matched = current.match(TYPE_PREFIX_RE)
-  commitMessage.value = matched
-    ? pattern + current.slice(matched[0].length)
-    : pattern + current
+  commitMessage.value = applyTemplatePrefix(commitMessage.value, pattern)
   await nextTick()
   textareaEl.value?.focus()
 }

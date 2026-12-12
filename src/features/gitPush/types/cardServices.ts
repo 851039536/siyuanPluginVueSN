@@ -3,7 +3,7 @@ import type { InjectionKey, Ref } from "vue"
 import type { GitPushManager } from "../GitPushManager"
 import type { DiffHunkAction, DiffStatus } from "./diff"
 import type { CompareFileEntry } from "../utils/compareParse"
-import type { PlatformKey } from "./meta"
+import type { CommitRuleConfig, PlatformKey } from "./meta"
 import type { OpPipelineLane } from "./pipeline"
 import type { ProjectQueryScheduler } from "./queryScheduler"
 import type {
@@ -27,6 +27,11 @@ export interface CardSharedData {
   commitTemplates: Ref<CommitTemplate[]>
   /** 提交信息草稿（按项目 id；仅会话内存 —— 手风琴折叠/切分类卸载面板时不丢失） */
   commitDrafts: Ref<Record<string, string>>
+  /**
+   * 当前提交规则配置（提交分析面板加载、设置弹窗保存后更新）。
+   * 工作区提交表单的实时校验与一键提交闸门都用它，避免与 AI 生成侧（读 storage）口径不一致。
+   */
+  commitRuleConfig: Ref<CommitRuleConfig>
   searchQuery: Ref<string>
   /** Compare / 创建 PR 深链基线分支（默认 main，设置弹窗可改） */
   compareBaseBranch: Ref<string>
@@ -44,8 +49,8 @@ export interface CardRecordData {
   /** 操作流水线（运行中 lane；终态后由 composable 自动清理） */
   opPipelines: Ref<Record<string, OpPipelineLane[]>>
   commitOutputs: Ref<Record<string, string>>
-  /** 提交信息生成状态：generating = 常规生成中，deepGenerating = 深度生成中（两者互斥，仅一个为 true） */
-  generatingMsgs: Ref<Record<string, { generating: boolean, deepGenerating: boolean, text: string }>>
+  /** 提交信息生成状态：generating = 常规生成中，deepGenerating = 深度生成中（互斥）；seq 为生成序号（见 useGeneratedMsgSync） */
+  generatingMsgs: Ref<Record<string, { generating: boolean, deepGenerating: boolean, text: string, seq: number }>>
   /** 引用计数（>0 视为 loading） */
   gitOpLoading: Ref<Record<string, number>>
   genStashDescLoading: Ref<Record<string, boolean>>

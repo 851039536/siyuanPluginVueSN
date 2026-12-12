@@ -136,7 +136,9 @@
           :generating="generatingMsg?.generating || false"
           :deep-generating="generatingMsg?.deepGenerating || false"
           :commit-output="commitOutput || ''"
+          :rule-config="commitRuleConfig"
           :generated-msg="generatingMsg?.text || ''"
+          :generated-msg-seq="generatingMsg?.seq || 0"
           :file-diffs="fileDiffs"
           :diff-loading="diffLoading"
           :diff-status="diffStatus"
@@ -438,6 +440,8 @@ const i18n = shared.i18n
 onMounted(() => ensureDiffViewPrefs(services.manager.storage.diffPrefs))
 /** 提交模板（顶层 ref 绑定，模板中自动解包后下发给工作区面板） */
 const commitTemplates = shared.commitTemplates
+/** 提交规则配置（与生成侧同源：面板实时校验不再用默认值） */
+const commitRuleConfig = shared.commitRuleConfig
 
 // 卡片内联下拉菜单（顶栏与操作栏共享互斥状态，行为与拆分前一致）
 provideCardMenu()
@@ -593,7 +597,7 @@ function openCommitFix(entry: CommitLogEntry) {
     projectName: props.project.name,
     hash: entry.hash,
     message: entry.message,
-    reason: checkCommitRule(entry.message) ?? undefined,
+    reason: checkCommitRule(entry.message, commitRuleConfig.value) ?? undefined,
     isMerge: entry.isMerge,
   }
 }

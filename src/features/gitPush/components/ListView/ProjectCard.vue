@@ -178,9 +178,7 @@
           :loading="logLoading"
           :tag-commit-map="tagCommitMap"
           :remote-tags="remoteTags"
-          :initial-count="logLimit"
           :stats="logStats"
-          @reload-commit-log="handleLogCountReload"
           @refresh-commit-log="() => reloadLog()"
           @fix-commit="openCommitFix"
           @add-tag="openTagCreate"
@@ -378,6 +376,7 @@ import {
   platformLabel,
   resolveValidPath,
 } from "../../utils"
+import { COMMIT_LOG_ALL_LIMIT } from "../../types/meta"
 import { fmtTemplate } from "../../utils/i18nFormat"
 import { useGenericConfirm } from "../../composables/useGenericConfirm"
 import ConfirmDialog from "@/components/ConfirmDialog.vue"
@@ -476,8 +475,6 @@ const {
   refreshTags,
   loadDiff,
   loadChangeset,
-  logLimit,
-  setLogLimit,
 } = useCardData(() => props.project)
 
 /**
@@ -502,11 +499,8 @@ const commitDraft = computed({
 /** 最近一条提交时间（仅日志已缓存时可用；摘要只展示相对时间，不展示消息，不额外起 git） */
 const latestCommitDate = computed(() => logEntries.value[0]?.date ?? "")
 
-/** LOG 徽标是否可能还有更多：已加载条数达到抓取上限（选「全部」时不再追加 "+"） */
-const logCountMore = computed(() => {
-  const limit = logLimit.value
-  return limit !== "all" && logEntries.value.length > 0 && logEntries.value.length >= limit
-})
+/** LOG 徽标是否带 "+"：日志固定抓全量，只有撞到 COMMIT_LOG_ALL_LIMIT 上限时已加载数才小于真实总数 */
+const logCountMore = computed(() => logEntries.value.length >= COMMIT_LOG_ALL_LIMIT)
 
 /**
  * 卡片「用户主动展开」时的刷新节流（ms）。
@@ -866,12 +860,6 @@ function handleTagCreate(name: string, message?: string) {
   if (!entry) return
   ops.handleCreateTag(props.project.id, name, message, entry.hash)
   taggingEntry.value = null
-}
-
-/** LOG 列表变更显示条数：同步卡片级 logLimit 并按新条数重载（保证后续无参刷新沿用该值） */
-function handleLogCountReload(count: number | "all") {
-  setLogLimit(count)
-  void reloadLog(count)
 }
 
 // 切回 worktree 时刷新工作区（refresh 语义 + 最小间隔节流由调度器裁决，避免与面板内操作重复发 git）；

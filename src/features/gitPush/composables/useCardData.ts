@@ -2,7 +2,7 @@
 // 父层操作经调度器脏标记通知重载；同名查询经调度器单飞去重）
 //
 // 卡片态按「项目 id + 主路径」缓存在模块级 Map 中：切换分类 / 智能视图会让卡片卸载，
-// 复用时直接命中缓存（数据、显示条数、在途查询与失败冷却全部保留），避免每次回到原分类
+// 复用时直接命中缓存（数据、在途查询与失败冷却全部保留），避免每次回到原分类
 // 都重跑 4~5 次 git。LRU 上限防止已删项目条目常驻。
 import type { Ref } from "vue"
 import type {
@@ -28,7 +28,6 @@ import { CARD_SERVICES_KEY } from "../types"
 import { getErrorMessage } from "@/utils/stringUtils"
 import {
   createSemaphore,
-  DEFAULT_LOG_LIMIT,
   diffCacheKey,
   getProjectRemoteNames,
   pruneRecordCache,
@@ -82,7 +81,6 @@ interface CardDataState {
   /** 单文件取数状态（与 fileDiffs 同键；二进制 / 超限 / 失败与无差异区分） */
   diffStatus: Ref<Record<string, DiffStatus>>
   mdFiles: Ref<MdFileEntry[]>
-  logLimit: Ref<number | "all">
   /** logLoading 引用计数（详情首载与手动刷新可能并发） */
   logLoadingRefCount: number
   /** 日志 / 统计请求序号守卫（陈旧响应丢弃） */
@@ -143,7 +141,6 @@ function createState(project: () => GitProject): CardDataState {
     diffLoading: ref<Record<string, boolean>>({}),
     diffStatus: ref<Record<string, DiffStatus>>({}),
     mdFiles: ref<MdFileEntry[]>([]),
-    logLimit: ref<number | "all">(DEFAULT_LOG_LIMIT),
     logLoadingRefCount: 0,
     logRequestSeq: 0,
     logStatsRequestSeq: 0,
@@ -240,26 +237,22 @@ export function useCardData(project: () => GitProject) {
     state.branches.value = await runQuery("branches", () => manager.getBranches(path()), force)
   }
 
-  /** 更新显示条数（LOG 列表选择框变化时同步，保证后续无参刷新沿用当前选择） */
-  function setLogLimit(count: number | "all") {
-    state.logLimit.value = count
-  }
-
   /**
-   * 加载提交日志并同步项目最近活动时间（count 缺省走 logLimit）。
-   *  显式传入 count（用户切换条数）时绕过单飞：必须按新条数重抓，不能复用旧条数的在飞查询。
-   *  绕过单飞 ⇒ 可能并发多笔（快速切换条数），故用请求序号守卫写入：
-   *  条数小的查询通常更快，若慢的「大条数」结果后到并覆盖，列表会少于用户所选条数
+   * 加载提交日志并同步项目最近活动时间。
+   *
+   * 条数固定 "all"（manager 侧按 COMMIT_LOG_ALL_LIMIT 封顶）：原「按用户所选条数抓取」
+   * 已随条数下拉一并移除，这里不再有 count 参数，也就没有「换条数绕过单飞、并发多笔后互相覆盖」的问题；
+   * 请求序号守卫仍保留 —— 手动刷新与详情首载可能并发，陈旧响应不能覆盖新结果。
    */
-  async function loadLog(count?: number | "all", force = false) {
+  async function loadLog(force = false) {
     const seq = ++state.logRequestSeq
     const entries = await scheduler.run(
       state.projectId,
       "log",
-      () => manager.getCommitLog(path(), count ?? state.logLimit.value),
-      count === undefined && !force ? undefined : { force: true },
+      () => manager.getCommitLog(path(), "all"),
+      force ? { force: true } : undefined,
     )
-    // 仅最后一次发起的请求可写入（陈旧响应直接丢弃，避免小条数结果被后到的大条数结果覆盖）
+    // 仅最后一次发起的请求可写入（陈旧响应直接丢弃）
     if (seq !== state.logRequestSeq) return
     state.logEntries.value = entries
     const latest = entries[0]?.date
@@ -269,17 +262,18 @@ export function useCardData(project: () => GitProject) {
   }
 
   /**
-   * 加载体提交变更规模（--shortstat 批量单命令；条数跟随 logLimit，上限由 manager 侧收口）。
-   *  与 loadLog 同因：强制重取绕过单飞，快速切换条数会并发多笔 --shortstat 查询
-   *  （全历史扫 diff，代价高），若慢的「小条数」结果后到会覆盖新的大条数统计。
-   *  同样用请求序号守卫写入；logStats 按完整 hash 索引（与 %H 同口径），条数不匹配不会报错只会静默缺数据。
+   * 加载体提交变更规模（--shortstat 批量单命令，上限由 manager 侧收口到 LOG_STAT_LIMIT）。
+   *
+   * 只在 LOG 面板首次可见与手动刷新时发起：这条命令为每条提交算一次 diff，
+   * 200 条约 2.3s、500 条约 3.0s，是全链路里最贵的一步，不能跟着列表重载走。
+   * 请求序号守卫：并发两笔时只允许后发的那笔写入。
    */
   async function loadLogStats(force = false) {
     const seq = ++state.logStatsRequestSeq
     const stats = await scheduler.run(
       state.projectId,
       "logStats",
-      () => manager.getCommitShortStats(path(), state.logLimit.value),
+      () => manager.getCommitShortStats(path(), "all"),
       force ? { force: true } : undefined,
     )
     if (seq !== state.logStatsRequestSeq) return
@@ -420,13 +414,13 @@ export function useCardData(project: () => GitProject) {
   }
 
   /**
-   * LOG Tab 手动刷新 / 变更显示条数 / 父层写操作后重载：一律强制重取（均为「数据已变」场景）。
+   * LOG Tab 手动刷新 / 父层写操作后重载：一律强制重取（均为「数据已变」场景）。
    *  统计与列表并行：统计失败不影响列表，故不 await（列表渲染优先级更高）
    */
-  async function reloadLog(count?: number | "all") {
+  async function reloadLog() {
     const endLoading = beginLogLoading()
     try {
-      await loadLog(count, true)
+      await loadLog(true)
       // 手动刷新成功即认为仓库可读：清掉上一次的错误态
       state.detailsError.value = ""
       state.detailsFailures = 0
@@ -566,7 +560,7 @@ export function useCardData(project: () => GitProject) {
     // 与 loadDiff 的 catch-and-fallback 一致
     const safeReload = (p: Promise<unknown>) => { p.catch(() => {}) }
     if (kinds.has("log")) {
-      safeReload(loadLog(undefined, true))
+      safeReload(loadLog(true))
       // 统计只在 LOG 面板用过（已请求过）时才跟着重载；否则等面板打开再懒加载
       if (state.logStatsRequested) safeReload(loadLogStats(true))
     }
@@ -619,7 +613,5 @@ export function useCardData(project: () => GitProject) {
     refreshTags,
     loadDiff,
     loadChangeset,
-    logLimit: state.logLimit,
-    setLogLimit,
   }
 }

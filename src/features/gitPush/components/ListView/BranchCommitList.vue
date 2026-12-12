@@ -1,7 +1,7 @@
 <!-- 分支与提交记录列表 -->
 <template>
   <div class="bcl-panel">
-    <!-- 搜索栏：搜索 + 作者 + 条数 + 刷新 -->
+    <!-- 搜索栏：搜索 + 刷新 + 全局搜索 + 操作说明 -->
     <div class="bcl-search">
       <Icon
         icon="mdi:magnify"
@@ -16,15 +16,6 @@
         clearable
         :placeholder="i18n.commitSearchPlaceholder"
         @keydown.esc="searchKeyword = ''"
-      />
-      <!-- 显示条数下拉（"全部" / 数字；Select 为纯受控，回写由 handleCountChange 负责） -->
-      <Select
-        class="bcl-count-select"
-        size="xsmall"
-        :model-value="displayCount"
-        :options="countSelectOptions"
-        :aria-label="i18n.commitLogCountLabel"
-        @update:model-value="handleCountChange"
       />
       <!-- 刷新提交日志 -->
       <Button
@@ -87,7 +78,7 @@
       class="bcl-list"
     >
       <div
-        v-for="entry in renderedEntries"
+        v-for="entry in paged"
         :key="entry.hash"
         :ref="(el) => setRowEl(entry.hash, el)"
         class="bcl-entry"
@@ -259,14 +250,21 @@
           </span>
         </Tooltip>
       </div>
-      <!-- 「全部」模式下按页追加渲染：先挂首页，避免一次创建数千行 DOM -->
+      <!-- 数据一次取回（上限 COMMIT_LOG_ALL_LIMIT），DOM 按页追加：先挂首页，避免一次创建数千行 -->
       <LoadMoreButton
-        v-if="isAllMode && hasMore"
+        v-if="hasMore"
         :i18n="i18n"
         :visible="paged.length"
         :total="filteredEntries.length"
         @load-more="loadMore"
       />
+      <!-- 到达抓取上限时说明列表实为最近 N 条，避免把截断当成完整历史 -->
+      <div
+        v-if="logCapped"
+        class="bcl-limit-hint"
+      >
+        {{ limitHint }}
+      </div>
     </div>
   </div>
 </template>
@@ -284,7 +282,6 @@ import {
 } from "vue"
 import Button from "@/components/Button.vue"
 import Input from "@/components/Input.vue"
-import Select from "@/components/Select.vue"
 import Tag from "@/components/Tag.vue"
 import Tooltip from "@/components/Tooltip.vue"
 import { copyToClipboard } from "@/utils/domUtils"
@@ -292,12 +289,13 @@ import LoadMoreButton from "../common/LoadMoreButton.vue"
 import CommitGraph from "./CommitGraph.vue"
 import { useCopyFeedback } from "../../composables/useCopyFeedback"
 import { usePagedList } from "../../composables/usePagedList"
+import { COMMIT_LOG_ALL_LIMIT } from "../../types/meta"
 import {
-  DEFAULT_LOG_LIMIT,
   formatDate,
   relativeTime,
 } from "../../utils"
 import { assignGraphLanes } from "../../utils/graphLanes"
+import { fmtTemplate } from "../../utils/i18nFormat"
 
 const props = defineProps<{
   i18n: Record<string, any>
@@ -307,14 +305,12 @@ const props = defineProps<{
   tagCommitMap?: Map<string, string[]>
   /** 各远程已有的 Tag 名列表（remote 名 → Tag 名数组），供推送状态展示 */
   remoteTags?: Map<string, string[]>
-  /** 显示条数初始值（卡片级 logLimit 传入，与抓取条数保持一致；不传回退 200） */
-  initialCount?: number | "all"
   /** 短 hash → 提交变更规模（--shortstat 后台批量取；未就绪/无该项时不展示悬停提示） */
   stats?: Map<string, CommitStat>
 }>()
 
-const emit = defineEmits<{
-  reloadCommitLog: [count: number | "all"]
+/** 事件统一由模板里的 $emit 派发，脚本侧不再需要 emit 引用 */
+defineEmits<{
   refreshCommitLog: []
   fixCommit: [entry: CommitLogEntry]
   addTag: [entry: CommitLogEntry]
@@ -330,45 +326,43 @@ const emit = defineEmits<{
   dropCommit: [entry: CommitLogEntry]
 }>()
 
-const countOptions = [200, 300, 500, 1000, 2000, "all"] as const
-/** 条数下拉选项（末尾「全部」取 i18n 文案；值为 number | "all"，与 displayCount 同值域） */
-const countSelectOptions = computed(() =>
-  countOptions.map((n) => ({
-    value: n,
-    label: n === "all" ? props.i18n.logFilterAll : String(n),
-  })),
-)
 const searchKeyword = ref("")
-/** 选择框当前值：以卡片级 logLimit（initialCount prop）为初始值，切换 Tab 重建后仍沿用用户上次选择 */
-const displayCount = ref<number | "all">(props.initialCount ?? DEFAULT_LOG_LIMIT)
 
+/**
+ * 展示用列表 = 搜索过滤后的全部日志。
+ *
+ * 条数不再由用户选（原「200 / 300 / … / 全部」下拉已移除）：卡片固定抓取全量（上限
+ * COMMIT_LOG_ALL_LIMIT），这里只负责搜索，DOM 层再交给 usePagedList 分页追加。
+ */
 const filteredEntries = computed(() => {
-  let list = props.entries
-  if (searchKeyword.value) {
-    const kw = searchKeyword.value.toLowerCase()
-    list = list.filter((e) => e.message.toLowerCase().includes(kw))
-  }
-  return displayCount.value === "all" ? list : list.slice(0, displayCount.value)
+  const kw = searchKeyword.value.trim().toLowerCase()
+  return kw ? props.entries.filter((e) => e.message.toLowerCase().includes(kw)) : props.entries
 })
 
-/** 「全部」模式的单页渲染条数：数据仍是一次取回，DOM 按页追加，避免一次挂载数千行 */
-const ALL_PAGE_SIZE = 500
-const isAllMode = computed(() => displayCount.value === "all")
+/**
+ * 单页渲染条数：数据一次取回，DOM 按页追加。
+ *
+ * 500 是「15 屏滚动量」与「一次挂载的组件数」的折中：列表可见区只有 300px（约 15 行），
+ * 一次挂 5000 行等于让 99% 的行做无用挂载（每行 6 个按钮 + 图标 + 提交图 + Tooltip）。
+ */
+const LOG_PAGE_SIZE = 500
 const {
   paged,
   hasMore,
   loadMore,
-} = usePagedList(filteredEntries, ALL_PAGE_SIZE)
-/** 实际渲染的行：数字模式沿用按所选条数全量渲染，仅「全部」走分页 */
-const renderedEntries = computed(() => (isAllMode.value ? paged.value : filteredEntries.value))
-// 换搜索词、换条数或底层日志换了新数组时回到首页：filteredEntries 是 computed，
-// 上述三者任一变化都会产出新数组，页码回首页由 usePagedList 内置，无需手写 watch
+} = usePagedList(filteredEntries, LOG_PAGE_SIZE)
+
+/** 日志是否已到抓取上限（数据被截断，列表底部要说明实为最近 N 条） */
+const logCapped = computed(() => props.entries.length >= COMMIT_LOG_ALL_LIMIT)
+const limitHint = computed(() => fmtTemplate(props.i18n.commitLogCappedHint, COMMIT_LOG_ALL_LIMIT))
+// 换搜索词或底层日志换了新数组时回到首页：filteredEntries 是 computed，
+// 两者任一变化都会产出新数组，页码回首页由 usePagedList 内置，无需手写 watch
 
 // ── 提交图 ──
-// 只对「实际渲染的行」计算 lane：布局算法是前缀稳定的（第 i 行只依赖前 i 行的占位），
-// 「全部」模式翻页加载更多时，已渲染行的 lane 不会变化。
+// 只对「已渲染的行」计算 lane：布局算法是前缀稳定的（第 i 行只依赖前 i 行的占位），
+// 翻页加载更多时，已渲染行的 lane 不会变化。
 const graphLayout = computed(() =>
-  assignGraphLanes(renderedEntries.value.map((entry) => ({
+  assignGraphLanes(paged.value.map((entry) => ({
     hash: entry.hash,
     parents: entry.parents ?? [],
   }))))
@@ -431,13 +425,6 @@ function tagRemotes(tag: string): string[] {
 function tagPushTitle(tag: string): string {
   const remotes = tagRemotes(tag)
   return remotes.length ? `${tag} → ${remotes.join(", ")}` : `${tag} · ${props.i18n.tagNotPushed}`
-}
-
-/** 条数变更：Select 为纯受控组件（内部只 emit），必须先回写 ref 再按新值重载 */
-function handleCountChange(value: string | number | boolean | null) {
-  if (value !== "all" && typeof value !== "number") return
-  displayCount.value = value
-  emit("reloadCommitLog", displayCount.value)
 }
 
 // ── 提交变更规模提示（逐行一个 Tooltip，锚点为行元素）──

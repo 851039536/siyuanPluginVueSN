@@ -47,19 +47,6 @@
   font-family: $ff-mono;
 }
 
-// 显示条数下拉：仅保留最小宽度与等宽字体，控件外观由共享 Select 承担
-.bcl-search .bcl-count-select.si-select {
-  min-width: 44px;
-  flex-shrink: 0;
-  font-family: $ff-mono;
-}
-
-// 下拉面板若沿用 width: 100%（约 44px）会裁掉选项文字，给一个可读的最小宽度
-.bcl-panel .bcl-count-select .si-select__dropdown {
-  width: auto;
-  min-width: 76px;
-}
-
 .bcl-loading,
 .bcl-empty {
   font-size: $t-2xs;
@@ -79,8 +66,16 @@
   // 300px：与工作区（420px）/ Stash（220px）同一量级，切页签时卡片高度不再突变
   max-height: 300px;
   overflow-y: auto;
-  // 滚动条槽位常驻：换条数/刷新日志导致行数变化时不再引起卡片宽度抖动
+  // 滚动条槽位常驻：刷新日志导致行数变化时不再引起卡片宽度抖动
   scrollbar-gutter: stable;
+}
+
+// 「已达抓取上限」说明：弱化的一行脚注，跟在「加载更多」之后
+.bcl-limit-hint {
+  padding: $s-1 0;
+  font-size: $t-2xs;
+  opacity: 0.5;
+  text-align: center;
 }
 
 .bcl-entry {
@@ -94,6 +89,11 @@
   font-size: $t-2xs;
   border-radius: $r-sm;
   transition: background 0.12s;
+  // 屏外行跳过渲染与布局：列表可见区只有 300px（约 15 行），而日志固定抓全量（最多 5000 条），
+  // 不跳过就要为看不见的行反复算布局。占位高度取行高，滚动条长度估算才稳定、不抖动。
+  // 与 FileDetailModal 的 diff 行同一思路（那边是 280px 可见区 + 上千行）。
+  content-visibility: auto;
+  contain-intrinsic-size: auto calc(1.2em + #{$s-1 * 2});
 
   &:hover {
     background: var(--b3-list-hover);

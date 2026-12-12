@@ -73,6 +73,8 @@ export interface CardDerivedFns {
   /** 一次派生远程同步视图（分类 + 徽章文案） */
   remoteView: (id: string, key: string) => RemoteSyncView
   needsPushFor: (id: string, key: string) => boolean
+  /** 当前分支本身是否有待推送提交（强推入口用；needsPush 可能来自其它分支） */
+  currentBranchNeedsPush: (id: string) => boolean
 }
 
 /** 卡片操作函数（原 40+ emits 对应的 handler 集群，index.vue 提供） */

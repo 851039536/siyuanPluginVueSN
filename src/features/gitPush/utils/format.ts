@@ -1,6 +1,7 @@
 // gitPush 展示格式化（纯函数）：相对/绝对时间、年份选项、分析状态文案、活动分级、操作结果摘要
 import type { GitOpAction } from "../types"
 import type { AnalysisRange } from "../types/meta"
+import { SYNTHETIC_ERROR_LINE_RE } from "./pushError"
 
 /** LOG 默认显示条数（与 BranchCommitList.countOptions 首项保持一致） */
 export const DEFAULT_LOG_LIMIT = 200
@@ -108,8 +109,10 @@ export function activityLevel(iso?: string): "fresh" | "recent" | "stale" | "dea
  *
  * 统一策略：**优先用 git 原始输出首行**（信息最真实），无输出时按 `action + ok`
  * 走 i18n 模板键兜底（`opResultOk` / `opResultFail`），不再有裸中英文字面量。
+ * 失败时跳过执行器合成的「git 命令执行失败（exit code: 1）」首行：那行对用户没有信息量，
+ * 真正的 `! [rejected]` / `fatal:` 在其后。
  *
- * @param raw git 原始输出（可多行，取首个非空行）
+ * @param raw git 原始输出（可多行，取首个非空（失败时再跳过合成行）的行）
  */
 export function opSummary(opts: {
   action: GitOpAction
@@ -119,7 +122,8 @@ export function opSummary(opts: {
   raw?: string
 }): string {
   const { action, ok, i18n, raw } = opts
-  const first = (raw ?? "").split("\n").map((l) => l.trim()).find(Boolean)
+  const lines = (raw ?? "").split("\n").map((l) => l.trim()).filter(Boolean)
+  const first = lines.find((line) => !SYNTHETIC_ERROR_LINE_RE.test(line)) ?? lines[0]
   if (first) return first
   const actionText = opActionLabel(action, i18n)
   // 键缺失时回落动作词本身，避免把 "undefined" 写进摘要

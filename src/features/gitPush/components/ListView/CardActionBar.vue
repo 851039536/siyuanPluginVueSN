@@ -138,9 +138,10 @@
       </MenuPopover>
     </div>
 
-    <!-- 强制推送（--force-with-lease，二次确认）：仅在有待推送变更时出现，避免危险操作常驻 -->
+    <!-- 强制推送（--force-with-lease，二次确认）：仅在**当前分支**有待推送变更时出现，
+         避免「其它分支待推送」把无意义的强推入口带出来 -->
     <Button
-      v-if="pushStatus?.needsPush"
+      v-if="derived.currentBranchNeedsPush(project.id)"
       class="gp-action-btn"
       variant="danger"
       size="xsmall"

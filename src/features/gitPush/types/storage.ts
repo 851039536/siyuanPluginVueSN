@@ -293,8 +293,16 @@ export interface PushStatusInfo {
   branch: string
   /** 各远程推送状态（key 为远程名，如 github/gitee） */
   remotes: Record<string, RemotePushStatus>
-  /** 是否存在待推送的本地提交（ahead > 0；空仓库 && noUpstream 时为 false） */
+  /**
+   * 是否存在待推送的本地提交：当前分支 ahead > 0，或（all 模式）任一本分支还有独有提交。
+   * 空仓库 && noUpstream 时为 false。
+   */
   needsPush: boolean
+  /**
+   * 「全部分支」模式下由「其它本地分支」贡献的待推送（仅当前分支无待推送时才会计算）。
+   * 用于 UI 区分「当前分支 ↑N」与「其他分支有提交待推」；head 模式恒不设置。
+   */
+  needsPushAny?: boolean
 }
 
 /**

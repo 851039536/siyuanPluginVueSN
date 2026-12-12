@@ -9,7 +9,7 @@
     dense
     :loading="busy"
     :disabled="!hasAnyRemote(project) || derived.isPulling(project.id) || !pushStatus?.needsPush"
-    :title="disabledHint"
+    :title="title"
     @click.stop="handlePushAll"
   >
     {{ busy ? i18n.preflightChecking : i18n.pushAll }}
@@ -68,4 +68,13 @@ const disabledHint = computed(() => {
   }
   return pushStatus.value && !pushStatus.value.needsPush ? i18n.pushAllNoPending : undefined
 })
+
+/**
+ * 按钮 tooltip：禁用原因优先；可点时若「待推送由其它分支贡献」，说明本次会一并推送全部分支，
+ * 避免用户以为是当前分支的 ↑N（徽章口径仍是当前分支）。
+ */
+const title = computed(() =>
+  disabledHint.value
+  ?? (pushStatus.value?.needsPushAny ? i18n.pushAllAnyBranchHint : undefined),
+)
 </script>

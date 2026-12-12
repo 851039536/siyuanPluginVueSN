@@ -33,6 +33,17 @@ describe("opSummary", () => {
     // 除动作词外，模板结构必须一致
     expect(commit.replace("提交", "{0}")).toBe(push.replace("推送", "{0}"))
   })
+
+  it("失败时跳过执行器合成的首行，暴露 git 的真实报错", () => {
+    const raw = "git 命令执行失败（exit code: 1）\n! [rejected] main -> main (fetch first)"
+    expect(opSummary({ action: "push", ok: false, i18n, raw }))
+      .toBe("! [rejected] main -> main (fetch first)")
+  })
+
+  it("整段只有合成行时回落到它（不把摘要变成空串）", () => {
+    const raw = "git 命令超时（timed out, 240000ms，已终止子进程）"
+    expect(opSummary({ action: "push", ok: false, i18n, raw })).toBe(raw)
+  })
 })
 
 describe("formatDateTime", () => {

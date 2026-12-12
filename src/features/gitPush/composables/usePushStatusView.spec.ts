@@ -73,3 +73,38 @@ describe("usePushStatusView —— 状态分类与判定", () => {
     expect(view.needsPushFor("p1", "github")).toBe(false)
   })
 })
+
+describe("usePushStatusView —— 全部分支模式的待推送", () => {
+  it("其它分支待推送（needsPushAny）时放行该远程，但落后端仍需先拉取", () => {
+    const view = usePushStatusView(ref({
+      p1: {
+        branch: "main",
+        remotes: {
+          github: { ahead: 0, behind: 0, noUpstream: false },
+          gitee: { ahead: 0, behind: 2, noUpstream: false },
+        },
+        needsPush: true,
+        needsPushAny: true,
+      },
+    }))
+
+    // 当前分支已同步，但其它分支有提交：push --all 会一并推上去
+    expect(view.needsPushFor("p1", "github")).toBe(true)
+    // 落后端推上去会被拒：仍然禁用，先拉取
+    expect(view.needsPushFor("p1", "gitee")).toBe(false)
+    // 强推入口只看当前分支：这里不应出现
+    expect(view.currentBranchNeedsPush("p1")).toBe(false)
+  })
+
+  it("当前分支本身待推送时，强推入口出现", () => {
+    const view = usePushStatusView(ref({
+      p1: {
+        branch: "main",
+        remotes: { github: { ahead: 2, behind: 0, noUpstream: false } },
+        needsPush: true,
+      },
+    }))
+
+    expect(view.currentBranchNeedsPush("p1")).toBe(true)
+  })
+})

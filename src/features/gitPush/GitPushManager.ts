@@ -144,8 +144,6 @@ export class GitPushManager {
   private pushProfiles: PushProfileStore
   /** Git 是否支持 GIT_CONFIG_COUNT（≥2.31）；null = 尚未探测 */
   private gitConfigEnvSupported: boolean | null = null
-  /** 版本探测进行中（仅用于让探测命令自身跳过环境解析，防止递归） */
-  private gitVersionChecking = false
   /** 在途版本探测 Promise（并发的网络命令共享同一次探测结果） */
   private gitVersionProbe: Promise<boolean> | null = null
   /** 令牌因 Git 版本过低被跳过时只告警一次 */
@@ -753,9 +751,14 @@ export class GitPushManager {
   /**
    * 解析 git 子进程账号环境（GitExecutor 注入的 resolver）。
    * 顺序：项目路径 → 项目绑定（或全局默认）→ 环境变量。
+   *
+   * ⚠️ 这里**不能**因为「版本探测在途」就直接返回 undefined：探测期间启动的并发命令
+   * （多远程推送 / 批量刷新 / 预检并行 ls-remote）会因此丢掉令牌与提交身份，表现为
+   * 「第一次推送部分平台 401/403，重试就好」。`ensureGitConfigEnvSupported` 会让它们
+   * 等待同一个在途 Promise；探测命令自身靠 `skipEnvResolver` 跳过本方法，故不会递归。
    */
   private async resolveGitEnv(cwd: string, args: string[]): Promise<Record<string, string> | undefined> {
-    if (this.destroyed || this.gitVersionChecking || !this.pushProfiles.hasAny()) return undefined
+    if (this.destroyed || !this.pushProfiles.hasAny()) return undefined
     const project = await this.store.findProjectByPath(cwd)
     if (!project) return undefined
     const profile = this.pushProfiles.resolveForProject(project)
@@ -782,9 +785,16 @@ export class GitPushManager {
     // 会把令牌当「版本过低」静默跳过，回退到系统凭据 —— 可能用错账号推送且无任何报错。
     if (this.gitVersionProbe) return this.gitVersionProbe
     const probe = (async () => {
-      this.gitVersionChecking = true
       try {
-        const out = await this.executor.execGit(cwd, ["--version"])
+        // 探测命令跳过账号环境解析：它本身就是环境解析的前置，走 resolver 会等待自己
+        const out = await this.executor.execGit(
+          cwd,
+          ["--version"],
+          undefined,
+          undefined,
+          undefined,
+          { skipEnvResolver: true },
+        )
         const match = out.match(/(\d+)\.(\d+)/)
         if (!match) return false
         const major = Number(match[1])
@@ -795,8 +805,6 @@ export class GitPushManager {
         return supported
       } catch {
         return false
-      } finally {
-        this.gitVersionChecking = false
       }
     })()
     this.gitVersionProbe = probe

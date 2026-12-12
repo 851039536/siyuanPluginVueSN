@@ -16,6 +16,8 @@ import type { PushStatusInfo, WorkingTreeInfo } from "../types/storage"
 export function isSamePushStatus(prev: PushStatusInfo | undefined, next: PushStatusInfo): boolean {
   if (!prev) return false
   if (prev.branch !== next.branch || prev.needsPush !== next.needsPush) return false
+  // all 模式新增的「其它分支待推送」也是用户可见维度（决定按钮是否可点），必须参与比较
+  if ((prev.needsPushAny === true) !== (next.needsPushAny === true)) return false
   const prevKeys = Object.keys(prev.remotes)
   const nextKeys = Object.keys(next.remotes)
   if (prevKeys.length !== nextKeys.length) return false

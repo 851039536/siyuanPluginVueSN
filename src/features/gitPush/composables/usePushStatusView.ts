@@ -43,11 +43,28 @@ export function usePushStatusView(pushStatuses: Ref<Record<string, PushStatusInf
   function needsPushFor(projectId: string, remoteKey: string): boolean {
     const rs = getRemoteStatus(projectId, remoteKey)
     if (!rs) return true // 尚未检测，允许点击
-    return mayAttemptPush(rs)
+    if (mayAttemptPush(rs)) return true
+    // all 模式：其它本地分支可能还有待推送提交（`git push --all` 会一并推上去）。
+    // 落后端仍需先拉取，故排除 behind —— 放行只会换来一次 non-fast-forward。
+    if (pushStatuses.value[projectId]?.needsPushAny && !rs.error && rs.behind === 0) return true
+    return false
+  }
+
+  /**
+   * 当前分支本身是否有待推送提交。
+   *
+   * 与 `needsPush` 的区别：后者可能来自「其它分支待推送」（all 模式）。强制推送只作用于
+   * 当前分支，必须用本判据决定入口是否出现，否则会出现「当前分支已同步却冒出强制推送」。
+   */
+  function currentBranchNeedsPush(projectId: string): boolean {
+    const remotes = pushStatuses.value[projectId]?.remotes
+    if (!remotes) return false
+    return Object.values(remotes).some((rs) => !rs.error && mayAttemptPush(rs))
   }
 
   return {
     remoteView,
     needsPushFor,
+    currentBranchNeedsPush,
   }
 }

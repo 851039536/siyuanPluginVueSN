@@ -354,6 +354,14 @@ export class GitExecutor {
       allowExitCodes?: number[]
       /** 覆盖默认输出上限（单测用小值触发溢出；业务调用保持默认 10MB） */
       maxBuffer?: number
+      /**
+       * 跳过账号环境解析（仅 Git 版本探测用）。
+       *
+       * 版本探测是「解析账号环境」的前置：探测命令若也走 resolver，会等待自己发起的
+       * Promise（死锁）；而让探测期间**其它**命令跳过 resolver，又会让并发推送/刷新
+       * 丢令牌与提交身份。故只让探测命令本身跳过，其余命令共享同一探测结果。
+       */
+      skipEnvResolver?: boolean
     },
   ): Promise<string> {
     if (this.destroyed) return Promise.reject(new Error("插件已卸载，git 操作已取消"))
@@ -365,7 +373,7 @@ export class GitExecutor {
     const fullArgs = this.applyDefaultConfig(args)
     const effectiveTimeout = timeoutMs ?? (isNetwork ? this.networkTimeoutMs : this.localTimeoutMs)
     // 账号环境在排队前快照：入队后项目绑定被修改不应影响已提交的命令
-    const resolverEnv = await this.resolveEnv(cwd, args)
+    const resolverEnv = options?.skipEnvResolver ? undefined : await this.resolveEnv(cwd, args)
     const mergedEnv = this.buildEnv(resolverEnv, options?.env)
 
     const task = new Promise<string>((resolve, reject) => {

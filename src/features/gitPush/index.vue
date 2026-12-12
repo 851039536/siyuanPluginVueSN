@@ -2053,7 +2053,10 @@ async function handleBatchPush() {
   }
   const message = summary.canceled > 0
     ? tf("batchPushDoneCanceled", summary.ok, summary.failed)
-    : tf("batchPushDone", summary.ok, summary.failed)
+    : summary.skipped > 0
+      // 被跳过的项目（推送进行中/已同步）不能静静消失：否则「成功 N，失败 0」与用户看到的项目数对不上
+      ? tf("batchPushDoneSkipped", summary.ok, summary.failed, summary.skipped)
+      : tf("batchPushDone", summary.ok, summary.failed)
   showMessage(message, 5000, summary.failed > 0 ? "error" : "info")
 }
 
@@ -2258,7 +2261,7 @@ const settingsYearOptions = computed(() =>
 )
 
 // 推送状态派生视图（远程同步视图/推送判定，供 ProjectCard 函数 props）
-const { remoteView, needsPushFor } = usePushStatusView(pushStatuses)
+const { remoteView, needsPushFor, currentBranchNeedsPush } = usePushStatusView(pushStatuses)
 
 /** 提交信息草稿（按项目 id；仅会话内存，卡片折叠 / 切分类卸载面板时不丢） */
 const commitDrafts = ref<Record<string, string>>({})
@@ -2306,6 +2309,7 @@ provide(CARD_SERVICES_KEY, {
     isPushing,
     remoteView,
     needsPushFor,
+    currentBranchNeedsPush,
   },
   ops: {
     toggleStar,

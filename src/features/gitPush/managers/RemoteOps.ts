@@ -23,6 +23,8 @@ import { parseAheadBehind, parseCherryMark, parseCommitLog, parseCommitNumstatZ,
 import type { CommitNumstat, NumstatEntry } from "../utils/gitOutput"
 import { buildBranchFetchArgs, buildFullFetchArgs, isMissingRemoteRefError, isUnknownOptionError } from "../utils/fetchArgs"
 import { attachCommitStats, markContentEquivalence, splitDivergedFiles } from "../utils/remoteCompare"
+import { enhanceRemoteError } from "../utils/pushError"
+import { createRefUpdateTracker } from "../utils/refUpdateDetector"
 import { resolveValidPathWithSource } from "../utils/project"
 import { getErrorMessage } from "@/utils/stringUtils"
 
@@ -40,7 +42,7 @@ export interface RemoteOpResult {
 
 /** 全平台操作结果类型（按平台 key 索引 + 总体成功标记，新增平台无需改类型） */
 export type AllPlatformResult = {
-  /** 至少有一个远程**真实执行**且成功（全跳过时为 false，与「全部已同步」区分） */
+  /** 本次真实执行过的远程**全部**成功（智能跳过/未配置不计入；全部跳过时为 false） */
   success: boolean
   /** 全部远程都被智能跳过，本次没有真正执行任何推送 */
   allSkipped: boolean
@@ -260,21 +262,7 @@ export class RemoteOps {
     skipped: true,
   }
 
-  /** pull 失败时增强错误提示（首次失败与重试失败统一应用） */
-  private enhancePullError(action: "push" | "pull", msg: string): string {
-    if (action !== "pull") return msg
-    if (/fast-forward|non-fast-forward/i.test(msg)) {
-      return `拉取失败（本地与远程提交历史已分叉，无法快进合并）。\n`
-        + `请在项目卡片「远程」行点击同步徽章（↑/↓），在「远程差异提交」中查看双方提交后选择「合并远程提交」；`
-        + `合并产生冲突时可在卡片冲突区块逐文件保留本地/远程版本。\n`
-        + `原始错误: ${msg}`
-    }
-    // 未能解析当前分支时退回裸 pull，非默认上游远程会报 "did not specify a branch"
-    if (/did not specify a branch/i.test(msg)) {
-      return `拉取失败（无法确定当前分支，且该远程不是当前分支的默认上游）。\n请确认仓库不处于 detached HEAD 或空仓库状态后重试。\n原始错误: ${msg}`
-    }
-    return msg
-  }
+  // 失败提示的可操作化统一在 utils/pushError（push / pull 共用同一真源，可单测）
 
   /** 通用远程操作辅助函数（push/pull 共用，含失败重试） */
   private async tryRemoteOp(
@@ -344,7 +332,7 @@ export class RemoteOps {
         if (signal?.aborted) {
           return { ok: false, stdout: "", stderr: "操作已取消", canceled: true }
         }
-        const msg = this.enhancePullError(action, getErrorMessage(e) || String(e))
+        const msg = enhanceRemoteError(action, getErrorMessage(e) || String(e))
         // 超时不重试：一次超时已等满整个超时窗口（重试会翻倍耗时才反馈），且可调大超时解决；仅 DNS/连接类瞬态抖动保留 1 次重试
         const isTimeoutErr = /(git 命令超时|timed out)/i.test(msg)
         const isNetworkErr = !isTimeoutErr && /(could not resolve|connection refused|connection reset|unable to access|early EOF|RPC failed)/i.test(msg)
@@ -378,7 +366,7 @@ export class RemoteOps {
           if (signal?.aborted) {
             return { ok: false, stdout: "", stderr: "操作已取消", canceled: true }
           }
-          return { ok: false, stdout: "", stderr: this.enhancePullError(action, getErrorMessage(e2) || String(e2)) }
+          return { ok: false, stdout: "", stderr: enhanceRemoteError(action, getErrorMessage(e2) || String(e2)) }
         }
       }
     }
@@ -446,6 +434,55 @@ export class RemoteOps {
     return branches
   }
 
+  /**
+   * 某个远程本次是否可以直接「智能跳过」。
+   *
+   * - **all 模式**（`git push --all`）：只按当前分支缓存判定会漏推其它本地分支，
+   *   且本地旧分支只落后时不该永远阻塞。改判「该远程是否真的没有待推送提交」：
+   *   `rev-list --branches --not --remotes=<remote>`，0 才跳过；命令失败一律不跳过。
+   * - **head 模式**：沿用 30s 状态缓存，但要求缓存分支 == 当前分支 —— 在终端里切走分支时
+   *   缓存仍可能新鲜，用它判定会静默跳过应推送的远程；状态检查失败（error）同样不跳过。
+   *
+   * @param currentBranch head 模式的当前分支（all 模式传空串）
+   */
+  private async shouldSkipPushRemote(
+    projectId: string,
+    cwd: string,
+    key: PlatformKey,
+    remoteName: string,
+    currentBranch: string,
+  ): Promise<boolean> {
+    if (this.pushBranchMode === "all") {
+      const pending = await this.countUnpushed(cwd, remoteName)
+      return pending === 0
+    }
+    const cached = this.pushStatusCache[projectId]
+    if (!cached || Date.now() - cached.at > RemoteOps.PUSH_STATUS_CACHE_TTL_MS) return false
+    if (currentBranch && cached.status.branch && cached.status.branch !== currentBranch) return false
+    const rs = cached.status.remotes[key]
+    return !!rs && !rs.error && !mayAttemptPush(rs)
+  }
+
+  /**
+   * 统计「本地分支可达、而目标远程跟踪 ref 不可达」的提交数。
+   *
+   * 这是「还有没有东西要推」的精确判据：只落后的旧分支没有独有提交，不会计入
+   * （用 sha 不等判定会把这类分支当成待推送，进而让 `push --all` 被 non-fast-forward 拒绝）。
+   *
+   * @param remoteName 限定单个远程；缺省表示全部远程（`--remotes` 不带值）
+   * @returns 0 = 无待推送；>0 = 有待推送；null = 命令失败（调用方不得据此跳过）
+   */
+  private async countUnpushed(cwd: string, remoteName?: string): Promise<number | null> {
+    const args = ["rev-list", "--count", "--branches", "--not", remoteName ? `--remotes=${remoteName}` : "--remotes"]
+    try {
+      const raw = await this.executor.execGit(cwd, args)
+      const count = Number.parseInt(raw.trim(), 10)
+      return Number.isFinite(count) ? count : null
+    } catch {
+      return null
+    }
+  }
+
   /** 全平台 push/pull 通用实现（并行 + 智能跳过；forceWithLease=true 时禁用智能跳过） */
   private async remoteOpAll(
     id: string,
@@ -472,27 +509,30 @@ export class RemoteOps {
         // 智能跳过必须在锁内判定：等锁期间排队中的本地写（commit 等）会失效推送状态缓存，
         // 用锁外快照判定会把「提交后待推送」误判为已同步而静默跳过。
         // 缓存带 TTL：外部终端提交不会走本应用的失效通道，过期缓存一律不复用（见字段注释）。
-        const cached = action === "push" ? this.pushStatusCache[id] : undefined
-        const cacheFresh = !!cached && Date.now() - cached.at <= RemoteOps.PUSH_STATUS_CACHE_TTL_MS
-        const shouldSkip = (key: PlatformKey): boolean => {
-          if (action !== "push" || !cacheFresh || !cached) return false
-          const rs = cached.status.remotes[key]
-          if (!rs) return false
-          // 状态检查失败（error 字段存在）时不能判定为已同步，否则会静默跳过应推送的远程
-          return !rs.error && !mayAttemptPush(rs)
-        }
+        // all 模式另走「所有本地分支」判据（见 shouldSkipPushRemote）：push --all 覆盖全部分支，
+        // 只按当前分支判定会漏推其它分支。
+        const configuredRemotes = getProjectRemoteNames(project)
+        const skipEligible = action === "push" && !forceWithLease
+        // head 模式跳过判定要核对「缓存分支 == 当前分支」：分支在终端里切走时缓存仍可能新鲜
+        const currentBranch = skipEligible && this.pushBranchMode === "head"
+          ? await this.executor.getCurrentBranch(cwd).catch(() => "")
+          : ""
+        const skipFlags = skipEligible
+          ? await Promise.all(configuredRemotes.map(({ key, name }) =>
+              this.shouldSkipPushRemote(id, cwd, key, name, currentBranch)))
+          : configuredRemotes.map(() => false)
         // 智能跳过 / 未配置远程：不产生动画，直接通知 UI 移除对应 lane
         const notifySkip = (key: PlatformKey) => opts?.onProgress?.({ target: key, kind: "skip" })
         const skippedResults: Record<string, RemoteOpResult> = {}
         const entries: { key: PlatformKey, remoteName: string | undefined }[] = []
-        for (const { key, name } of getProjectRemoteNames(project)) {
-          if (shouldSkip(key) && !forceWithLease) {
+        configuredRemotes.forEach(({ key, name }, index) => {
+          if (skipFlags[index]) {
             skippedResults[key] = { ok: true, stdout: "已同步（跳过）", stderr: "", skipped: true }
             notifySkip(key)
           } else {
             entries.push({ key, remoteName: name })
           }
-        }
+        })
         // 处理未配置的远程：标记为 skipped
         for (const pm of PLATFORM_META) {
           if (skippedResults[pm.key] === undefined && !entries.some((e) => e.key === pm.key)) {
@@ -576,11 +616,13 @@ export class RemoteOps {
         // push 成功后失效智能跳过缓存，保证下次 shouldSkip 走真实状态检查（commit 路径已失效，但 push 本身也需收尾）
         if (action === "push") { this.invalidatePushStatusCache(id) }
 
-        // success 只统计「真实执行且成功」：智能跳过返回的是 ok:true，
-        // 若一并计入，「全部已同步」会被误报成「推送成功」，调用方（如 BFG 强推收尾）无从区分。
+        // success 只统计「真实执行且全部成功」：
+        // - 智能跳过返回的是 ok:true，若一并计入，「全部已同步」会被误报成「推送成功」；
+        // - 多远程场景下「一端成功一端失败」也不能叫成功（原实现用 some，语义与名字不符，
+        //   批量推送不得不自己再按 every 判一遍）。取消同样计入失败。
         const executed = PLATFORM_META.map((pm) => byPlatform[pm.key]).filter((r) => !r.skipped)
         return {
-          success: executed.some((r) => r.ok),
+          success: executed.length > 0 && executed.every((r) => r.ok),
           allSkipped: executed.length === 0,
           ...byPlatform,
         }
@@ -1182,18 +1224,15 @@ export class RemoteOps {
     const errors: string[] = []
     /**
      * 本轮是否有 ref 真正变动：git 用 `<old>..<new> ... -> ...` 行报告（含 [new branch]/[deleted]）。
-     * 只为判断存在性，不攒全文：大仓库/慢网络下 stderr 可能有很多进度行。
+     * 判定按远程分桶（`createRefUpdateTracker`）：多远程并行 fetch 的 chunk 会交错，
+     * 共用一个尾部缓冲会把 `->` 切断漏报，导致「刷新远程后徽章不更新」。
      */
-    let updated = false
-    /** 上一块的末字符：`->` 可能被输出分块切成两半 */
-    let stderrTail = ""
+    const refUpdates = createRefUpdateTracker()
     const results = await Promise.allSettled(
       remotesToFetch.map(async (name) => {
         const capture = (chunk: string, stream: "stdout" | "stderr"): void => {
           if (stream !== "stderr") return
-          const text = stderrTail + chunk
-          if (text.includes("->")) updated = true
-          stderrTail = text.slice(-1)
+          refUpdates.push(name, chunk)
         }
         // 状态刷新只要 refs/remotes：不拉 tag、不递归子模块（与后台单分支检查同一组基础开关）。
         // `--no-write-fetch-head` 让同项目多远程并行刷新不再抢 FETCH_HEAD 锁；
@@ -1230,7 +1269,7 @@ export class RemoteOps {
     // 失败数取 Promise 结果而不是 errors.length：errors 里可能被插入一条路径回退告警
     const failures = results.filter((r) => r.status === "rejected").length
     if (warning && errors.length > 0) { errors.unshift(warning) }
-    return { fetched, errors, failures, updated }
+    return { fetched, errors, failures, updated: refUpdates.updated }
   }
 
   /**
@@ -1530,10 +1569,20 @@ export class RemoteOps {
     // detached HEAD 时 getCurrentBranch 返回空串并提前返回，避免构造 remote/HEAD...HEAD 触发 ambiguous argument 被误判为 noUpstream（虚假 needsPush）
     status.branch = opts?.branch ?? await this.executor.getCurrentBranch(cwd)
     if (!status.branch) {
+      const configuredRemotes = getProjectRemoteNames(project)
       // 路径回退场景不再静默返回空结果（空态假象）：把告警挂到各已配置远程的 error 字段呈现
       if (warning) {
-        for (const { key } of getProjectRemoteNames(project)) {
+        for (const { key } of configuredRemotes) {
           status.remotes[key] = { ahead: 0, behind: 0, noUpstream: false, error: warning }
+        }
+      }
+      // detached HEAD 仍可用 `push --all` 推全部分支：all 模式要按「本地分支是否还有独有提交」给结论，
+      // 否则卡片推送按钮会一直灰（没有「当前分支」≠ 没有可推送内容）。无远程时不做（推无可推）。
+      if (this.pushBranchMode === "all" && !warning && configuredRemotes.length > 0) {
+        const pending = await this.countUnpushed(cwd)
+        if (pending !== null && pending > 0) {
+          status.needsPush = true
+          status.needsPushAny = true
         }
       }
       // detached HEAD / 空仓库：缓存里的旧分支 ahead 已失效，必须清掉，
@@ -1607,6 +1656,21 @@ export class RemoteOps {
       // 聚合判据只看「有没有待推送提交」：空仓库（ahead=0 且 noUpstream）没有内容可推，
       // 不应启用「推送全部 / 强制推送」；单平台按钮仍经 mayAttemptPush 保留尝试能力。
       if (hasUnpushedCommits(result)) status.needsPush = true
+    }
+
+    /**
+     * all 模式（`git push --all`）补充判据：当前分支没提交可推，不代表其它本地分支也没有。
+     *
+     * 只在当前分支已无待推送时补一次本地 `rev-list`（绝大多数场景不白付进程）。失败或
+     * 计数为 0 都不改结论 —— 宁可少提示，也不误报「有提交待推」。
+     * `needsPushAny` 供 UI 区分「当前分支的 ↑N」与「其它分支也有待推送提交」。
+     */
+    if (this.pushBranchMode === "all" && !status.needsPush && remotesToCheck.length > 0) {
+      const pending = await this.countUnpushed(cwd)
+      if (pending !== null && pending > 0) {
+        status.needsPush = true
+        status.needsPushAny = true
+      }
     }
 
     // 缓存用于智能跳过（带时间戳，超时不再复用）

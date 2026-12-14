@@ -1,110 +1,233 @@
 /**
  * 全局关系列表数据层 composable
  *
- * 通过思源 API 聚合全库文档间的双向链接关系（两者结合）：
- * 1. 主列表：SQL API 查询 refs 表，按文档对聚合跨文档引用，识别双向引用
- * 2. 详情：SQL 查询 refs.content 锚文本 + getBacklink2 官方 API 补充反链文档列表
+ * 数据来源（与 SiYuan v3.9.0 内核语义对齐）：
+ * 1. 主列表：SQL 聚合 `refs` 表，按「无向文档对」分组并给出两方向引用数
+ * 2. 统计：独立聚合 SQL，不受列表 500 行截断影响
+ * 3. 详情：SQL 读 `refs.content` 锚文本 + `getBacklink2` 官方 API 补充反链/提及文档
+ *
+ * ⚠️ 关系模型为文档对（A→B 与 B→A 合并为一条 `A ↔ B`），因此列表行数 = 关系对数。
  */
 import {
   computed,
   ref,
 } from "vue"
 import {
-  getBacklinkDocs,
-  sql,
+  getBacklink,
+  mergeBacklinkDocs,
+  sqlOrThrow,
+  type IRefFile,
 } from "@/api"
 import { openBlock } from "@/utils/domUtils"
 import { escapeSql } from "@/utils/sqlHelpers"
 import { getErrorMessage } from "@/utils/stringUtils"
-import { parseAnchorText } from "../utils"
+import {
+  DETAIL_ANCHOR_LIMIT,
+  DETAIL_BACKLINK_LIMIT,
+  MAX_RELATION_ROWS,
+  mapRelationRow,
+  mapRelationStats,
+  parseAnchorText,
+  resolveRelationDisplay,
+  sliceWithTruncation,
+} from "../utils"
 import type {
   DirectionFilter,
-  GlobalRelationsI18n,
   GlobalRelationRow,
+  GlobalRelationStats,
+  GlobalRelationsI18n,
+  RelationDirection,
 } from "../types"
 
-/** 主列表最大行数（超出后截断并提示） */
-const MAX_RELATION_ROWS = 500
+/** 统计初值（加载完成前 / 空库时的展示） */
+const EMPTY_STATS: GlobalRelationStats = {
+  total: 0,
+  docs: 0,
+  bidirectional: 0,
+  unidirectional: 0,
+}
+
+/**
+ * 主列表查询：无向文档对聚合
+ *
+ * refs 表真实结构（SiYuan v3.9.0）：
+ *   block_id / root_id                 → 引用方块 / 引用方文档
+ *   def_block_id / def_block_root_id   → 被引用块 / 被引用方文档
+ * blocks 表中文档块（type='d'）的标题存于 content，路径存于 hpath（name 为空）。
+ *
+ * `aId/bId` 用文档 id 字典序规范化，使 A→B 与 B→A 落入同一分组；
+ * `aToB/bToA` 分别累计两个方向的引用数，从而在同一次聚合里判定双向。
+ * 多取一条（LIMIT + 1）用于判断是否超过 MAX_RELATION_ROWS。
+ */
+const RELATION_PAIRS_SQL = `
+  WITH pairs AS (
+    SELECT
+      CASE WHEN root_id < def_block_root_id THEN root_id ELSE def_block_root_id END AS aId,
+      CASE WHEN root_id < def_block_root_id THEN def_block_root_id ELSE root_id END AS bId,
+      CASE WHEN root_id < def_block_root_id THEN 1 ELSE 0 END AS ab
+    FROM refs
+    WHERE root_id <> def_block_root_id
+  ),
+  agg AS (
+    SELECT aId, bId, SUM(ab) AS aToB, SUM(1 - ab) AS bToA
+    FROM pairs
+    GROUP BY aId, bId
+  )
+  SELECT
+    agg.aId           AS aId,
+    agg.bId           AS bId,
+    agg.aToB          AS aToB,
+    agg.bToA          AS bToA,
+    ba.content        AS aName,
+    ba.hpath          AS aHPath,
+    bb.content        AS bName,
+    bb.hpath          AS bHPath
+  FROM agg
+  JOIN blocks ba ON ba.id = agg.aId
+  JOIN blocks bb ON bb.id = agg.bId
+  ORDER BY (agg.aToB + agg.bToA) DESC, ba.content ASC, bb.content ASC
+  LIMIT ${MAX_RELATION_ROWS + 1}
+`
+
+/**
+ * 统计查询：全库文档对口径，不受列表截断影响
+ *
+ * 「双向关系对数」= 两个方向都 > 0 的文档对数；与列表行数同口径。
+ * `valid` 与列表查询使用同一套 JOIN blocks 过滤（丢弃文档已删除 / 目标为空的悬空引用），
+ * 保证卡片数字与列表可见行严格同源。
+ */
+const RELATION_STATS_SQL = `
+  WITH pairs AS (
+    SELECT
+      CASE WHEN root_id < def_block_root_id THEN root_id ELSE def_block_root_id END AS aId,
+      CASE WHEN root_id < def_block_root_id THEN def_block_root_id ELSE root_id END AS bId,
+      CASE WHEN root_id < def_block_root_id THEN 1 ELSE 0 END AS ab
+    FROM refs
+    WHERE root_id <> def_block_root_id
+  ),
+  agg AS (
+    SELECT aId, bId, SUM(ab) AS aToB, SUM(1 - ab) AS bToA
+    FROM pairs
+    GROUP BY aId, bId
+  ),
+  valid AS (
+    SELECT agg.aId AS aId, agg.bId AS bId, agg.aToB AS aToB, agg.bToA AS bToA
+    FROM agg
+    JOIN blocks ba ON ba.id = agg.aId
+    JOIN blocks bb ON bb.id = agg.bId
+  )
+  SELECT
+    COUNT(*)                                               AS total,
+    SUM(CASE WHEN aToB > 0 AND bToA > 0 THEN 1 ELSE 0 END) AS bidirectional,
+    SUM(CASE WHEN aToB > 0 AND bToA > 0 THEN 0 ELSE 1 END) AS unidirectional,
+    (SELECT COUNT(*) FROM (SELECT aId AS id FROM valid UNION SELECT bId AS id FROM valid)) AS docs
+  FROM valid
+`
 
 /** 主列表查询结果：关系行 + 是否因超限被截断 */
-interface GlobalRelationsQueryResult {
+interface RelationPairsQueryResult {
   rows: GlobalRelationRow[]
   truncated: boolean
 }
 
+/** 单个方向的锚文本查询结果 */
+interface AnchorTextsResult {
+  anchorTexts: string[]
+  anchorTruncated: boolean
+}
+
+/** 单个方向的反链文档查询结果 */
+interface BacklinkDocsResult {
+  backlinkDocs: IRefFile[]
+  backlinkTruncated: boolean
+}
+
 /**
- * 查询全局文档间双向链接关系（SQL refs 表按文档对聚合）
+ * 查询全库文档对关系（refs 聚合）
  *
- * refs 表真实结构：
- *   block_id / root_id             → 引用方块 / 引用方文档
- *   def_block_id / def_block_root_id → 被引用块 / 被引用方文档
- * blocks 表中文档块（type='d'）的标题存于 content 字段，name 为空。
- *
- * 多取一条（LIMIT + 1）用于判断是否超过 MAX_RELATION_ROWS，超限则截断并标记 truncated。
+ * 使用 `sqlOrThrow`：SQL 失败（旧版本缺表 / 语句错误）会抛出内核 msg，
+ * 由 refresh 写入 error，避免被误渲染成「没有关系」。
  */
-async function queryGlobalRelations(): Promise<GlobalRelationsQueryResult> {
-  // 按文档对聚合跨文档引用，EXISTS 判断是否双向引用。
+async function queryRelationPairs(): Promise<RelationPairsQueryResult> {
+  const data = await sqlOrThrow(RELATION_PAIRS_SQL)
+  const mapped = (Array.isArray(data) ? data : [])
+    .map((item) => mapRelationRow(item as Record<string, unknown>))
+  const { items, truncated } = sliceWithTruncation(mapped, MAX_RELATION_ROWS)
+  return { rows: items, truncated }
+}
+
+/** 查询全库关系统计（文档对口径） */
+async function queryRelationStats(): Promise<GlobalRelationStats> {
+  const data = await sqlOrThrow(RELATION_STATS_SQL)
+  const first = Array.isArray(data) ? data[0] : null
+  return mapRelationStats(first as Record<string, unknown> | null)
+}
+
+/**
+ * 查询某个方向的引用锚文本（SQL refs.content，按内容去重）
+ *
+ * 取 `DETAIL_ANCHOR_LIMIT + 1` 条用于判定截断；空锚文本在解析后过滤，
+ * 但截断判定基于原始行数，避免空行把「超限」掩盖成「未超限」。
+ */
+async function queryDirectionAnchorTexts(
+  fromId: string,
+  toId: string,
+): Promise<AnchorTextsResult> {
   const stmt = `
-    SELECT
-      r.root_id           AS sourceId,
-      sb.content          AS sourceName,
-      sb.hpath            AS sourceHPath,
-      r.def_block_root_id AS targetId,
-      tb.content          AS targetName,
-      tb.hpath            AS targetHPath,
-      COUNT(*)            AS refCount,
-      EXISTS (
-        SELECT 1 FROM refs r2
-        WHERE r2.root_id = r.def_block_root_id
-          AND r2.def_block_root_id = r.root_id
-      )                   AS bidirectional
-    FROM refs r
-    JOIN blocks sb ON sb.id = r.root_id
-    JOIN blocks tb ON tb.id = r.def_block_root_id
-    WHERE r.root_id != r.def_block_root_id
-    GROUP BY r.root_id, r.def_block_root_id
-    ORDER BY refCount DESC, sourceName ASC
-    LIMIT ${MAX_RELATION_ROWS + 1}
+    SELECT DISTINCT content
+    FROM refs
+    WHERE root_id = '${escapeSql(fromId)}'
+      AND def_block_root_id = '${escapeSql(toId)}'
+    LIMIT ${DETAIL_ANCHOR_LIMIT + 1}
   `
-  const data = await sql(stmt)
-  if (!Array.isArray(data)) return { rows: [], truncated: false }
-  const mapped = (data as Array<Record<string, unknown>>).map((item) => ({
-    sourceId: String(item.sourceId ?? ""),
-    sourceName: String(item.sourceName ?? ""),
-    sourceHPath: String(item.sourceHPath ?? ""),
-    targetId: String(item.targetId ?? ""),
-    targetName: String(item.targetName ?? ""),
-    targetHPath: String(item.targetHPath ?? ""),
-    refCount: Number(item.refCount ?? 0),
-    bidirectional: item.bidirectional === 1 || item.bidirectional === "1" || item.bidirectional === true,
-  }))
-  const truncated = mapped.length > MAX_RELATION_ROWS
+  const data = await sqlOrThrow(stmt)
+  const rows = Array.isArray(data) ? data : []
+  const texts = rows
+    .map((item) => parseAnchorText((item as { content?: unknown }).content))
+    .filter((text) => text.length > 0)
   return {
-    rows: truncated ? mapped.slice(0, MAX_RELATION_ROWS) : mapped,
-    truncated,
+    anchorTexts: texts.slice(0, DETAIL_ANCHOR_LIMIT),
+    anchorTruncated: rows.length > DETAIL_ANCHOR_LIMIT,
   }
 }
 
 /**
- * 查询某个文档对的引用锚文本详情（SQL refs.content）
+ * 查询某个方向目标文档的反链 + 提及文档（getBacklink2 官方 API）
+ *
+ * 先判 `getBacklink` 的 null（请求失败）再合并，避免把失败当成「无反链」。
  */
-async function queryRelationContents(
-  sourceId: string,
-  targetId: string,
-  limit: number = 50,
-): Promise<string[]> {
-  const stmt = `
-    SELECT content
-    FROM refs
-    WHERE root_id = '${escapeSql(sourceId)}'
-      AND def_block_root_id = '${escapeSql(targetId)}'
-    LIMIT ${Math.max(1, Math.min(limit, 200))}
-  `
-  const data = await sql(stmt)
-  if (!Array.isArray(data)) return []
-  return (data as Array<{ content?: unknown }>)
-    .map((item) => parseAnchorText(item.content))
-    .filter((text) => text.length > 0)
+async function queryDirectionBacklinks(toId: string): Promise<BacklinkDocsResult> {
+  const res = await getBacklink(toId)
+  if (res === null) {
+    throw new Error("getBacklink2 failed")
+  }
+  const { items, truncated } = sliceWithTruncation(
+    mergeBacklinkDocs(res),
+    DETAIL_BACKLINK_LIMIT,
+  )
+  return { backlinkDocs: items, backlinkTruncated: truncated }
+}
+
+/**
+ * 计算某条关系需要展示的方向明细骨架
+ *
+ * 单向关系只有 1 个方向（真实引用方向）；双向关系固定 A→B、B→A 两个方向。
+ */
+function buildDirectionSeeds(
+  row: GlobalRelationRow,
+): Array<Pick<RelationDirection, "from" | "to" | "refCount">> {
+  if (!row.bidirectional) {
+    const { source, target } = resolveRelationDisplay(row)
+    return [{ from: source, to: target, refCount: row.refCount }]
+  }
+  const seeds: Array<Pick<RelationDirection, "from" | "to" | "refCount">> = []
+  if (row.aToB > 0) {
+    seeds.push({ from: row.docA, to: row.docB, refCount: row.aToB })
+  }
+  if (row.bToA > 0) {
+    seeds.push({ from: row.docB, to: row.docA, refCount: row.bToA })
+  }
+  return seeds
 }
 
 export function useGlobalRelations(
@@ -116,25 +239,12 @@ export function useGlobalRelations(
   const searchQuery = ref("")
   const directionFilter = ref<DirectionFilter>("all")
   const truncated = ref(false)
+  const stats = ref<GlobalRelationStats>({ ...EMPTY_STATS })
 
-  // 关系数量统计
-  const stats = computed(() => {
-    const list = rows.value
-    const bidirectionalCount = list.filter((r) => r.bidirectional).length
-    const docIds = new Set<string>()
-    for (const row of list) {
-      docIds.add(row.sourceId)
-      docIds.add(row.targetId)
-    }
-    return {
-      total: list.length,
-      docs: docIds.size,
-      bidirectional: bidirectionalCount,
-      unidirectional: list.length - bidirectionalCount,
-    }
-  })
+  /** 刷新序号：连点刷新时只允许最后一次响应写入状态 */
+  let requestSeq = 0
 
-  // 搜索 + 方向过滤后的关系列表
+  // 搜索 + 方向过滤后的关系列表（文档对模型：任一侧命中即保留）
   const filtered = computed(() => {
     const q = searchQuery.value.trim().toLowerCase()
     let list = rows.value
@@ -146,36 +256,44 @@ export function useGlobalRelations(
     if (q) {
       list = list.filter(
         (r) =>
-          r.sourceName.toLowerCase().includes(q)
-          || r.targetName.toLowerCase().includes(q)
-          || r.sourceHPath.toLowerCase().includes(q)
-          || r.targetHPath.toLowerCase().includes(q),
+          r.docA.name.toLowerCase().includes(q)
+          || r.docB.name.toLowerCase().includes(q)
+          || r.docA.hPath.toLowerCase().includes(q)
+          || r.docB.hPath.toLowerCase().includes(q),
       )
     }
     return list
   })
 
   /**
-   * 刷新全局关系列表
+   * 刷新全局关系列表与统计（两条聚合 SQL 并行）
    */
   async function refresh(): Promise<void> {
+    const seq = ++requestSeq
     loading.value = true
     error.value = ""
     try {
-      const result = await queryGlobalRelations()
-      rows.value = result.rows
-      truncated.value = result.truncated
+      const [pairs, nextStats] = await Promise.all([
+        queryRelationPairs(),
+        queryRelationStats(),
+      ])
+      if (seq !== requestSeq) return
+      rows.value = pairs.rows
+      truncated.value = pairs.truncated
+      stats.value = nextStats
     } catch (e: unknown) {
+      if (seq !== requestSeq) return
       error.value = getErrorMessage(e) || i18n.loadFailed
       console.error("[globalRelations] 查询全局关系失败:", e)
     } finally {
-      loading.value = false
+      if (seq === requestSeq) {
+        loading.value = false
+      }
     }
   }
 
   /**
-   * 按需加载并展开某条关系的详情：
-   * SQL 锚文本（refs.content）+ getBacklink2 反链文档列表，两者结合相互印证。
+   * 按需加载并展开某条关系：按方向并行加载锚文本 + 反链/提及
    */
   async function toggleDetails(row: GlobalRelationRow): Promise<void> {
     if (row.detailsExpanded) {
@@ -183,16 +301,20 @@ export function useGlobalRelations(
       return
     }
     row.detailsExpanded = true
-    if (row.detailsLoading) return
+    if (row.detailsLoading || row.directions) return
     row.detailsLoading = true
     row.detailsFailed = false
     try {
-      const [contents, backlinkDocs] = await Promise.all([
-        queryRelationContents(row.sourceId, row.targetId),
-        getBacklinkDocs(row.targetId),
-      ])
-      row.contents = contents
-      row.backlinkDocs = backlinkDocs
+      const loaded = await Promise.all(
+        buildDirectionSeeds(row).map(async (seed) => {
+          const [anchors, backlinks] = await Promise.all([
+            queryDirectionAnchorTexts(seed.from.id, seed.to.id),
+            queryDirectionBacklinks(seed.to.id),
+          ])
+          return { ...seed, ...anchors, ...backlinks }
+        }),
+      )
+      row.directions = loaded
       // 注意：空结果不是失败 —— 「无锚文本」「无反链」由模板的专门空态文案承载，
       // 只有请求真的抛错才置 detailsFailed。
     } catch (e: unknown) {
@@ -218,6 +340,7 @@ export function useGlobalRelations(
     stats,
     filtered,
     truncated,
+    maxRows: MAX_RELATION_ROWS,
     refresh,
     toggleDetails,
     openDoc,

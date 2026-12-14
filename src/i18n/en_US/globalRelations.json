@@ -18,12 +18,16 @@
     "unidirectionalCount": "Unidirectional",
     "refCount": "Refs",
     "anchorText": "Anchor Text",
-    "backlinkDocs": "Backlink Documents",
+    "backlinkDocs": "Backlinks & Mentions",
     "noAnchorText": "No anchor text",
     "noBacklinkDocs": "No backlink documents",
     "close": "Close",
     "bidirectionalBadge": "Bidirectional",
     "loadDetailFailed": "Failed to load details or no data",
-    "truncatedHint": "Showing only the top 500 relations by reference count"
+    "truncatedHint": "Showing only the top {max} relations by reference count",
+    "expandDetails": "Expand details",
+    "collapseDetails": "Collapse details",
+    "anchorTextTruncated": "Showing only the first {max} anchor texts",
+    "backlinkTruncated": "Showing only the first {max} backlink/mention documents"
   }
 }

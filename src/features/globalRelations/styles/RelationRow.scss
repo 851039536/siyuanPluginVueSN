@@ -1,4 +1,7 @@
 // 单条关系行样式（RelationRow.vue 专属）
+//
+// 关系行为「文档对」：左端 = 引用方（双向时为规范序 A），右端 = 被引用方（双向时为 B）。
+// 行本身不可点击；可交互元素一律为共享 Button（文档名 / 展开箭头 / 反链条目）。
 @use "@/variables.scss" as *;
 @use "./tokens" as *;
 
@@ -13,11 +16,6 @@
     align-items: center;
     gap: $s-2;
     padding: $s-2 $s-px10;
-    cursor: pointer;
-
-    &:hover {
-      background: var(--b3-list-hover);
-    }
   }
 
   &__doc {
@@ -25,27 +23,31 @@
     flex-direction: column;
     min-width: 0;
     flex: 1;
-
-    &--source {
-      text-align: right;
-    }
-
-    &--target {
-      text-align: left;
-    }
   }
 
-  &__doc-name {
+  // 文档名走共享 Button（text 变体），此处仅收紧几何与字号，
+  // 双类选择器用于压过 .si-button--text 的默认色值。
+  &__main &__doc-btn {
+    min-width: 0;
+    max-width: 100%;
+    padding: 0;
+    justify-content: flex-start;
     font-size: $t-xs;
     font-weight: $fw-medium;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    line-height: $lh-tight;
     color: var(--b3-theme-on-background);
 
     &:hover {
       color: var(--b3-theme-primary);
+      background: transparent;
       text-decoration: underline;
+    }
+
+    :deep(.si-button__text) {
+      min-width: 0;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
     }
   }
 
@@ -83,8 +85,26 @@
     padding: $s-2 $s-px10;
     display: flex;
     flex-direction: column;
-    gap: $s-px6;
+    gap: $s-2;
     background: var(--b3-theme-background);
+  }
+
+  // 单个方向的明细分区（双向关系有两段）
+  &__direction {
+    display: flex;
+    flex-direction: column;
+    gap: $s-px6;
+
+    & + & {
+      padding-top: $s-2;
+      border-top: 1px dashed var(--b3-border-color);
+    }
+  }
+
+  &__direction-count {
+    margin-left: $s-1;
+    font-weight: $fw-normal;
+    color: $gr-accent;
   }
 
   &__details-title {
@@ -135,19 +155,20 @@
     background: var(--b3-theme-surface);
     border: 1px solid var(--b3-border-color);
     border-radius: $r-sm;
-    cursor: pointer;
-
-    &:hover {
-      background: var(--b3-list-hover);
-    }
   }
 
-  &__backlink-name {
+  &__backlink-item &__backlink-name {
+    padding: 0;
+    justify-content: flex-start;
+    font-size: $t-2xs;
     font-weight: $fw-medium;
     color: var(--b3-theme-on-background);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+
+    &:hover {
+      color: var(--b3-theme-primary);
+      background: transparent;
+      text-decoration: underline;
+    }
   }
 
   &__backlink-path {

@@ -25,16 +25,14 @@
 </template>
 
 <script setup lang="ts">
-import type { GlobalRelationsI18n } from "../types"
+import type {
+  GlobalRelationStats,
+  GlobalRelationsI18n,
+} from "../types"
 
 interface Props {
-  /** 统计数值集合（由 composable 计算） */
-  stats: {
-    total: number
-    docs: number
-    bidirectional: number
-    unidirectional: number
-  }
+  /** 统计数值集合（由 composable 的独立聚合查询提供） */
+  stats: GlobalRelationStats
   i18n: GlobalRelationsI18n
 }
 

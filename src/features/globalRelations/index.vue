@@ -117,19 +117,19 @@
         <ul class="gr-list">
           <RelationRow
             v-for="row in filtered"
-            :key="`${row.sourceId}-${row.targetId}`"
+            :key="row.pairKey"
             :row="row"
             :i18n="i18n"
             @toggle="toggleDetails"
             @open="openDoc"
           />
         </ul>
-        <!-- 截断提示："仅显示引用数最高的前 500 条关系" -->
+        <!-- 截断提示："仅显示引用数最高的前 {max} 条关系" -->
         <div
           v-if="truncated"
           class="gr-truncated-hint"
         >
-          {{ i18n.truncatedHint }}
+          {{ i18n.truncatedHint.replace("{max}", String(maxRows)) }}
         </div>
       </template>
     </div>
@@ -162,6 +162,7 @@ const {
   stats,
   filtered,
   truncated,
+  maxRows,
   refresh,
   toggleDetails,
   openDoc,

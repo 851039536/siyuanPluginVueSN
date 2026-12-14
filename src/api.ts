@@ -357,18 +357,17 @@ export async function getBacklink(
 }
 
 /**
- * 获取反链文档列表（反链 + 反提及合并、按 id 去重）。
- * 收敛 globalRelations 与 docNavigation 中逐行同构的合并去重逻辑。
- * @param id 目标块 ID
+ * 合并 getBacklink2 的 backlinks + backmentions，按 id 去重。
+ * 纯数据整理（不发起请求）：拆出以便调用方先用 `getBacklink()` 的 null 判定区分
+ * 「请求失败」与「结果为空」，避免把失败当成正常空态。
+ * @param res getBacklink2 返回体（传 null 等价于空结果）
  * @param limit 可选上限，超出即截断（不传则不限制）
- * @returns 去重后的文档列表；请求失败或空 id 返回空数组
+ * @returns 去重后的文档列表
  */
-export async function getBacklinkDocs(
-  id: BlockId,
+export function mergeBacklinkDocs(
+  res: IGetBacklinkResponse | null,
   limit?: number,
-): Promise<IRefFile[]> {
-  if (!id) return []
-  const res = await getBacklink(id)
+): IRefFile[] {
   const seen = new Set<string>()
   const docs: IRefFile[] = []
   const files = [
@@ -387,6 +386,24 @@ export async function getBacklinkDocs(
     if (limit !== undefined && docs.length >= limit) break
   }
   return docs
+}
+
+/**
+ * 获取反链文档列表（反链 + 反提及合并、按 id 去重）。
+ * 收敛 globalRelations 与 docNavigation 中逐行同构的合并去重逻辑。
+ * ⚠️ 内部 `getBacklink()` 失败时返回空数组（与「无反链」不可区分）；
+ * 需要区分失败与空态的调用方请直接用 `getBacklink()` + `mergeBacklinkDocs()`。
+ * @param id 目标块 ID
+ * @param limit 可选上限，超出即截断（不传则不限制）
+ * @returns 去重后的文档列表；请求失败或空 id 返回空数组
+ */
+export async function getBacklinkDocs(
+  id: BlockId,
+  limit?: number,
+): Promise<IRefFile[]> {
+  if (!id) return []
+  const res = await getBacklink(id)
+  return mergeBacklinkDocs(res, limit)
 }
 
 // **************************************** Asset Files ****************************************

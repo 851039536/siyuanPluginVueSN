@@ -3,6 +3,9 @@
  *
  * 基于思源 refs 表查询全库文档间的双向链接（引用/反向链接）关系，
  * 通过共享 Modal 辅助工具创建弹窗界面。
+ *
+ * ⚠️ 关系模型为「文档对（无向）」：A→B 与 B→A 同时存在时合并为一条 `A ↔ B`，
+ * 行上的 `refCount` 为两方向之和，展开后按方向分区展示明细。
  */
 import type { Plugin } from "siyuan"
 import type { IRefFile } from "@/api"
@@ -35,36 +38,86 @@ export interface GlobalRelationsI18n {
   bidirectionalBadge: string
   loadDetailFailed: string
   truncatedHint: string
+  /** 展开详情按钮的可访问名称 */
+  expandDetails: string
+  /** 收起详情按钮的可访问名称 */
+  collapseDetails: string
+  /** 锚文本超限提示（含 {max} 占位符） */
+  anchorTextTruncated: string
+  /** 反链/提及超限提示（含 {max} 占位符） */
+  backlinkTruncated: string
 }
 
-/** 单条文档间关系记录 */
-export interface GlobalRelationRow {
-  /** 引用方文档 ID */
-  sourceId: string
-  /** 引用方文档标题 */
-  sourceName: string
-  /** 引用方文档路径 */
-  sourceHPath: string
-  /** 被引用方文档 ID */
-  targetId: string
-  /** 被引用方文档标题 */
-  targetName: string
-  /** 被引用方文档路径 */
-  targetHPath: string
-  /** 引用次数 */
+/** 关系中的一方文档（文档级，来自 blocks 表的 content / hpath） */
+export interface RelationDoc {
+  /** 文档块 ID */
+  id: string
+  /** 文档标题（blocks.content，可能为空串） */
+  name: string
+  /** 人类可读路径（blocks.hpath） */
+  hPath: string
+}
+
+/**
+ * 单个方向的引用明细（按需加载）
+ *
+ * 双向关系行会有两项（A→B、B→A）；单向关系行只有一项。
+ */
+export interface RelationDirection {
+  /** 引用方文档 */
+  from: RelationDoc
+  /** 被引用方文档 */
+  to: RelationDoc
+  /** 该方向的引用数（refs 行数） */
   refCount: number
-  /** 是否为双向引用（对方也引用了本方） */
+  /** 该方向的引用锚文本（DISTINCT，最多 DETAIL_ANCHOR_LIMIT 条） */
+  anchorTexts: string[]
+  /** 锚文本是否因超限被截断 */
+  anchorTruncated: boolean
+  /** 该方向目标文档的反链 + 提及文档（最多 DETAIL_BACKLINK_LIMIT 条） */
+  backlinkDocs: IRefFile[]
+  /** 反链/提及是否因超限被截断 */
+  backlinkTruncated: boolean
+}
+
+/**
+ * 单条文档间关系记录（一条 = 一个无向文档对）
+ */
+export interface GlobalRelationRow {
+  /** 文档对稳定键（`${aId}-${bId}`，用于 v-for key 与详情元素 id） */
+  pairKey: string
+  /** 规范序文档 A（id 字典序较小者） */
+  docA: RelationDoc
+  /** 规范序文档 B（id 字典序较大者） */
+  docB: RelationDoc
+  /** A → B 的引用数 */
+  aToB: number
+  /** B → A 的引用数 */
+  bToA: number
+  /** 引用总数（aToB + bToA） */
+  refCount: number
+  /** 是否双向引用（两方向都 > 0） */
   bidirectional: boolean
-  /** 引用锚文本详情（按需加载） */
-  contents?: string[]
-  /** 反向链接文档列表（getBacklink2 按需加载，复用 @/api IRefFile） */
-  backlinkDocs?: IRefFile[]
+  /** 引用方向明细（按需加载；单向 1 项、双向 2 项） */
+  directions?: RelationDirection[]
   /** 详情加载中 */
   detailsLoading?: boolean
   /** 详情已展开 */
   detailsExpanded?: boolean
   /** 详情加载失败标记 */
   detailsFailed?: boolean
+}
+
+/** 关系总览统计（独立聚合查询，不受列表 500 行截断影响） */
+export interface GlobalRelationStats {
+  /** 文档对总数 */
+  total: number
+  /** 涉及文档数 */
+  docs: number
+  /** 双向关系对数 */
+  bidirectional: number
+  /** 单向关系对数 */
+  unidirectional: number
 }
 
 /** 方向筛选类型 */

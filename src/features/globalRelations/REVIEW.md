@@ -1,185 +1,178 @@
-# globalRelations 代码审查报告
+# globalRelations 复审报告（2026-12-14）
 
-审查对象：\`src/features/globalRelations/\`（5 文件）
-依据：\`AGENTS.md\` / \`AGENTS_STYLE.md\` / \`AGENTS_ARCH.md\` 强制规则
-结论：**注册链条 8 步齐全**，但存在 **1 个硬规则违规（缺 README）**、**1 处设计 Token 大面积误判**、**3 类组件重复造轮子**、**1 处逻辑重复**、**1 处 SQL 语义缺陷**。
+> 本文件为**复审**，已整篇替换 2026-11 的旧版报告（旧版基于重构前代码，行号与结论均已失效）。
+> 复审对象：`src/features/globalRelations/`（14 文件）+ 其依赖的 `@/api` 反链接口。
 
----
+## 一、结论摘要
 
-## 一、硬规则违规（必须修）
+| 维度 | 结论 |
+|---|---|
+| 注册链条（8 步） | ✅ 完整（`features/index.ts` 导出 + `_Registered`、`config.ts`、`DESTROYABLE_KEYS`、`settings.ts`、i18n 分片、`kit/icons.ts`） |
+| 实例挂载与销毁 | ✅ `register` 内自挂载 + `destroy()`，符合强制模式 |
+| 统一入口 | ✅ SQL 走 `@/api`、Modal 走 `createModalVueApp`、跳转走 `openBlock`、无直接 `fetch` |
+| **数据语义** | ❌→✅ 双向关系被拆成两行、统计按行计（本轮已收敛为「文档对」模型） |
+| **错误处理** | ❌→✅ `sql()` 吞错导致 SQL 失败渲染成「未找到关系」（本轮改 `sqlOrThrow`） |
+| **服务端保护** | ❌→✅ 详情反链无上限、锚文本未去重（本轮加上限 + DISTINCT + 截断提示） |
+| **无障碍/组件规范** | ❌→✅ `<div @click>` 行 + 嵌套 `<span @click.stop>`（本轮改为共享 `Button`） |
+| 上轮 REVIEW 的 P0/P1 | ✅ 全部已闭环（缺 README、Token 误判、自建按钮/徽标/加载态、`openDoc` 重复、`detailsFailed` 空态误判） |
 
-### 1.1 缺少 README.md —— 全项目唯一缺失
+本轮共修复 9 项缺陷（3 × P0、3 × P1、3 × P2），并附带 3 项加固（刷新竞态、常量同源、纯函数可测）；未发现安全漏洞（SQL 拼接已有 `escapeSql` + `limit` 钳制）。
 
-\`AGENTS.md\` 硬规则：「**README 文档**：每个 \`src/features/*/\` 目录下必须有 \`README.md\`」
+## 二、取证方法
 
-实测：43 个 feature 中 **42 个有 README，\`globalRelations\` 是唯一没有的**。
+1. **内核源码**：SiYuan `v3.9.0`（与本机内核 `GET /api/system/version` 返回 `3.9.0` 一致）
+   - `kernel/api/ref.go` — `getBacklink2` 请求/返回契约
+   - `kernel/sql/block_ref.go` — `Ref` 结构体字段（`DefBlockRootID` / `RootID` / `Content` / `Markdown` / `Type`）
+2. **本机数据库**：`E:\siyuan2\temp\siyuan.db` 以 `sqlite3 -readonly` 只读查询（`.schema refs`、聚合 SQL，见附录）。
+3. **仓库强制规则**：`AGENTS.md`（统一入口 / 共享组件 / 8 步注册 / README）、`AGENTS_STYLE.md`（按钮交互与无障碍）。
+4. **交叉验证**：`src/features/docNavigation/types/storage.ts` 对同一 API 的既有用法（`getBacklink2` 条目按文档维度合并去重）。
 
-### 1.2 SCSS 设计 Token 误判（12 个自定义变量中 7 个 claims 错误）
+## 三、refs 表语义审查
 
-文件头注释声称「无对应 Token」，但对照真源 \`src/components/kit/variables.scss\`，**7 个声明是错的**：
+实测 DDL 与数据（本机库）：
 
-| 自定义变量 | 注释声称 | 实际 Token | 判定 |
-|---|---|---|---|
-| \`$gr-space-1: 1px\` | 无对应 Token | \`$s-px1\` | ❌ 误判 |
-| \`$gr-space-5: 5px\` | 无对应 Token | \`$s-px5\` | ❌ 误判 |
-| \`$gr-space-6: 6px\` | 无对应 Token | \`$s-px6\` | ❌ 误判 |
-| \`$gr-space-7: 7px\` | 无对应 Token | \`$s-px7\` | ❌ 误判 |
-| \`$gr-space-10: 10px\` | 无对应 Token | \`$s-px10\` | ❌ 误判 |
-| \`$gr-space-14: 14px\` | 无对应 Token | \`$s-px14\` | ❌ 误判 |
-| \`$gr-radius-3: 3px\` | 无对应 Token | \`$r-px3\` | ❌ 误判 |
-| \`$gr-space-26: 26px\` | 无对应 Token | 确无 | ✅ 属实 |
-| \`$gr-font-11: 11px\` | 介于 2xs 与 xs | 确无（且违反两级字号制） | ⚠️ 见 1.3 |
-| \`$gr-radius-5: 5px\` | 无对应 Token | 确无（4/6px） | ✅ 属实 |
-| \`$gr-lh-12: 1.2\` | \`$lh-tight\` 为 1.25 | 确无 | ✅ 属实 |
-| \`$gr-lh-16: 1.6\` | \`$lh-normal\` 为 1.5 | 确无 | ✅ 属实 |
+```
+REFS 495 行（引用总数） → 自引用 1 行 → 跨文档 494 行
+有向跨文档对 395 个 → 合并反向边后 无向文档对 393 个（其中双向 2 对）
+再按「两端文档仍在 blocks」过滤（列表 JOIN blocks 口径）→ 可见 357 对 / 412 条引用 / 涉及文档 392
+def_block_root_id 为空 82 行；与 blocks JOIN 失败 82 行（悬空引用）
+refs.type 全部为 textmark；refs.content 为 JSON 的比例 0
+```
 
-**影响**：违背「禁止硬编码尺寸——使用全局设计 Token」。这 7 处是**平行定义了一份 Token**，Token 升级时不会跟随，属于隐性债务。
+| 项 | 审查结论 |
+|---|---|
+| 文档级聚合口径 | ✅ `root_id` / `def_block_root_id` 均为文档块 ID，按文档对聚合与思源「文档级关系」语义一致 |
+| 文档标题 | ✅ 文档块（`type='d'`）标题在 `blocks.content`，`name` 为空、路径在 `hpath`；原查询取值正确 |
+| 自引用 | ✅ 原 `WHERE root_id != def_block_root_id` 已排除（实测 1 行） |
+| 悬空引用 | ⚠️ 靠 `JOIN blocks` 静默丢弃（实测 82 行，导致 393 个无向对中 36 对不可见）；属可接受取舍，已在 README「口径与边界」写明；统计 SQL 本轮同步加同一过滤，避免卡片 393 / 列表 357 的错位 |
+| `refs.type` | ⚠️ 原查询未过滤，当前库全部 `textmark`；口径等同思源反链面板（引用 + 嵌入一并计入），已在 README 写明「如需按形态拆分需先实测 type」 |
+| `refs.content` | ✅ 为锚文本明文（含自定义锚文本，如 `筛选数据`）；`parseAnchorText` 的 JSON 分支为防御性兼容，保留并有单测 |
+| 索引 | ✅ `idx_refs_def_block_root_id` 存在，原 `EXISTS` 相关子查询并非全表扫描；新写法单次聚合，顺带消除该疑虑 |
 
-**修法**：删除 \`$gr-space-1/5/6/7/10/14\` 与 \`$gr-radius-3\`，全文件替换为 \`$s-px1/$s-px5/$s-px6/$s-px7/$s-px10/$s-px14/$r-px3\`。
+## 四、getBacklink2 API 审查
 
-### 1.3 硬编码色值 + 字号越级
+v3.9.0 契约（`kernel/api/ref.go`）：
 
-- \`$gr-accent: #06b6d4\` —— 硬编码色值。规则：「禁止硬编码色值（使用 \`$color-*\` 语义色）」。注释以「无语义青色档位」为由豁免，但**图标真源 \`kit/icons.ts\` 中 \`globalRelations\` 已把同一色值 \`#06b6d4\` 写死**，两处各写一份、靠注释「须保持一致」互相绑定 —— 这正是应被 \`$c-info\` 或新增语义色收敛的重复。
-- \`$gr-font-11: 11px\` —— 违反「两级字号制」（只允许 \`$t-xs\` 12px / \`$t-2xs\` 10px）。11px 是第三级，应回落 \`$t-2xs\` 或 \`$t-xs\`。
-- \`$gr-lh-12 / $gr-lh-16\` 同理属自造第三、第四档行高。
+- 请求字段：`id`、`k`、`mk`、`sort`、`mSort`、`knownRevision`、`notebook`、`includeMentions`、`includeBacklinks`、`containChildren`、`sourceFilter`
+- 返回字段：`backlinks`、`backmentions`、`linkRefsCount`、`mentionsCount`、`k`、`mk`、`box`、`revision`
 
----
+| 项 | 审查结论 |
+|---|---|
+| 调用方式 | ✅ `@/api.getBacklink()` 只发 `{id, k:"", mk:"", sort:"0", mSort:"0"}`（兼容最小集，`minAppVersion` 2.10.14 同样支持），未使用 3.x 新增参数，保持向后兼容 |
+| 返回结构 | ✅ `IGetBacklinkResponse` 只声明 `backlinks`/`backmentions`（其余字段不用）——与「详情只取文档列表」一致 |
+| 失败语义 | ❌→✅ 原 `getBacklinkDocs()` 内部吞错返回 `[]`，详情把「请求失败」显示成「无反链」。现抽出 `mergeBacklinkDocs()`，功能侧先判 `getBacklink()` 的 `null` 再合并，真正失败走 `loadDetailFailed` |
+| 口径混用 | ❌→✅ 列表只含 `refs`（无提及），详情却合并 `backmentions`，原文案「反向链接文档」与列表 `refCount` 不对账 → 文案改为「反链/提及文档」（zh/en 同步） |
+| 无上限 | ❌→✅ 原调用不传 limit，高被引文档会一次性渲染全部反链 → 现上限 20 并显示截断提示 |
 
-## 二、组件冗余（违反「共享组件优先复用」）
+**官方 `/api/graph/getGraph`（全局关系图）评估：不采用。**
+理由：该接口返回全库图节点/边，无「方向」「分方向引用计数」「文档对唯一定位」语义，且无法按需截断；本功能需要方向判定 + 双向识别 + 分方向详情，直接聚合 `refs` 更贴语义、代价更低。（如后续需要可视化图谱，可作为独立功能的候选数据源。）
 
-\`AGENTS.md\`：「按钮/输入框/…/徽标/…/加载态必须用 \`src/components/\` 共享组件，禁止在 feature 内自建同类」。
+## 五、缺陷清单（本轮）
 
-### 2.1 自建按钮 \`.gr-btn\`（含 3 个变体）→ 应用 \`Button.vue\`
+| # | 级别 | 现象 | 根因/证据 | 修法 | 状态 |
+|---|---|---|---|---|---|
+| 1 | **P0** | SQL 失败时面板显示「未找到文档关系」 | `api.ts:20-28` `request()` catch→`null`；`sql()` 返回值被判 `Array.isArray` 后当空结果 | 改用 `sqlOrThrow()`，错误写入 `error` 渲染错误态 | ✅ 已修 |
+| 2 | **P0** | 双向关系显示两行、「双向关系」卡片是对数的 2 倍 | `GROUP BY root_id, def_block_root_id` 按有向对聚合 + `EXISTS` 标记双向；实测 2 对 ↔ 4 行（旧卡片 359 / 4 / 355） | 聚合改为无向文档对（`CASE` 规范序 + `aToB/bToA` 双向计数），一行一对，箭头改环形 `repeat` | ✅ 已修 |
+| 3 | **P0** | 统计受 500 行截断影响 | 统计由 `rows` 前端计算（`computed`），`rows` 已被截断 | 新增独立统计聚合 SQL（与列表同一套 `JOIN blocks` 有效性过滤），与列表并行；`GlobalRelationStats` 单独返回 | ✅ 已修 |
+| 4 | **P1** | 详情反链无上限 | `getBacklinkDocs(row.targetId)` 未传 limit | `mergeBacklinkDocs` + 上限 20 + 截断提示 | ✅ 已修 |
+| 5 | **P1** | 行/文档名/反链条目可点击但键盘不可达，且可点击区域嵌套 | `RelationRow.vue` 用 `<div @click>` 包 `<span @click.stop>` | 行改纯布局；文档名、展开箭头、反链条目全部改共享 `Button`；箭头带 `aria-expanded` / `aria-controls` | ✅ 已修 |
+| 6 | **P1** | 详情失败与空态不可区分 | 同 #4 的吞错路径 | `getBacklink()` 判 `null` 抛错，仅 catch 置 `detailsFailed` | ✅ 已修 |
+| 7 | **P2** | 截断文案硬编码 500 | `i18n.truncatedHint` 写死数字 | 文案改 `{max}` 占位，由 `MAX_RELATION_ROWS` 替换；锚文本/反链同样占位 | ✅ 已修 |
+| 8 | **P2** | 并列引用数时截断边界不确定 | `ORDER BY refCount DESC, sourceName ASC` 缺 target 次序 | 追加 `aName`/`bName` 次序 | ✅ 已修 |
+| 9 | **P2** | 锚文本未去重 | `SELECT content ... LIMIT 50` 无 `DISTINCT` | `SELECT DISTINCT content`，取 `LIMIT 51` 判截断 | ✅ 已修 |
 
-\`index.vue\` 中 4 处 \`<button class="gr-btn">\`：刷新、关闭、3 个方向筛选。SCSS 中 \`.gr-btn / --icon / --small / &.active\` 共 **38 行**完全重写了共享 \`Button\` 已有的能力（\`variant\` / \`size\` / \`icon\` / \`loading\` / \`dense\` / \`title\` / \`ariaLabel\`）。
+### 附带加固（非缺陷，但顺手收敛）
 
-对照参考实现 \`statistics/components/common/StatisticsHeader.vue\` —— 刷新按钮正确写法是：
-\`\`\`vue
-<Button :icon="refreshIcon" variant="ghost" size="xsmall" :loading="loading" :title="i18n.refresh" />
-\`\`\`
+- **刷新竞态**：`refresh()` 加 `requestSeq` 守卫，连点刷新时旧响应不再写入状态。
+- **常量同源**：详情上限（50 / 20）集中在 `utils.ts`，模板截断提示与数据层共用同一常量，避免文案漂移。
+- **纯函数可测**：行归一（`mapRelationRow`）、展示方向（`resolveRelationDisplay`）、统计归一（`mapRelationStats`）、截断切片（`sliceWithTruncation`）下沉 `utils.ts`，`utils.spec.ts` 覆盖 26 例（含 SQLite 松散类型、缺字段、边界上限）。
 
-方向筛选（一组互斥选项）应为 \`Button\` 分组 + \`:aria-pressed\`（规则原文如此）。
+## 六、上轮 REVIEW 结论复核
 
-### 2.2 自建徽标 \`.gr-badge\` → 应用 \`Tag.vue\`
+上轮报告提出的 P0/P1 逐条核对，**均已闭环**：
 
-\`gr-badge--bidirectional\`（双向）与 \`gr-badge--count\`（引用 N）手写了「同色系浅底 + 文字 + 描边」——这正是 \`Tag.vue\` 的默认外观。SCSS **21 行**可删。\`Tag\` 支持 \`variant="info"\` 等语义轴。
+| 上轮项 | 复核结果 |
+|---|---|
+| 缺 `README.md` | ✅ 已有（本轮按文档对模型重写） |
+| 7 个自定义 Token 误判 | ✅ `index.scss` 已改用 `$s-px*` / `$r-px3` 等真源 Token |
+| 自建按钮/徽标/加载态/搜索框 | ✅ 已统一为 `Button` / `Tag` / `Loader` / `Input` |
+| `openDoc` 7 处重复 | ✅ 已收敛 `@/utils/domUtils.openBlock` |
+| `detailsFailed` 空结果误判 | ✅ 仅在 catch 置位，空态由 `noAnchorText` / `noBacklinkDocs` 承载（本轮继续保持） |
+| `parseAnchorText` 无测试 | ✅ 已有 `utils.spec.ts`（本轮扩充） |
+| `index.vue` 超 300 行 | ✅ 当前 178 行，统计/行/详情均已拆子组件 |
 
-### 2.3 自建加载态 → 应用 \`Loader.vue\`
+## 七、修复后行为与验收
 
-\`index.vue\` 用 \`<IconWrapper name="loading">\` 充当加载指示（主区 + 详情区各一处）。项目已有专用 \`Loader.vue\`（\`role="status"\` + 自带无障碍标签），统计等面板均用它。
+**本机库期望值**（`siyuan.db` 实测）：
 
-### 2.4 自建工具栏 → 建议 \`Toolbar.vue\`
-
-\`.gr-toolbar\`（搜索 + 方向筛选，8 行 SCSS）与共享 \`Toolbar.vue\` 的三段式（\`start\`/\`center\`/\`end\`）职责重合，可用 \`start\` 放搜索、\`end\` 放筛选。
-
-### 2.5 搜索框手写 \`<input>\` → 应用 \`Input.vue\`
-
-\`<input class="gr-search__input">\` 手写了 focus 边框、圆角、内边距（\`.gr-search\` 共 **30 行** SCSS）。\`Input.vue\` 提供 \`prefixIcon\`（正好对应手写的绝对定位搜索图标 \`$gr-space-26\` 占位技巧）、\`clearable\`、\`size\`。
-
-### 2.6 空状态为局部布局，**允许保留**
-
-\`.gr-empty\` 属「纯展示的局部布局容器」例外，无需强制抽共享组件（但可考虑与其它 feature 收敛）。
-
-> **冗余量化**：\`.gr-btn\`(38) + \`.gr-badge\`(21) + \`.gr-search\`(30) + \`.gr-toolbar\`(8) ≈ **97 行 SCSS（占 402 行的 24%）** 重写了共享组件已有能力。
-
----
-
-## 三、代码冗余
-
-### 3.1 \`openDoc\` 重复实现（7 处拷贝）
-
-\`useGlobalRelations.ts:266-269\` 与 \`docAnalysis/useDocAnalysis.ts:285\`、\`docNavigation/useDocNavigation.ts:174-178\`、\`statistics/utils/index.ts:54\`、\`imageCompressor/index.vue:557\` **逻辑逐字相同**：
-\`\`\`ts
-window.open(\`siyuan://blocks/\${docId}\`)
-\`\`\`
-本轮已第 ≥3 次出现，满足 Rule of Three 与「同一常量/工具函数被 2 个以上文件使用时必须提取」。应提取到公共工具（如 \`@/utils/domUtils\` 或 \`@/api\`）。
-
-### 3.2 反链合并去重逻辑重复
-
-\`queryBacklinkDocs()\`（\`useGlobalRelations.ts:144-164\`）与 \`fetchBacklinks()\`（\`docNavigation/types/storage.ts:464-500\`）**逐行同构**：
-\`\`\`ts
-const seen = new Set<string>()
-const files = [...(res?.backlinks ?? []), ...(res?.backmentions ?? [])]
-for (const file of files) { if (seen.has(file.id)) continue; seen.add(file.id) /* … */ }
-\`\`\`
-应把它下沉为 \`@/api\` 的公共函数（如 \`getBacklinkDocs(id)\`），两处共用。\`docNavigation\` 版本还多做了 \`stripSySuffix\` / 上限截断，说明这是同一问题的成熟实现。
-
-### 3.3 \`detailsFailed\` 语义与文案不符
-
-\`useGlobalRelations.ts:252-254\`：当 \`contents.length === 0 && backlinkDocs.length === 0\` 时置 \`detailsFailed = true\`，UI 显示「详情加载失败或无数据」（\`loadDetailFailed\`）。但**空结果不是失败**——它把「无锚文本 + 无反链」的正常空态误报为错误态。模板中 \`noAnchorText\` / \`noBacklinkDocs\` 两个空态键因此几乎永不显示，成为死代码。
-
-**修法**：删掉 \`detailsFailed\` 的这条赋值路径（仅保留 catch 分支），让空态落到已有的 \`noAnchorText\` / \`noBacklinkDocs\`。
-
-### 3.4 模板 i18n 注释缺失
-
-硬规则要求「模板中每处使用 i18n 键渲染文案的位置必须加中文注释」+「主要结构区块加中文区块注释」。现状是**部分覆盖**：刷新/关闭/标题有注释，但 \`directionAll\` 等注释写成了「方向筛选："全部"」而 \`i18n.directionAll\` 实际值也是「全部」——尚可；不过 \`gr-stats\` 的 4 张卡片、\`gr-row__meta\` 徽标等已注释。**基本合规**，无硬伤。
-
-### 3.5 \`index.vue\` 334 行 —— 未越 500 硬阈值但已过 300 警戒线
-
-\`AGENTS_ARCH.md\`：300 行警戒线。334 行已越线。若按第二节接入共享组件，模板可显著收缩（\`.gr-btn\` 4 处、\`.gr-badge\` 2 处、加载态 2 处、搜索 1 处被替换）。**建议**：把「统计卡片」「关系行（含详情展开）」「工具栏」拆为 \`components/\` 子组件。
-
----
-
-## 四、逻辑/查询问题
-
-### 4.1 \`ORDER BY\` + \`LIMIT\` 截断会产生「连接不完整」的误导
-
-\`queryGlobalRelations\` 取 \`ORDER BY refCount DESC LIMIT 501\` 后截断到 500 并提示「仅显示引用数最高的前 500 条关系」。当关系数超限时，**双向关系的「另一半」可能被截掉**：若 A→B 上榜而 B→A 因 refCount 低被丢弃，\`bidirectional\` 的 \`EXISTS\` 子查询仍会把 A→B 标为双向，但用户看不到 B→A 那一行 —— 统计「双向/单向」计数与实际展示不一致。属**已知取舍但未在 UI 说明**，建议在 \`truncatedHint\` 中补充说明，或改为按文档对去重展示。
-
-### 4.2 \`truncated\` 在空结果时不会被重置的边界
-
-\`refresh()\` 中 \`truncated.value = result.truncated\` 总会赋值，无此问题。✅
-
-### 4.3 SQL 注入面已正确防护
-
-\`queryRelationContents\` 对 \`sourceId\`/\`targetId\` 使用了 \`escapeSql\`，且 \`limit\` 做了 \`Math.max(1, Math.min(limit, 200))\` 钳制后内插。✅ **正确**。主查询无用户输入内插。✅
-
-### 4.4 \`parseAnchorText\` 健壮，但可测
-
-\`parseAnchorText\`（30 行，处理 string/JSON/数组/对象 4 种形态）是纯函数、分支多，属「解析类纯函数」——按规则应有 \`*.spec.ts\` 行为断言。当前**无测试**。建议补 \`parseAnchorText.spec.ts\`。
-
----
-
-## 五、合规项（做得好的部分）
-
-- ✅ **8 步注册清单全齐**：\`features/index.ts\`（export + \`_Registered\` 联合类型 L126）、\`config.ts\` L337-348、\`src/index.ts\` L127 \`DESTROYABLE_KEYS\`、\`config/settings.ts\`（\`enableGlobalRelations\` 接口 + 默认值）、\`i18n/{zh_CN,en_US}/globalRelations.json\`、\`kit/icons.ts\` L326。
-- ✅ **实例挂载与销毁模式**：\`registerGlobalRelations\` 内部自挂载 \`(plugin as any).__globalRelations = manager\`，字段已进 \`DESTROYABLE_KEYS\`，\`Manager\` 提供 \`destroy()\`。**完全符合规范**。
-- ✅ **Modal 走统一入口** \`createModalVueApp\`。✅ 无直接 \`fetch\`。✅ SQL 走 \`@/api\` 的 \`sql()\`。
-- ✅ **SCSS 已分离**到 \`styles/index.scss\`，\`<style scoped>\` 仅 \`@use\`。
-- ✅ **文件头注释**：\`.ts\`/\`.vue\` 均有。
-- ✅ **i18n 中英键对齐**（各 27 键），**无硬编码兜底值**（未出现 \`i18n.x || '中文'\`）。
-- ✅ **禁 emoji 图标**：全部走 \`IconWrapper\` + 已注册 \`IconKey\`。
-- ✅ **分层**：类型在 \`types/index.ts\`，视图逻辑在 \`composables/\`。\`Manager\` 类放 \`types/\` 符合布局规范。
-- ✅ **无 \`box-shadow\`**、**无 \`backdrop-filter\`**。
-- ✅ **\`types/\` 仅放类型 + Manager，无 register 函数**。
-
----
-
-## 六、修复优先级
-
-| 优先级 | 事项 | 位置 |
+| 指标 | 旧实现 | 新实现 |
 |---|---|---|
-| **P0** | 补 \`README.md\`（全项目唯一缺失，硬规则） | \`globalRelations/README.md\` |
-| **P0** | 7 个误判 Token 换回 \`$s-px*\` / \`$r-px3\` | \`styles/index.scss\` L10-20 |
-| **P1** | 删除 \`detailsFailed\` 空结果误判分支 | \`useGlobalRelations.ts\` L252-254 |
-| **P1** | 自建按钮/徽标/加载态改用 \`Button\`/\`Tag\`/\`Loader\` | \`index.vue\` + SCSS |
-| **P1** | \`openDoc\` 提取公共工具（7 处重复） | \`useGlobalRelations.ts\` L266 |
-| **P2** | \`$gr-accent\` 硬编码色值收敛为语义色 | \`styles/index.scss\` L6 |
-| **P2** | \`$gr-font-11\` 回落到两级字号制 | \`styles/index.scss\` L17 |
-| **P2** | 反链去重逻辑下沉 \`@/api\`（与 docNavigation 共用） | \`useGlobalRelations.ts\` L144 |
-| **P2** | 拆分子组件，\`index.vue\` 回到 300 行内 | \`index.vue\` |
-| **P3** | 补 \`parseAnchorText.spec.ts\` 行为断言 | 新增 |
-| **P3** | 截断提示补充「双向计数可能与展示不一致」说明 | i18n + \`useGlobalRelations.ts\` |
+| 关系总数卡片 | 359（按有向行，含双向两条） | **357**（按可见文档对） |
+| 涉及文档卡片 | 392 | **392**（口径不变，改由统计 SQL 直出） |
+| 双向关系卡片 | 4（行） | **2**（对） |
+| 单向关系卡片 | 355 | **355** |
+| 双向行显示 | 2 行（A→B、B→A） | **1 行**（A ↔ B，两段详情） |
 
----
+手动验收清单：
 
-## 附：建议的共享组件接入示意
+1. 打开面板四张卡与上述数值一致（357 / 392 / 2 / 355）；「双向」筛选中行数与双向卡片一致。
+2. 双向行只出现一次、箭头为环形；展开后两段标题分别为 `A → B` / `B → A`，两段 `引用 N` 之和 = 行上 `引用 N`。
+3. 纯键盘：Tab 可依次到达左右文档名与展开箭头；Enter 打开文档/展开收起；`aria-expanded` 同步。
+4. 搜索任一侧标题或路径均可命中；「单向」筛选不出现双向行。
+5. SQL 失败（可临时改错语句验证）显示错误信息而非「未找到」。
 
-\`\`\`vue
-<Button :icon="'refresh'" variant="ghost" size="xsmall" :loading="loading" @click="refresh" />
-<Button variant="ghost" size="xsmall" icon="close" :title="i18n.close" @click="onClose" />
-<Tag :content="row.refCount" variant="secondary" size="xsmall" />
-<Tag v-if="row.bidirectional" variant="info" size="xsmall">{{ i18n.bidirectionalBadge }}</Tag>
-<Loader v-if="loading" />
-<Input v-model="searchQuery" size="small" prefix-icon="search" :placeholder="i18n.searchPlaceholder" />
-\`\`\`
+## 八、残留风险与后续建议
+
+| 风险 | 说明 | 建议 |
+|---|---|---|
+| 两次全表聚合 | 列表 + 统计各扫一遍 `refs`，换取统计不受截断影响 | 10 万级 refs 预计百毫秒量级；若出现卡顿，改为单查询 + 前端派生（代价：截断时统计失真）或加短 TTL 内存缓存 |
+| 提及口径 | 列表无提及、详情含提及 | 已在文案区分；若需「提及」进入主列表，需另接全文检索/提及索引，属新功能 |
+| `refs.type` 未区分 | 嵌入块等形态一并计入 | 在含嵌入块的库实测 `type` 取值后再决定是否拆分/标注 |
+| 无实时刷新 | 数据变更需手动刷新 | 可后续监听 `ws` 事件（如 `refs` 更新）做失效标记 |
+| Modal 外壳无 Esc/焦点陷阱 | `createModalVueApp` 全项目共用外壳的既有行为 | 属全局改造，不在本功能范围 |
+| 跨笔记本混合 | 未按 `box` 过滤或分组 | 有需求可加「笔记本」筛选（数据层已具备 `box` 字段） |
+
+## 附录：实测 SQL 与结果（2026-12-14）
+
+```sql
+-- 1) 数据规模
+SELECT count(*) FROM refs;                                  -- 495
+SELECT count(*) FROM refs WHERE root_id = def_block_root_id; -- 1（自引用）
+SELECT count(*) FROM refs WHERE def_block_root_id = '';      -- 82（悬空）
+SELECT type, count(*) FROM refs GROUP BY type;               -- textmark 495
+SELECT count(*) FROM refs WHERE content LIKE '{%' OR content LIKE '[%'; -- 0（无 JSON 锚文本）
+SELECT count(DISTINCT content) FROM refs;                    -- 锚文本均为明文
+
+-- 2) 有向对 → 无向对
+WITH p AS (
+  SELECT root_id s, def_block_root_id t, count(*) c
+  FROM refs WHERE root_id <> def_block_root_id GROUP BY 1, 2
+)
+SELECT count(*) AS directed_pairs,   -- 395
+       sum(c)  AS total_refs,        -- 494
+       sum(CASE WHEN EXISTS (SELECT 1 FROM p q WHERE q.s = p.t AND q.t = p.s)
+                THEN 1 ELSE 0 END) AS rows_with_reverse   -- 4 ⇒ 双向 2 对
+FROM p;
+
+-- 3) 无向对 + blocks 有效性过滤（= 面板口径）
+WITH pairs AS (
+  SELECT CASE WHEN root_id < def_block_root_id THEN root_id ELSE def_block_root_id END AS aId,
+         CASE WHEN root_id < def_block_root_id THEN def_block_root_id ELSE root_id END AS bId,
+         CASE WHEN root_id < def_block_root_id THEN 1 ELSE 0 END AS ab
+  FROM refs WHERE root_id <> def_block_root_id
+),
+agg AS (SELECT aId, bId, SUM(ab) AS aToB, SUM(1 - ab) AS bToA FROM pairs GROUP BY aId, bId),
+valid AS (
+  SELECT agg.* FROM agg
+  JOIN blocks ba ON ba.id = agg.aId
+  JOIN blocks bb ON bb.id = agg.bId
+)
+SELECT count(*)                        AS visible_pairs,   -- 357
+       sum(aToB + bToA)                AS visible_refs,    -- 412
+       sum(CASE WHEN aToB > 0 AND bToA > 0 THEN 1 ELSE 0 END) AS bidirectional,  -- 2
+       (SELECT count(*) FROM (SELECT aId AS id FROM valid UNION SELECT bId AS id FROM valid)) AS docs -- 392
+FROM valid;
+
+-- 4) 索引
+SELECT name FROM pragma_index_list('refs');  -- idx_refs_def_block_id / _def_block_root_id / _box_docpath
+```

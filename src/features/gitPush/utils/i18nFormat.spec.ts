@@ -57,6 +57,10 @@ describe("describeAiFallback", () => {
     expect(describeAiFallback({ fallback: "invalid-format" }, t)).toBe("aiFallbackInvalidFormat()")
   })
 
+  it("AI 返回的是分析过程 → 独立文案（该重试或换模型，而不是改文案）", () => {
+    expect(describeAiFallback({ fallback: "reasoning-leak" }, t)).toBe("aiFallbackReasoningLeak()")
+  })
+
   it("无 fallback 字段（老调用点）→ 退回原文案，行为不退化", () => {
     expect(describeAiFallback({}, t)).toBe("aiHeuristic()")
   })

@@ -30,6 +30,9 @@ describe("buildStagedCommitPrompt", () => {
     expect(prompt).toContain("变更文件清单（含各文件增删行数）：")
     expect(prompt).toContain("diff --git a/src/a.ts b/src/a.ts")
     expect(options.systemPrompt).toContain("只输出一行")
+    // 模型把分析过程当答案吐出来是实测事故（见 commitRuleChecker 顶部）：systemPrompt 必须显式禁止
+    expect(options.systemPrompt).toContain("第一个字符就是 type")
+    expect(options.systemPrompt).toContain("不得以「让我分析」")
     expect(options.temperature).toBe(0.1)
     expect(options.maxTokens).toBe(200)
     expect(options.enableThinking).toBe(false)
@@ -76,6 +79,7 @@ describe("buildStagedCommitPromptDeep", () => {
     // 清单段与统计段必须相邻且不重复标题
     expect(prompt).toContain("（modified）\n\n变更统计（含各文件增删行数）：")
     expect(options.systemPrompt).toContain("- ")
+    expect(options.systemPrompt).toContain("不得以「让我分析」")
     expect(options.maxTokens).toBe(600)
     expect(options.temperature).toBe(0.2)
   })

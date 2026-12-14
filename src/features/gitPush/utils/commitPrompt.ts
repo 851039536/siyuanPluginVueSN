@@ -17,10 +17,12 @@ export interface CommitPrompt {
 }
 
 /** 单行提交信息的输出约束（常规生成与常规修正共用） */
-const SYSTEM_PROMPT_SINGLE_LINE = "输出要求：只输出一行 conventional commit 格式的提交信息。禁止输出解释、分析、额外文字。"
+// 「第一个字符就是 type」把「不许先写一句自述」变成可执行约束：模型回
+// 「让我分析这些改动。…」这类散文时（见 commitRuleChecker 顶部说明），这句是它最容易遵守的一条。
+const SYSTEM_PROMPT_SINGLE_LINE = "输出要求：只输出一行 conventional commit 格式的提交信息，第一个字符就是 type。禁止输出解释、分析、思考过程或任何额外文字，不得以「让我分析」「首先」「We need」等自述开头。"
 
 /** 多行（标题 + 要点）的输出约束（深度生成与深度修正共用） */
-const SYSTEM_PROMPT_MULTI_LINE = "输出要求：第一行输出 conventional commit 格式的提交标题，空一行后输出 \"- \" 开头的中文改动要点列表。禁止输出解释、分析、Markdown 代码块或任何额外内容。"
+const SYSTEM_PROMPT_MULTI_LINE = "输出要求：第一行输出 conventional commit 格式的提交标题，空一行后输出 \"- \" 开头的中文改动要点列表。禁止输出解释、分析、思考过程、Markdown 代码块或任何额外内容，标题行不得以「让我分析」「首先」「We need」等自述开头。"
 
 /** 暂存区常规生成：只喂 --stat 文件清单 + 分块 diff，要求单行 */
 export function buildStagedCommitPrompt(input: {

@@ -14,6 +14,12 @@ export type CommitAiFallbackReason =
   | "api-error"
   /** 有返回但不符合提交规则：可重试或检查规则/模型 */
   | "invalid-format"
+  /**
+   * 返回的是模型的分析/推理过程而不是提交信息：可重试或换模型。
+   * 与 invalid-format 分开，是因为用户对这两种情况的处置完全不同 —— 前者要改提示/换模型，
+   * 后者只需按规则改文案；混在一起会把排查方向带偏（历史上 d2f2df8 就是这么混过去的）。
+   */
+  | "reasoning-leak"
 
 /**
  * 提交信息生成结果。

@@ -56,6 +56,7 @@ const hintText = computed(() => {
     props.ruleConfig.requireCapitalizedSubject ? props.i18n.ruleCheckOptCapitalized : "",
     props.ruleConfig.detectWipSubject ? props.i18n.ruleCheckOptWip : "",
     props.ruleConfig.scopeFormatEnabled ? props.i18n.ruleCheckOptScopeFormat : "",
+    props.ruleConfig.detectReasoningLeak ? props.i18n.ruleCheckOptReasoningLeak : "",
     props.ruleConfig.bodyLineLimitEnabled ? props.i18n.ruleCheckOptBodyLineLimit : "",
   ].filter(Boolean)
   if (enabled.length === 0) return base

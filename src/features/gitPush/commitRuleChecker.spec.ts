@@ -10,6 +10,7 @@ import {
   buildCommitRulePrompt,
   checkCommitRule,
   fixCommitMessageHeuristically,
+  looksLikeAiReasoning,
   normalizeCommitMessageFormat,
 } from "./commitRuleChecker"
 import { DEFAULT_COMMIT_RULE_CONFIG } from "./types/meta"
@@ -32,10 +33,16 @@ describe("buildCommitRulePrompt", () => {
       requireCapitalizedSubject: false,
       scopeFormatEnabled: true,
       bodyLineLimitEnabled: false,
+      detectReasoningLeak: false,
     })
     expect(prompt).not.toContain("不要以小写英文字母开头")
     expect(prompt).toContain("scope（可选）")
     expect(prompt).not.toContain("每行不超过")
+    expect(prompt).not.toContain("禁止输出分析、思考或推理过程")
+  })
+
+  it("默认下发「禁止输出分析过程」的形状约束", () => {
+    expect(buildCommitRulePrompt(DEFAULT)).toContain("禁止输出分析、思考或推理过程")
   })
 
   it("下发用户配置的最短字数而非默认值", () => {
@@ -125,6 +132,65 @@ describe("normalizeCommitMessageFormat", () => {
   })
 })
 
+// 形状判定：模型把分析过程当提交信息吐出来时，旧规则全都会放行
+// （实测历史提交 d2f2df8 `feat: 让我分析这些改动。…` 就是这么入的库）。
+// 这批用例同时锁「拦得住」与「不误伤」两侧：改阈值必须让两边同时说服。
+describe("reasoningLeak（AI 分析过程检测）", () => {
+  const check = (message: string) => checkCommitRule(message, DEFAULT)
+
+  it("拦截把分析过程当标题的中文散文（历史提交 d2f2df8 原文）", () => {
+    expect(check("feat: 让我分析这些改动。这是一个 git push 功能的 AI 提交信息生成重构"))
+      .toBe("reasoningLeak")
+  })
+
+  it("拦截英文推理整段（只要夹一句中文示例，旧规则 notChinese 就放行了）", () => {
+    const blob = `fix: We need answer only one line conventional commit Chinese. One file CardActionBar.vue. Changes: push button no longer disabled during pushing. Something like "fix(gitPush): 推送中仍可打开菜单并在首项提供取消推送入口"`
+    expect(check(blob)).toBe("reasoningLeak")
+  })
+
+  it("拦截纯英文推理：报「分析过程」而不是「描述非中文」，用户才知道该重试或换模型", () => {
+    expect(check("fix: We need answer only one line conventional commit Chinese")).toBe("reasoningLeak")
+  })
+
+  it("拦截描述内又起一个 type: 前缀的标题", () => {
+    expect(check("fix: 修复取消推送入口 fix(gitPush): 修复菜单不可用")).toBe("reasoningLeak")
+  })
+
+  it("拦截超长标题（>100 字符，人写的标题到不了这个长度）", () => {
+    expect(check(`fix: ${"修复登录接口异常问题".repeat(12)}`)).toBe("reasoningLeak")
+  })
+
+  it("不误伤「中文说明 + 少量英文标识符」的正常标题", () => {
+    for (const message of [
+      "fix: 修复 NAPI bridge 在 Electron 38 下 release 构建崩溃",
+      "feat: 新增 ExportHelper 与 ImportHelper 双通道支持",
+      "refactor: 提取 ruleCheck 规则判定",
+      "docs: 更新 README 说明文档",
+      "chore: 更新 https://example.com 链接说明",
+      // 「分析/根据」只有搭配分析过程宾语才算口癖，正常功能描述不能误伤
+      "feat: 分析面板支持按文件过滤",
+      "feat: 根据配置生成导出报表",
+    ]) {
+      expect(check(message), message).toBeNull()
+    }
+  })
+
+  it("开关关闭后回到旧口径（历史与手写不受新规则影响）", () => {
+    const off = { ...DEFAULT, detectReasoningLeak: false }
+    expect(checkCommitRule("feat: 让我分析这些改动。这是一个 git push 功能的 AI 提交信息生成重构", off))
+      .toBeNull()
+    expect(looksLikeAiReasoning("让我分析这些改动。", off)).toBe(false)
+  })
+
+  it("规范化阶段直接拒绝散文，且不再靠关键词猜 type 洗白", () => {
+    const prose = "让我分析这些改动。这是一个 git push 功能的 AI 提交信息生成重构"
+    expect(normalizeCommitMessageFormat(prose, DEFAULT)).toBe("")
+    expect(fixCommitMessageHeuristically(prose, DEFAULT)).toBe("")
+    expect(looksLikeAiReasoning(prose, DEFAULT)).toBe(true)
+    expect(looksLikeAiReasoning("fix: We need answer only one line conventional commit Chinese", DEFAULT)).toBe(true)
+  })
+})
+
 describe("analyzeCommitRuleCompliance", () => {
   const entry = (hash: string, message: string, isMerge = false) => ({
     projectId: "p1",
@@ -146,6 +212,15 @@ describe("analyzeCommitRuleCompliance", () => {
     expect(stats.violationCount).toBe(1)
     expect(stats.compliantCount).toBe(1)
     expect(stats.violations.map((v) => v.hash)).toEqual(["c"])
+  })
+
+  it("把分析过程类提交计入 reasoningLeak（面板可统计、可批量修正）", () => {
+    const stats = analyzeCommitRuleCompliance([
+      entry("a", "feat: 让我分析这些改动。这是一个 git push 功能的 AI 提交信息生成重构"),
+      entry("b", "feat: 新增登录接口功能并补充参数校验"),
+    ], DEFAULT)
+    expect(stats.byReason).toEqual([{ reason: "reasoningLeak", count: 1 }])
+    expect(stats.violations.map((v) => v.hash)).toEqual(["a"])
   })
 })
 

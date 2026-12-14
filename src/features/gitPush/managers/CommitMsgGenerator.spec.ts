@@ -215,6 +215,22 @@ describe("generateCommitMessage（暂存区常规生成）", () => {
     })
   })
 
+  it("AI 把分析过程当答案吐出来：reasoning-leak 降级，散文不会被当成提交信息", async () => {
+    callAIMock.mockResolvedValue("让我分析这些改动。这是一个 git push 功能的 AI 提交信息生成重构")
+    const { generator } = setup({
+      stat: STAT_TEXT,
+      stagedDiff: FULL_DIFF,
+    })
+    const result = await generator.generateCommitMessage("/repo")
+
+    // 与 invalid-format 分开：前者该重试/换模型，后者只需按规则改文案
+    expect(result).toMatchObject({
+      message: "chore: 更新 foo.ts、bar.vue 相关改动",
+      source: "heuristic",
+      fallback: "reasoning-leak",
+    })
+  })
+
   it("AI 返回非字符串（网关结构化 content）：按 invalid-format 降级而不是记成 api-error", async () => {
     callAIMock.mockResolvedValue([
       { type: "text", text: VALID_SUBJECT },
@@ -382,6 +398,20 @@ describe("generateCommitFix（修正常规）", () => {
     expect(result).toEqual({
       message: VALID_SUBJECT,
       source: "ai",
+    })
+  })
+  it("AI 返回分析过程：reasoning-leak 降级，启发式修正结果仍可直接提交", async () => {
+    callAIMock.mockResolvedValue("让我分析这次提交。首先看 diff，然后总结改动要点")
+    const { generator } = setup({
+      commitContext: FULL_DIFF,
+      commitFiles: [],
+    })
+    const result = await generator.generateCommitFix("/repo", "abc1234", currentMessage)
+
+    expect(result).toMatchObject({
+      message: "chore: 更新了登录接口相关逻辑",
+      source: "heuristic",
+      fallback: "reasoning-leak",
     })
   })
 })

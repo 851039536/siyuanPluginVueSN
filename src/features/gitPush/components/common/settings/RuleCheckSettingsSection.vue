@@ -66,6 +66,21 @@
         @update:model-value="onRuleToggle('scopeFormatEnabled', $event)"
       />
     </div>
+    <!-- 可选规则：AI 分析过程检测（模型把思考过程当提交信息时拦下） -->
+    <div class="gp-set-row">
+      <!-- 设置项标签："AI 分析过程检测"（tooltip：自述开头/重复前缀/超长/英文远多于中文判违规） -->
+      <label
+        class="gp-set-label"
+        :title="i18n.ruleCheckOptReasoningLeakHint"
+      >{{ i18n.ruleCheckOptReasoningLeak }}</label>
+      <Checkbox
+        size="xsmall"
+        binary
+        :model-value="ruleConfig.detectReasoningLeak"
+        :aria-label="i18n.ruleCheckOptReasoningLeak"
+        @update:model-value="onRuleToggle('detectReasoningLeak', $event)"
+      />
+    </div>
     <!-- 可选规则：正文行长限制（勾选即时保存 + 行长阈值草稿提交） -->
     <div class="gp-set-row">
       <!-- 设置项标签："正文行长限制"（tooltip：正文每行超限判违规） -->
@@ -178,7 +193,7 @@ const {
 })
 
 /** 可选规则开关切换（binary 模式下载荷恒为布尔，类型收窄兜底数组） */
-function onRuleToggle(key: "requireCapitalizedSubject" | "detectWipSubject" | "scopeFormatEnabled" | "bodyLineLimitEnabled", value: boolean | any[]) {
+function onRuleToggle(key: "requireCapitalizedSubject" | "detectWipSubject" | "scopeFormatEnabled" | "bodyLineLimitEnabled" | "detectReasoningLeak", value: boolean | any[]) {
   const patch: Partial<CommitRuleConfig> = {}
   patch[key] = Array.isArray(value) ? value.length > 0 : value
   emit("saveRuleConfig", patch)

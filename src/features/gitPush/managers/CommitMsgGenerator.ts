@@ -14,7 +14,7 @@ import type { CommitMsgResult } from "../types/commitMsg"
 import type { CommitTemplate, FileChange, GitPushStorage } from "../types/storage"
 import { callAI, getApiConfigFromPlugin } from "@/utils/aiApi"
 import { getErrorMessage } from "@/utils/stringUtils"
-import { fixCommitMessageHeuristically, normalizeCommitMessageFormat } from "../commitRuleChecker"
+import { fixCommitMessageHeuristically, looksLikeAiReasoning, normalizeCommitMessageFormat } from "../commitRuleChecker"
 import { NO_DIFF_COMMIT_MESSAGE } from "../types/commitMsg"
 import { buildDiffContext } from "../utils"
 import {
@@ -131,11 +131,15 @@ export class CommitMsgGenerator {
           source: "ai",
         }
       }
+      // 「模型把分析过程当答案吐出来」与「输出格式不规范」要分开报：前者该重试/换模型，
+      // 后者只需按规则改文案。判定与校验同源（looksLikeAiReasoning → checkCommitRule 的 reasoningLeak），
+      // 所以这里的 fallback 与用户看到的违规原因不会互相打脸。
+      const leaked = looksLikeAiReasoning(trimmed, outcome.request.ruleConfig)
       console.warn(`[gitPush] AI ${options.label}未返回有效提交格式，降级启发式:`, snippet(trimmed, 80))
       return {
         message: outcome.heuristic,
         source: "heuristic",
-        fallback: "invalid-format",
+        fallback: leaked ? "reasoning-leak" : "invalid-format",
       }
     } catch (e: unknown) {
       console.error(`[gitPush] AI ${options.label}失败:`, e)

@@ -35,6 +35,9 @@ export function describeAiFallback(
       return t("aiFallbackApiError", result.detail || "-")
     case "invalid-format":
       return t("aiFallbackInvalidFormat")
+    case "reasoning-leak":
+      // 模型答的是分析过程而不是提交信息：该重试或换模型，与「输出不合规」分开报
+      return t("aiFallbackReasoningLeak")
     default:
       // 老调用点没有 fallback 字段时的兜底文案（保留原文案，行为不退化）
       return t("aiHeuristic")

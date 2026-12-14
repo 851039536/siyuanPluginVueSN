@@ -5,6 +5,11 @@
 // - checkCommitRule 还额外强制结构细节（冒号后恰好一个空格、标题与正文之间空一行）。
 //   结构细节不进提示词，是因为它们对生成来说确定性可修：normalizeCommitMessageFormat 会补齐，
 //   多写进提示词只会浪费 token，且与「规范化后再校验」的兜底逻辑重复。
+//
+// 第三层是「AI 产物形状」：模型有时不答提交信息、而是把分析过程直接吐出来
+// （实测历史提交 d2f2df8 `feat: 让我分析这些改动。这是一个 …` 就过了旧护栏并入过库）。
+// 这类文本在语义上完全合规（有前缀、有中文、字数够、无句号），只能靠形状判定拦：
+// looksLikeReasoningSubject 见下方「强信号」清单，detectReasoningLeak 默认开启、可关。
 import type {
   CommitAnalysisEntry,
   CommitRuleCheckStats,
@@ -35,6 +40,44 @@ const SUBJECT_NOT_CAPITALIZED_REGEX = /^[a-z]/
 const WIP_SUBJECT_REGEX = /^(wip|todo|fixme|tbd)\b/i
 
 /**
+ * 提交标题最大字符数：超过即视为「误把分析过程/多句散文贴进标题」。
+ * 刻意大于「正文行长 72」——它不是排版规则，只用于识别不可能是人写的标题（正常标题 10~50 字）。
+ */
+const MAX_SUBJECT_LENGTH = 100
+
+/**
+ * 长度上限相对「描述最短字数」的余量。
+ * 用户可以把最短字数调到 100，启发式补足型描述必然贴着 100 字写；此时固定上限 100 会把
+ * **合规的兜底消息**判成散文（commitHeuristic 的「任意配置都合规」用例就是这么炸的）。
+ * 所以上限取 max(100, 最短字数 + 余量)：两条规则永远不会互相打脸。
+ */
+const SUBJECT_LENGTH_SLACK = 20
+
+/**
+ * 分析过程口癖：出现在描述开头即判为 AI 思考泄漏（中文）。
+ * 「分析」「根据」只在搭配分析过程宾语时才算口癖 —— 否则会误伤
+ * 「分析面板支持按文件过滤」「根据配置生成导出报表」这类正常标题，
+ * 而误伤的出口只有「把整条规则关掉」，代价太大。
+ */
+const REASONING_PREFIX_ZH_REGEX = /^(?:让我|我来|我先|首先|接下来|综上|好的|以下是|以下为|我们需要|需要分析|看上去|看起来|分析(?:一下|下|这些|本次|这个)|根据(?:以上|上述|如下|这段))/
+
+/** 分析过程口癖（英文，大小写不敏感）：模型被要求「只输出一行」时最常见的自述开头 */
+const REASONING_LEAD_EN_REGEX = /^(?:we need|need to|need answer|let me|i will|i'll|first,|looking at|the user|this is|okay)/i
+
+/**
+ * 描述内再出现 type(scope)!: 前缀：一条正常标题不会在冒号之后重新起一个 conventional 前缀，
+ * 出现即说明把多句/多版本（甚至整段推理里的示例）塞进了标题。
+ * 只扫白名单 type（COMMIT_TYPE_VALUES），避免把 `https:` 这类正常内容误判成前缀。
+ */
+const PREFIX_TOKEN_SCAN_RE = new RegExp(`\\b(?:${COMMIT_TYPE_VALUES.join("|")})(?:\\([^)\\n]{1,40}\\))?!?:`, "gi")
+
+/** 英文单词计数（用于「英文远多于中文」的推理文本判定） */
+const LATIN_WORD_REGEX = /[A-Za-z]+/g
+
+/** 汉字计数（与 HAN_CHAR_REGEX 同区间，这里需要计数而非「是否存在」） */
+const HAN_CHAR_COUNT_REGEX = /[\u4E00-\u9FFF]/g
+
+/**
  * 构建 AI 生成提交信息的规则约束 prompt 片段（单一事实源：AI 生成与生成后校验共用同一套规则描述）。
  * @param config 规则配置（可选规则按开关动态拼接，与 checkCommitRule 校验口径一致）
  */
@@ -57,6 +100,11 @@ export function buildCommitRulePrompt(config: CommitRuleConfig): string {
   }
   if (config.detectWipSubject) {
     parts.push("不要以 wip/todo/fixme 等临时标记开头")
+  }
+  // 形状约束必须下发：模型不遵守时由 checkCommitRule 判违规并降级启发式，
+  // 但提示词先讲一遍能显著降低「生成失败/降级」的发生率
+  if (config.detectReasoningLeak) {
+    parts.push(`描述只写改动本身，禁止输出分析、思考或推理过程（不得以「让我分析」「首先」「We need」等起头，描述内不得再出现 type: 前缀，不超过 ${MAX_SUBJECT_LENGTH} 字符）`)
   }
   if (config.bodyLineLimitEnabled) {
     parts.push(`若输出多行，每行不超过 ${config.maxBodyLineLength} 个字符`)
@@ -106,6 +154,9 @@ export function checkCommitRule(
   const body = newlineIdx === -1 ? "" : subjectAndBody.slice(newlineIdx + 1)
 
   if (!subject) return "emptySubject"
+  // 开关开启时优先判定「像 AI 分析过程」：这类文本常同时触发非中文/过短，
+  // 先报本原因才能把用户引向「重试或换模型」，而不是白改文案（d2f2df8 就是这么过闸门的）
+  if (config.detectReasoningLeak && looksLikeReasoningSubject(subject, config)) return "reasoningLeak"
   // 描述必须包含中文（type/scope 保持英文 conventional commit 格式）；优先于过短/句号判定，避免英文描述误报为过短
   if (!HAN_CHAR_REGEX.test(subject)) return "notChinese"
   // 可选规则：描述首字母大写（仅小写英文字母开头判违规，中文/大写/数字/符号开头天然合规）
@@ -193,6 +244,9 @@ function fixSubjectLine(line: string, config: CommitRuleConfig): string {
   // 缺少 type 前缀：从描述关键词推断 type 补全（描述非中文仍不可修，保持中文强制）
   if (!prefix) {
     if (!HAN_CHAR_REGEX.test(raw)) return ""
+    // 无前缀的文本也可能是模型散文（如「让我分析这些改动。…」）：不得靠关键词猜 type 把它洗成合规消息，
+    // d2f2df8 的 `feat` 前缀正是这么推断出来的（散文里恰有「功能」二字 → 命中 feat 关键词）
+    if (config.detectReasoningLeak && looksLikeReasoningSubject(raw, config)) return ""
     const subject = capitalizeLeadingLatin(raw.replace(/[.。]+$/, "").trim(), config)
     return subject ? `${inferType(subject)}: ${subject}` : ""
   }
@@ -300,6 +354,47 @@ export function normalizeCommitMessageFormat(message: string, config: CommitRule
   // 正文违规（如正文单行超长）时退回合规的标题行：保住 AI 产出的有效标题，
   // 比整条丢弃、降级到对原提交信息的启发式修正更可靠
   return checkCommitRule(fixedSubject, config) === null ? fixedSubject : ""
+}
+
+/**
+ * 描述是否像模型的分析/思考过程而不是提交标题（纯判定，不做修正）。
+ *
+ * 只认强信号，宁可漏也不要误伤手写标题：标题过长、口癖开头、描述内第二个前缀、英文远多于中文。
+ * 判定刻意不做「多句号」这类模糊规则 —— 正常标题里出现「修复 A。同步 B」的手写习惯不该被拦。
+ * @param subject 冒号后的描述（不含 type/scope 前缀）
+ * @param config 规则配置（只用它的最短字数放宽长度上限，见 SUBJECT_LENGTH_SLACK）
+ */
+function looksLikeReasoningSubject(subject: string, config: CommitRuleConfig): boolean {
+  const s = (subject ?? "").trim()
+  if (!s) return false
+  if (s.length > Math.max(MAX_SUBJECT_LENGTH, config.minSubjectLength + SUBJECT_LENGTH_SLACK)) return true
+  if (REASONING_PREFIX_ZH_REGEX.test(s) || REASONING_LEAD_EN_REGEX.test(s)) return true
+  // 描述内出现第二个 `type:` 前缀（白名单 scan，不会把 `https:` 当成前缀）
+  if ((s.match(PREFIX_TOKEN_SCAN_RE) ?? []).length > 0) return true
+  // 英文单词 ≥8 且汉字 ≤8：补 notChinese「含 1 个汉字即放行」的盲区，
+  // 同时放过「中文说明 + 少量英文标识符」的正常标题
+  const latinWords = (s.match(LATIN_WORD_REGEX) ?? []).length
+  const hanChars = (s.match(HAN_CHAR_COUNT_REGEX) ?? []).length
+  return latinWords >= 8 && hanChars <= 8
+}
+
+/**
+ * AI 原始输出是否像分析过程（供生成链路区分降级原因，见 CommitMsgGenerator）。
+ *
+ * 与 normalizeCommitMessageFormat 共用同一套判定：剥代码块/引号 → 取首个非空行 →
+ * 有前缀则取描述部分，再跑 looksLikeReasoningSubject。这样「校验判违规」与
+ * 「降级原因说是分析过程」不会出现两套口径。
+ * @param message AI 原始返回文本
+ * @param config 规则配置（detectReasoningLeak 关闭时恒为 false，与校验口径一致）
+ */
+export function looksLikeAiReasoning(message: string, config: CommitRuleConfig): boolean {
+  if (!config.detectReasoningLeak) return false
+  const raw = stripWrapping((message ?? "").replace(/\r\n?/g, "\n").trim())
+  if (!raw) return false
+  const firstContent = raw.split("\n").find((line) => line.trim() !== "")
+  if (!firstContent) return false
+  const prefix = parseCommitPrefix(firstContent.trim())
+  return looksLikeReasoningSubject(prefix ? prefix.rest.trim() : firstContent.trim(), config)
 }
 
 /** 从描述关键词推断 conventional commit type（命中顺序即优先级，无匹配默认 chore） */

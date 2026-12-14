@@ -266,6 +266,7 @@ export type CommitRuleReasonKey =
   | "subjectNotCapitalized"
   | "wipSubject"
   | "bodyLineTooLong"
+  | "reasoningLeak"
 
 /**
  * 提交规则原因元数据。
@@ -287,6 +288,7 @@ export const COMMIT_RULE_REASON_META: Record<CommitRuleReasonKey, { labelKey: st
   subjectNotCapitalized: { labelKey: "ruleCheckReasonNotCapitalized", descKey: "ruleCheckReasonNotCapitalizedDesc" },
   wipSubject: { labelKey: "ruleCheckReasonWipSubject", descKey: "ruleCheckReasonWipSubjectDesc" },
   bodyLineTooLong: { labelKey: "ruleCheckReasonBodyLineTooLong", descKey: "ruleCheckReasonBodyLineTooLongDesc" },
+  reasoningLeak: { labelKey: "ruleCheckReasonReasoningLeak", descKey: "ruleCheckReasonReasoningLeakDesc" },
 }
 
 /** 提交规则可配置项（规则引擎纯函数的显式配置注入，不依赖模块级状态） */
@@ -308,6 +310,13 @@ export interface CommitRuleConfig {
   bodyLineLimitEnabled: boolean
   /** 正文单行最大字符数（bodyLineLimitEnabled 开启时生效） */
   maxBodyLineLength: number
+  /**
+   * 可选规则：AI 分析过程泄漏检测（描述像模型的分析/思考而不是提交标题时判违规）。
+   * 只认「不可能是人写的」明显特征：分析口癖开头（让我分析/首先/We need…）、描述内再出现 type: 前缀、
+   * 标题超过 100 字符、英文单词 ≥8 且汉字 ≤8。默认开启，误伤时可在设置里关闭。
+   * 生成链路的确定性拒绝（normalizeCommitMessageFormat）与一键提交闸门共用本开关。
+   */
+  detectReasoningLeak: boolean
   /** AI 生成提交信息时送入的 diff 上下文字符预算（按文件分块分配，设置弹窗可自定义） */
   diffContextBudget: number
 }
@@ -322,6 +331,7 @@ export const DEFAULT_COMMIT_RULE_CONFIG: CommitRuleConfig = {
   scopeFormatEnabled: false,
   bodyLineLimitEnabled: true,
   maxBodyLineLength: 72,
+  detectReasoningLeak: true,
   diffContextBudget: 10000,
 }
 
@@ -334,6 +344,7 @@ export function readCommitRuleConfig(prefs: RuleCheckPrefs): CommitRuleConfig {
     scopeFormatEnabled: prefs.scopeFormatEnabled ?? DEFAULT_COMMIT_RULE_CONFIG.scopeFormatEnabled,
     bodyLineLimitEnabled: prefs.bodyLineLimitEnabled ?? DEFAULT_COMMIT_RULE_CONFIG.bodyLineLimitEnabled,
     maxBodyLineLength: prefs.maxBodyLineLength ?? DEFAULT_COMMIT_RULE_CONFIG.maxBodyLineLength,
+    detectReasoningLeak: prefs.detectReasoningLeak ?? DEFAULT_COMMIT_RULE_CONFIG.detectReasoningLeak,
     diffContextBudget: prefs.diffContextBudget ?? DEFAULT_COMMIT_RULE_CONFIG.diffContextBudget,
   }
 }
@@ -382,6 +393,8 @@ export interface RuleCheckPrefs {
   bodyLineLimitEnabled?: boolean
   /** 正文单行最大字符数（缺省回退 DEFAULT_COMMIT_RULE_CONFIG.maxBodyLineLength） */
   maxBodyLineLength?: number
+  /** AI 分析过程泄漏检测开关（缺省回退默认值 true） */
+  detectReasoningLeak?: boolean
   /** AI 生成提交信息的 diff 上下文字符预算（缺省回退 DEFAULT_COMMIT_RULE_CONFIG.diffContextBudget） */
   diffContextBudget?: number
 }

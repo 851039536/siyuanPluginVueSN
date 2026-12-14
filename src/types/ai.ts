@@ -178,6 +178,10 @@ export type AgentUiEvent =
     isError: boolean
     /** skipped = 用户拒绝/超时未执行；unknown = 执行被中断、结果未知 */
     state?: "done" | "skipped" | "unknown"
+    /** 引用/定位信息（UI 渲染可跳转的块/文档 id） */
+    meta?: {
+      blockIds?: string[]
+    }
   }
   | { kind: "retry"; attempt: number; maxAttempts: number }
 

@@ -144,6 +144,15 @@ aiContentGenerator/
   `read_block`（返回 markdown + updated）/ `list_blocks`（列出块 id/类型/摘要，写前定位用）/
   `search_documents` / `web_search`（联网开关 + DeepSeek Key 时才注册）/ `get_time`。
   每个工具都显式声明副作用（`localRead` 等）；结果统一 12k 截断，文档正文 20k 截断。
+- **上下文/检索工具**（`agent/siyuan/tools-context.ts`）：`siyuan_context`（文档/块/路径/笔记本领定位）、
+  `get_document_outline`（标题大纲）、`search_blocks`（块内容检索）、`get_backlinks`（反链）、
+  `get_block_attrs`（属性，过滤凭据类键）、`web_fetch`（联网开关打开才注册；只允许公网 http/https，
+  拒绝本机/内网地址）。`web_fetch` 标记 `alwaysConfirm`：即使写入关闭也会先弹确认（新增外发能力，
+  不受「允许写入」开关影响）。
+  限制：SSRF 防护在 URL/主机名层；若公网域名解析到内网地址，内核 `forwardProxy` 仍会发起请求，
+  因此只应在可信环境下使用该能力（每次抓取都会确认）。
+- **引用**：工具结果 `meta.blockIds` 经 `AgentUiEvent` 透传到工具卡片，渲染为可点击的块/文档 id
+  （点击打开对应块，便于核对来源）；引用 id 只展示尾部 7 位，完整 id 在 title/aria-label 中。
 - **写工具**（`agent/siyuan/tools-write.ts`，仅「允许写入」开启时注册）：`update_block`
   （必须带 `read_block` 得到的 `baseUpdated`，块被并发修改则拒写）、`append_block`
   （追加后取新块 id）。写工具结果只回小结果，不含原文。

@@ -118,6 +118,37 @@
   color: var(--b3-theme-on-surface-light);
 }
 
+.agent-tool-refs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $s-px3;
+  margin-top: $s-px3;
+}
+
+// 引用 chip：无档位的小尺寸文本按钮（局部可点元素，复用 role/键盘语义由原生 button 承担）
+.agent-tool-ref {
+  appearance: none;
+  border: 1px solid var(--b3-theme-surface-lighter);
+  background: var(--b3-theme-surface);
+  color: var(--b3-theme-on-surface);
+  border-radius: $r-px3;
+  padding: 1px $s-px5;
+  font-family: $ff-mono;
+  font-size: $t-2xs;
+  line-height: $lh-normal;
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--b3-theme-primary);
+    color: var(--b3-theme-primary);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--b3-theme-primary);
+    outline-offset: 1px;
+  }
+}
+
 @keyframes agent-tool-spin {
   to {
     transform: rotate(360deg);

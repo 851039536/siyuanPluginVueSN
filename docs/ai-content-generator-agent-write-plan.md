@@ -1,7 +1,7 @@
 # AI 信息生成 × 思源智能体：写操作确认、快照与撤回（M1 实施记录）
 
 > 日期：2026-12-14
-> 状态：M1 已实施；M2–M4 未实施
+> 状态：M1、M2 已实施；M3–M4 未实施
 > 参考：开源仓库 [siyuan-note/siyuan](https://github.com/siyuan-note/siyuan)（master，3.8.x）
 > 本地：`src/features/aiContentGenerator/`
 > 关系：本文取代 [namidsh-siyuan-extension-plan.md](namidsh-siyuan-extension-plan.md) §5.3 写入工具与 §9 P1 的执行口径（该文仅保留长期蓝图）
@@ -78,7 +78,7 @@
 ## 3. 验证
 
 - 单测：`npx vitest run src/features/aiContentGenerator/agent`（新增 confirmation policy/service、guard、
-  snapshot、writeJournal、blockResult、writeTools，扩展 agentLoop；100 例通过）。
+  snapshot、writeJournal、blockResult、writeTools、tools-context、webFetch，扩展 agentLoop；114 例通过）。
 - 类型：`pnpm typecheck`（vue-tsc）通过。
 - 用户执行：`pnpm lint`、`pnpm build`；`pnpm i18n:verify`、`pnpm validate:icons`。
 
@@ -86,13 +86,29 @@
 
 - 撤回只恢复块 Markdown，不恢复自定义块属性（IAL）；完整回滚请依赖写前快照。
 - 写日志是会话级内存：Dock 重开会话重置时一并清空，撤回仅在本次 Dock 打开期间可用。
+- `web_fetch` 的 SSRF 防护在 URL/主机名层；公网域名解析到内网地址时内核 `forwardProxy` 仍会请求，
+  其安全边界依赖“每次抓取都确认 + 只处理可信内容”。
 - 快照通过 `/api/repo/createSnapshot` 触发；旧内核缺接口时按「快照失败即拒写」处理，可在设置中关闭快照。
 - 确认白名单、写日志、快照状态均为会话级内存，不落盘。
 - 写工具首批仅 `update_block` / `append_block`；`insert_block` / `create_document` / `set_block_attrs`
   与上下文/检索增强见 M2。
 
-## 5. 后续（未实施）
+## 5. M2 已实施（上下文与检索）
 
-- **M2**：`siyuan_context`、`outline`、`backlinks`、`attrs`、`web_fetch`（`api.forwardProxy`）、引用卡片。
-- **M3**：会话落盘（revision）、会话列表、摘要压缩、读取 `data/storage/ai/AGENTS.md`。
-- **M4**：MCP 客户端（HTTP 优先）与按轮动态能力。
+- `agent/siyuan/tools-context.ts`：
+  - `siyuan_context`：目标文档/块 id、类型、标题、hpath、笔记本名、更新时间（不返回正文与选区）；
+  - `get_document_outline`：标题大纲（层级 + 块 id）；
+  - `search_blocks`：块内容检索（SQL LIKE 字面量转义、上限 20）；
+  - `get_backlinks`：反链/反提及文档（官方 `getBacklink2`）；
+  - `get_block_attrs`：块属性（过滤 password/token/secret/api-key/credential/authorization/cookie）；
+  - `web_fetch`：仅联网开关打开时注册；只允许公网 http/https，拒绝 loopback/内网/IPv4 私有段/IPv6
+    本机段/单标签主机；`alwaysConfirm` 使它在写入关闭时仍先确认。
+- `agent/siyuan/webFetch.ts`：URL 安全判定与 HTML→纯文本（纯函数，含单测）。
+- 引用链路：`ToolResult.meta.blockIds` → `AgentUiEvent.tool-result.meta` → 工具卡片可点击 chip
+  （`openBlock` 打开），并在 `AgentToolStep.blockIds` 留存。
+- 提示词：工作方式补充上下文/检索/反链工具与“引用必须带块 id，不得编造来源”。
+
+## 6. 后续（未实施）
+
+- **M3**：会话落盘（revision）、会话列表、摘要压缩、读取 `data/storage/ai/AGENTS.md`、memory。
+- **M4**：MCP 客户端（HTTP 优先）与按轮动态能力；插件能力反向注册。

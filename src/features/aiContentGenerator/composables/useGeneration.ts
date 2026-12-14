@@ -442,6 +442,7 @@ export function useGeneration(opts: UseGenerationOptions) {
           : "done"
         step.content = event.content
         step.isError = event.isError
+        step.blockIds = event.meta?.blockIds ?? []
       }
       agentPhase.value = "thinking"
       return

@@ -165,7 +165,8 @@ siyuan-tools-write
 写入工具默认**不注册**；只有配置 `allowWrite=true` 且通过审批才可用。
 
 > 实施口径以 [`ai-content-generator-agent-write-plan.md`](ai-content-generator-agent-write-plan.md) 为准：
-> M1 已落地 `update_block` / `append_block` + 写前快照 + 撤回 + 循环守卫；下表为完整蓝图，未落地部分见该文 §5。
+> M1 已落地 `update_block` / `append_block` + 写前快照 + 撤回 + 循环守卫，M2 已落地上下文/检索/反链/属性/
+> 受控网页抓取与引用；下表为完整蓝图，未落地部分见该文 §6。
 
 | 工具 | 参数 | 行为 | 审批 | 回滚 |
 |---|---|---|---|---|
@@ -466,4 +467,3 @@ src/features/aiContentGenerator/agent/siyuan/
 - SiYuan `getActiveEditor`：[issue #15641](https://github.com/siyuan-note/siyuan/issues/15641)
 - SiYuan `getAllEditor`：[issue #12884](https://github.com/siyuan-note/siyuan/issues/12884)
 - SiYuan `switch-protyle`：[issue #9454](https://github.com/siyuan-note/siyuan/issues/9454)
-

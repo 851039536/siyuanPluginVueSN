@@ -64,6 +64,23 @@
         >
           {{ preview(step.content) }}
         </div>
+        <!-- 引用：工具返回的块/文档 id（点击打开，便于核对来源） -->
+        <div
+          v-if="step.blockIds && step.blockIds.length > 0"
+          class="agent-tool-refs"
+        >
+          <button
+            v-for="id in step.blockIds.slice(0, 8)"
+            :key="id"
+            type="button"
+            class="agent-tool-ref"
+            :title="refTitle(id)"
+            :aria-label="refTitle(id)"
+            @click="openRef(id)"
+          >
+            {{ shortId(id) }}
+          </button>
+        </div>
         <!-- 状态说明：拒绝/超时/结果未知不是普通错误，单独给出可读文案 -->
         <div
           v-if="step.status === 'skipped' || step.status === 'unknown'"
@@ -81,6 +98,7 @@ import type { IconKey } from "@/config/icons"
 import type { AgentPhase, AgentToolStep } from "../types"
 import { computed, ref } from "vue"
 import IconWrapper from "@/components/IconWrapper.vue"
+import { openBlock } from "@/utils/domUtils"
 import CollapsibleSection from "./CollapsibleSection.vue"
 import { AGENT_TOOL_LABELS } from "../types"
 
@@ -106,6 +124,12 @@ const TOOL_ICONS: Record<string, IconKey> = {
   get_time: "calendar",
   update_block: "edit",
   append_block: "plus",
+  siyuan_context: "info",
+  get_document_outline: "list",
+  search_blocks: "search",
+  get_backlinks: "linkVariant",
+  get_block_attrs: "settings",
+  web_fetch: "browser",
 }
 
 const iconOf = (name: string): IconKey => TOOL_ICONS[name] ?? "sparkles"
@@ -129,6 +153,22 @@ const statusIcon = (status: AgentToolStep["status"]): IconKey => {
   if (status === "done") return "check"
   if (status === "skipped") return "shieldCheck"
   return "warning"
+}
+
+/** 引用 id 只展示尾部 7 位（与思源块 id 的时间前缀区分） */
+const shortId = (id: string): string => (id.length > 10 ? id.slice(-7) : id)
+
+const refTitle = (id: string): string => {
+  const template = props.i18n.agentOpenBlock || "{id}"
+  return template.replace("{id}", id)
+}
+
+const openRef = (id: string): void => {
+  try {
+    openBlock(id)
+  } catch (error) {
+    console.warn("[AI Agent] 打开引用失败:", id, error)
+  }
 }
 
 /** 参数展示：空对象/空串不占一行，超长截断 */

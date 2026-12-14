@@ -451,6 +451,8 @@ export class AIContentGenerator {
         name: call.name,
         content: result.content,
         isError: !!result.isError,
+        ...(result.state ? { state: result.state } : {}),
+        ...(result.meta?.blockIds?.length ? { meta: { blockIds: result.meta.blockIds } } : {}),
       }),
       onRetry: (info) => {
         options.onRetry?.(info)

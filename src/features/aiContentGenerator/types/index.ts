@@ -42,6 +42,8 @@ export interface AgentToolStep {
   status: "pending" | "done" | "error" | "skipped" | "unknown"
   content: string
   isError: boolean
+  /** 工具返回的可跳转块/文档 id（引用展示） */
+  blockIds?: string[]
 }
 
 /** 工具名 → i18n 键（ToolActivitySection 展示用） */
@@ -55,6 +57,12 @@ export const AGENT_TOOL_LABELS: Record<string, string> = {
   get_time: "toolGetTime",
   update_block: "toolUpdateBlock",
   append_block: "toolAppendBlock",
+  siyuan_context: "toolSiYuanContext",
+  get_document_outline: "toolOutline",
+  search_blocks: "toolSearchBlocks",
+  get_backlinks: "toolBacklinks",
+  get_block_attrs: "toolBlockAttrs",
+  web_fetch: "toolWebFetch",
 }
 
 /** 副作用 key → i18n 键（确认弹窗与工具卡片徽章共用） */

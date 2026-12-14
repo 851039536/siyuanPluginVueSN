@@ -20,6 +20,7 @@ import AgentLoop from "../loop"
 import ApprovalService, { type ApprovalConfig } from "../approval"
 import * as unifiedAi from "../adapters/unifiedAi"
 import * as siyuanTools from "./tools"
+import * as siyuanContextTools from "./tools-context"
 import * as siyuanWriteTools from "./tools-write"
 import * as promptSections from "./prompt"
 import { apply as applyGuard } from "./guard"
@@ -158,6 +159,7 @@ export class AgentRuntime {
           })
 
           await ctx.plugin(siyuanTools, context)
+          await ctx.plugin(siyuanContextTools, context)
           await ctx.plugin(siyuanWriteTools, {
             run: context,
             journal: this.writeJournal,

@@ -55,28 +55,10 @@ export function apply(ctx: Context, config: GuardConfig): void {
     const { effects, declared } = resolveToolEffects(tool.meta, exec.args)
     exec.effects = effects
     exec.title = tool.meta?.title
+    const alwaysConfirm = tool.meta?.alwaysConfirm === true
 
-    const writeEnabled = run.write?.enabled === true
-    // 只读模式：不改变既有行为（联网搜索等副作用工具照旧直接执行），
-    // 但任何声称会本地写入的工具都不允许执行（防止将来漏注册的写工具绕过开关）
-    if (!writeEnabled) {
-      if (effects.localWrite === true) {
-        return { allow: false, reason: "写入能力未开启" }
-      }
-      return next()
-    }
-
-    const confirmMode = run.write?.confirmMode ?? "risk"
-    const needsAsk = needsConfirm({
-      tool: exec.name,
-      declared,
-      effects,
-      permissionMode: "allow-session",
-      isSessionAllowed: (name) => ctx.approval.isSessionAllowed(name),
-      confirmMode,
-    })
-
-    if (needsAsk) {
+    /** 向宿主请求确认；返回是否放行 */
+    const askApproval = async (): Promise<boolean> => {
       let preview: ToolPreview | undefined
       try {
         preview = await Promise.resolve(tool.meta?.preview?.(exec.args))
@@ -92,10 +74,35 @@ export function apply(ctx: Context, config: GuardConfig): void {
         args: (exec.args && typeof exec.args === "object") ? exec.args : {},
         ...(preview ? { preview } : {}),
       }, exec.signal)
+      return decision.approved === true
+    }
 
-      if (!decision.approved) {
+    const writeEnabled = run.write?.enabled === true
+    // 只读模式：不改变既有行为（联网搜索等副作用工具照旧直接执行），
+    // 但任何声称会本地写入的工具都不允许执行（防止将来漏注册的写工具绕过开关）
+    if (!writeEnabled) {
+      if (effects.localWrite === true) {
+        return { allow: false, reason: "写入能力未开启" }
+      }
+      // 新增的外发能力（如 web_fetch）不受写入开关影响，始终要求确认
+      if (alwaysConfirm && !(await askApproval())) {
         return { allow: false, reason: "用户拒绝或确认超时，操作未执行" }
       }
+      return next()
+    }
+
+    const confirmMode = run.write?.confirmMode ?? "risk"
+    const needsAsk = alwaysConfirm || needsConfirm({
+      tool: exec.name,
+      declared,
+      effects,
+      permissionMode: "allow-session",
+      isSessionAllowed: (name) => ctx.approval.isSessionAllowed(name),
+      confirmMode,
+    })
+
+    if (needsAsk && !(await askApproval())) {
+      return { allow: false, reason: "用户拒绝或确认超时，操作未执行" }
     }
 
     // 首写前快照：失败会抛 AgentSnapshotError，中止本轮（不允许无恢复点写入）

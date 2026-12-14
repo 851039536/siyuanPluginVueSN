@@ -48,6 +48,11 @@ export interface ToolMeta {
   effectsFor?: (args: any) => ToolEffects
   /** 确认弹窗预览（有副作用且需确认时由确认门调用；仅用于展示） */
   preview?: (args: any) => Promise<ToolPreview | undefined> | ToolPreview | undefined
+  /**
+   * 无论写入能力是否开启都必须确认（用于网页抓取这类新增的外发能力）。
+   * 不影响既有只读工具；缺省 false。
+   */
+  alwaysConfirm?: boolean
 }
 
 export interface ToolExecution {

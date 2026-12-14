@@ -133,6 +133,9 @@ describe("RepoCleanOps.scan（流式）", () => {
     expect(medium?.inHead).toBe(true)
     // 时间线是附加事实：小仓库应能取到
     expect(result.topBlobs[0].lastChangedAt).toBeTruthy()
+    // 不可达对象不进列表，但必须体现在「可达数 vs 总数」上：UI 的口径说明与回收入口依赖它
+    expect(result.reachableObjectCount).toBeGreaterThan(0)
+    expect(result.objectCount - result.reachableObjectCount).toBe(1)
   })
 
   it("空仓库：objectCount 0、无大文件、不抛错（ls-tree HEAD 失败只降级）", async () => {
@@ -153,6 +156,49 @@ describe("RepoCleanOps.scan（流式）", () => {
     const controller = new AbortController()
     controller.abort()
     await expect(ops().scan(repo, 1, undefined, 50, controller.signal)).rejects.toThrow("操作已取消")
+  })
+})
+
+describe("RepoCleanOps.reclaimUnreachable（回收旧历史对象）", () => {
+  it("reflog 里的旧提交：不进大文件列表、计入不可达对象，回收后 pack 变小且 reflog 清空", async () => {
+    const repo = newRepo("reclaim")
+    writeFileSync(join(repo, "a.txt"), "hello")
+    git(repo, ["add", "-A"])
+    git(repo, ["commit", "-q", "-m", "one"])
+    // 大文件提交后回退：blob 只由 reflog 持有（强推/重写历史后的典型残留）
+    writeFileSync(join(repo, "big.bin"), randomBytes(1024 * 1024))
+    git(repo, ["add", "-A"])
+    git(repo, ["commit", "-q", "-m", "add big"])
+    git(repo, ["reset", "--hard", "-q", "HEAD~1"])
+    // 打包但不过期 reflog：旧 blob 仍留在 pack 里（正是「200MB 却没有大文件」的成因）
+    git(repo, ["gc", "-q"])
+
+    const before = await ops().scan(repo, 1)
+    expect(before.packSize).toBeGreaterThan(0)
+    expect(before.objectCount).toBeGreaterThan(before.reachableObjectCount)
+    expect(before.topBlobs.some((blob) => blob.path === "big.bin")).toBe(false)
+
+    const { packSizeBefore, packSizeAfter } = await ops().reclaimUnreachable(repo)
+    expect(packSizeBefore).toBeGreaterThan(0)
+    expect(packSizeAfter).toBeLessThan(packSizeBefore)
+    // reflog 已清空：旧提交再也找不回来（不可逆，UI 必须二次确认）
+    expect(git(repo, ["reflog", "show"]).trim()).toBe("")
+
+    const after = await ops().scan(repo, 1)
+    // 只删未引用的对象：对象总数变小，可达对象数不变
+    expect(after.objectCount).toBeLessThan(before.objectCount)
+    expect(after.reachableObjectCount).toBe(before.reachableObjectCount)
+  })
+
+  it("取消信号：reject 且不改写对象库", async () => {
+    const repo = newRepo("reclaim-cancel")
+    writeFileSync(join(repo, "a.txt"), "hello")
+    git(repo, ["add", "-A"])
+    git(repo, ["commit", "-q", "-m", "one"])
+
+    const controller = new AbortController()
+    controller.abort()
+    await expect(ops().reclaimUnreachable(repo, controller.signal)).rejects.toThrow("操作已取消")
   })
 })
 

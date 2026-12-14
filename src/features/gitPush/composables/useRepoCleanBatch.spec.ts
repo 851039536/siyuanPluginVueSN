@@ -88,6 +88,8 @@ function scanResult(oversizedCount: number, oversizedBytes: number, top = "big.b
   return {
     packSize: oversizedBytes + 1024,
     objectCount: 12,
+    // 与 objectCount 相等：这批用例只关心排行/缓存，不涉及不可达对象口径
+    reachableObjectCount: 12,
     topBlobs: top ? [{ hash: "h".repeat(40), path: top, size: topSize, anchor: "local" }] : [],
     oversizedCount,
     oversizedBytes,

@@ -12,7 +12,7 @@
         :max-height="200"
         :filterable="projects.length >= 10"
         :filter-placeholder="i18n.searchPlaceholder"
-        :disabled="scanning || batchRunning || pruning"
+        :disabled="scanning || batchRunning || pruning || reclaiming"
         @change="onProjectChange"
       />
       <!-- 打开目录：带文字（纯图标在密集操作条里不可识别），窄屏由样式只留图标 -->
@@ -44,7 +44,7 @@
           size="xsmall"
           :model-value="autoPruneRemote"
           :label="i18n.repoCleanAutoPrune"
-          :disabled="scanning || batchRunning || pruning"
+          :disabled="scanning || batchRunning || pruning || reclaiming"
           @update:model-value="emit('updateAutoPrune', !!$event)"
         />
       </span>
@@ -54,7 +54,7 @@
         dense
         :icon="pruning ? 'loading' : 'refresh'"
         :loading="pruning"
-        :disabled="scanning || batchRunning || pruning"
+        :disabled="scanning || batchRunning || pruning || reclaiming"
         :title="i18n.repoCleanRefreshRemoteTip"
         @click="emit('refreshRemotes')"
       >{{ i18n.repoCleanRefreshRemote }}</Button>
@@ -66,7 +66,7 @@
           size="xsmall"
           dense
           icon="databaseRemoveOutline"
-          :disabled="scanning || batchRunning || pruning"
+          :disabled="scanning || batchRunning || pruning || reclaiming"
           @click="emit('openWizard')"
         >{{ i18n.bfgOpenWizard }}</Button>
         <HelpPopover
@@ -114,6 +114,8 @@ const props = defineProps<{
   batchProgress: { done: number, total: number }
   /** 远端引用复核（fetch --prune）进行中 */
   pruning: boolean
+  /** 回收旧历史对象（reflog 过期 + gc）进行中：写操作期间禁止换项目/联网复核/发起清理 */
+  reclaiming: boolean
   /** 扫描前是否自动 fetch --prune 全部远程（持久化偏好，单项目扫描共用） */
   autoPruneRemote: boolean
   /** 敏感信息扫描进行中（面板可能切走，状态行仍需可见） */

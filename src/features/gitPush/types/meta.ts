@@ -758,6 +758,14 @@ export interface RepoScanResult {
   packSize: number
   /** 全部对象总数（count-objects count + in-pack） */
   objectCount: number
+  /**
+   * 当前分支/标签/远程引用可达的对象数（`rev-list --objects --all` 行数）。
+   *
+   * 与 objectCount 之差 = 只被 reflog（或真悬空）持有的对象：强推/重写历史后，
+   * 旧的远端跟踪引用 tip 会一直躺在 `refs/remotes/*` 的 reflog 里，`git gc` 不会删，
+   * 于是「打包体积很大、大文件列表却是空的」。UI 用这个差值解释口径并提供回收入口。
+   */
+  reachableObjectCount: number
   /** 最大 blob Top N（降序，默认 50） */
   topBlobs: RepoBlobItem[]
   /** 超过阈值的可达 blob 数 */

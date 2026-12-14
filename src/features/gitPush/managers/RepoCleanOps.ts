@@ -75,6 +75,10 @@ export class RepoCleanOps {
    * 口径与旧实现一致：只统计**可达** blob；`oversized*` 只算 `size > threshold` 的可达 blob；
    * `topBlobs` 降序取前 N；anchor 只用候选集判定。
    *
+   * 同时统计 `reachableObjectCount`（本次 rev-list 的行数）：列表里只出现 refs 可达 blob，
+   * 而 `packSize` 包含仅被 reflog/悬空持有的旧历史。两个数字一起交给 UI 解释口径差，
+   * 不然就会出现「打包体积 200MB、超阈值大文件 0」这种看起来像 bug 的组合。
+   *
    * @param signal 中止信号（面板切换项目/卸载时取消）；取消会 reject("操作已取消")
    */
   async scan(
@@ -113,10 +117,14 @@ export class RepoCleanOps {
     // 3. 可达对象 hash→路径（树对象行无路径；同一 blob 多路径时保留最后出现）
     onStage?.("repoPathScan")
     const pathByHash = new Map<string, string>()
+    /** 可达对象计数：只累加行数，不建集合，内存与对象总数无关 */
+    let reachableObjectCount = 0
     await this.executor.execGitLines(projectPath, ["rev-list", "--objects", "--all"], {
       signal,
       timeoutMs: SCAN_TIMEOUT_MS,
       onLine: (line) => {
+        // 每行一个对象（commit 行只有 hash、没有路径），空行不计
+        if (line.trim()) reachableObjectCount++
         const parsed = parseRevListObjectLine(line)
         if (!parsed || !parsed.path || candidates.sizeOf(parsed.hash) === undefined) return
         pathByHash.set(parsed.hash, parsed.path)
@@ -175,6 +183,7 @@ export class RepoCleanOps {
     return {
       packSize,
       objectCount,
+      reachableObjectCount,
       topBlobs,
       oversizedCount,
       oversizedBytes,
@@ -741,6 +750,27 @@ export class RepoCleanOps {
   private async readPackSize(projectPath: string): Promise<number> {
     const raw = await this.executor.execGit(projectPath, ["count-objects", "-v"], undefined, SCAN_TIMEOUT_MS)
     return parseCountObjects(raw).packSize
+  }
+
+  /**
+   * 回收未被引用的历史对象：reflog 过期 + `gc --prune=now`，返回前后打包体积。
+   *
+   * 为什么单独成一个动作：体检的 `packSize` 包含仅被 reflog（或悬空）持有的旧历史 ——
+   * 典型来源是强推/重写历史后，`refs/remotes/*` 的 reflog 旧值还指向旧远端 tip。
+   * 大文件列表只统计 refs 可达 blob，所以这类仓库会表现为「200MB 却没有大文件」；
+   * 单独跑 `git gc` 也删不掉（reflog 仍引用那些旧提交），必须先把 reflog 过期。
+   *
+   * 不可逆：reflog 清空后旧提交无法找回；调用方必须先二次确认，且不建 bundle 备份
+   * （备份体积会抵消回收本身的意义）。
+   */
+  async reclaimUnreachable(
+    projectPath: string,
+    signal?: AbortSignal,
+  ): Promise<{ packSizeBefore: number, packSizeAfter: number }> {
+    const packSizeBefore = await this.readPackSize(projectPath)
+    await this.expireAndGc(projectPath, undefined, false, signal)
+    const packSizeAfter = await this.readPackSize(projectPath)
+    return { packSizeBefore, packSizeAfter }
   }
 
   /**

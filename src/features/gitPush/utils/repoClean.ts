@@ -4,7 +4,7 @@
 // 五步流程的 key 在 RepoCleanOps 的 `RepoCleanStep` 与向导的 `STEPS` 各写一份，
 // 靠注释约束「改一边记得改另一边」。收敛到一处后，新增档位/步骤只改这里。
 // 本文件只放常量与类型，不 import 任何运行时模块，Ops 侧可以安全地 `import type`。
-import type { BfgRemoteCoverage, RepoBatchScanRow, RepoRemoteRef } from "../types/meta"
+import type { BfgRemoteCoverage, RepoBatchScanRow, RepoRemoteRef, RepoScanResult } from "../types/meta"
 
 /** 大文件阈值档位（MB）：工具栏下拉与清理向导共用 */
 export const REPO_CLEAN_THRESHOLD_MB = [1, 5, 10, 50, 100] as const
@@ -81,6 +81,27 @@ export function summarizeBatchRows(rows: readonly RepoBatchScanRow[]): {
     if (row.summary.oversizedCount > 0) affected++
   }
   return { total, affected, analyzed, gitBytes }
+}
+
+/**
+ * 体检结果里的「不可达对象」构成：`objectCount - reachableObjectCount`。
+ *
+ * 用途是把「打包体积很大、大文件列表却没有大文件」讲清楚：packSize 是整个对象库
+ * 压缩后的体积，列表只统计 refs 可达 blob；差值部分（reflog 保留的旧提交、真悬空对象）
+ * 只有 reflog 过期 + gc 之后才会消失。
+ *
+ * 为什么 clamp 到 0：`--reference`/alternates 克隆时 rev-list 会走到本地对象库外的对象，
+ * reachableObjectCount 可能大于本地 objectCount，此时差值意味着「无法判定」，不能显示成负数。
+ * 缺字段（旧结果）按 0 处理，UI 据此隐藏整块说明。
+ */
+export function orphanObjectStats(
+  result: Pick<RepoScanResult, "objectCount"> & { reachableObjectCount?: number },
+): { count: number, sharePct: number } {
+  // 缺字段 = 旧结果/未统计：差值无法判定，按 0 处理让 UI 整块隐藏，而不是显示成「全部不可达」
+  if (result.reachableObjectCount === undefined) return { count: 0, sharePct: 0 }
+  const count = Math.max(0, result.objectCount - result.reachableObjectCount)
+  const sharePct = result.objectCount > 0 ? Math.round((count / result.objectCount) * 100) : 0
+  return { count, sharePct }
 }
 
 /**

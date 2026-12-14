@@ -8,7 +8,7 @@
       size="xsmall"
       :options="thresholdOptions"
       :title="i18n.repoCleanThresholdTitle"
-      :disabled="scanning || batchRunning || pruning"
+      :disabled="scanning || batchRunning || pruning || reclaiming"
       @change="onThresholdChange"
     />
 
@@ -20,7 +20,7 @@
         dense
         icon="magnify"
         :loading="batchRunning && batchMode === 'quick'"
-        :disabled="scanning || batchRunning || pruning"
+        :disabled="scanning || batchRunning || pruning || reclaiming"
         :title="i18n.repoCleanBatchQuickTip"
         @click="emit('runAll')"
       >{{ batchRunning && batchMode === "quick" ? i18n.repoCleanBatchRunning : i18n.repoCleanBatchRun }}</Button>
@@ -30,7 +30,7 @@
         dense
         :icon="scanning ? 'loading' : 'magnify'"
         :loading="scanning"
-        :disabled="scanning || batchRunning || pruning"
+        :disabled="scanning || batchRunning || pruning || reclaiming"
         @click="emit('runScan')"
       >{{ scanned ? i18n.auditRerun : i18n.repoCleanRun }}</Button>
     </div>
@@ -58,6 +58,8 @@ const props = defineProps<{
   batchMode: "quick" | "deep"
   /** 远端引用复核（fetch --prune）进行中 */
   pruning: boolean
+  /** 回收旧历史对象（reflog 过期 + gc）进行中：写操作期间禁止发起扫描 */
+  reclaiming: boolean
 }>()
 
 const emit = defineEmits<{

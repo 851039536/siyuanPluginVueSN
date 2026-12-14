@@ -1,7 +1,7 @@
 // 仓库清理共享常量单测（阈值档位 / 步骤定义 / 下拉补值 / 按名删除取名字 / 远端新鲜度 / 排行汇总）
 import type { BfgRemoteCoverage, RepoBatchScanRow, RepoRemoteRef, RepoRemoteRefState } from "../types/meta"
 import { describe, expect, it } from "vitest"
-import { REPO_CLEAN_STEPS, REPO_CLEAN_THRESHOLD_MB, batchRowSpace, blobDeleteGlob, blobDeleteGlobs, blobDeleteGlobReason, remoteFreshness, summarizeBatchRows, thresholdOptionsOf } from "./repoClean"
+import { REPO_CLEAN_STEPS, REPO_CLEAN_THRESHOLD_MB, batchRowSpace, blobDeleteGlob, blobDeleteGlobs, blobDeleteGlobReason, orphanObjectStats, remoteFreshness, summarizeBatchRows, thresholdOptionsOf } from "./repoClean"
 
 describe("仓库清理常量", () => {
   it("阈值档位递增且无重复", () => {
@@ -146,5 +146,21 @@ describe("summarizeBatchRows（全部项目排行汇总）", () => {
       scanRow({ projectId: "c", summary: { ...summary, oversizedCount: 0, oversizedBytes: 0 } }),
     ]
     expect(summarizeBatchRows(rows)).toEqual({ total: 2, affected: 1, analyzed: 2, gitBytes: 200 })
+  })
+})
+
+describe("orphanObjectStats（不可达对象构成）", () => {
+  it("差值 = 不可达对象数，占比按对象总数四舍五入", () => {
+    expect(orphanObjectStats({ objectCount: 6426, reachableObjectCount: 801 })).toEqual({ count: 5625, sharePct: 88 })
+    expect(orphanObjectStats({ objectCount: 10, reachableObjectCount: 10 })).toEqual({ count: 0, sharePct: 0 })
+  })
+
+  it("alternates 克隆：可达数大于本地对象数时 clamp 为 0，不显示负数", () => {
+    expect(orphanObjectStats({ objectCount: 100, reachableObjectCount: 180 })).toEqual({ count: 0, sharePct: 0 })
+  })
+
+  it("旧结果缺字段 / 空仓库：按 0 处理（UI 据此隐藏说明）", () => {
+    expect(orphanObjectStats({ objectCount: 50 })).toEqual({ count: 0, sharePct: 0 })
+    expect(orphanObjectStats({ objectCount: 0, reachableObjectCount: 0 })).toEqual({ count: 0, sharePct: 0 })
   })
 })

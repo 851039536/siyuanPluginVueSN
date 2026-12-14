@@ -514,6 +514,8 @@ const hasTime = computed(() => props.blobs.some((b) => !!b.lastChangedAt))
 
 /** 列口径与规则说明（弹层条目）：时间列 / 来源列 / HEAD 标记 / 产物目录规则；长文案放弹层，表格里只留数据 */
 const helpItems = computed(() => [
+  // 口径总说明放第一条：打包体积是压缩后的整个对象库，不等于列表体积之和（含不可达旧历史）
+  { icon: "mdi:database-outline", text: String(props.i18n.repoCleanHelpPackSize ?? "") },
   { icon: "mdi:clock-outline", text: String(props.i18n.repoCleanHelpTime ?? "") },
   { icon: "mdi:source-branch", text: String(props.i18n.repoCleanHelpAnchor ?? "") },
   { icon: "mdi:alert-circle-outline", text: String(props.i18n.repoCleanHelpHead ?? "") },

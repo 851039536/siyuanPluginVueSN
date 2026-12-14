@@ -1866,6 +1866,21 @@ export class GitPushManager {
   }
 
   /**
+   * 回收未被引用的历史对象（reflog 过期 + gc --prune=now），返回前后打包体积。
+   *
+   * 体检的「打包体积」包含仅被 reflog（如强推前的远端跟踪引用旧值）持有的旧历史，
+   * 而大文件列表只统计 refs 可达 blob；这是用户把空间真正要回来的唯一入口。
+   * gc 会重写对象库，属写操作：与提交/推送同锁串行。refs 不变，无需失效推送状态缓存。
+   */
+  async reclaimRepoObjects(
+    projectPath: string,
+    signal?: AbortSignal,
+  ): Promise<{ packSizeBefore: number, packSizeAfter: number }> {
+    return this.writeLock.runExclusive(projectPath, () =>
+      this.repoCleanOps.reclaimUnreachable(projectPath, signal))
+  }
+
+  /**
    * 敏感信息扫描：只读遍历可达提交的新增行（密钥/令牌/账号口令/敏感文件）。
    *
    * 与体检一样不取写锁；结果只驻留调用方内存，本方法不写 storage/SQLite。

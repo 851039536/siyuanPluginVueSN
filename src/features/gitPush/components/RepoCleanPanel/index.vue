@@ -26,6 +26,7 @@
           :batch-running="batchRunning"
           :batch-progress="batchProgress"
           :pruning="pruning"
+          :reclaiming="reclaiming"
           :auto-prune-remote="autoPruneRemote"
           :secret-scanning="secretScanning"
           :secret-progress="secretProgress"
@@ -69,6 +70,7 @@
           :batch-running="batchRunning"
           :batch-mode="batchMode"
           :pruning="pruning"
+          :reclaiming="reclaiming"
           @update-threshold="updateThreshold"
           @run-scan="runScan"
           @run-all="runAllProjects"
@@ -102,6 +104,9 @@
             :scanning="scanning"
             :has-run="hasRun"
             :scan-error="scanError"
+            :reclaiming="reclaiming"
+            :reclaim-error="reclaimError"
+            @reclaim="reclaimOrphanObjects"
           />
 
           <!-- 大文件 Top 列表（窄窗时排在概览卡之后） -->
@@ -215,6 +220,7 @@ import SensitiveScanSection from "./SensitiveScanSection.vue"
 import { usePipelineScope } from "../../composables/usePipelineScope"
 import { useRepoCleanBatch } from "../../composables/useRepoCleanBatch"
 import { useRepoCleanPrune } from "../../composables/useRepoCleanPrune"
+import { useRepoCleanReclaim } from "../../composables/useRepoCleanReclaim"
 import { useRepoSecretScan } from "../../composables/useRepoSecretScan"
 import { useRepoSecretScanBatch } from "../../composables/useRepoSecretScanBatch"
 import { REPO_SCAN_STAGE_PLAN } from "../../utils/opPipeline"
@@ -413,6 +419,7 @@ watch(
     if (props.projects.some((p) => p.id === projectId.value)) return
     cancelScan()
     cancelPrune()
+    cancelReclaim()
     resetSecretScan()
     secretStaleAfterClean.value = false
     projectId.value = resolveRepoCleanProjectId(props.projects, "", props.contextProjectId ?? "")
@@ -445,12 +452,35 @@ function cancelScan() {
 /** 远端引用复核（fetch --prune）：大文件体检与单项目敏感扫描共用 */
 const { pruning, pruneError, run: runPrune, cancel: cancelPrune } = useRepoCleanPrune(props.manager, props.i18n)
 
+/**
+ * 回收旧历史对象（reflog 过期 + gc）：体检的「打包体积」包含仅被 reflog/悬空持有的旧历史，
+ * 而大文件列表只统计 refs 可达 blob —— 这是让那部分空间真正回来的入口。
+ * 不可逆（确认弹窗在 RepoCleanSummary 里），执行期间与扫描/复核互斥。
+ */
+const {
+  reclaiming,
+  reclaimError,
+  run: runReclaim,
+  cancel: cancelReclaim,
+} = useRepoCleanReclaim(props.manager, props.i18n)
+
+/**
+ * 执行回收：成功即重扫（打包体积与对象构成都变了，不重扫会继续显示回收前的数字）。
+ * 自动复核跳过：gc 与远端引用无关，不必联网。
+ */
+function reclaimOrphanObjects() {
+  const project = currentProject.value
+  if (!project || scanning.value || batchRunning.value || pruning.value || reclaiming.value) return
+  void runReclaim(resolveValidPath(project), () => runScan({ skipAutoPrune: true }))
+}
+
 function updateProject(id: string) {
   if (id === projectId.value) return
   // 用户手动换项目：作废还在等待批量收敛的下钻，避免它稍后把项目改回去
   drillToken++
   cancelScan()
   cancelPrune()
+  cancelReclaim()
   resetSecretScan()
   secretStaleAfterClean.value = false
   projectId.value = id
@@ -567,6 +597,7 @@ async function openProjectFromBatch(id: string) {
   const wasBatchRunning = batchRunning.value
   cancelScan()
   cancelPrune()
+  cancelReclaim()
   resetSecretScan()
   secretStaleAfterClean.value = false
   if (wasBatchRunning) {
@@ -596,7 +627,7 @@ async function openProjectFromBatch(id: string) {
 
 /** 执行单项目体检（纯 git 只读，无需写锁；不含联网前奏） */
 function startScan(project: GitProject, repoPath: string) {
-  if (scanning.value || batchRunning.value) return
+  if (scanning.value || batchRunning.value || reclaiming.value) return
   const token = ++scanToken
   const controller = new AbortController()
   scanController = controller
@@ -647,7 +678,7 @@ function startScan(project: GitProject, repoPath: string) {
  */
 function runScan(opts: { skipAutoPrune?: boolean } = {}) {
   const project = currentProject.value
-  if (!project || scanning.value || batchRunning.value || pruning.value) return
+  if (!project || scanning.value || batchRunning.value || pruning.value || reclaiming.value) return
   // 多设备兼容：优先用本机实际存在的路径（主路径 → localPaths），否则公司电脑路径在本机会 spawn ENOENT
   const repoPath = resolveValidPath(project)
   // 路径不可用（项目被移动/删除）时直接进扫描：联网前奏在空路径上会直接 return，
@@ -683,7 +714,7 @@ function pruneThenScan(repoPath: string, opts: { silentSuccess?: boolean } = {})
  */
 function runPruneRemotes() {
   const project = currentProject.value
-  if (!project || pruning.value || scanning.value || batchRunning.value) return
+  if (!project || pruning.value || scanning.value || batchRunning.value || reclaiming.value) return
   const repoPath = resolveValidPath(project)
   // 同 runScan：空路径先走扫描让错误可见，不让 fetch 前奏静默返回
   if (!repoPath) {
@@ -701,7 +732,7 @@ function runPruneRemotes() {
  */
 function refreshRemotes() {
   const project = currentProject.value
-  if (!project || pruning.value || scanning.value || batchRunning.value) return
+  if (!project || pruning.value || scanning.value || batchRunning.value || reclaiming.value) return
   const repoPath = resolveValidPath(project)
   if (!repoPath) {
     startScan(project, repoPath)
@@ -718,19 +749,19 @@ function refreshRemotes() {
  * 大文件明细由点行后的单项目详细体检产出，不在这里枚举对象。
  */
 function runAllProjects() {
-  if (scanning.value || batchRunning.value || pruning.value) return
+  if (scanning.value || batchRunning.value || pruning.value || reclaiming.value) return
   void runBatchAll("quick")
 }
 
 /** 全部项目深度体检：保留原有完整对象扫描，用于一次列出所有项目的超阈值大文件 */
 function runDeepProjects() {
-  if (scanning.value || batchRunning.value || pruning.value) return
+  if (scanning.value || batchRunning.value || pruning.value || reclaiming.value) return
   void runBatchAll("deep")
 }
 
 /** 直接执行单项目敏感扫描（不含联网前奏） */
 function startSecretScan(scope: SecretScanScope) {
-  if (scanning.value || batchRunning.value || pruning.value || secretScanning.value || secretBatchRunning.value) return
+  if (scanning.value || batchRunning.value || pruning.value || reclaiming.value || secretScanning.value || secretBatchRunning.value) return
   const project = currentProject.value
   if (!project) return
   secretStaleAfterClean.value = false
@@ -743,7 +774,7 @@ function startSecretScan(scope: SecretScanScope) {
  */
 function runSecretScan(scope: SecretScanScope) {
   const project = currentProject.value
-  if (!project || scanning.value || batchRunning.value || pruning.value || secretScanning.value || secretBatchRunning.value) return
+  if (!project || scanning.value || batchRunning.value || pruning.value || reclaiming.value || secretScanning.value || secretBatchRunning.value) return
   const repoPath = resolveValidPath(project)
   // 空路径直接扫：让「路径不可用」由扫描器报出来，而不是被 fetch 前奏静默吞掉
   if (!repoPath || !autoPruneRemote.value) {
@@ -756,7 +787,7 @@ function runSecretScan(scope: SecretScanScope) {
 /** 手动「校验远程并重扫」：仅在自动校验关闭时由敏感区块触发 */
 function runSecretPrune(scope: SecretScanScope) {
   const project = currentProject.value
-  if (!project || scanning.value || batchRunning.value || pruning.value || secretScanning.value || secretBatchRunning.value) return
+  if (!project || scanning.value || batchRunning.value || pruning.value || reclaiming.value || secretScanning.value || secretBatchRunning.value) return
   const repoPath = resolveValidPath(project)
   if (!repoPath) {
     startSecretScan(scope)
@@ -767,7 +798,7 @@ function runSecretPrune(scope: SecretScanScope) {
 
 /** 启动全部项目扫描（与单项目扫描/大文件体检互斥） */
 function runSecretBatch(scope: SecretScanScope) {
-  if (scanning.value || batchRunning.value || pruning.value || secretScanning.value || secretBatchRunning.value) return
+  if (scanning.value || batchRunning.value || pruning.value || reclaiming.value || secretScanning.value || secretBatchRunning.value) return
   void runSecretBatchAll(scope)
 }
 
@@ -824,6 +855,7 @@ onBeforeUnmount(() => {
   disposed = true
   cancelScan()
   cancelPrune()
+  cancelReclaim()
   cancelBatch()
   resetSecretScan()
   cancelSecretBatch()

@@ -1,7 +1,7 @@
 # AI 信息生成 × 思源智能体：写操作确认、快照与撤回（M1 实施记录）
 
 > 日期：2026-12-14
-> 状态：M1、M2、M3 已实施；M4 未实施
+> 状态：M1、M2、M3 已实施；M4 暂缓（2026-12-14）
 > 参考：开源仓库 [siyuan-note/siyuan](https://github.com/siyuan-note/siyuan)（master，3.8.x）
 > 本地：`src/features/aiContentGenerator/`
 > 关系：本文取代 [namidsh-siyuan-extension-plan.md](namidsh-siyuan-extension-plan.md) §5.3 写入工具与 §9 P1 的执行口径（该文仅保留长期蓝图）
@@ -125,6 +125,11 @@
 - `agent/siyuan/instructions.ts`：读取 `data/storage/ai/AGENTS.md`（兼容旧 `data/ai/AGENTS.md`，
   32 KiB 上限），作为 `## 工作空间指令（用户偏好）` 注入，明确不得覆盖系统规则/审批。
 
-## 7. 后续（未实施）
+## 7. M4 暂缓（2026-12-14）
 
-- **M4**：MCP 客户端（HTTP 优先）与按轮动态能力；插件能力反向注册；可选 memory。
+> 用户要求先不做 M4；待 [`ai-content-generator-refactor-plan.md`](ai-content-generator-refactor-plan.md)
+> 的 P1–P3 完成并经一轮真实使用验证后，再评估排期。
+
+- MCP 客户端（HTTP 优先，stdio 仅桌面）。
+- 按轮动态能力 / 插件能力反向注册。
+- 可选 memory。

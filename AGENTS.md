@@ -409,6 +409,7 @@ async addItem(item: MyItem): Promise<void> {
 - **Dock 预加载统一入口**：需要启动预载的 Dock 功能必须通过 `@/utils/dockPreload` 的 `registerDockPreload` 注册（labels 从 `plugin.i18n.<feature>` 提取），启动预载由插件启动链路 `runAllDockPreloads()` 统一执行；手动/定时刷新走 `refreshDockPreload(id)`（带状态栏三态与 loading 防重），面板打开用 `getDockPreloadState(id)` 分流（ready→直接用 / loading→等待 / idle|error→兜底刷新），禁止在 register/init 中自行散落预载逻辑或面板打开时重复全量刷新。详见 [AGENTS_API.md § Dock 预加载](./AGENTS_API.md#dock-预加载)
 - **禁止 i18n 硬编码兜底**：`{{ i18n.xxx || '中文兜底' }}` 模式禁止使用。详见 [AGENTS_I18N.md § 强制规则：禁止 i18n 硬编码兜底值](./AGENTS_I18N.md#强制规则禁止-i18n-硬编码兜底值)
 - **i18n 中文注释**：模板中每处使用 i18n 键渲染文案的位置，必须在其上方添加中文 HTML 注释标明实际显示的中文文案（如 `<!-- 弹窗标题："Git 全局配置" -->`）；模板的主要结构区块同样必须添加中文区块注释（如 `<!-- 底部操作栏 -->`）。i18n 键名是英文，缺少注释会降低模板可读性。
+- **代码优化三轮法**：对既有代码做优化/重构必须按「R1 清理冗余 → R2 结构优化 → R3 规范对齐」三轮推进，顺序不可打乱、不可合并成一次大改；每轮结束必须说明「改了什么 / 为什么改 / 可能带来什么风险」并各自验证。详见 [AGENTS_ARCH.md § 强制规则：代码优化三轮法与逐轮说明](./AGENTS_ARCH.md#强制规则代码优化三轮法与逐轮说明)
 
 ---
 
@@ -631,7 +632,7 @@ src/
 |------|------|------|
 | [AGENTS_API.md](./AGENTS_API.md) | API 参考（存储/Dock/Modal/事件/状态栏/DOM/Node/加密/AI/开关/设置/快捷键）、路径别名、文件路径、承载模式（Vue 实例常驻/底部面板/独立窗口）、跨功能联动规则与示例、AI 调用规则 | 新功能开发时查询 API 用法、跨功能联动规则与示例 |
 | [AGENTS_STYLE.md](./AGENTS_STYLE.md) | UI 风格 Codex（设计 Token 全表/核心规范/`.vp-*` 组件模式库/禁止事项）、字号层级、按钮交互、移动端密度与触摸目标、Dock 侧边栏间距、SCSS 分离、内置字体 | 编写或审查 SCSS 样式时 |
-| [AGENTS_ARCH.md](./AGENTS_ARCH.md) | Composable 提取、文件头注释、单文件行数上限、模块提取判定标准、组件文件夹组织标准 | 代码组织、组件拆分、目录结构规划时 |
+| [AGENTS_ARCH.md](./AGENTS_ARCH.md) | Composable 提取、文件头注释、单文件行数上限、模块提取判定标准、组件文件夹组织标准、代码优化三轮法 | 代码组织、组件拆分、目录结构规划、重构/清理既有代码时 |
 | [AGENTS_I18N.md](./AGENTS_I18N.md) | i18n 不生效问题排查、禁止 i18n 硬编码兜底值 | 处理 i18n 文案或排查翻译不生效时 |
 | [AGENTS_BUILD.md](./AGENTS_BUILD.md) | 构建与验证、单元测试（Vitest）、viteStaticCopy stripBase、依赖清单 | 构建配置、静态资源复制、验证流程、编写/维护单元测试时 |
 | [docs/参考/ai-api-usage.md](./docs/参考/ai-api-usage.md) | 完整 AI 调用用法（标准/流式/思考模式/RAG/多轮 history/超时与重试 + 调用方清单） | 需要实现 AI 功能时（唯一 AI 调用参考文档） |

@@ -1,9 +1,8 @@
 @use "@/variables.scss" as *;
-@use "./mixins" as m;
 
 // ==================== 两栏布局 + 网格/卡片/搜索/内容块 — PromptsGrid.vue ====================
 
-// 两栏容器（侧边栏 + 内容区）
+// 两栏容器（侧边栏 + 内容区）；加载态在本容器内居中
 .vp-layout {
   display: flex;
   flex: 1;
@@ -13,6 +12,16 @@
   .vp-loading {
     margin: auto;
   }
+}
+
+// 加载态（唯一使用方为本组件，故从面板共享样式移入）
+.vp-loading {
+  text-align: center;
+  padding: $s-16 $s-4;
+  color: var(--b3-theme-on-surface-light);
+  font-size: $t-xs;
+  font-family: $ff-zh;
+  line-height: $lh-normal;
 }
 
 // 右侧内容区
@@ -27,25 +36,14 @@
 // 搜索与操作栏
 .vp-controls {
   display: flex;
+  align-items: center;
   gap: $s-2;
   margin-bottom: $s-3;
 
+  // 共享 Input 的根节点（搜索框占满剩余宽度）
   .vp-search {
     flex: 1;
-    position: relative;
-    display: flex;
-    align-items: center;
-
-    .vp-search-icon {
-      position: absolute;
-      left: $s-2;
-      color: var(--b3-theme-on-surface-light);
-      pointer-events: none;
-    }
-
-    .vp-input--search {
-      padding-left: 36px;
-    }
+    min-width: 0;
   }
 }
 
@@ -56,10 +54,23 @@
   gap: $s-3;
 }
 
+// 空态（grid 内跨满整行）
+.vp-grid-empty {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: $s-10 $s-4;
+  color: var(--b3-theme-on-surface-light);
+  font-size: $t-xs;
+  line-height: $lh-normal;
+  font-style: italic;
+  opacity: 0.45;
+  font-family: $ff-zh;
+}
+
 .vp-card {
   background: var(--b3-theme-surface);
   border: 1px solid var(--b3-border-color);
-  border-radius: m.$card-border-radius;
+  border-radius: $r-md;
   padding: $s-3;
   display: flex;
   flex-direction: column;
@@ -203,9 +214,10 @@
 
   .vp-controls {
     flex-direction: column;
+    align-items: stretch;
 
-    .vp-search .vp-input--search {
-      padding: $s-2 $s-3 $s-2 36px;
+    .vp-search {
+      flex: none;
     }
   }
 

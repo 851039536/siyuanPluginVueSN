@@ -1,39 +1,57 @@
 <!--
-  提示词库主面板 — Modal 容器，管理提示词 CRUD + 分类 + 删除确认
-  编辑/分类弹窗自包含（父只传 editingId 最小标识符 + manager 实例）
+  提示词库主面板 — 面板只做布局：外框（描边/圆角/底色）由 createModalVueApp 的宿主容器提供。
+  二级界面（表单 / 分类管理 / 删除确认）全部走共享 Dialog / ConfirmDialog，且与面板同级，
+  避免弹窗 Esc 冒泡到面板把整层一起关掉。
 -->
 <template>
-  <!-- 主弹窗 -->
+  <!-- 主面板 -->
   <div
     v-if="showModal"
-    class="vp-modal"
+    class="vp-panel"
     @keydown.escape="closeModal"
   >
-    <div class="vp-modal-header">
-      <div class="vp-modal-title">
+    <div class="vp-panel-header">
+      <div class="vp-panel-title">
         <IconWrapper
           name="starCircle"
-          :size="24"
-          class="vp-modal-icon"
+          :size="20"
+          class="vp-panel-icon"
         />
         <h2>{{ t.title }}</h2>
       </div>
-      <div class="vp-modal-actions">
+      <div class="vp-panel-actions">
         <Button
           variant="ghost"
           size="xsmall"
           icon="listBulleted"
           :title="t.manageCategories"
+          :aria-label="t.manageCategories"
           @click="showCategoryManage = true"
         />
         <Button
           variant="ghost"
           icon="close"
           size="xsmall"
+          :title="t.close"
+          :aria-label="t.close"
           @click="closeModal"
         />
       </div>
     </div>
+
+    <!-- 面板内反馈：思源 toast 的层级低于面板遮罩，关键结果必须在这里可见 -->
+    <Message
+      v-if="feedback"
+      :key="feedbackKey"
+      class="vp-feedback"
+      :severity="feedback.severity"
+      :life="MSG_DURATION.LONG"
+      closable
+      :close-label="t.close"
+      @close="feedback = null"
+    >
+      {{ feedback.text }}
+    </Message>
 
     <PromptsGrid
       :filtered-prompts="filteredPrompts"
@@ -48,7 +66,7 @@
       @manageCategories="showCategoryManage = true"
       @addPrompt="showAddModal = true; editingId = null"
       @editPrompt="(p: Prompt) => { editingId = p.id; showAddModal = true }"
-      @requestDelete="deleteConfirmTarget = $event"
+      @requestDelete="requestDelete"
       @copyContent="copyContent"
     />
   </div>
@@ -72,22 +90,37 @@
     @close="showCategoryManage = false"
   />
 
-  <!-- 删除确认弹窗 -->
-  <DeleteConfirmModal
-    :target-id="deleteConfirmTarget"
-    :i18n="t"
+  <!-- 删除确认（共享 ConfirmDialog；内容带被删标题） -->
+  <ConfirmDialog
+    :visible="deleteTarget !== null"
+    :header="t.deleteConfirmTitle"
+    accept-severity="danger"
+    :accept-label="t.deleteConfirmOK"
+    :reject-label="t.cancel"
+    :accept-loading="deleting"
+    :close-label="t.close"
+    :aria-label="t.deleteConfirmTitle"
     @confirm="confirmDelete"
-    @cancel="deleteConfirmTarget = null"
-  />
+    @cancel="deleteTarget = null"
+  >
+    <div class="vp-delete-msg">
+      <p class="vp-delete-msg__title">
+        {{ deleteTarget?.title }}
+      </p>
+      <p class="vp-delete-msg__text">
+        {{ t.deleteConfirmMsg }}
+      </p>
+    </div>
+  </ConfirmDialog>
 </template>
 
 <script setup lang="ts">
 import type { Plugin } from "siyuan"
 import type {
+  PromptsFeedback,
   Prompt,
   PromptDisplay,
 } from "./types"
-import { showMessage } from "siyuan"
 import {
   computed,
   onMounted,
@@ -97,10 +130,11 @@ import {
   watch,
 } from "vue"
 import Button from "@/components/Button.vue"
+import ConfirmDialog from "@/components/ConfirmDialog.vue"
 import IconWrapper from "@/components/IconWrapper.vue"
+import Message from "@/components/Message.vue"
 import { copyToClipboard } from "@/utils/domUtils"
 import CategoryManageModal from "./components/CategoryManageModal.vue"
-import DeleteConfirmModal from "./components/DeleteConfirmModal.vue"
 import PromptFormModal from "./components/PromptFormModal.vue"
 import PromptsGrid from "./components/PromptsGrid.vue"
 import { useCategoryManager } from "./composables/useCategoryManager"
@@ -133,7 +167,18 @@ const showCategoryManage = ref(false)
 const editingId = ref<string | null>(null)
 const searchQuery = ref("")
 const selectedCategory = ref<string>(PROMPTS_ALL_CATEGORY_ID)
-const deleteConfirmTarget = ref<string | null>(null)
+/** 待删除目标（确认框需要显示标题，故不只存 id） */
+const deleteTarget = ref<{ id: string, title: string } | null>(null)
+const deleting = ref(false)
+/** 面板内反馈（toast 会被 10000 遮罩盖住，见 s3Backup/README.md 同类记录） */
+const feedback = ref<PromptsFeedback | null>(null)
+/** 反馈序号：作为 Message 的 key，让「同一文案连续触发」也重建并重置自动关闭计时 */
+const feedbackKey = ref(0)
+
+function notify(text: string, severity: PromptsFeedback["severity"]): void {
+  feedbackKey.value += 1
+  feedback.value = { text, severity }
+}
 
 // --- 数据层 ---
 const storage = shallowRef<PromptsStorage | null>(null)
@@ -204,14 +249,14 @@ const filteredPrompts = computed<PromptDisplay[]>(() => {
 // --- 初始化（迁移已在 showPromptsModal 打开前显式完成，此处仅纯加载）---
 let unmounted = false
 onMounted(async () => {
-  if (!props.plugin) return
-
-  storage.value = new PromptsStorage(props.plugin)
+  // 没有 plugin 时不建存储，但仍要走一次加载：composable 在 storage 为空时把 loading 落为 false，
+  // 避免面板永久停在"加载中"（旧实现提前 return 会卡死加载态）。
+  if (props.plugin) storage.value = new PromptsStorage(props.plugin)
   try {
     await Promise.all([loadPrompts(), loadCategories()])
   } catch (error) {
     console.error("初始化提示词库失败:", error)
-    if (!unmounted) showMessage(t.value.loadFailed, MSG_DURATION.LONG, "error")
+    if (!unmounted) notify(t.value.loadFailed, "error")
   }
 })
 onUnmounted(() => {
@@ -236,23 +281,34 @@ function closeAddModal(): void {
 }
 
 // --- 删除确认 ---
+function requestDelete(prompt: PromptDisplay): void {
+  deleteTarget.value = { id: prompt.id, title: prompt.title }
+}
+
 async function confirmDelete(): Promise<void> {
-  const id = deleteConfirmTarget.value
-  if (!id) return
+  const target = deleteTarget.value
+  if (!target || deleting.value) return
+  deleting.value = true
   try {
-    // P1-2：仅在持久化成功后提示"已删除"，失败时保留弹窗供重试
-    await removePrompt(id)
-    deleteConfirmTarget.value = null
-    showMessage(t.value.promptDeleted, MSG_DURATION.SHORT, "info")
+    // 仅在持久化成功后提示"已删除"，失败时保留弹窗供重试
+    await removePrompt(target.id)
+    deleteTarget.value = null
+    notify(t.value.promptDeleted, "success")
   } catch {
-    showMessage(t.value.saveFailed, MSG_DURATION.SHORT, "error")
+    notify(t.value.saveFailed, "error")
+  } finally {
+    deleting.value = false
   }
 }
 
 // --- 工具函数 ---
 async function copyContent(content: string): Promise<void> {
   const ok = await copyToClipboard(content)
-  if (!ok) showMessage(t.value.copyFailed, MSG_DURATION.SHORT, "error")
+  if (ok) {
+    notify(t.value.copied, "success")
+  } else {
+    notify(t.value.copyFailed, "error")
+  }
 }
 
 function closeModal(): void {

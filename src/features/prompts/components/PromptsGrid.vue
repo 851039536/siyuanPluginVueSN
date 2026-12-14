@@ -28,27 +28,22 @@
       <div class="vp-content">
         <!-- 搜索与操作栏 -->
         <div class="vp-controls">
-          <div class="vp-search">
-            <IconWrapper
-              name="search"
-              :size="18"
-              class="vp-search-icon"
-            />
-            <!-- 搜索占位文案："搜索提示词..."；无障碍标签："搜索提示词" -->
-            <input
-              :value="searchQuery"
-              type="text"
-              :placeholder="i18n?.search"
-              class="vp-input vp-input--search"
-              :aria-label="i18n?.searchPrompts"
-              @input="$emit('update:searchQuery', ($event.target as HTMLInputElement).value)"
-            />
-          </div>
+          <!-- 共享 Input：前缀搜索图标 + 清空按钮（占位文案："搜索提示词..."；无障碍标签："搜索提示词"） -->
+          <Input
+            class="vp-search"
+            :model-value="searchQuery"
+            size="small"
+            prefix-icon="search"
+            clearable
+            :placeholder="i18n?.search"
+            :aria-label="i18n?.searchPrompts"
+            @update:model-value="$emit('update:searchQuery', String($event ?? ''))"
+          />
 
           <!-- 按钮提示："添加提示词" -->
           <Button
             variant="primary"
-            size="xsmall"
+            size="small"
             icon="add"
             :title="i18n?.addPrompt"
             @click="$emit('addPrompt')"
@@ -87,13 +82,17 @@
                   variant="ghost"
                   icon="edit"
                   size="xsmall"
+                  :title="i18n?.editPrompt"
+                  :aria-label="i18n?.editPrompt"
                   @click="$emit('editPrompt', prompt)"
                 />
                 <Button
                   variant="danger"
                   icon="delete"
                   size="xsmall"
-                  @click="$emit('requestDelete', prompt.id)"
+                  :title="i18n?.delete"
+                  :aria-label="i18n?.delete"
+                  @click="$emit('requestDelete', prompt)"
                 />
               </div>
             </div>
@@ -139,7 +138,7 @@
 
           <div
             v-if="filteredPrompts.length === 0"
-            class="vp-empty"
+            class="vp-grid-empty"
             role="status"
           >
             <!-- 空态文案："暂无提示词，点击添加" / "未找到匹配的提示词" -->
@@ -160,6 +159,7 @@ import type {
 
 import Button from "@/components/Button.vue"
 import IconWrapper from "@/components/IconWrapper.vue"
+import Input from "@/components/Input.vue"
 import CategorySidebar from "./CategorySidebar.vue"
 
 defineProps<{
@@ -178,12 +178,12 @@ defineEmits<{
   (e: "manageCategories"): void
   (e: "addPrompt"): void
   (e: "editPrompt", prompt: Prompt): void
-  (e: "requestDelete", id: string): void
+  /** 删除请求带上完整展示对象：确认框需要显示被删标题 */
+  (e: "requestDelete", prompt: PromptDisplay): void
   (e: "copyContent", text: string): void
 }>()
 </script>
 
 <style lang="scss" scoped>
 @use '../styles/PromptsGrid.scss';
-@use '../styles/index.scss';
 </style>

@@ -35,6 +35,21 @@ function makeCategory(id: string): PromptCategory {
 }
 
 describe("usePrompts 上限 (补充修复)", () => {
+  it("加载路径裁剪：存量超过 MAX_PROMPTS 时只保留前 MAX_PROMPTS 条", async () => {
+    const { plugin } = createFakePlugin()
+    const storage = new PromptsStorage(plugin)
+    // 直接写入超过上限的存量数据（模拟历史/外部导入）
+    await storage.prompts.save(
+      Array.from({ length: MAX_PROMPTS + 10 }, (_, i) => makePrompt(`p${i}`)),
+    )
+    const storageRef = shallowRef<PromptsStorage | null>(storage)
+    const manager = usePrompts(storageRef)
+
+    await manager.load()
+    expect(manager.prompts.value).toHaveLength(MAX_PROMPTS)
+    expect(manager.loading.value).toBe(false)
+  })
+
   it("未达上限：正常新增并写入存储", async () => {
     const { plugin, data } = createFakePlugin()
     const storageRef = shallowRef<PromptsStorage | null>(new PromptsStorage(plugin))

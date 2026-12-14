@@ -16,6 +16,21 @@ export const PROMPTS_ALL_CATEGORY_ID = "all"
 /** 数据条数上限（growth 型槽位必须有上限或清理路径，见 AGENTS.md 存储规范） */
 export const MAX_PROMPTS = 500
 export const MAX_CATEGORIES = 100
+/** 单个提示词的内容块数量上限（防止单条目无界增长撑爆写放大） */
+export const MAX_CONTENT_BLOCKS = 20
+
+/**
+ * 面板内反馈条的语义类型。
+ * 面板由 createModalVueApp 承载（遮罩 z-index 10000），思源 showMessage 的 toast 会被完全盖住，
+ * 故关键结果统一写入面板内的共享 Message（severity 取值与 Message 组件一致）。
+ */
+export type PromptsFeedbackSeverity = "info" | "success" | "warn" | "error"
+
+/** 面板内反馈条内容 */
+export interface PromptsFeedback {
+  text: string
+  severity: PromptsFeedbackSeverity
+}
 
 /** Modal 尺寸（命名常量，替换散落的字符串字面量） */
 export const PROMPTS_MODAL_SIZE = {
@@ -112,6 +127,8 @@ export interface PromptsI18n {
   manageCategories: string
   add: string
   categoryName: string
+  /** 分类名称为空的校验提示 */
+  categoryNameRequired: string
   category: string
   loading: string
   loadFailed: string
@@ -120,6 +137,7 @@ export interface PromptsI18n {
   deleteConfirmOK: string
   categoryNotEmpty: string
   promptDeleted: string
+  copied: string
   copyFailed: string
   titleRequired: string
   contentRequired: string
@@ -168,6 +186,7 @@ export const DEFAULT_PROMPTS_I18N: PromptsI18n = {
   manageCategories: "管理分类",
   add: "添加",
   categoryName: "分类名称",
+  categoryNameRequired: "分类名称不能为空",
   category: "分类",
   loading: "加载中...",
   loadFailed: "加载提示词库失败",
@@ -176,6 +195,7 @@ export const DEFAULT_PROMPTS_I18N: PromptsI18n = {
   deleteConfirmOK: "确认删除",
   categoryNotEmpty: "无法删除：该分类下还有提示词",
   promptDeleted: "提示词已删除",
+  copied: "已复制",
   copyFailed: "复制失败，请手动复制",
   titleRequired: "标题是必填项",
   contentRequired: "至少需要一个非空内容块",

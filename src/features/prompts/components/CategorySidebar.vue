@@ -77,5 +77,4 @@ defineEmits<{
 
 <style lang="scss" scoped>
 @use '../styles/CategorySidebar.scss';
-@use '../styles/index.scss';
 </style>

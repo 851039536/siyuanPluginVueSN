@@ -1,26 +1,28 @@
 @use "@/variables.scss" as *;
-@use "./mixins" as m;
 
 // ==================== 分类管理 — CategoryManageModal.vue ====================
+// 新建表单行的控件外观由共享 Input / ColorField / Button 承担，此处只做行内排版；
+// 下方分类列表是本功能自有结构，保留自有样式。
 
 .vp-category-form {
   margin-bottom: $s-3;
+}
 
-  .vp-form-row {
-    display: flex;
-    gap: $s-2;
-    align-items: center;
+.vp-category-form-row {
+  display: flex;
+  align-items: flex-start;
+  gap: $s-2;
 
-    .vp-input {
-      flex: 1;
-      @include m.form-input;
-    }
+  // 共享 Input 的根节点：占满剩余宽度
+  .vp-category-name-field {
+    flex: 1;
+    min-width: 0;
+  }
 
-    // 共享 ColorField 根为 width:100% ⇒ 行内限宽，避免撑满表单行
-    .vp-category-color-field {
-      flex: 0 0 auto;
-      width: 150px;
-    }
+  // 共享 ColorField 根为 width:100% ⇒ 行内限宽，避免撑满表单行
+  .vp-category-color-field {
+    flex: 0 0 auto;
+    width: 150px;
   }
 }
 
@@ -53,10 +55,12 @@
 
     .vp-category-name {
       flex: 1;
+      min-width: 0;
       font-size: $t-xs;
       line-height: $lh-tight;
       color: var(--b3-theme-on-background);
       font-family: $ff-zh;
+      overflow-wrap: anywhere;
     }
   }
 }

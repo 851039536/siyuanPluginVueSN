@@ -25,7 +25,8 @@ export function usePrompts(storageRef: ShallowRef<PromptsStorage | null>): Promp
 
     try {
       const loaded = await s.loadPrompts()
-      prompts.value = loaded
+      // 存量超限数据也要在加载路径裁剪：growth 槽位的上限不能只靠写入时校验
+      prompts.value = s.clampPrompts(loaded)
     } catch (error) {
       console.error("加载提示词失败:", error)
       prompts.value = []

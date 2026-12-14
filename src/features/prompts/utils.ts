@@ -7,7 +7,7 @@
 import type { PromptsI18n } from "./types"
 import { DEFAULT_PROMPTS_I18N } from "./types"
 
-/** 统一的 showMessage 提示时长（毫秒） */
+/** 面板内 Message 的自动关闭时长（毫秒；面板遮罩会盖住思源 toast，故统一走面板内反馈） */
 export const MSG_DURATION = {
   SHORT: 2000,
   LONG: 3000,

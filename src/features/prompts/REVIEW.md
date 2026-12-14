@@ -125,3 +125,67 @@
 2. **数据边界组**（P2-5~8）：类型上移、`resolvePromptsI18n`、内置分类分离、genId、validContents 复用 + `utils.spec.ts`。
 3. **config-only 组**（P3-9）：`features/index.ts` + `src/index.ts` + `App.vue` 门控 —— 高风险，回退时须一并还原编译断言链。
 4. **清理组**（P3-10~12）：i18n 死键、website 常量改名、注释修正 —— 各自独立。
+
+---
+
+## 九、第二轮审查：CSS 重叠与共享组件规范对齐（本次）
+
+触发：用户反馈「主面板出现 CSS 重叠」+ 要求按共享组件规范优化。审查方式：源码逐行核验 + `pnpm audit:scss` 只读报告。
+
+### 9.1 问题主表（全部已修复 ✅）
+
+| ID | 现象 | 根因（证据） | 修复 |
+|---|---|---|---|
+| **O1** | 主面板双层描边、四角出现 12px 与 6px 两套圆角（**用户报告的现象**） | 宿主容器已画框（`vueAppHelper.ts:275-287`：1px / 6px / 底色），面板根 `.vp-modal` 又 `width/height:100%` 再画 `1px` + `$r-lg(12px)`（`styles/index.scss:10-28` + `_mixins.scss:28-36`）→ 框里套框 | 面板根改 `.vp-panel`，**只做布局**；外框唯一来源 = 宿主容器（圆角回归标准 `$r-base`） |
+| **O2** | 二级弹窗遮罩使用 `backdrop-filter: blur(4px)`（全库强制禁止）+ `z-index:1000`（基准 10000） | `_mixins.scss:23-24`；规范见 `AGENTS_STYLE.md` §背景与过渡 | 删 `_mixins.scss`；遮罩交给共享 `Dialog` / `ConfirmDialog`（0.5 纯色、10000、无毛玻璃） |
+| **O3** | 同一份 `styles/index.scss` 被 6 个 SFC 的 scoped 块各编译一遍，产生 6 份 `data-v` 副本（5 份大部分是死规则） | index / PromptsGrid / PromptFormModal / CategoryManageModal / DeleteConfirmModal / CategorySidebar 均 `@use '../styles/index.scss'` | 共享 partial 归零：每个 SFC 只 `@use` 自己的一份；`index.scss` 现仅被 `index.vue` 引用；`.vp-loading` / 空态移入唯一使用方 `PromptsGrid.scss` |
+| **O4** | 同名 `.vp-input` 三处定义互相覆盖（surface 底 / transparent 底 / 再 include 一次 `form-input`）→ 同一控件在两个弹窗外观不一致 | `index.scss:98-100`、`PromptFormModal.scss:15-22`、`CategoryManageModal.scss:14-17` | 原生控件全部换共享 `Input` / `Textarea` / `Select`，三份定义随文件删除 |
+| **O5** | 自建 `.vp-overlay/.vp-modal/.vp-input/.vp-textarea/.vp-form-actions` 与共享 `Dialog/ConfirmDialog/Input/Textarea/FormField` 职责重复（违反「优先复用共享组件」） | `AGENTS.md` §共享组件库使用规则 | 弹窗 → `Dialog` ×2 + `ConfirmDialog` ×1；控件 → `Input/Textarea/Select/Label` |
+| **O6** | `.vp-empty` / `.vp-search` / `.vp-input` 与其他功能同名 | everythingSearch 同名类 | `.vp-empty` → `.vp-grid-empty`；其余随迁移消失 |
+| **O7** | **10 处 `showMessage` 在面板打开期间全部不可见**（思源 toast 层级 ≈10，遮罩 10000），上一轮「保存失败可见」的修复实际仍看不见 | 调用点：旧 index.vue / PromptFormModal / CategoryManageModal；先例记录见 `s3Backup/README.md:32-36` | 功能内**移除 `showMessage`**：面板级结果 → 面板内 `Message`（`life` 自动关闭 + 可手关）；表单类 → 弹窗内 `Message` + 控件 `:error` |
+| **A1** | 主面板无 `role="dialog"/aria-modal`、无焦点接管与归还；Esc 绑在不可聚焦的 div 上 | 旧 index.vue 根节点 | 二级界面由共享 `Dialog` 承担（`useOverlay` 负责初始焦点、Esc、关闭归还） |
+| **A2** | 纯图标按钮缺 `title`/`aria-label`（卡片编辑/删除、面板关闭、两弹窗关闭） | PromptsGrid / index.vue / 两弹窗 | 全部补 `title` + `aria-label`（i18n 文案） |
+| **A3** | 删除确认不显示被删提示词标题 | 旧 DeleteConfirmModal 通用文案 | `ConfirmDialog` 默认插槽显示标题 + 确认文案，`accept-loading` 防重入 |
+| **A4** | 复制成功零反馈 | 旧 `copyContent` 仅处理失败 | 成功提示「已复制」、失败提示「复制失败」，均在面板内可见 |
+| **B1** | `!props.plugin` 提前 return → `loading` 永远 `true`，面板卡在加载态 | 旧 `index.vue` onMounted | 无 plugin 时不建存储但仍走加载；composable 在 storage 为空时把 `loading` 落 `false` |
+| **B2** | 单个提示词内容块数量无上限 | `PromptFormModal` 旧 `addContentBlock` | 新增 `MAX_CONTENT_BLOCKS = 20`：到达上限按钮禁用并以 `limitReached` 作 title |
+| **B3** | `clampPrompts` 仅在迁移时生效，超限存量数据加载后不裁剪 | `storage.ts:121-124` / `usePrompts.ts:26-28` | 加载路径 `prompts.value = s.clampPrompts(loaded)` + 新增 spec 用例 |
+| **B4** | `README.md` 缺「存储」章节（存储规范第 8 条） | README 仅 12 行 | 补「界面结构」与「存储」两节（key / 增长性 / 清理方式） |
+
+> 未处理（非本功能范围，另行立项）：`audit-scss` 的 R3 规则只扫选择器块内声明，`@mixin` 体内的 `backdrop-filter` 会漏检（`scripts/audit-scss.mjs:351-353`）。
+
+### 9.2 决策记录
+
+1. **承载方式不变**：主面板仍由 `createModalVueApp` 承载（库内 20+ 功能的统一入口），只把「框」的唯一来源定为宿主容器 —— 改动面最小且直接命中用户报告的 O1。
+2. **二级界面换共享 Dialog，但不扩共享 API**：曾评估给 `Dialog` 增加 `maskBackground` 以复用 `superPanel` 的「二级弹窗透明遮罩」做法，最终否决 —— 现状本来就是「0.5 遮罩 + 0.5 模糊层」两层，迁移后仍是两层但去掉 blur，无回归；可避免改动 2 个共享组件 + 预览面板 + AGENTS 组件表。
+3. **反馈通道改为面板内 `Message`**：不使用 `TimerRegistry` 自建定时器，直接用 `Message.life` 自动关闭；`feedbackKey` 作为 key，保证同一文案连续触发也能重置计时。
+4. **不做 `.vp-*` → `prompts-*` 全量重命名**：仅消除与他功能同名的类；其余类在 scoped 下无冲突，重命名属纯 churn。
+5. **删除确认改用 `ConfirmDialog` 而非 `ConfirmPopup`**：与「确认对话框」语义一致，且天然带遮罩点关与焦点归还。
+
+### 9.3 改动文件清单
+
+- **修改**：`index.vue` / `components/PromptsGrid.vue` / `components/PromptFormModal.vue` / `components/CategoryManageModal.vue` / `components/CategorySidebar.vue`（去掉共享 partial 引用） / `styles/index.scss` / `styles/PromptsGrid.scss` / `styles/PromptFormModal.scss` / `styles/CategoryManageModal.scss` / `types/index.ts` / `composables/usePrompts.ts` / `composables/usePrompts.spec.ts` / `utils.ts`（注释） / `README.md` / `i18n/{zh_CN,en_US}/prompts.json` + 合并产物。
+- **删除**：`components/DeleteConfirmModal.vue` / `styles/DeleteConfirmModal.scss` / `styles/_mixins.scss`。
+- **零改动**：`index.ts`（`showPromptsModal` 签名与 `__promptsModal` 自挂载）、`src/index.ts`、`App.vue`、`features/index.ts`、`config.ts`、`jsonSlots.ts`、全部共享组件 API。
+
+### 9.4 验证矩阵
+
+| 项 | 结果 |
+|---|---|
+| `pnpm typecheck`（vue-tsc） | ✅ 0 error |
+| `pnpm test src/features/prompts` | ✅ 3 文件 / 19 用例（新增「加载路径裁剪」1 例） |
+| `pnpm i18n:merge` | ✅ 已重生成（新增 `modal.copied`、`modal.categoryNameRequired`） |
+| `pnpm i18n:verify` | ⚠️ prompts 键对齐；仓库级失败来自 **gitPush 既有缺口**（`bfgRefreshRemoteNow` 等 5 键仅 zh 侧存在，与本次无关） |
+| `pnpm audit:storage` | ⚠️ prompts 槽位不变；仓库级失败来自 **gitPush 既有未登记槽**（`git-push-repoclean-batch` / `git-push-secret-scan-batch`，与本次无关） |
+| 静态校验（AI） | ✅ prompts 代码内 `backdrop-filter` 0、`showMessage` 0（仅注释）、`z-index` 声明 0、原生 `<input>/<textarea>` 0、`styles/index.scss` 引用数 1 |
+| `pnpm lint` / `pnpm build` | 待用户执行 |
+| 手动 UI 回归 | 待用户执行（见 README「界面结构」+ 第二轮计划第 7 节清单） |
+
+### 9.5 回滚指引
+
+按组独立 revert：
+
+1. **去双层框组**：`index.vue` 根节点 + `styles/index.scss` —— 单独回退即可恢复旧观感（但会重新出现 O1）。
+2. **共享组件组**：3 个弹窗组件 + 3 份 scss + 删除的 `DeleteConfirmModal.*` / `_mixins.scss`（回退时须同时还原 `index.vue` 的 `ConfirmDialog` 用法）。
+3. **反馈组**：`Message` 相关模板/状态 + `types` 的反馈类型与 `copied` 文案。
+4. **数据边界组**：`usePrompts.ts` 裁剪 + `usePrompts.spec.ts` + `MAX_CONTENT_BLOCKS`。

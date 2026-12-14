@@ -1,51 +1,41 @@
 @use "@/variables.scss" as *;
-@use "./mixins" as m;
 
-// ==================== 模态基座 + 共享样式 — index.vue + 子组件共用 ====================
+// ==================== 主面板基座 — index.vue ====================
+//
+// ⚠️ 外框（1px 描边 + 6px 圆角 + 底色）由 createModalVueApp 的宿主容器提供
+//    （见 src/utils/vueAppHelper.ts）。此面板只做布局，禁止再画一层边框/圆角——
+//    否则内层 $r-lg(12px) 圆角与外层 6px 圆角在四角错位，形成「框里套框」的双层描边。
 
-.vp-overlay {
-  @include m.modal-overlay;
-}
-
-.vp-modal {
-  @include m.modal-base;
+.vp-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
   width: 100%;
-  height: 100%;
   font-size: $t-xs;
   font-family: $ff-zh;
-
-  &.vp-modal--small {
-    width: 90%;
-    height: auto;
-    max-width: m.$modal-small-max-width;
-  }
-
-  &.vp-modal--form {
-    width: 90%;
-    height: auto;
-    max-width: m.$modal-form-max-width;
-  }
 }
 
-.vp-modal-header {
+.vp-panel-header {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: $s-2;
   padding: $s-3 $s-4;
+  // 底—卡层级：面板底（宿主 background）+ 标题栏 surface，卡片再 surface 凸出
+  background: var(--b3-theme-surface);
   border-bottom: 1px solid var(--b3-border-color);
 
-  .vp-modal-title {
+  .vp-panel-title {
     display: flex;
     align-items: center;
     gap: $s-2;
+    min-width: 0;
 
-    .vp-modal-icon {
+    .vp-panel-icon {
       color: var(--b3-theme-primary);
       flex-shrink: 0;
-
-      &--danger {
-        color: var(--b3-theme-error);
-      }
     }
 
     h2 {
@@ -53,80 +43,58 @@
       font-size: $t-xs;
       font-weight: $fw-semibold;
       line-height: $lh-tight;
-      letter-spacing: 0.01em;
       color: var(--b3-theme-on-background);
       font-family: $ff-zh;
     }
   }
 
-  .vp-modal-actions {
+  .vp-panel-actions {
+    flex-shrink: 0;
     display: flex;
     align-items: center;
     gap: $s-2;
   }
 }
 
-.vp-modal-body {
-  padding: $s-3 $s-4;
-  overflow-y: auto;
-  flex: 1;
+// 面板内反馈条：思源 #message 的层级远低于面板遮罩（10000），
+// 面板打开期间的关键结果必须在面板内可见，不能依赖 showMessage。
+.vp-feedback {
+  flex-shrink: 0;
+  margin: $s-2 $s-4 0;
 }
 
-// Loading / Empty 状态
-.vp-loading {
-  text-align: center;
-  padding: $s-16 $s-4;
-  color: var(--b3-theme-on-surface-light);
-  font-size: $t-xs;
-  font-family: $ff-zh;
-  line-height: $lh-normal;
+// ==================== 删除确认（ConfirmDialog 默认插槽内容） ====================
+
+.vp-delete-msg {
+  margin: 0;
+
+  .vp-delete-msg__title {
+    margin: 0 0 $s-1;
+    font-size: $t-xs;
+    font-weight: $fw-semibold;
+    line-height: $lh-tight;
+    color: var(--b3-theme-on-background);
+    font-family: $ff-zh;
+    overflow-wrap: anywhere;
+  }
+
+  .vp-delete-msg__text {
+    margin: 0;
+    font-size: $t-xs;
+    line-height: $lh-normal;
+    color: var(--b3-theme-on-surface);
+    font-family: $ff-zh;
+  }
 }
 
-.vp-empty {
-  grid-column: 1 / -1;
-  text-align: center;
-  padding: $s-10 $s-4;
-  color: var(--b3-theme-on-surface-light);
-  font-size: $t-xs;
-  line-height: $lh-normal;
-  font-style: italic;
-  opacity: 0.45;
-  font-family: $ff-zh;
-}
-
-// 表单输入框基础样式（搜索框/表单控件统一走此基类）
-.vp-input {
-  @include m.form-input;
-}
-
-// 表单操作栏（PromptFormModal + DeleteConfirmModal 共用）
-.vp-form-actions {
-  display: flex;
-  gap: $s-3;
-  justify-content: flex-end;
-  margin-top: $s-6;
-}
-
-// ==================== 响应式（仅模态基座 + 公共样式） ====================
+// ==================== 响应式 ====================
 
 @include mobile {
-  .vp-modal {
-    width: 95%;
-    max-height: 95vh;
+  .vp-panel-header {
+    padding: $s-3;
   }
 
-  .vp-modal-header {
-    padding: $s-4 $s-5;
-
-    .vp-modal-title {
-      .vp-modal-icon {
-        width: 20px;
-        height: 20px;
-      }
-    }
-  }
-
-  .vp-modal-body {
-    padding: $s-4 $s-5;
+  .vp-feedback {
+    margin: $s-2 $s-3 0;
   }
 }

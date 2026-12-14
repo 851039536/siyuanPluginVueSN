@@ -5,61 +5,64 @@
 // 而大文件列表只统计 refs 可达 blob。不回收就会一直看到「200MB 却没有大文件」。
 //
 // 不可逆：reflog 清空后旧提交无法找回，所以调用前必须二次确认；本 composable 只负责
-// 执行、取消与提示，确认弹窗由组件层（RepoCleanSummary）持有。
+// 执行、取消与提示，确认弹窗由组件层（RepoCleanOrphanNote）持有。
+// 可取消任务的令牌/中止语义由 utils/abortableTask 统一提供（与 useRepoCleanPrune 共用）。
 import type { GitPushManager } from "../types"
 import { onUnmounted, ref } from "vue"
 import { getErrorMessage } from "@/utils/stringUtils"
 import { formatBytes } from "@/utils/format"
 import { showMessage } from "siyuan"
 import { fmtTemplate } from "../utils/i18nFormat"
+import { createAbortableTask } from "../utils/abortableTask"
 
 export function useRepoCleanReclaim(manager: GitPushManager, i18n: Record<string, any>) {
   const reclaiming = ref(false)
   const reclaimError = ref("")
-  let token = 0
-  let controller: AbortController | null = null
+  /** 任务令牌：新任务作废旧任务，切项目/卸载时 cancel */
+  const task = createAbortableTask()
 
   /** 取消在飞回收：切项目/卸载时调用，避免旧项目结果串到新界面 */
   function cancel(): void {
-    token++
-    controller?.abort()
-    controller = null
+    task.cancel()
     reclaiming.value = false
     reclaimError.value = ""
   }
 
   /**
    * 执行回收；成功后调用 onDone（体积已变，调用方负责重扫刷新数字）。
-   * 返回是否真正完成：被取消 / 切项目 / 失败都返回 false，调用方不应据此重扫。
+   * 返回是否真正执行了 onDone：被取消 / 切项目 / 失败 / 路径不可用都返回 false
+   * （调用方无需分支时可直接 `void`，与 useRepoCleanPrune.run 同一约定）。
    */
   async function run(repoPath: string, onDone: () => void): Promise<boolean> {
-    if (reclaiming.value || !repoPath) return false
-    const my = ++token
-    const current = new AbortController()
-    controller = current
+    if (reclaiming.value) return false
+    // 路径不可用（项目被移动/删除）：给可见错误，而不是静默 return —— 后者表现为「点了没反应」
+    if (!repoPath) {
+      reclaimError.value = String(i18n.errNoValidPath ?? "")
+      showMessage(reclaimError.value, 6000, "error")
+      return false
+    }
+    const { token, signal } = task.begin()
     reclaiming.value = true
     reclaimError.value = ""
     try {
-      const { packSizeBefore, packSizeAfter } = await manager.reclaimRepoObjects(repoPath, current.signal)
-      if (my !== token) return false
+      const { packSizeBefore, packSizeAfter } = await manager.reclaimRepoObjects(repoPath, signal)
+      if (!task.isCurrent(token)) return false
       showMessage(
         fmtTemplate(i18n.repoCleanReclaimDone, formatBytes(packSizeBefore, 1), formatBytes(packSizeAfter, 1)),
         5000,
         "info",
       )
     } catch (e) {
-      if (my !== token) return false
+      if (!task.isCurrent(token)) return false
       // 与全站一致：错误经 getErrorMessage 归一后以错误条呈现（原生 alert 会阻塞渲染进程）
       reclaimError.value = getErrorMessage(e) || String(e)
       showMessage(reclaimError.value, 6000, "error")
       return false
     } finally {
-      if (my === token) {
-        reclaiming.value = false
-        controller = null
-      }
+      if (task.isCurrent(token)) reclaiming.value = false
+      task.settle(token)
     }
-    if (my !== token) return false
+    if (!task.isCurrent(token)) return false
     onDone()
     return true
   }

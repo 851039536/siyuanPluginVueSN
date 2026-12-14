@@ -24,8 +24,6 @@ const CLEAN_TIMEOUT_MS = 600000
  */
 const MAX_ANCESTRY_CHECKS = 50
 
-/** 清理工作流阶段标识（定义在 utils/repoClean，与 UI 的五步清单同源） */
-
 /** 体检扫描的真实命令阶段（供操作流水线展示；无大文件时 anchor 不会触发） */
 export type RepoScanStage = "repoPackScan" | "repoObjectScan" | "repoPathScan" | "repoAnchorScan" | "repoTimeScan"
 
@@ -79,25 +77,90 @@ export class RepoCleanOps {
    * 而 `packSize` 包含仅被 reflog/悬空持有的旧历史。两个数字一起交给 UI 解释口径差，
    * 不然就会出现「打包体积 200MB、超阈值大文件 0」这种看起来像 bug 的组合。
    *
-   * @param signal 中止信号（面板切换项目/卸载时取消）；取消会 reject("操作已取消")
+   * @param options.onStage 阶段回调（供操作流水线展示真实命令）
+   * @param options.topN 列表保留的候选条数（默认 50；候选集实际保留 8N 用于去重排序）
+   * @param options.signal 中止信号（面板切换项目/卸载时取消）；取消会 reject("操作已取消")
    */
   async scan(
     projectPath: string,
     thresholdMb: number,
-    onStage?: (stage: RepoScanStage) => void,
-    topN = 50,
-    signal?: AbortSignal,
+    options: {
+      onStage?: (stage: RepoScanStage) => void
+      topN?: number
+      signal?: AbortSignal
+    } = {},
   ): Promise<RepoScanResult> {
+    const { onStage, signal } = options
+    const topN = options.topN ?? 50
     const thresholdBytes = thresholdMb * 1024 * 1024
 
-    // 1. 体积汇总（size-pack 为 KiB 整数，count 为对象数；输出很小，无需流式）
     onStage?.("repoPackScan")
-    const countRaw = await this.executor.execGit(projectPath, ["count-objects", "-v"], signal, SCAN_TIMEOUT_MS)
-    const { packSize, objectCount } = parseCountObjects(countRaw)
+    const pack = await this.readPackSummary(projectPath, signal)
 
-    // 2. 全部对象 hash→type/size（--batch-all-objects 无需 stdin；--unordered 提速，顺序无关）
-    //    只保留候选：超阈值 blob（精确计数用）+ 体积 Top 8N（列表用），不再建全量表。
     onStage?.("repoObjectScan")
+    const candidates = await this.collectBlobCandidates(projectPath, thresholdBytes, topN, signal)
+
+    onStage?.("repoPathScan")
+    const reachable = await this.collectReachableBlobs(projectPath, candidates, thresholdBytes, signal)
+
+    // 锚定分类只在有可达候选时才有意义；无大文件时锚定阶段整个跳过（流水线据此标「跳过」）
+    if (reachable.blobs.length > 0) {
+      onStage?.("repoAnchorScan")
+      await this.classifyAnchors(projectPath, reachable.blobs, signal)
+    }
+
+    // 附加事实：Top N 的变更时间线与「是否仍在 HEAD」标记。
+    // 附加信息允许缺失（超大仓库 git log --raw 可能超时），失败只降级不阻断体检；取消除外。
+    onStage?.("repoTimeScan")
+    const topBlobs = reachable.blobs.slice(0, topN)
+    await this.attachBlobFacts(projectPath, topBlobs, signal)
+
+    // 远端残留清单：把「远程引用」从一句模糊结论变成可执行的具体分支名单。
+    // 只在确实存在 remote 锚定时才跑（要逐条 merge-base），普通干净仓库不付这个成本。
+    const hasRemoteAnchor = reachable.blobs.some((item) => item.anchor === "remote")
+    const coverage = hasRemoteAnchor
+      ? await this.getRemoteRefCoverage(projectPath, signal).catch((error: unknown) => {
+        if (isCanceled(error)) throw error
+        return null
+      })
+      : null
+
+    return {
+      packSize: pack.packSize,
+      objectCount: pack.objectCount,
+      reachableObjectCount: reachable.reachableObjectCount,
+      topBlobs,
+      oversizedCount: reachable.oversizedCount,
+      oversizedBytes: reachable.oversizedBytes,
+      scannedAt: new Date().toISOString(),
+      // 只展示前 20 条（完整条数另给），避免几百个远程分支把结果对象撑大
+      ...(coverage && coverage.stale.length > 0
+        ? { remoteStale: coverage.stale.slice(0, 20), remoteStaleCount: coverage.stale.length }
+        : {}),
+    }
+  }
+
+  /** 阶段 1：.git 体积汇总（`count-objects -v` 输出很小，无需流式；size-pack 是 KiB 整数） */
+  private async readPackSummary(
+    projectPath: string,
+    signal?: AbortSignal,
+  ): Promise<{ packSize: number, objectCount: number }> {
+    const raw = await this.executor.execGit(projectPath, ["count-objects", "-v"], signal, SCAN_TIMEOUT_MS)
+    const { packSize, objectCount } = parseCountObjects(raw)
+    return { packSize, objectCount }
+  }
+
+  /**
+   * 阶段 2：全部对象的 hash→type/size 流式扫描，只保留候选。
+   * `--batch-all-objects` 无需 stdin，`--unordered` 提速且顺序无关；
+   * 候选集 = 超阈值 blob（精确计数用）+ 体积 Top 8N（列表用），不建全量表。
+   */
+  private async collectBlobCandidates(
+    projectPath: string,
+    thresholdBytes: number,
+    topN: number,
+    signal?: AbortSignal,
+  ): Promise<BlobCandidates> {
     const candidates = new BlobCandidates(topN, thresholdBytes)
     await this.executor.execGitLines(
       projectPath,
@@ -113,11 +176,28 @@ export class RepoCleanOps {
         },
       },
     )
+    return candidates
+  }
 
-    // 3. 可达对象 hash→路径（树对象行无路径；同一 blob 多路径时保留最后出现）
-    onStage?.("repoPathScan")
+  /**
+   * 阶段 3+4：把候选与「可达对象 → 路径」join，得到可达 blob 列表与超阈值统计。
+   *
+   * 只统计「refs 可达」blob：不可达对象会在 gc 后消失，纳入统计会误导用户。
+   * 可达对象只计数、不建集合（`reachableObjectCount` 用于解释打包体积的口径差）。
+   */
+  private async collectReachableBlobs(
+    projectPath: string,
+    candidates: BlobCandidates,
+    thresholdBytes: number,
+    signal?: AbortSignal,
+  ): Promise<{
+    blobs: RepoBlobItem[]
+    oversizedCount: number
+    oversizedBytes: number
+    reachableObjectCount: number
+  }> {
+    // 树对象行无路径；同一 blob 多路径时保留最后出现
     const pathByHash = new Map<string, string>()
-    /** 可达对象计数：只累加行数，不建集合，内存与对象总数无关 */
     let reachableObjectCount = 0
     await this.executor.execGitLines(projectPath, ["rev-list", "--objects", "--all"], {
       signal,
@@ -131,67 +211,43 @@ export class RepoCleanOps {
       },
     })
 
-    // 4. join：仅统计「可达」blob（不可达对象会在 gc 后消失，纳入统计误导）
-    const all: RepoBlobItem[] = []
+    const blobs: RepoBlobItem[] = []
     let oversizedCount = 0
     let oversizedBytes = 0
     for (const [hash, size] of candidates.entries()) {
       const path = pathByHash.get(hash)
       if (!path) continue
-      all.push({ hash, path, size, anchor: "local" })
+      blobs.push({ hash, path, size, anchor: "local" })
       if (size > thresholdBytes) {
         oversizedCount++
         oversizedBytes += size
       }
     }
-    all.sort((a, b) => b.size - a.size)
+    blobs.sort((a, b) => b.size - a.size)
+    return { blobs, oversizedCount, oversizedBytes, reachableObjectCount }
+  }
 
-    // 5. 锚定来源分类（BFG 清理后残留诊断）：
-    //    本地分支/标签可达集与远程跟踪引用可达集各跑一遍；只判定候选 hash，不建全量集合。
-    //    仅被远程跟踪引用锚定 → "remote"（远端仍是旧历史）；两者皆非 → "other"（stash 等其他引用）
-    if (all.length > 0) {
-      onStage?.("repoAnchorScan")
-      const wanted = new Set(all.map((item) => item.hash))
-      const localSet = new Set<string>()
-      const remoteSet = new Set<string>()
-      await Promise.all([
-        this.collectReachableHashes(projectPath, ["rev-list", "--objects", "--branches", "--tags"], wanted, localSet, signal),
-        this.collectReachableHashes(projectPath, ["rev-list", "--objects", "--glob=refs/remotes/*"], wanted, remoteSet, signal),
-      ])
-      for (const item of all) {
-        if (localSet.has(item.hash)) continue
-        item.anchor = remoteSet.has(item.hash) ? "remote" : "other"
-      }
-    }
-
-    // 6. 附加事实：Top N 的变更时间线与「是否仍在 HEAD」标记。
-    //    附加信息允许缺失（超大仓库 git log --raw 可能超时），失败只降级不阻断体检；取消除外。
-    onStage?.("repoTimeScan")
-    const topBlobs = all.slice(0, topN)
-    await this.attachBlobFacts(projectPath, topBlobs, signal)
-
-    // 7. 远端残留清单：把「远程引用」从一句模糊结论变成可执行的具体分支名单。
-    //    只在确实存在 remote 锚定时才跑（要逐条 merge-base），普通干净仓库不付这个成本。
-    const hasRemoteAnchor = all.some((item) => item.anchor === "remote")
-    const coverage = hasRemoteAnchor
-      ? await this.getRemoteRefCoverage(projectPath, signal).catch((error: unknown) => {
-        if (isCanceled(error)) throw error
-        return null
-      })
-      : null
-
-    return {
-      packSize,
-      objectCount,
-      reachableObjectCount,
-      topBlobs,
-      oversizedCount,
-      oversizedBytes,
-      scannedAt: new Date().toISOString(),
-      // 只展示前 20 条（完整条数另给），避免几百个远程分支把结果对象撑大
-      ...(coverage && coverage.stale.length > 0
-        ? { remoteStale: coverage.stale.slice(0, 20), remoteStaleCount: coverage.stale.length }
-        : {}),
+  /**
+   * 阶段 5：锚定来源分类（BFG 清理后残留诊断）。
+   *
+   * 本地分支/标签可达集与远程跟踪引用可达集各跑一遍，只判定候选 hash，不建全量集合：
+   * 仅被远程跟踪引用锚定 → `remote`（远端仍是旧历史）；两者皆非 → `other`（stash 等其他引用）。
+   */
+  private async classifyAnchors(
+    projectPath: string,
+    blobs: RepoBlobItem[],
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const wanted = new Set(blobs.map((item) => item.hash))
+    const localSet = new Set<string>()
+    const remoteSet = new Set<string>()
+    await Promise.all([
+      this.collectReachableHashes(projectPath, ["rev-list", "--objects", "--branches", "--tags"], wanted, localSet, signal),
+      this.collectReachableHashes(projectPath, ["rev-list", "--objects", "--glob=refs/remotes/*"], wanted, remoteSet, signal),
+    ])
+    for (const item of blobs) {
+      if (localSet.has(item.hash)) continue
+      item.anchor = remoteSet.has(item.hash) ? "remote" : "other"
     }
   }
 

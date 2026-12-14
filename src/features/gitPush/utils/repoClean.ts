@@ -1,10 +1,10 @@
-// 仓库清理共享常量：大文件阈值档位 + BFG 五步工作流定义
+// 仓库清理共享常量与纯函数：阈值档位、BFG 五步、按名删除判定、排行汇总、不可达对象统计
 //
 // 为什么独立成文件：阈值档位原先在工具栏与清理向导各写一份 `[1,5,10,50,100]`，
 // 五步流程的 key 在 RepoCleanOps 的 `RepoCleanStep` 与向导的 `STEPS` 各写一份，
 // 靠注释约束「改一边记得改另一边」。收敛到一处后，新增档位/步骤只改这里。
-// 本文件只放常量与类型，不 import 任何运行时模块，Ops 侧可以安全地 `import type`。
-import type { BfgRemoteCoverage, RepoBatchScanRow, RepoRemoteRef, RepoScanResult } from "../types/meta"
+// 本文件只放常量与纯函数，不 import 任何运行时模块，Ops 侧可以安全地 `import type`。
+import type { BfgRemoteCoverage, RepoBatchScanRow, RepoRemoteRef } from "../types/meta"
 
 /** 大文件阈值档位（MB）：工具栏下拉与清理向导共用 */
 export const REPO_CLEAN_THRESHOLD_MB = [1, 5, 10, 50, 100] as const
@@ -94,11 +94,12 @@ export function summarizeBatchRows(rows: readonly RepoBatchScanRow[]): {
  * reachableObjectCount 可能大于本地 objectCount，此时差值意味着「无法判定」，不能显示成负数。
  * 缺字段（旧结果）按 0 处理，UI 据此隐藏整块说明。
  */
-export function orphanObjectStats(
-  result: Pick<RepoScanResult, "objectCount"> & { reachableObjectCount?: number },
+export function unreachableObjectStats(
+  result: { objectCount: number, reachableObjectCount?: number } | null,
 ): { count: number, sharePct: number } {
-  // 缺字段 = 旧结果/未统计：差值无法判定，按 0 处理让 UI 整块隐藏，而不是显示成「全部不可达」
-  if (result.reachableObjectCount === undefined) return { count: 0, sharePct: 0 }
+  // null = 未扫描/扫描失败；缺字段 = 旧结果/未统计：差值无法判定，按 0 处理让 UI 整块隐藏，
+  // 而不是显示成「全部不可达」。调用方不必再造 `{ objectCount: 0 }` 这类假对象。
+  if (!result || result.reachableObjectCount === undefined) return { count: 0, sharePct: 0 }
   const count = Math.max(0, result.objectCount - result.reachableObjectCount)
   const sharePct = result.objectCount > 0 ? Math.round((count / result.objectCount) * 100) : 0
   return { count, sharePct }
@@ -107,8 +108,11 @@ export function orphanObjectStats(
 /**
  * BFG `--delete-files` 无法安全表达的文件名原因：
  * "empty" = 空路径；"glob-meta" = 文件名含 glob 元字符；"separator" = 含 `{}` 或逗号。
+ *
+ * 只在本文件内作为 `blobDeleteGlobReason` 的返回类型使用：调用方只关心「有没有被拒」，
+ * 需要区分类别时看函数返回的字符串，故不导出（避免多一份对外契约）。
  */
-export type BlobGlobRejectReason = "empty" | "glob-meta" | "separator"
+type BlobGlobRejectReason = "empty" | "glob-meta" | "separator"
 
 /**
  * BFG 按名匹配使用的是 glob 语法，字面文件名里的 `* ? [ ] \` 会被当成通配符。

@@ -63,6 +63,13 @@ function newRepo(name: string): string {
   return repo
 }
 
+/** 写文件 + add + commit 的三段模板（造提交的用例共用，避免每次重复三行） */
+function commitFile(repo: string, name: string, content: Buffer | string, message = `add ${name}`): void {
+  writeFileSync(join(repo, name), content)
+  git(repo, ["add", "-A"])
+  git(repo, ["commit", "-q", "-m", message])
+}
+
 function executor(): GitExecutor {
   return new GitExecutor({} as GitPushStorage)
 }
@@ -155,20 +162,16 @@ describe("RepoCleanOps.scan（流式）", () => {
 
     const controller = new AbortController()
     controller.abort()
-    await expect(ops().scan(repo, 1, undefined, 50, controller.signal)).rejects.toThrow("操作已取消")
+    await expect(ops().scan(repo, 1, { signal: controller.signal })).rejects.toThrow("操作已取消")
   })
 })
 
 describe("RepoCleanOps.reclaimUnreachable（回收旧历史对象）", () => {
   it("reflog 里的旧提交：不进大文件列表、计入不可达对象，回收后 pack 变小且 reflog 清空", async () => {
     const repo = newRepo("reclaim")
-    writeFileSync(join(repo, "a.txt"), "hello")
-    git(repo, ["add", "-A"])
-    git(repo, ["commit", "-q", "-m", "one"])
+    commitFile(repo, "a.txt", "hello", "one")
     // 大文件提交后回退：blob 只由 reflog 持有（强推/重写历史后的典型残留）
-    writeFileSync(join(repo, "big.bin"), randomBytes(1024 * 1024))
-    git(repo, ["add", "-A"])
-    git(repo, ["commit", "-q", "-m", "add big"])
+    commitFile(repo, "big.bin", randomBytes(1024 * 1024), "add big")
     git(repo, ["reset", "--hard", "-q", "HEAD~1"])
     // 打包但不过期 reflog：旧 blob 仍留在 pack 里（正是「200MB 却没有大文件」的成因）
     git(repo, ["gc", "-q"])
@@ -192,9 +195,7 @@ describe("RepoCleanOps.reclaimUnreachable（回收旧历史对象）", () => {
 
   it("取消信号：reject 且不改写对象库", async () => {
     const repo = newRepo("reclaim-cancel")
-    writeFileSync(join(repo, "a.txt"), "hello")
-    git(repo, ["add", "-A"])
-    git(repo, ["commit", "-q", "-m", "one"])
+    commitFile(repo, "a.txt", "hello", "one")
 
     const controller = new AbortController()
     controller.abort()

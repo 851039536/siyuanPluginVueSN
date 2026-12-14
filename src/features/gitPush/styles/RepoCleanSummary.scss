@@ -3,6 +3,7 @@
 
 // ── 仓库清理当前项目概览（RepoCleanSummary：错误 / 加载 / 引导 / 空仓库 / KPI 卡）──
 // 数字只在这里出现一次；顶部操作条不再重复指标行。
+// 「不可达对象」说明行与回收确认在 RepoCleanOrphanNote.scss（拆出，避免概览组件混入操作状态）。
 
 .grcp-kpis {
   min-width: 0;
@@ -22,44 +23,4 @@
   line-height: $lh-normal;
   text-align: center;
   opacity: 0.6;
-}
-
-// ── 不可达对象说明行（口径补丁 + 回收入口）──
-// 打包体积是整个对象库压缩后的体积，包含仅被 reflog/悬空持有的旧历史；大文件列表只统计
-// refs 可达 blob。两者差多少必须直接可见，否则「200MB 却没有大文件」会被读成 bug。
-// 文案较长：允许换行、按钮 flex-shrink 为 0，窄 Dock 下也不把按钮挤出去。
-.grcp-orphan {
-  display: flex;
-  align-items: flex-start;
-  flex-wrap: wrap;
-  gap: $s-1 $s-2;
-  margin-top: $s-2;
-  padding: $s-1 $s-2;
-  border: 1px solid var(--b3-border-color);
-  border-radius: $r-sm;
-  background: var(--b3-theme-surface);
-
-  // 回收按钮是这一行唯一的操作：宽度不足时整颗换行，不允许被压缩成半截文字
-  > .si-button {
-    flex: 0 0 auto;
-  }
-}
-
-.grcp-orphan-note {
-  flex: 1 1 auto;
-  min-width: 0;
-  margin: 0;
-  font-size: $t-2xs;
-  line-height: $lh-normal;
-  color: var(--b3-theme-on-surface);
-  opacity: 0.7;
-}
-
-// 回收失败（与其它错误同为可处理的失败信息，用错误色）
-.grcp-orphan-error {
-  margin: $s-1 0 0;
-  font-size: $t-2xs;
-  line-height: $lh-normal;
-  color: var(--b3-theme-error, $c-danger);
-  word-break: break-all;
 }

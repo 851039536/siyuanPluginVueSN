@@ -7,12 +7,14 @@
 //
 // 手动刷新时额外读一次覆盖度：刷新远程会让 --force-with-lease 的期望值等于远端当前值，
 // 若本地落后，后续清理/强推就会覆盖远端新提交。这里把「本地是否包含远端最新」提前告诉用户。
+// 可取消任务的令牌/中止语义由 utils/abortableTask 统一提供（与 useRepoCleanReclaim 共用）。
 import type { GitPushManager } from "../types"
 import { onUnmounted, ref } from "vue"
 import { getErrorMessage } from "@/utils/stringUtils"
 import { showMessage } from "siyuan"
 import { fmtTemplate } from "../utils/i18nFormat"
 import { remoteFreshness } from "../utils/repoClean"
+import { createAbortableTask } from "../utils/abortableTask"
 
 export interface RepoCleanPruneRunOptions {
   /** 自动体检不弹成功提示，避免每次扫描都冒一条 toast */
@@ -22,14 +24,12 @@ export interface RepoCleanPruneRunOptions {
 export function useRepoCleanPrune(manager: GitPushManager, i18n: Record<string, any>) {
   const pruning = ref(false)
   const pruneError = ref("")
-  let token = 0
-  let controller: AbortController | null = null
+  /** 任务令牌：新任务作废旧任务，切项目/卸载时 cancel */
+  const task = createAbortableTask()
 
   /** 取消在飞复核：切项目/卸载时调用，避免旧项目结果串到新界面 */
   function cancel(): void {
-    token++
-    controller?.abort()
-    controller = null
+    task.cancel()
     pruning.value = false
     pruneError.value = ""
   }
@@ -38,10 +38,10 @@ export function useRepoCleanPrune(manager: GitPushManager, i18n: Record<string, 
    * 手动刷新成功后提示「本地是否包含远端最新提交」。
    * 自动扫描前奏（silentSuccess）不调用：每次扫描都弹一条 toast 会淹没其它提示。
    */
-  async function notifyFreshness(repoPath: string, my: number): Promise<void> {
+  async function notifyFreshness(repoPath: string, token: number): Promise<void> {
     const coverage = await manager.getBfgRemoteCoverage(repoPath).catch(() => null)
     // 读覆盖度期间可能已切项目/卸载：提示属于旧项目，不能再弹
-    if (my !== token) return
+    if (!task.isCurrent(token)) return
     // 读不到覆盖度时仍要给出「刷新成功」的反馈，不能把「查不了」当成「已是最新」
     if (!coverage) {
       showMessage(i18n.repoCleanPruneDone, 3000, "info")
@@ -75,14 +75,12 @@ export function useRepoCleanPrune(manager: GitPushManager, i18n: Record<string, 
     options: RepoCleanPruneRunOptions = {},
   ): Promise<boolean> {
     if (pruning.value || !repoPath) return false
-    const my = ++token
-    const current = new AbortController()
-    controller = current
+    const { token, signal } = task.begin()
     pruning.value = true
     pruneError.value = ""
     try {
-      const { fetchErrors } = await manager.refreshRemoteTrackingRefs(repoPath, current.signal)
-      if (my !== token) return false
+      const { fetchErrors } = await manager.refreshRemoteTrackingRefs(repoPath, signal)
+      if (!task.isCurrent(token)) return false
       if (fetchErrors.length > 0) {
         pruneError.value = fmtTemplate(
           i18n.repoCleanPruneFailed,
@@ -91,19 +89,17 @@ export function useRepoCleanPrune(manager: GitPushManager, i18n: Record<string, 
         showMessage(pruneError.value, 6000, "error")
       } else if (!options.silentSuccess) {
         // 刷新会写 refs/remotes，这里顺带给出「本地是否落后」的结论（见 notifyFreshness）
-        await notifyFreshness(repoPath, my)
+        await notifyFreshness(repoPath, token)
       }
     } catch (e) {
-      if (my !== token) return false
+      if (!task.isCurrent(token)) return false
       pruneError.value = getErrorMessage(e) || String(e)
       showMessage(pruneError.value, 6000, "error")
     } finally {
-      if (my === token) {
-        pruning.value = false
-        controller = null
-      }
+      if (task.isCurrent(token)) pruning.value = false
+      task.settle(token)
     }
-    if (my !== token) return false
+    if (!task.isCurrent(token)) return false
     onDone()
     return true
   }

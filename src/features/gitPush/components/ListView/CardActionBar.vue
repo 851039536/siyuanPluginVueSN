@@ -1,4 +1,4 @@
-<!-- gitPush 项目卡片操作栏（拉取/推送下拉 + 条件强制推送 + 主操作推送全部，数据与操作经 useCardServices 注入） -->
+<!-- gitPush 项目卡片操作栏（拉取/推送下拉 + 主操作推送全部，数据与操作经 useCardServices 注入） -->
 <template>
   <div class="gp-actions-bar">
     <!-- 拉取下拉：按钮即菜单（hint 合并进 tooltip，替代原区标签 + 信息图标组合） -->
@@ -114,6 +114,27 @@
         >
           <span>{{ pushBtnText(derived.getPushStatus(project.id, r.key), r.label) }}</span>
         </button>
+        <!-- 强制推送（--force-with-lease，二次确认）：收进推送菜单，紧跟常规推送项，
+             仅在**当前分支**有待推送变更时出现，避免「其它分支待推送」把无意义的强推入口带出来 -->
+        <template v-if="derived.currentBranchNeedsPush(project.id)">
+          <div
+            class="gp-inline-menu-divider"
+            role="separator"
+          />
+          <button
+            class="gp-inline-menu-item gp-inline-menu-item--danger"
+            role="menuitem"
+            :disabled="!hasAnyRemote(project) || derived.isPushing(project.id) || derived.isPulling(project.id)"
+            :title="i18n.forcePushHint"
+            @click="ops.handleForcePushToAll(project.id); openMenu = null"
+          >
+            <Icon
+              icon="mdi:alert-outline"
+              height="12"
+            />
+            <span>{{ i18n.forcePush }}</span>
+          </button>
+        </template>
         <!-- Compare / 创建 PR：当前分支已推送或待推送时均可直达比较页（菜单文案："创建 PR / Compare · 平台名"） -->
         <template v-if="compareLinks.length">
           <div
@@ -138,21 +159,6 @@
       </MenuPopover>
     </div>
 
-    <!-- 强制推送（--force-with-lease，二次确认）：仅在**当前分支**有待推送变更时出现，
-         避免「其它分支待推送」把无意义的强推入口带出来 -->
-    <Button
-      v-if="derived.currentBranchNeedsPush(project.id)"
-      class="gp-action-btn"
-      variant="danger"
-      size="xsmall"
-      dense
-      :disabled="!hasAnyRemote(project) || derived.isPushing(project.id) || derived.isPulling(project.id)"
-      :title="i18n.forcePushHint"
-      @click="ops.handleForcePushToAll(project.id)"
-    >
-      {{ i18n.forcePush }}
-    </Button>
-
     <!-- 弹性间隔：主操作靠右 -->
     <div class="gp-actions-spacer" />
 
@@ -162,7 +168,7 @@
 </template>
 
 <script setup lang="ts">
-// gitPush 项目卡片操作栏（拉取/推送/强制推送/Fetch）
+// gitPush 项目卡片操作栏（拉取/推送/Fetch，强制推送收在推送菜单内）
 import type { GitProject } from "../../types"
 import { Icon } from "@iconify/vue"
 import { computed } from "vue"

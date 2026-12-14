@@ -31,6 +31,15 @@
   &--muted {
     color: var(--b3-theme-on-surface-light);
   }
+
+  // 危险项（推送菜单里的强制推送）：与顶栏「更多」菜单的删除项同一取色口径
+  &--danger {
+    color: var(--b3-theme-error);
+
+    &:hover {
+      background: color-mix(in srgb, var(--b3-theme-error) 10%, transparent);
+    }
+  }
 }
 
 .gp-inline-menu-divider {

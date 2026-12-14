@@ -132,7 +132,7 @@ import type { S3Config } from "@/utils/s3/types"
 import { DEFAULT_S3_CONFIG } from "@/utils/s3/types"
 import { S3Client, composeS3TestMessage } from "@/utils/s3/s3Client"
 import type { S3TestTexts } from "@/utils/s3/s3Client"
-import { encryptSettingStrict, decryptSetting } from "@/utils/settingsCrypto"
+import { loadS3Config, saveS3Config } from "@/utils/s3/configStore"
 import { getErrorMessage } from "@/utils/stringUtils"
 import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
@@ -174,13 +174,14 @@ function snapshot(): S3Config {
 /** 挂载时自加载已保存配置（解密凭证）；失败时明确告知，不让表单静默停在默认值 */
 onMounted(async () => {
   try {
-    const saved = await props.storage.config.loadOrDefault()
-    Object.assign(form, {
-      ...saved,
-      accessKey: await decryptSetting(saved.accessKey),
-      secretKey: await decryptSetting(saved.secretKey),
-      uploadTimeoutSec: normalizeTimeout(saved.uploadTimeoutSec),
-    })
+    // 「槽 → 解密」统一走共享层；槽为空时保持默认表单
+    const saved = await loadS3Config(props.storage.config)
+    if (saved) {
+      Object.assign(form, {
+        ...saved,
+        uploadTimeoutSec: normalizeTimeout(saved.uploadTimeoutSec),
+      })
+    }
   } catch (err) {
     const msg = getErrorMessage(err)
     console.error("[S3文件管理] 配置加载失败:", msg)
@@ -216,15 +217,13 @@ async function handleTest(): Promise<void> {
 /** 从 s3Backup 配置键导入（只读，解密后回填表单，不自动保存） */
 async function handleImport(): Promise<void> {
   // 存储读取与解密均在各自实现内收敛失败（返回 null / 原值），此处无异常路径
-  const backupConfig = await props.storage.backupConfigReadonly.load()
+  const backupConfig = await loadS3Config(props.storage.backupConfigReadonly)
   if (!backupConfig || !backupConfig.endpoint) {
     showMessage(i18n.importNoBackupConfig, 3000, "info")
     return
   }
   Object.assign(form, {
     ...backupConfig,
-    accessKey: await decryptSetting(backupConfig.accessKey),
-    secretKey: await decryptSetting(backupConfig.secretKey),
     uploadTimeoutSec: normalizeTimeout(backupConfig.uploadTimeoutSec),
   })
   showMessage(i18n.importSuccess, 2000, "info")
@@ -236,16 +235,9 @@ async function handleSave(): Promise<void> {
   saving.value = true
   try {
     const config = snapshot()
-    // 凭证类数据用严格版加密：加密失败直接走 catch 提示保存失败，
-    // 绝不静默回退明文落盘（encryptSetting 的明文回退只适合普通设置项）
-    const encrypted: S3Config = {
-      ...config,
-      accessKey: await encryptSettingStrict(config.accessKey),
-      secretKey: await encryptSettingStrict(config.secretKey),
-    }
-    // PluginStorage.save 失败时返回 false 而不抛，必须显式转成异常，
-    // 否则落盘失败仍会提示"配置已保存"并把未保存的配置应用到运行时
-    if (!await props.storage.config.save(encrypted)) {
+    // 凭证加密与落盘统一走共享层（严格加密，失败即抛，绝不静默回退明文）；
+    // save 失败时返回 false 而不抛，必须显式转成异常，否则会假报"配置已保存"
+    if (!await saveS3Config(props.storage.config, config)) {
       throw new Error(i18n.saveFailed)
     }
     showMessage(i18n.configSaved, 2000, "info")

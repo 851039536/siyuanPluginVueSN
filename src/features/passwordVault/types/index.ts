@@ -21,8 +21,11 @@ export interface PasswordEntry {
 }
 
 /**
- * 存储的加密密码条目（持久化存储 - v2 新格式）
- * 所有敏感字段整体加密，name/account/description 不再明文泄露
+ * 存储的加密密码条目（持久化存储）
+ *
+ * - `version: 3`：自描述格式，`kdfIterations` 记录本条加密所用的 PBKDF2 迭代数，
+ *   且密文的 AAD 绑定 `id` —— 支持 KDF 升级的增量迁移，并阻止密文在条目间被互换。
+ * - `version: 2`（或缺省）：旧格式，迭代数固定 100000、无 AAD；读取时按旧参数解密。
  */
 export interface StoredPasswordEntry {
   id: string // 明文 — 唯一标识
@@ -31,12 +34,14 @@ export interface StoredPasswordEntry {
   iv: string // 初始化向量 (Base64)
   createdAt: number // 明文
   updatedAt: number // 明文
-  version?: number // 数据格式版本（2=新格式）
+  version?: number // 数据格式版本（2=旧格式，3=自描述格式）
+  /** 加密本条所用的 PBKDF2 迭代数（仅 version:3 存在） */
+  kdfIterations?: number
 }
 
 /**
  * 旧格式条目（v1，仅 password 字段加密）
- * 用于自动迁移检测，loadEntries 遇到此格式会自动升级
+ * 用于一次性迁移（一次性 marker 守卫），不在每次加载时探测。
  */
 export interface LegacyStoredPasswordEntry {
   id: string

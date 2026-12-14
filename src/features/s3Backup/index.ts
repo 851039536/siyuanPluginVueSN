@@ -18,7 +18,7 @@ import type { TimerHandle } from "@/utils/timerRegistry"
 import type { ModalAppInstance } from "@/utils/vueAppHelper"
 import { Plugin } from "siyuan"
 import { injectStyle, removeStyle } from "@/utils/domUtils"
-import { emitCustomEvent } from "@/utils/eventBus"
+import { CUSTOM_EVENTS, emitCustomEvent } from "@/utils/eventBus"
 import { formatTime } from "@/utils/format"
 import { getIconHTML } from "@/utils/iconHelper"
 import {
@@ -157,7 +157,7 @@ export class S3Backup {
     this.initNativeSyncRealtime()
 
     this._openHandler = () => this.open()
-    window.addEventListener("openS3Backup", this._openHandler)
+    window.addEventListener(CUSTOM_EVENTS.OPEN_S3_BACKUP, this._openHandler)
 
     // 触发 Vue 组件 mount 以注册 autoBackupTrigger 事件监听器
     this.modal.open()
@@ -599,7 +599,7 @@ export class S3Backup {
     // 注册表全量兜底清理，防止未来新增定时器后遗漏单独 stop 逻辑
     this.timers.clearAll()
     if (this._openHandler) {
-      window.removeEventListener("openS3Backup", this._openHandler)
+      window.removeEventListener(CUSTOM_EVENTS.OPEN_S3_BACKUP, this._openHandler)
       this._openHandler = null
     }
     this.modal.destroy()

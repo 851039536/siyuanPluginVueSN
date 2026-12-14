@@ -12,6 +12,7 @@ import type { RefLogEntry } from "./types/reflog"
 import type { ResetMode, UndoOutcome } from "./types/undo"
 import type { NumstatCommit } from "./reportMetrics"
 import type {
+  BfgCleanOptions,
   BfgCleanPlan,
   BfgCleanResult,
   BfgFetchError,
@@ -1926,7 +1927,7 @@ export class GitPushManager {
   }
 
   /**
-   * BFG 清理执行（五步：备份→镜像→重写→压缩→回写）。
+   * BFG 清理执行（备份→镜像→重写→压缩→回写；备份可由 options.skipBackup 跳过）。
    * 写锁串行 + 完成后失效推送状态缓存（与 rewriteCommitMessage 同模式）。
    */
   async runBfgClean(
@@ -1938,9 +1939,10 @@ export class GitPushManager {
       onOutput?: (chunk: string) => void
     } = {},
     signal?: AbortSignal,
+    options?: BfgCleanOptions,
   ): Promise<BfgCleanResult> {
     const result = await this.writeLock.runExclusive(projectPath, () =>
-      this.repoCleanOps.cleanRepo(projectPath, plan, callbacks, signal))
+      this.repoCleanOps.cleanRepo(projectPath, plan, callbacks, signal, options))
     // 历史重写后失效推送状态缓存（D6：与 rewriteCommitMessage 语义一致）
     void this.invalidatePushStatusCacheByPath(projectPath)
     // BFG 会重写整个历史：旧提交全部作废，索引必须重建

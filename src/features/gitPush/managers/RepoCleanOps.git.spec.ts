@@ -8,7 +8,7 @@ import type { BfgCleanPlan } from "../types/meta"
 import type { GitPushStorage } from "../types/storage"
 import { execFileSync } from "node:child_process"
 import { randomBytes } from "node:crypto"
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
@@ -92,6 +92,12 @@ function fakeBfg(javaOk = true): BfgOps {
 function ops(projectDirty = false, javaOk = true): RepoCleanOps {
   const exec = executor()
   return new RepoCleanOps(exec, fakeBfg(javaOk), fakeWorktree(projectDirty), new BackupOps(exec, () => BACKUP_ROOT))
+}
+
+/** 该仓库 bfg 备份目录下的 bundle 份数（BackupOps 目录名含路径哈希，按同一规则解析） */
+async function backupCountOf(repo: string): Promise<number> {
+  const dir = await new BackupOps(executor(), () => BACKUP_ROOT).backupDirOf(repo, "bfg")
+  return existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".bundle")).length : 0
 }
 
 const PLAN: BfgCleanPlan = {
@@ -400,14 +406,43 @@ describe("RepoCleanOps.cleanRepo 回写事务", () => {
     git(repo, ["commit", "-q", "-m", "one"])
     const headBefore = git(repo, ["rev-parse", "HEAD"]).trim()
 
-    const result = await ops().cleanRepo(repo, PLAN)
+    const steps: string[] = []
+    const result = await ops().cleanRepo(repo, PLAN, { onStep: (step) => steps.push(step) })
 
     expect(existsSync(result.backupPath)).toBe(true)
+    // 默认（未传 skipBackup）必须从「备份」开始，五步全走
+    expect(steps[0]).toBe("backup")
+    expect(steps).toEqual(["backup", "mirror", "bfg", "gc", "sync"])
     expect(git(repo, ["rev-parse", "HEAD"]).trim()).toBe(headBefore)
     expect(git(repo, ["for-each-ref", "--format=%(refname)", "refs/bfg-clean"]).trim()).toBe("")
     expect(result.sizeBefore).toBeGreaterThanOrEqual(0)
     expect(result.sizeAfter).toBeGreaterThanOrEqual(0)
     // bundle + clone + 两次 gc + fetch + 回写：满负载下 45s 默认超时会假红（本机空载 ~13s）
+  }, 180_000)
+
+  it("skipBackup：不生成 bundle、不回传 backup 步、backupPath 为空串", async () => {
+    const repo = newRepo("clean-skip-backup")
+    writeFileSync(join(repo, "a.txt"), "hello")
+    git(repo, ["add", "-A"])
+    git(repo, ["commit", "-q", "-m", "one"])
+    const headBefore = git(repo, ["rev-parse", "HEAD"]).trim()
+
+    const steps: string[] = []
+    const result = await ops().cleanRepo(
+      repo,
+      PLAN,
+      { onStep: (step) => steps.push(step) },
+      undefined,
+      { skipBackup: true },
+    )
+
+    // 取消勾选后：步骤序列少一步、结果页拿到空串（UI 据此渲染「未创建备份」）
+    expect(steps).toEqual(["mirror", "bfg", "gc", "sync"])
+    expect(result.backupPath).toBe("")
+    expect(await backupCountOf(repo)).toBe(0)
+    // 不备份不影响重写本身：回写仍正常完成
+    expect(git(repo, ["rev-parse", "HEAD"]).trim()).toBe(headBefore)
+    expect(git(repo, ["for-each-ref", "--format=%(refname)", "refs/bfg-clean"]).trim()).toBe("")
   }, 180_000)
 
   it("回写失败：整批不生效、refs/bfg-clean 不残留、仓库引用保持原样", async () => {

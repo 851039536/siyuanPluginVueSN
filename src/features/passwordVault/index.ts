@@ -4,6 +4,11 @@
 import type { Plugin } from "siyuan"
 import type { PendingEntryData } from "./utils/parser"
 import { ref } from "vue"
+import {
+  getVaultBackupManager,
+  setVaultBackupManager,
+  VaultBackupManager,
+} from "./modules/vaultBackup/manager"
 import { parsePasswordText } from "./utils/parser"
 
 // ============================================================
@@ -49,6 +54,16 @@ export function openPasswordVaultWithText(text: string) {
  * 注册密码箱功能
  */
 export function registerPasswordVault(plugin: Plugin) {
+  // 重复注册防护：先销毁旧实例，避免定时器/监听器/会话密钥泄漏
+  getVaultBackupManager()?.destroy()
+  const manager = new VaultBackupManager(plugin)
+  setVaultBackupManager(manager)
+  // 挂到 plugin 实例供 onunload() 的 DESTROYABLE_KEYS 统一销毁
+  ;(plugin as any).__passwordVault = manager
+  manager.init().catch((err) => {
+    console.error("[密码箱] 初始化失败:", err)
+  })
+
   plugin.addCommand({
     langKey: "passwordVault",
     langText: "密码箱",

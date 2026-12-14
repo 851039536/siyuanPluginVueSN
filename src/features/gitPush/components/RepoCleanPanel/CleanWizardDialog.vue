@@ -223,7 +223,7 @@
               <!-- 清理前刷新远程：可选（默认关）。不勾就不联网，检查阶段直接按本地已有远程引用判定 -->
               <div
                 v-if="hasConfiguredRemotes"
-                class="grcp-wizard-field grcp-wizard-field--inline grcp-wizard-refresh-opt"
+                class="grcp-wizard-field grcp-wizard-field--inline grcp-wizard-opt"
                 :title="i18n.bfgRefreshBeforeCheckTip"
               >
                 <Checkbox
@@ -234,6 +234,29 @@
                   @update:model-value="refreshBeforeCheck = !!$event"
                 />
               </div>
+
+              <!-- 清理前自动备份：可选（默认开）。取消后不生成 bundle，且收尾会就地清掉 reflog → 旧历史无法找回 -->
+              <div
+                class="grcp-wizard-field grcp-wizard-field--inline grcp-wizard-opt"
+                :title="i18n.bfgAutoBackupTip"
+              >
+                <Checkbox
+                  binary
+                  size="xsmall"
+                  :model-value="autoBackup"
+                  :label="i18n.bfgAutoBackup"
+                  @update:model-value="autoBackup = !!$event"
+                />
+              </div>
+            </div>
+
+            <!-- 取消备份是「放弃唯一本地恢复点」：紧贴复选框给危险提示，不能等到结果页才说 -->
+            <div
+              v-if="!autoBackup"
+              class="grcp-wizard-warning grcp-wizard-warning--danger"
+            >
+              <Icon icon="mdi:alert-circle-outline" height="12" />
+              <span>{{ i18n.bfgNoBackupWarn }}</span>
             </div>
 
             <!-- 策略为空提示 -->
@@ -310,6 +333,15 @@
                 </div>
               </div>
 
+              <!-- 取消备份：开始清理前最后一次可见提示（按钮就在页脚，避免用户到结果页才发现没有恢复点） -->
+              <div
+                v-if="!autoBackup"
+                class="grcp-wizard-warning grcp-wizard-warning--danger"
+              >
+                <Icon icon="mdi:alert-circle-outline" height="12" />
+                <span>{{ i18n.bfgNoBackupWarn }}</span>
+              </div>
+
               <!-- 本地落后远端：清理后强推会覆盖远端独有提交 → remote 检查项为 fail，阻断开始清理 -->
               <div
                 v-if="freshness.ahead.length > 0"
@@ -381,10 +413,10 @@
 
           <!-- ── 阶段 3：执行中 ── -->
           <template v-else-if="phase === 'running'">
-            <!-- 五步步骤条 -->
+            <!-- 清理步骤条（取消「清理前自动备份」时少一步，见 cleanStepsOf） -->
             <div class="grcp-steps">
               <div
-                v-for="(step, i) in REPO_CLEAN_STEPS"
+                v-for="(step, i) in steps"
                 :key="step.key"
                 class="grcp-step"
                 :class="{ 'is-active': i === stepIndex, 'is-done': i < stepIndex }"
@@ -481,6 +513,7 @@
 
             <!-- 备份路径（中性信息：已安全备份。bundle 在应用数据目录，不在 .git 内） -->
             <div
+              v-if="resultData?.backupPath"
               class="grcp-wizard-note"
               :title="resultData?.backupPath"
             >
@@ -494,6 +527,14 @@
                 icon="folderOpen"
                 @click="openBackupLocation"
               >{{ i18n.bfgOpenBackupDir }}</Button>
+            </div>
+            <!-- 本次刻意没备份：不能只留一条空路径，必须明确说清「旧历史无法本地恢复」 -->
+            <div
+              v-else-if="resultData"
+              class="grcp-wizard-warning grcp-wizard-warning--danger"
+            >
+              <Icon icon="mdi:alert-circle-outline" height="12" />
+              <span>{{ i18n.bfgNoBackupResult }}</span>
             </div>
 
             <!-- HEAD 保护复查：BFG 默认保护最新提交，目标文件若还在 HEAD 里就压根没被清 -->
@@ -712,7 +753,7 @@ import { useDialogClose } from "../../composables/useDialogClose"
 import { useGenericConfirm } from "../../composables/useGenericConfirm"
 import { fmtTemplate } from "../../utils/i18nFormat"
 import { remoteFreshness, thresholdOptionsOf } from "../../utils/repoClean"
-import { BFG_MIN_JAVA_MAJOR, REPO_CLEAN_STEPS } from "../../utils/repoClean"
+import { BFG_MIN_JAVA_MAJOR, cleanStepsOf } from "../../utils/repoClean"
 import { resolveValidPath } from "../../utils/project"
 import { openLocalPath, revealLocalPath } from "../../utils"
 
@@ -819,6 +860,16 @@ const checking = ref(false)
  * 开启后检查阶段先 fetch --prune 再判定；关闭时直接按本地已有的远程引用校验。
  */
 const refreshBeforeCheck = ref(false)
+/**
+ * 清理前是否创建 bundle 全量备份：默认开（安全默认），可在策略页取消。
+ *
+ * 刻意不持久化：cleanRepo 回写成功后会就地 `reflog expire --now` + `gc --prune=now`，
+ * 跳过备份等于放弃唯一的本地恢复点；把「关」记住并带到下一次会话等于替用户做了一个不可逆决定。
+ * 与同页的 `refreshBeforeCheck` 保持同一口径（会话级），也不去和父面板共写 git-push-repoclean-prefs。
+ */
+const autoBackup = ref(true)
+/** 本次清理实际执行的步骤（取消备份时摘掉「备份」步，步骤条序号与 onStep 回传同源） */
+const steps = computed(() => cleanStepsOf(!autoBackup.value))
 /** 远端刷新状态（无配置远程时直接 ok：本次不联网；skipped = 用户没要求刷新） */
 const remoteCheck = ref<{ state: "idle" | "loading" | "ok" | "skipped" | "failed", errors: BfgFetchError[] }>({
   state: "idle",
@@ -1070,7 +1121,8 @@ const footerHint = computed(() => {
     const total = Object.values(resultData.value.durations).reduce((a, b) => a + b, 0)
     return `${props.i18n.bfgDuration}: ${(total / 1000).toFixed(1)}s`
   }
-  return props.i18n.bfgHintBackup
+  // 底栏提示跟随备份勾选：取消后不能还写着「已自动创建全量备份」
+  return autoBackup.value ? props.i18n.bfgHintBackup : props.i18n.bfgNoBackupWarn
 })
 
 // Esc / 遮罩点击关闭统一走 useDialogClose（父层 v-if 控制挂载，挂载即可见；
@@ -1208,11 +1260,11 @@ function startClean() {
     try {
       const result = await props.manager.runBfgClean(repoPath.value, plan, {
         onStep: (step) => {
-          const idx = REPO_CLEAN_STEPS.findIndex((s) => s.key === step)
+          const idx = steps.value.findIndex((s) => s.key === step)
           if (idx >= 0) stepIndex.value = idx
         },
         onOutput: (chunk) => log.append(chunk),
-      }, controller.signal)
+      }, controller.signal, { skipBackup: !autoBackup.value })
       resultData.value = result
       bfgCompleted.value = true
       log.finish("done")

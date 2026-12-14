@@ -1,4 +1,4 @@
-<!-- 密码箱主弹窗 — 登录/主列表容器 + 编排各子弹窗（表单/类别/改密/导出） -->
+<!-- 密码箱主弹窗 — 登录/主列表容器 + 编排各子弹窗（表单/类别/改密/备份还原） -->
 <template>
   <Teleport to="body">
     <Transition name="fade">
@@ -22,6 +22,7 @@
               @login="handleLogin"
               @close="closeDialog"
               @forgot-password="showForgotPasswordOptions"
+              @restore="showBackupPanel = true"
             />
 
             <!-- 主界面 -->
@@ -39,6 +40,13 @@
                   <span class="entry-count">{{ filteredEntries.length }}/{{ entries.length }}条</span>
                 </div>
                 <div class="header-actions">
+                  <Button
+                    icon="cloudUpload"
+                    variant="ghost"
+                    size="xsmall"
+                    title="备份与还原"
+                    @click="showBackupPanel = true"
+                  />
                   <Button
                     class="close-btn"
                     icon="close"
@@ -95,19 +103,19 @@
                     size="xsmall"
                   />
                   <Button
-                    icon="download"
-                    variant="ghost"
-                    size="xsmall"
-                    title="导出所有数据"
-                    @click="openExportConfirm"
-                  />
-                  <Button
                     icon="add"
                     variant="primary"
                     size="xsmall"
                     title="添加密码"
                     @click="openAddModal"
                   />
+                </div>
+
+                <div
+                  v-if="undecryptableCount > 0"
+                  class="vault-warning"
+                >
+                  有 {{ undecryptableCount }} 条数据无法解密（可能已损坏），已跳过；请从备份还原或检查数据文件。
                 </div>
 
                 <div class="entries-grid">
@@ -184,11 +192,22 @@
     @close="showChangePasswordModal = false"
   />
 
-  <!-- 导出确认弹窗 -->
-  <ExportModal
-    v-if="showExportConfirm"
-    :visible="showExportConfirm"
-    @close="showExportConfirm = false"
+  <!-- 备份 / 还原 / 设置 -->
+  <VaultBackupModal
+    :visible="showBackupPanel"
+    @close="showBackupPanel = false"
+  />
+
+  <!-- 删除条目二次确认（替代 window.confirm） -->
+  <ConfirmDialog
+    :visible="deleteTargetId !== null"
+    header="删除密码条目"
+    :message="deleteConfirmMessage"
+    accept-label="删除"
+    reject-label="取消"
+    accept-severity="danger"
+    @confirm="confirmDeleteEntry"
+    @cancel="deleteTargetId = null"
   />
 </template>
 
@@ -204,6 +223,7 @@ import {
   watch,
 } from "vue"
 import Button from "@/components/Button.vue"
+import ConfirmDialog from "@/components/ConfirmDialog.vue"
 import IconWrapper from "@/components/IconWrapper.vue"
 import Input from "@/components/Input.vue"
 import { usePlugin } from "@/main"
@@ -212,10 +232,11 @@ import CategoryManagerModal from "./components/CategoryManagerModal.vue"
 import ChangePasswordModal from "./components/ChangePasswordModal.vue"
 import EntryCard from "./components/EntryCard.vue"
 import EntryFormModal from "./components/EntryFormModal.vue"
-import ExportModal from "./components/ExportModal.vue"
 import PasswordVaultLogin from "./components/PasswordVaultLogin.vue"
+import VaultBackupModal from "./components/VaultBackupModal.vue"
 import { usePasswordVaultAuth } from "./composables/usePasswordVaultAuth"
-import { usePasswordVaultData } from "./composables/usePasswordVaultData"
+import { lockVault, usePasswordVaultData } from "./composables/usePasswordVaultData"
+import { getVaultBackupManager } from "./modules/vaultBackup/manager"
 import { pendingEntryData } from "./index"
 
 interface Props {
@@ -239,11 +260,13 @@ const {
   storagePath,
   isEntryDuplicate,
   removeEntry,
+  undecryptableCount,
+  securitySettings,
 } = usePasswordVaultData(plugin)
 const {
   isFirstTime,
   passwordHint,
-  loadMasterPasswordHash,
+  loadVaultMeta,
   login,
 } = usePasswordVaultAuth()
 
@@ -256,7 +279,14 @@ const selectedCategory = ref<string>("all")
 const showAddModal = ref(false)
 const showCategoryManager = ref(false)
 const showChangePasswordModal = ref(false)
-const showExportConfirm = ref(false)
+const showBackupPanel = ref(false)
+
+// 删除确认（替代 window.confirm）
+const deleteTargetId = ref<string | null>(null)
+const deleteConfirmMessage = computed(() => {
+  const name = entries.value.find((entry) => entry.id === deleteTargetId.value)?.name ?? ""
+  return `确定要删除密码条目「${name}」吗？此操作不可恢复。`
+})
 
 // 添加/编辑弹窗上下文
 const editingEntry = ref<PasswordEntry | null>(null)
@@ -291,6 +321,10 @@ const filteredEntries = computed(() => {
 // 登录
 async function handleLogin(inputPassword: string, hint?: string) {
   loginError.value = await login(inputPassword, hint)
+  if (isLoggedIn.value) {
+    // 解锁后重新开始空闲计时
+    getVaultBackupManager()?.touch()
+  }
 }
 
 // 忘记密码 → 显示提示
@@ -325,27 +359,17 @@ const closeAddModal = () => {
   prefillData.value = null
 }
 
-// 删除条目
-async function deleteEntry(id: string) {
-  const entry = entries.value.find((e) => e.id === id)
-  if (!entry) return
-
-  const confirmed = window.confirm(
-    `确定要删除密码条目「${entry.name}」吗？此操作不可恢复。`,
-  )
-  if (!confirmed) return
-
-  await removeEntry(id)
-  showMessage("密码条目已删除", 2000, "info")
+// 删除条目（先确认）
+function deleteEntry(id: string) {
+  deleteTargetId.value = id
 }
 
-// 导出
-function openExportConfirm() {
-  if (!entries.value.length) {
-    showMessage("没有数据可导出", 2000, "info")
-    return
-  }
-  showExportConfirm.value = true
+async function confirmDeleteEntry() {
+  const id = deleteTargetId.value
+  deleteTargetId.value = null
+  if (!id) return
+  await removeEntry(id)
+  showMessage("密码条目已删除", 2000, "info")
 }
 
 // 类别删除后：若当前筛选被删除则回退到全部
@@ -365,6 +389,10 @@ const copyStoragePath = async () => {
 // 关闭主弹窗（保持登录状态）
 const closeDialog = () => {
   loginError.value = ""
+  // 「关闭即锁定」由设置控制（默认关闭，避免每次复制都要重输主密码）
+  if (securitySettings.value.lockOnClose) {
+    lockVault()
+  }
   emit("update:visible", false)
   emit("close")
 }
@@ -373,13 +401,13 @@ const closeDialog = () => {
 const handleKeyDown = (event: KeyboardEvent) => {
   if (!props.visible) return
   if (event.key !== "Escape") return
+  // 备份面板（共享 Dialog）自行处理 Esc，避免连带关掉主弹窗
+  if (showBackupPanel.value) return
 
   if (showCategoryManager.value) {
     showCategoryManager.value = false
   } else if (showChangePasswordModal.value) {
     showChangePasswordModal.value = false
-  } else if (showExportConfirm.value) {
-    showExportConfirm.value = false
   } else if (showAddModal.value) {
     closeAddModal()
   } else {
@@ -391,7 +419,7 @@ const handleKeyDown = (event: KeyboardEvent) => {
 watch(
   () => props.visible,
   async (newVal) => {
-    if (newVal) await loadMasterPasswordHash()
+    if (newVal) await loadVaultMeta()
   },
 )
 

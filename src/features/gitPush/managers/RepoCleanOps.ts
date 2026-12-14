@@ -1,5 +1,5 @@
-// 仓库清理编排：体检扫描（纯 git 可达大文件统计）+ BFG mirror 五步清理工作流
-import type { RepoBlobItem, RepoScanResult, BfgCleanPlan, BfgCleanResult, BfgPreflight, BfgRemoteCoverage, BfgHeadResidue, BfgFetchError, RepoRemoteRef, RepoRemoteRefState } from "../types/meta"
+// 仓库清理编排：体检扫描（纯 git 可达大文件统计）+ BFG mirror 清理工作流（首步备份可跳过）
+import type { RepoBlobItem, RepoScanResult, BfgCleanOptions, BfgCleanPlan, BfgCleanResult, BfgPreflight, BfgRemoteCoverage, BfgHeadResidue, BfgFetchError, RepoRemoteRef, RepoRemoteRefState } from "../types/meta"
 import type { RepoFootprint } from "../types/meta"
 import type { BlobTimeSummary } from "../types/meta"
 import type { GitExecutor } from "./GitExecutor"
@@ -536,13 +536,17 @@ export class RepoCleanOps {
   }
 
   /**
-   * BFG 清理五步工作流（全程只读原仓库工作区，回写阶段才动引用）：
-   * backup(bundle 全量备份) → mirror(clone --mirror) → bfg(重写) → gc(镜像压缩) → sync(CAS 回写引用 + 本地 gc)
+   * BFG 清理工作流（全程只读原仓库工作区，回写阶段才动引用）：
+   * backup(bundle 全量备份，可用 `skipBackup` 跳过) → mirror(clone --mirror) → bfg(重写)
+   * → gc(镜像压缩) → sync(CAS 回写引用 + 本地 gc)
    *
    * 回写用**单个 `update-ref --stdin` 事务**：任一引用的旧值对不上就整批回滚，
    * 不会出现「部分分支已重写、标签没重写」的混合状态（原实现逐引用更新，失败即半途）。
    *
    * @param signal 中止信号：BFG 进程会被 kill、后续 git 命令不再发起；引用要么未改、要么已按事务改完
+   * @param options.skipBackup 跳过 bundle 全量备份（向导里取消勾选「清理前自动备份」）。
+   *   刻意放在最后一位：既有调用点只用到前四个位置参数，加在末尾不会动到它们。
+   *   注意跳过备份后收尾仍会 `reflog expire --now` + `gc --prune=now`，旧历史无法从本地找回。
    */
   async cleanRepo(
     projectPath: string,
@@ -553,6 +557,7 @@ export class RepoCleanOps {
       onOutput?: (chunk: string) => void
     } = {},
     signal?: AbortSignal,
+    options: BfgCleanOptions = {},
   ): Promise<BfgCleanResult> {
     const node = getNodeFsPathOs()
     if (!node) throw new Error("Node 环境不可用")
@@ -594,14 +599,19 @@ export class RepoCleanOps {
       // 放在 try 内：这里抛错时临时目录同样要被 finally 回收（否则每次失败泄漏一个 mirror 目录）。
       const sizeBefore = await this.measureRepoSize(projectPath)
 
-      // ── 步骤 1：bundle 全量备份（单文件可用 git clone 恢复）──
+      // ── 步骤 1（可选）：bundle 全量备份（单文件可用 git clone 恢复）──
       const stepStart = (name: string) => { durations[name] = Date.now() }
       const stepEnd = (name: string) => { durations[name] = Date.now() - durations[name] }
 
-      callbacks.onStep?.("backup")
-      stepStart("backup")
-      const backupPath = await this.backupOps.createBackup(projectPath, "bfg")
-      stepEnd("backup")
+      // 备份是可选步（向导里可取消勾选）：跳过时既不回传 onStep、也不写 durations，
+      // 步骤条的序号由 UI 用同一份 cleanStepsOf() 过滤，两边口径一致。
+      let backupPath = ""
+      if (!options.skipBackup) {
+        callbacks.onStep?.("backup")
+        stepStart("backup")
+        backupPath = await this.backupOps.createBackup(projectPath, "bfg")
+        stepEnd("backup")
+      }
 
       // ── 步骤 2：mirror 裸仓库克隆（本地克隆，对象 hardlink 共享）──
       callbacks.onStep?.("mirror")
@@ -691,9 +701,13 @@ export class RepoCleanOps {
       await this.executor.execGit(repoPath, ["fsck", "--connectivity-only", "--no-dangling"], undefined, CLEAN_TIMEOUT_MS)
     } catch (e: unknown) {
       const detail = e instanceof Error ? e.message : String(e)
+      // 备份是可选的：跳过时不能打印一个空路径（用户会以为备份丢了），要明确说「本次没建」。
+      const backupLine = backupPath
+        ? `备份：${backupPath}\n`
+        : "本次未创建备份（已取消勾选「清理前自动备份」），回写已中止，仓库引用保持原样。\n"
       throw new Error(
         "BFG 运行中出现对象写盘错误，镜像仓库连通性校验未通过，已中止回写（仓库引用未改动）。\n"
-        + `备份：${backupPath}\n`
+        + backupLine
         + "常见原因是杀软/索引器占用 %TEMP% 里的临时对象：请把临时目录加入排除后重跑。\n"
         + detail,
       )

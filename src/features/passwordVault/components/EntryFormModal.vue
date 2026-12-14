@@ -67,18 +67,17 @@
                   <Input
                     v-model="form.password"
                     label="密码"
-                    :type="showFormPassword ? 'text' : 'password'"
+                    type="password"
                     size="xsmall"
                     placeholder="请输入密码"
-                    :show-password="true"
+                    show-password
                     required
                   />
                 </div>
 
                 <div class="form-group">
-                  <Input
+                  <Textarea
                     v-model="form.description"
-                    type="textarea"
                     label="描述"
                     size="xsmall"
                     placeholder="请输入描述信息"
@@ -117,11 +116,11 @@ import type { PendingEntryData } from "../utils/parser"
 import {
   onMounted,
   reactive,
-  ref,
 } from "vue"
 import Button from "@/components/Button.vue"
 import Input from "@/components/Input.vue"
 import Select from "@/components/Select.vue"
+import Textarea from "@/components/Textarea.vue"
 import { usePasswordVaultData } from "../composables/usePasswordVaultData"
 
 interface Props {
@@ -147,7 +146,6 @@ const {
   upsertEntry,
 } = usePasswordVaultData()
 
-const showFormPassword = ref(false)
 const form = reactive<EntryFormData>({
   category: "",
   name: "",
@@ -158,7 +156,6 @@ const form = reactive<EntryFormData>({
 
 // 挂载时根据 editingEntry / prefill 初始化表单（弹窗由父层 v-if 控制，每次打开都会重新挂载）
 onMounted(() => {
-  showFormPassword.value = false
   const source = props.editingEntry ?? props.prefill
   form.category = props.editingEntry?.category ?? categories.value[0]?.id ?? ""
   form.name = source?.name ?? ""

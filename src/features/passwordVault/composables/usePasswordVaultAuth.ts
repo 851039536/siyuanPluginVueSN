@@ -1,103 +1,120 @@
-// 密码箱认证层 composable — 登录/首次创建、主密码校验、修改主密码（复用数据层单例状态）
+// 密码箱认证层 composable — 登录/首次创建、主密码校验、换密、KDF 强度升级
+//
+// 主密码只在本文件的入参里短暂出现；会话内只保留不可导出的 CryptoKey。
+// 换密与 KDF 升级共用 `rotateCredentials`：先写密文、后写验证槽，
+// 中断态由 openVaultSession 的「持有密钥」兜底自愈。
 import {
-  DATA_VERSION,
-} from "../types/storage"
-import {
-  deriveKey,
-  encryptEntryPayload,
-  generateSalt,
-  hashMasterPassword,
-} from "../utils/crypto"
-import type { StoredPasswordEntry } from "../types"
-import {
-  encryptionKey,
-  entries,
+  createVaultSession,
   isFirstTime,
-  isLoggedIn,
-  loadCategories,
-  loadEntries,
+  loadVaultMeta,
+  notifyVaultChanged,
+  openVaultSession,
   passwordHint,
+  refreshBackupKey,
   requireStorage,
+  rotateVaultData,
   savedHash,
+  undecryptableCount,
+  vaultIterations,
+  writeIterations,
 } from "./usePasswordVaultData"
-
-/** 从存储加载验证信息（哈希、盐值、提示） */
-async function loadMasterPasswordHash(): Promise<void> {
-  try {
-    const {
-      hash,
-      verifySalt,
-      encryptionSalt: encSalt,
-      hint,
-    } = await requireStorage().loadVerificationData()
-
-    if (hash && verifySalt && encSalt) {
-      savedHash.value = hash
-      passwordHint.value = hint || ""
-      isFirstTime.value = false
-    } else {
-      isFirstTime.value = true
-    }
-  } catch (error) {
-    console.error("Failed to load master password:", error)
-    isFirstTime.value = true
-  }
-}
+import { hashMasterPassword } from "../utils/crypto"
+import {
+  normalizeKdfIterations,
+  TARGET_PBKDF2_ITERATIONS,
+} from "../types/storage"
 
 /**
  * 处理登录 / 首次创建主密码
  * @returns 错误文本（空字符串表示成功）
  */
 async function login(inputPassword: string, hint?: string): Promise<string> {
-  if (!inputPassword.trim()) return ""
-  const storage = requireStorage()
-
-  if (isFirstTime.value) {
-    const verifySalt = generateSalt()
-    const encryptSalt = generateSalt()
-    const hash = await hashMasterPassword(inputPassword, verifySalt)
-
-    if (hint) passwordHint.value = hint
-
-    await storage.saveInitData({
-      hash,
-      verifySalt,
-      encryptionSalt: encryptSalt,
-      hint: passwordHint.value,
-    })
-
-    savedHash.value = hash
-    isFirstTime.value = false
-    encryptionKey.value = await deriveKey(inputPassword, encryptSalt)
-
-    await Promise.all([loadEntries(), loadCategories()])
-    isLoggedIn.value = true
+  if (!inputPassword.trim()) {
     return ""
   }
-
-  const verifySalt = await storage.verifySalt.load()
-  const encryptSalt = await storage.encryptionSalt.load()
-  if (!verifySalt || !encryptSalt) {
-    return "数据损坏，请联系开发者"
-  }
-
-  const hash = await hashMasterPassword(inputPassword, verifySalt)
-  if (hash !== savedHash.value) {
-    return "密码错误，请重试"
-  }
-
-  encryptionKey.value = await deriveKey(inputPassword, encryptSalt)
-  await Promise.all([loadEntries(), loadCategories()])
-  isLoggedIn.value = true
-  return ""
+  return isFirstTime.value
+    ? createVaultSession(inputPassword, hint)
+    : openVaultSession(inputPassword)
 }
 
 /** 校验主密码是否正确（用于导出等二次确认） */
 async function verifyMasterPassword(inputPassword: string): Promise<boolean> {
-  const verifySalt = await requireStorage().verifySalt.load()
-  if (!verifySalt) return false
-  const hash = await hashMasterPassword(inputPassword, verifySalt)
-  return hash === savedHash.value
+  const verification = await requireStorage().loadVerificationData()
+  if (!verification.hash || !verification.verifySalt) {
+    return false
+  }
+  const hash = await hashMasterPassword(
+    inputPassword,
+    verification.verifySalt,
+    verification.iterations,
+  )
+  return hash === verification.hash
+}
+
+/**
+ * 换密 / 提升 KDF 强度的共同实现。
+ *
+ * 顺序：校验当前密码 → 用新密钥重写全部密文 → 写验证槽 → 重建备份密钥 → 通知备份。
+ * 盐保持稳定（见 rotateVaultData 注释），使中断态可用新密码自愈。
+ *
+ * @returns 错误/提示文本（空字符串表示完全成功）
+ */
+async function rotateCredentials(
+  currentPassword: string,
+  nextPassword: string,
+  iterations: number,
+): Promise<string> {
+  const storage = requireStorage()
+  const verification = await storage.loadVerificationData()
+  if (!verification.hash || !verification.verifySalt || !verification.encryptionSalt) {
+    return "数据损坏"
+  }
+
+  const currentHash = await hashMasterPassword(
+    currentPassword,
+    verification.verifySalt,
+    verification.iterations,
+  )
+  if (currentHash !== verification.hash) {
+    return "当前密码错误"
+  }
+
+  const targetIterations = Math.max(
+    normalizeKdfIterations(iterations),
+    normalizeKdfIterations(verification.iterations),
+    normalizeKdfIterations(writeIterations.value),
+  )
+
+  // 1) 先写密文（失败时验证槽还没动，旧密码仍完全有效）
+  const rotated = await rotateVaultData(nextPassword, targetIterations)
+  if (!rotated) {
+    return "保存失败，请重试"
+  }
+
+  // 2) 再写验证槽；写入失败也不至于锁死：新密码能解密数据，下次登录会自愈
+  const nextHash = await hashMasterPassword(
+    nextPassword,
+    verification.verifySalt,
+    targetIterations,
+  )
+  let saved = await storage.masterPassword.save({
+    hash: nextHash,
+    iterations: targetIterations,
+  })
+  if (!saved) {
+    saved = await storage.masterPassword.save({
+      hash: nextHash,
+      iterations: targetIterations,
+    })
+  }
+
+  savedHash.value = nextHash
+  vaultIterations.value = targetIterations
+  writeIterations.value = targetIterations
+  await refreshBackupKey(nextPassword)
+  notifyVaultChanged()
+
+  return saved ? "" : "密钥已更新，但验证记录写入失败；下次登录请使用新密码（会自动修复）"
 }
 
 /**
@@ -105,54 +122,27 @@ async function verifyMasterPassword(inputPassword: string): Promise<boolean> {
  * @returns 错误文本（空字符串表示成功）
  */
 async function changePassword(oldPassword: string, newPassword: string): Promise<string> {
-  const storage = requireStorage()
-  const verifySalt = await storage.verifySalt.load()
-  if (!verifySalt) return "数据损坏"
-
-  const oldHash = await hashMasterPassword(oldPassword, verifySalt)
-  if (oldHash !== savedHash.value) return "当前密码错误"
-
-  const newVerifySalt = generateSalt()
-  const newEncryptSalt = generateSalt()
-  const newHash = await hashMasterPassword(newPassword, newVerifySalt)
-  const newKey = await deriveKey(newPassword, newEncryptSalt)
-
-  const reEncryptedEntries: StoredPasswordEntry[] = await Promise.all(
-    entries.value.map(async (entry) => {
-      const {
-        encryptedPayload,
-        iv,
-      } = await encryptEntryPayload(
-        {
-          name: entry.name,
-          account: entry.account,
-          password: entry.password,
-          description: entry.description,
-        },
-        newKey,
-      )
-      return {
-        id: entry.id,
-        category: entry.category,
-        encryptedPayload,
-        iv,
-        createdAt: entry.createdAt,
-        updatedAt: Date.now(),
-        version: DATA_VERSION,
-      }
-    }),
+  if (!oldPassword || !newPassword) {
+    return "请填写所有字段"
+  }
+  // 改密本身就要全量重加密，顺手把强度提升到目标值（不额外增加开销）
+  const result = await rotateCredentials(
+    oldPassword,
+    newPassword,
+    TARGET_PBKDF2_ITERATIONS,
   )
+  return result
+}
 
-  await Promise.all([
-    storage.masterPassword.save(newHash),
-    storage.verifySalt.save(newVerifySalt),
-    storage.encryptionSalt.save(newEncryptSalt),
-    storage.entries.save(reEncryptedEntries),
-  ])
-
-  savedHash.value = newHash
-  encryptionKey.value = newKey
-  return ""
+/**
+ * 把 KDF 迭代数提升到目标值（主密码不变；需用户显式触发）
+ * @returns 错误/提示文本（空字符串表示无需升级或已成功）
+ */
+async function upgradeEncryption(password: string): Promise<string> {
+  if (vaultIterations.value >= TARGET_PBKDF2_ITERATIONS) {
+    return ""
+  }
+  return rotateCredentials(password, password, TARGET_PBKDF2_ITERATIONS)
 }
 
 /**
@@ -163,10 +153,14 @@ export function usePasswordVaultAuth() {
     // 状态
     isFirstTime,
     passwordHint,
+    undecryptableCount,
+    vaultIterations,
+    writeIterations,
     // 认证操作
-    loadMasterPasswordHash,
+    loadVaultMeta,
     login,
     verifyMasterPassword,
     changePassword,
+    upgradeEncryption,
   }
 }

@@ -20,7 +20,7 @@ import {
   DESKTOP_ONLY_FEATURE_IDS,
   FEATURE_CONFIG,
 } from "@/features/config"
-import { emitCustomEvent } from "@/utils/eventBus"
+import { CUSTOM_EVENTS, emitCustomEvent } from "@/utils/eventBus"
 import { isMobileFrontend } from "@/utils/platform"
 
 // ============================================================
@@ -110,7 +110,7 @@ const FEATURE_EVENTS: Record<string, string> = {
   minimalBrowser: "openMinimalBrowser",
   ideaGenerator: "openIdeaGenerator",
   imageCreation: "openImageCreation",
-  s3Backup: "openS3Backup",
+  s3Backup: CUSTOM_EVENTS.OPEN_S3_BACKUP,
   s3FileManager: "openS3FileManager",
   globalRelations: "toggleGlobalRelations",
   everythingSearch: "openEverythingSearch",

@@ -16,6 +16,8 @@
  */
 export const CUSTOM_EVENTS = {
   OPEN_PROMPTS: "openPrompts",
+  /** 打开 S3 备份面板（s3Backup/index.ts 监听；其他功能用它引导用户去配置 S3） */
+  OPEN_S3_BACKUP: "openS3Backup",
   OPEN_S3_BACKUP_NATIVE_SYNC_CHECK: "openS3BackupNativeSyncCheck",
 } as const
 

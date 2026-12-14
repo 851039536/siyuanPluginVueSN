@@ -121,19 +121,25 @@ export async function deriveBits(
  * @param data 明文字节数据
  * @param key AES-GCM 密钥
  * @param iv 初始化向量（默认随机生成）
+ * @param aad 附加认证数据（可选；绑定元数据后，篡改这些元数据会导致解密失败）
  * @returns IV + 密文的 Uint8Array
  */
 export async function aesGcmEncrypt(
   data: Uint8Array,
   key: CryptoKey,
   iv?: Uint8Array,
+  aad?: Uint8Array,
 ): Promise<{ iv: Uint8Array, ciphertext: Uint8Array }> {
   const actualIV = iv ?? generateIV()
+  const params: AesGcmParams = {
+    name: AES_GCM,
+    iv: actualIV as BufferSource,
+  }
+  if (aad) {
+    params.additionalData = aad as BufferSource
+  }
   const encrypted = await crypto.subtle.encrypt(
-    {
-      name: AES_GCM,
-      iv: actualIV as BufferSource,
-    },
+    params,
     key,
     data as BufferSource,
   )
@@ -145,17 +151,23 @@ export async function aesGcmEncrypt(
 
 /**
  * AES-GCM 解密
+ * @param aad 加密时使用的附加认证数据（必须与加密端完全一致，否则认证失败）
  */
 export async function aesGcmDecrypt(
   ciphertext: Uint8Array,
   key: CryptoKey,
   iv: Uint8Array,
+  aad?: Uint8Array,
 ): Promise<Uint8Array> {
+  const params: AesGcmParams = {
+    name: AES_GCM,
+    iv: iv as BufferSource,
+  }
+  if (aad) {
+    params.additionalData = aad as BufferSource
+  }
   const decrypted = await crypto.subtle.decrypt(
-    {
-      name: AES_GCM,
-      iv: iv as BufferSource,
-    },
+    params,
     key,
     ciphertext as BufferSource,
   )

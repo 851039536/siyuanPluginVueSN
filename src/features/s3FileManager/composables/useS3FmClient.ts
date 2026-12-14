@@ -8,7 +8,7 @@ import { ref } from "vue"
 import type { S3Config } from "@/utils/s3/types"
 import { DEFAULT_S3_CONFIG } from "@/utils/s3/types"
 import { S3Client } from "@/utils/s3/s3Client"
-import { decryptSetting } from "@/utils/settingsCrypto"
+import { loadS3Config } from "@/utils/s3/configStore"
 import type { S3FileManagerI18n } from "../types"
 import type { S3FileManagerStorage } from "../types/storage"
 
@@ -36,12 +36,8 @@ export function useS3FmClient(deps: { storage: S3FileManagerStorage; i18n: S3Fil
    * 存储读取与解密均在各自实现内收敛失败（返回 null / 原值），无异常路径可捕获。
    */
   async function loadConfig(): Promise<void> {
-    const saved = await deps.storage.config.loadOrDefault()
-    const decrypted: S3Config = {
-      ...saved,
-      accessKey: await decryptSetting(saved.accessKey),
-      secretKey: await decryptSetting(saved.secretKey),
-    }
+    // 「槽 → 解密」统一走共享层（与 s3Backup / 密码箱同源）；槽为空时退回默认值
+    const decrypted: S3Config = (await loadS3Config(deps.storage.config)) ?? { ...DEFAULT_S3_CONFIG }
     if (decrypted.endpoint && decrypted.bucket && decrypted.accessKey && decrypted.secretKey) {
       applyConfig(decrypted)
     } else {

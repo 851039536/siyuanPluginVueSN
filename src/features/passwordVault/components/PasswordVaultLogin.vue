@@ -20,7 +20,8 @@
         <Input
           ref="inputRef"
           v-model="password"
-          :type="showPassword ? 'text' : 'password'"
+          type="password"
+          show-password
           placeholder="输入主密码"
           size="xsmall"
           @keydown.esc="$emit('close')"
@@ -66,6 +67,27 @@
         >
           {{ isFirstTime ? '创建密码' : '解锁' }}
         </Button>
+
+        <!-- 恢复通道：从加密快照还原 / 忘记密码看提示 -->
+        <div class="login-links">
+          <Button
+            type="button"
+            variant="ghost"
+            size="xsmall"
+            icon="cloudUpload"
+            @click="$emit('restore')"
+          >
+            从加密备份还原
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="xsmall"
+            @click="$emit('forgotPassword')"
+          >
+            忘记密码
+          </Button>
+        </div>
       </form>
     </div>
   </div>
@@ -105,6 +127,7 @@ interface Emits {
   (e: "login", password: string, hint?: string): void
   (e: "close"): void
   (e: "forgotPassword"): void
+  (e: "restore"): void
 }
 
 // ============================================================
@@ -112,7 +135,6 @@ interface Emits {
 // ============================================================
 
 const password = ref("")
-const showPassword = ref(false)
 const hint = ref("")
 const showHintInput = ref(false)
 const inputRef = ref<HTMLInputElement | null>(null)

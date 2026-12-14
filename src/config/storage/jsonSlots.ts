@@ -76,6 +76,14 @@ export const JSON_SLOTS = [
   jsonSlot("gitPush.commitFixPrefs", ["gitPush"], "git-push-commitfix-prefs", "提交信息修正偏好"),
   jsonSlot("gitPush.dropCommitPrefs", ["gitPush"], "git-push-dropcommit-prefs", "丢弃提交偏好"),
   jsonSlot("gitPush.repoCleanPrefs", ["gitPush"], "git-push-repoclean-prefs", "仓库清理偏好"),
+  jsonSlot("gitPush.repoCleanBatch", ["gitPush"], "git-push-repoclean-batch", "仓库清理批次缓存", {
+    growth: true,
+    notes: "清理向导的批次结果缓存（按仓库 + 批次 id）；会话结束后可清空",
+  }),
+  jsonSlot("gitPush.secretScanBatch", ["gitPush"], "git-push-secret-scan-batch", "密钥扫描批次缓存", {
+    growth: true,
+    notes: "密钥扫描的批次结果缓存；不保存命中内容，仅保留计数与位置",
+  }),
   jsonSlot("gitPush.bfgPrefs", ["gitPush"], "git-push-bfg-prefs", "BFG 清理偏好"),
   jsonSlot("gitPush.reportCache", ["gitPush"], "git-push-report-cache", "提交报告缓存", {
     growth: true,
@@ -98,7 +106,7 @@ export const JSON_SLOTS = [
   jsonSlot("passwordVault.masterPassword", ["passwordVault"], "password-vault-master-password", "主密码哈希", {
     sensitive: true,
     resettable: false,
-    notes: "仅存哈希；清空将导致条目永久不可解密",
+    notes: "仅存哈希 + 迭代数；清空将导致条目永久不可解密",
   }),
   jsonSlot("passwordVault.verifySalt", ["passwordVault"], "password-vault-verify-salt", "验证盐", {
     sensitive: true,
@@ -117,9 +125,25 @@ export const JSON_SLOTS = [
   jsonSlot("passwordVault.entries", ["passwordVault"], "password-vault-entries", "密码条目", {
     growth: true,
     sensitive: true,
-    notes: "条目整体加密；导出需用户显式勾选",
+    notes: "条目整体加密（AES-GCM + AAD 绑定 id）；导出需用户显式勾选",
   }),
-  jsonSlot("passwordVault.categories", ["passwordVault"], "password-vault-categories", "密码分类"),
+  jsonSlot("passwordVault.categories", ["passwordVault"], "password-vault-categories", "密码分类", {
+    sensitive: true,
+    notes: "分类名整体加密为单块；旧数据为明文数组，保存时自动升级",
+  }),
+  jsonSlot("passwordVault.backupSalt", ["passwordVault"], "password-vault-backup-salt", "云端备份盐", {
+    resettable: false,
+    notes: "PBKDF2 盐（随快照信封携带）；重置不影响旧快照还原，仅影响后续自动备份",
+  }),
+  jsonSlot("passwordVault.backupSettings", ["passwordVault"], "password-vault-backup-settings", "云端备份设置", {
+    notes: "自动备份开关与快照保留份数；默认关闭（上传前须用户显式开启）",
+  }),
+  jsonSlot("passwordVault.backupState", ["passwordVault"], "password-vault-backup-state", "云端备份状态", {
+    notes: "设备标识 + 最近一次上传指纹 + 最近错误；非增长",
+  }),
+  jsonSlot("passwordVault.security", ["passwordVault"], "password-vault-security", "密码箱安全设置", {
+    notes: "自动锁定分钟数与「关闭即锁定」",
+  }),
 
   // ==================== docAnalysis ====================
   jsonSlot("docAnalysis.options", ["docAnalysis"], "doc-analysis-options", "文档分析选项"),
@@ -130,10 +154,10 @@ export const JSON_SLOTS = [
   jsonSlot("docAnalysis.viewSettings", ["docAnalysis"], "doc-analysis-view-settings", "视图设置"),
 
   // ==================== s3Backup / s3FileManager ====================
-  jsonSlot("s3Backup.config", ["s3Backup", "s3FileManager"], "s3-backup-config", "S3 连接配置", {
+  jsonSlot("s3Backup.config", ["s3Backup", "s3FileManager", "passwordVault"], "s3-backup-config", "S3 连接配置", {
     sensitive: true,
     resettable: false,
-    notes: "AK/SK 经 AES-GCM 加密；s3FileManager 只读共享",
+    notes: "AK/SK 经 AES-GCM 加密；s3FileManager / passwordVault 只读共享",
   }),
   jsonSlot("s3Backup.settings", ["s3Backup"], "s3-backup-settings", "S3 备份设置"),
   jsonSlot("s3Backup.history", ["s3Backup"], "s3-backup-history", "本地备份历史", {

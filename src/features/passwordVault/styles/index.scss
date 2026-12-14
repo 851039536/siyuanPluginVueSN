@@ -254,3 +254,18 @@
   @include flex-row-gap($s-2);
   margin-top: $s-1;
 }
+
+// ============================================================
+// 解锁告警（存在无法解密的条目）
+// ============================================================
+
+.vault-warning {
+  margin-bottom: $s-2;
+  padding: $s-2 $s-3;
+  font-size: $t-2xs;
+  line-height: 1.6;
+  color: var(--b3-card-error-color, #dc2626);
+  background: var(--b3-card-error-background, rgba(220, 38, 38, 0.08));
+  border: 1px solid var(--b3-card-error-outline, rgba(220, 38, 38, 0.3));
+  border-radius: $r-base;
+}

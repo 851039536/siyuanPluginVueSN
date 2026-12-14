@@ -6,9 +6,9 @@
  */
 import type { S3Config } from "../types"
 import {
-  decryptSetting,
-  encryptSettingStrict,
-} from "@/utils/settingsCrypto"
+  loadS3Config as loadS3ConfigFromStorage,
+  saveS3Config as saveS3ConfigToStorage,
+} from "@/utils/s3/configStore"
 import { getErrorMessage } from "@/utils/stringUtils"
 import { getS3BackupInstance } from "../instance"
 
@@ -38,15 +38,11 @@ export function useS3ConfigStorage(deps: S3ConfigStorageDeps) {
       return
     }
     try {
-      const saved = await instance.getStorage().s3Config.load()
-      if (!saved) {
-        return
+      // 槽 → 解密 的样板由共享层统一实现（s3FileManager / 密码箱同源）
+      const saved = await loadS3ConfigFromStorage(instance.getStorage().s3Config)
+      if (saved) {
+        deps.loadConfig(saved)
       }
-      deps.loadConfig({
-        ...saved,
-        accessKey: await decryptSetting(saved.accessKey),
-        secretKey: await decryptSetting(saved.secretKey),
-      })
     } catch (err: unknown) {
       console.error("[S3备份] 加载 S3 配置失败:", err)
     }
@@ -62,12 +58,7 @@ export function useS3ConfigStorage(deps: S3ConfigStorageDeps) {
       return { success: false }
     }
     try {
-      const encrypted: S3Config = {
-        ...config,
-        accessKey: await encryptSettingStrict(config.accessKey),
-        secretKey: await encryptSettingStrict(config.secretKey),
-      }
-      const saved = await instance.getStorage().s3Config.save(encrypted)
+      const saved = await saveS3ConfigToStorage(instance.getStorage().s3Config, config)
       if (!saved) {
         return { success: false }
       }

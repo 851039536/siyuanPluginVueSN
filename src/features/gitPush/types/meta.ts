@@ -918,6 +918,17 @@ export interface BfgCleanPlan {
   replaceRules: string[]
 }
 
+/** BFG 清理执行选项（向导策略页的勾选项 → cleanRepo 行为，与清理策略本身无关） */
+export interface BfgCleanOptions {
+  /**
+   * true = 跳过清理前的 bundle 全量备份（缺省 false：一定会先备份）。
+   *
+   * 默认必须备份：cleanRepo 回写成功后会就地 `reflog expire --expire=now --all` + `gc --prune=now`，
+   * 跳过备份等于放弃唯一的本地恢复点（远端未强推前还能从远端重新克隆补救）。
+   */
+  skipBackup?: boolean
+}
+
 /** 敏感信息扫描带入向导的脱敏摘要（界面只展示 samples；原文只在 secretReplaceRules 里） */
 export interface RepoCleanWizardSecretSummary {
   /** 命中总条数 */
@@ -1017,7 +1028,12 @@ export interface BfgCleanResult {
    * 因为收尾前 `refs/remotes` 仍指旧历史，此时测得的体积几乎不降。
    */
   sizeAfter: number
-  /** 备份 bundle 文件路径（git clone <bundle> 可恢复） */
+  /**
+   * 备份 bundle 文件路径（git clone <bundle> 可恢复）。
+   *
+   * 空串 = 用户在向导里取消勾选「清理前自动备份」，本次刻意不生成备份；
+   * 结果页据此切换成「未创建备份」的危险提示，而不是渲染一条空路径。
+   */
   backupPath: string
   /** 各阶段耗时（ms，键为 backup/mirror/bfg/gc/sync） */
   durations: Record<string, number>

@@ -20,6 +20,7 @@ import {
   getNodeStream,
 } from "@/utils/nodeModules"
 import { runWithRetries } from "@/utils/s3/concurrency"
+import { joinS3KeyPath } from "@/utils/s3/keys"
 import { getErrorMessage } from "@/utils/stringUtils"
 import {
   BACKUP_ERROR_KEYS,
@@ -157,17 +158,15 @@ export function makeBackupTimestamp(d: Date = new Date()): string {
  * 将 prefix/sub/datePath/relativePath 多段拼接为规范 S3 key，
  * 自动 strip 首尾斜杠、过滤空段，避免产生 // 等无效前缀。
  * prefix/sub 为空时回退默认值（与历史行为一致）。
+ *
+ * 拼接原语已提升至 `@/utils/s3/keys`（密码箱云端备份共用同一规则）；默认值兜底属本功能业务。
  */
 export function buildS3Key(prefix: string, sub: string, relativePath: string, datePath = ""): string {
-  const parts: string[] = [
-    (prefix || DEFAULT_S3_PREFIX).replace(/^\/+|\/+$/g, ""),
-    (sub || DEFAULT_BACKUP_DIR).replace(/^\/+|\/+$/g, ""),
-  ].filter(Boolean)
-  if (datePath) {
-    parts.push(datePath.replace(/^\/+|\/+$/g, ""))
-  }
-  parts.push(relativePath.replace(/^\/+/, ""))
-  return parts.join("/")
+  const base = joinS3KeyPath(prefix || DEFAULT_S3_PREFIX, sub || DEFAULT_BACKUP_DIR, datePath)
+  const rel = relativePath.replace(/^\/+/, "")
+  // 空相对路径保留尾部斜杠（列举前缀语义：`.../data-backup/` 不能退化为 `.../data-backup`，
+  // 否则 `startsWith` 会命中同名前缀的兄弟目录）
+  return rel ? `${base}/${rel}` : `${base}/`
 }
 
 // ========== 备份上传 key 归一化 ==========

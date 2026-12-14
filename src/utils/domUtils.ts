@@ -27,18 +27,46 @@ export function fallbackCopyToClipboard(text: string): boolean {
 
 /**
  * 复制文本到剪贴板（优先使用 Clipboard API，失败时降级）
+ * @param text 待复制文本
+ * @param options.clearAfterMs 可选：复制成功后延迟多少毫秒尽力清空剪贴板（口令类内容用）
+ *   ⚠️ 尽力而为：若期间用户又复制了别的内容，这里仍会清空（浏览器不允许无权限读取剪贴板，
+ *   无法判断当前内容是否仍是本次写入的值）。仅用于「降低残留窗口」，不作为安全边界。
  * @returns 是否复制成功
  */
-export async function copyToClipboard(text: string): Promise<boolean> {
+export async function copyToClipboard(
+  text: string,
+  options: { clearAfterMs?: number } = {},
+): Promise<boolean> {
+  let ok = false
   try {
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(text)
-      return true
+      ok = true
+    } else {
+      ok = fallbackCopyToClipboard(text)
     }
-    return fallbackCopyToClipboard(text)
   } catch {
-    return fallbackCopyToClipboard(text)
+    ok = fallbackCopyToClipboard(text)
   }
+
+  const clearAfterMs = options.clearAfterMs ?? 0
+  if (ok && clearAfterMs > 0) {
+    setTimeout(() => {
+      void (async () => {
+        try {
+          if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText("")
+          } else {
+            fallbackCopyToClipboard("")
+          }
+        } catch {
+          // 清空失败（窗口失焦/权限变化）不打扰用户
+        }
+      })()
+    }, clearAfterMs)
+  }
+
+  return ok
 }
 
 /**

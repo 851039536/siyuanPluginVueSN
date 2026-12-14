@@ -93,3 +93,15 @@
 .error-message {
   @include error-message;
 }
+
+// ============================================================
+// 恢复通道链接（从加密备份还原 / 忘记密码）
+// ============================================================
+
+.login-links {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $s-2;
+  margin-top: $s-1;
+}

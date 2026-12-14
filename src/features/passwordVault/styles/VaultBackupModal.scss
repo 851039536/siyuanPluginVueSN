@@ -1,0 +1,259 @@
+// 密码箱备份面板（VaultBackupModal）样式
+// 强制：样式不写进 .vue；弹窗外壳（宽高/遮罩/焦点/页脚）由共享 Dialog 承担，
+// 本文件只管内容排版，避免与 Dialog 的内边距、滚动容器互相打架。
+@use '@/variables.scss' as *;
+@use 'mixins' as *;
+
+// ============ 内容容器 ============
+
+.backup-content {
+  display: flex;
+  flex-direction: column;
+}
+
+.backup-panel {
+  display: flex;
+  flex-direction: column;
+  gap: $s-3;
+}
+
+.settings-panel {
+  gap: $s-2;
+}
+
+.restore-content {
+  display: flex;
+  flex-direction: column;
+  gap: $s-2;
+}
+
+// ============ 状态卡片 ============
+
+.backup-status {
+  @include card-base;
+  display: flex;
+  flex-direction: column;
+  gap: $s-2;
+  padding: $s-3;
+}
+
+.status-row {
+  display: flex;
+  align-items: center;
+  gap: $s-3;
+  font-size: $t-xs;
+  min-width: 0;
+}
+
+.status-label {
+  @include uppercase-label;
+  flex-shrink: 0;
+}
+
+.status-value {
+  flex: 1;
+  min-width: 0;
+  color: var(--b3-theme-on-surface);
+  word-break: break-all;
+}
+
+// 云端地址（目录 / 对象 key）：等宽 + 可复制
+.path-value {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  font-family: $ff-mono;
+  font-size: $t-2xs;
+  color: var(--b3-theme-on-surface-light);
+  line-height: 1.5;
+}
+
+// ============ 操作区 ============
+
+.backup-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: $s-2;
+}
+
+.backup-notice,
+.backup-error {
+  padding: $s-2 $s-3;
+  border-radius: $r-base;
+  font-size: $t-xs;
+  line-height: 1.5;
+  word-break: break-all;
+}
+
+.backup-notice {
+  background: var(--b3-theme-primary-lightest);
+  color: var(--b3-theme-on-background);
+  border: 1px solid var(--b3-theme-primary-light);
+}
+
+.backup-error {
+  @include error-message;
+}
+
+// ============ 快照列表 ============
+
+.snapshot-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.snapshot-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $s-2;
+  padding: $s-2 $s-3;
+  border: 1px solid var(--b3-border-color);
+  border-radius: $r-base;
+  background: var(--b3-theme-background);
+  transition: border-color 0.12s;
+
+  &:hover {
+    border-color: var(--b3-theme-primary);
+  }
+}
+
+.snapshot-main {
+  display: flex;
+  align-items: center;
+  gap: $s-2;
+  min-width: 0;
+  flex: 1;
+  font-size: $t-xs;
+}
+
+.snapshot-time {
+  font-family: $ff-mono;
+  color: var(--b3-theme-on-surface);
+  white-space: nowrap;
+}
+
+.snapshot-size {
+  color: var(--b3-theme-on-surface-light);
+  white-space: nowrap;
+}
+
+.snapshot-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.snapshot-empty {
+  @include flex-center;
+  padding: $s-6 $s-3;
+  font-size: $t-xs;
+  font-style: italic;
+  color: var(--b3-theme-on-surface-light);
+  opacity: 0.6;
+}
+
+// ============ 设置区 ============
+
+.section-title {
+  font-size: $t-2xs;
+  font-weight: $fw-semibold;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--b3-theme-on-surface-light);
+}
+
+.settings-block {
+  display: flex;
+  flex-direction: column;
+  gap: $s-2;
+}
+
+.field-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $s-3;
+  font-size: $t-xs;
+}
+
+.field-label {
+  color: var(--b3-theme-on-surface);
+}
+
+.hint-text {
+  margin: 0;
+  font-size: $t-2xs;
+  line-height: 1.6;
+  color: var(--b3-theme-on-surface-light);
+}
+
+.security-note {
+  padding-top: $s-2;
+  border-top: 1px dashed var(--b3-border-color);
+}
+
+.upgrade-row {
+  display: flex;
+  align-items: center;
+  gap: $s-2;
+
+  :deep(.si-input-wrapper) {
+    flex: 1;
+  }
+}
+
+// ============ 还原流程 ============
+
+.restore-file {
+  margin: 0;
+  font-family: $ff-mono;
+  font-size: $t-xs;
+  color: var(--b3-theme-on-surface-light);
+  word-break: break-all;
+
+  &.muted {
+    font-size: $t-2xs;
+    opacity: 0.8;
+  }
+}
+
+.preview-grid {
+  @include card-base;
+  display: flex;
+  flex-direction: column;
+  gap: $s-2;
+  padding: $s-3;
+  font-size: $t-xs;
+}
+
+.preview-row {
+  display: flex;
+  justify-content: space-between;
+  gap: $s-3;
+
+  span:first-child {
+    color: var(--b3-theme-on-surface-light);
+  }
+}
+
+.warning-text {
+  margin: 0;
+  padding: $s-2 $s-3;
+  font-size: $t-2xs;
+  line-height: 1.6;
+  color: var(--b3-card-warning-color, #d97706);
+  background: var(--b3-card-warning-background, rgba(217, 119, 6, 0.08));
+  border: 1px solid var(--b3-card-warning-outline, rgba(217, 119, 6, 0.3));
+  border-radius: $r-base;
+}
+
+.mono {
+  font-family: $ff-mono;
+  font-size: $t-2xs;
+  color: var(--b3-theme-on-surface);
+  word-break: break-all;
+}

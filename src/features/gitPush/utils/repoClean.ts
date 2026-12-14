@@ -20,6 +20,8 @@ export const BFG_MIN_JAVA_MAJOR = 11
 /**
  * BFG 五步工作流（顺序必须与 RepoCleanOps.cleanRepo 调 onStep 的顺序一致）。
  * 步骤序号由数组下标推导，UI 不再自己维护编号。
+ *
+ * 首步 backup 是可选步（向导可取消勾选「清理前自动备份」）：实际展示/执行的序列走 cleanStepsOf()。
  */
 export const REPO_CLEAN_STEPS = [
   { key: "backup", labelKey: "bfgStepBackup" },
@@ -31,6 +33,23 @@ export const REPO_CLEAN_STEPS = [
 
 /** 清理工作流阶段标识（由 REPO_CLEAN_STEPS 派生，避免两处维护） */
 export type RepoCleanStep = typeof REPO_CLEAN_STEPS[number]["key"]
+
+/** 工作流步骤条目（key 供 onStep 回传匹配，labelKey 供 UI 取文案） */
+export interface RepoCleanStepItem {
+  key: RepoCleanStep
+  labelKey: string
+}
+
+/**
+ * 本次实际执行的步骤序列：跳过备份时把 `backup` 从步骤条里摘掉。
+ *
+ * 为什么不保留该步并标「已跳过」：向导的步骤序号由数组下标推导（当前第几步 / 哪些已完成），
+ * 留一个永远不执行的步会让「进行中」落在错误的一格上，用户看到的是「备份正在跑」。
+ * 执行侧（RepoCleanOps）与展示侧（向导）共用本函数，两边的序号口径才不会漂。
+ */
+export function cleanStepsOf(skipBackup: boolean): readonly RepoCleanStepItem[] {
+  return skipBackup ? REPO_CLEAN_STEPS.filter((step) => step.key !== "backup") : REPO_CLEAN_STEPS
+}
 
 /**
  * 阈值下拉的候选值：档位固定，但持久化偏好可能是历史值/手改 JSON（不在档位内）。

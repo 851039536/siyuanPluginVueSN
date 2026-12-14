@@ -1,7 +1,7 @@
 // 仓库清理共享常量单测（阈值档位 / 步骤定义 / 下拉补值 / 按名删除取名字 / 远端新鲜度 / 排行汇总）
 import type { BfgRemoteCoverage, RepoBatchScanRow, RepoRemoteRef, RepoRemoteRefState } from "../types/meta"
 import { describe, expect, it } from "vitest"
-import { REPO_CLEAN_STEPS, REPO_CLEAN_THRESHOLD_MB, batchRowSpace, blobDeleteGlob, blobDeleteGlobs, blobDeleteGlobReason, remoteFreshness, summarizeBatchRows, thresholdOptionsOf, unreachableObjectStats } from "./repoClean"
+import { REPO_CLEAN_STEPS, REPO_CLEAN_THRESHOLD_MB, batchRowSpace, blobDeleteGlob, blobDeleteGlobs, blobDeleteGlobReason, cleanStepsOf, remoteFreshness, summarizeBatchRows, thresholdOptionsOf, unreachableObjectStats } from "./repoClean"
 
 describe("仓库清理常量", () => {
   it("阈值档位递增且无重复", () => {
@@ -15,6 +15,14 @@ describe("仓库清理常量", () => {
     expect(REPO_CLEAN_STEPS.map((s) => s.key)).toEqual(["backup", "mirror", "bfg", "gc", "sync"])
     expect(new Set(REPO_CLEAN_STEPS.map((s) => s.key)).size).toBe(REPO_CLEAN_STEPS.length)
     expect(REPO_CLEAN_STEPS.every((s) => s.labelKey.startsWith("bfgStep"))).toBe(true)
+  })
+
+  it("cleanStepsOf：跳过备份时摘掉 backup 步，序号仍连续", () => {
+    // 勾选备份 = 原样五步（UI 序号与执行顺序一致）
+    expect(cleanStepsOf(false).map((s) => s.key)).toEqual(["backup", "mirror", "bfg", "gc", "sync"])
+    // 取消备份 = 四步，且 step[0] 直接是镜像克隆（步骤条不能留一格「备份」）
+    expect(cleanStepsOf(true).map((s) => s.key)).toEqual(["mirror", "bfg", "gc", "sync"])
+    expect(cleanStepsOf(true).every((s) => s.labelKey.startsWith("bfgStep"))).toBe(true)
   })
 
   it("thresholdOptionsOf：档位内原样返回，档位外补进当前值并保持升序", () => {

@@ -353,7 +353,7 @@ export const FEATURE_CONFIG = [
     subFeatures: [
       {
         id: "quickNoteAutoOpen",
-        defaultLabel: "启动时自动打开",
+        defaultLabel: "启动时自动打开（最小化）",
         labelI18nKey: "quickNote.autoOpen",
         icon: "mdi:rocket-launch-outline",
         color: "#f59e0b",

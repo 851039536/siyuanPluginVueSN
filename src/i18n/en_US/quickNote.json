@@ -2,7 +2,7 @@
   "quickNote": {
     "title": "Quick Note",
     "description": "Integrated panel for daily todos, idea capture, project tracking and weekly review",
-    "autoOpen": "Open automatically on startup",
+    "autoOpen": "Open automatically on startup (minimized)",
     "position": "Position",
     "positionCenter": "Center",
     "positionTop": "Top",

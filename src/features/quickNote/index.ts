@@ -128,6 +128,24 @@ export class QuickNoteManager {
     this.emitStateChange()
   }
 
+  /**
+   * 以最小化图标形态打开（启动自动打开专用）
+   * 只改内存态、不写持久化设置：每次启动都先落在小图标上，避免面板遮挡笔记界面；
+   * 用户展开后仍会照常把「上次展开状态」写回设置，手动开关不受影响
+   */
+  openMinimized(): void {
+    if (this.destroyed) return
+    // 用户在 init 完成前已手动打开：尊重当前形态，不再强制收起
+    if (this.modal.visible) {
+      this.open()
+      return
+    }
+    this.endSessions()
+    this.stopToggleAnimation()
+    this.minimized = true
+    this.open()
+  }
+
   close = (): void => {
     // 关闭时终止进行中的拖拽/缩放与尺寸过渡，避免隐藏后会话/动画仍在改写样式
     this.endSessions()
@@ -457,7 +475,8 @@ export function registerQuickNote(plugin: Plugin): void {
     const snapshot = Boolean((plugin as any).settings?.enableQuickNoteAutoOpen)
     if (await loadEnableFlag(plugin, "enableQuickNoteAutoOpen", snapshot)) {
       if (manager.isDestroyed()) return
-      manager.open()
+      // 启动自动打开一律先落在最小化图标上，不展开遮挡笔记正文
+      manager.openMinimized()
     }
   }).catch((err) => {
     console.error("[quickNote] 初始化失败:", err)

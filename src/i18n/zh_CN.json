@@ -4438,7 +4438,7 @@
   "quickNote": {
     "title": "速记",
     "description": "日常待办、灵感收集、项目跟进与每周复盘的综合工作面板",
-    "autoOpen": "启动时自动打开",
+    "autoOpen": "启动时自动打开（最小化）",
     "position": "显示位置",
     "positionCenter": "居中",
     "positionTop": "顶部",

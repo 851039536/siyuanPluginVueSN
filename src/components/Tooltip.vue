@@ -1,29 +1,37 @@
 <!-- 文字提示：锚点旁的气泡（非模态、无遮罩），hover / focus 触发 + 延迟可调 + 四向定位与 auto 翻转 -->
+<!--
+  气泡 Teleport 到 body：它用 position: fixed + 视口坐标定位，一旦祖先里出现「为 fixed 建立
+  包含块」的属性（transform / filter / contain / content-visibility 等），坐标就会被按祖先偏移。
+  实测事故：卡片提交日志的行有 content-visibility: auto，气泡 rect = 期望坐标 + 行自身的 y，
+  直接落到视口外，表现就是「悬停没反应」（与 AGENTS「卡片内弹窗一律 Teleport to=body」同因）。
+-->
 <template>
-  <Transition name="si-tooltip-fade">
-    <div
-      v-if="isOpen"
-      ref="bubbleRef"
-      class="si-tooltip"
-      :class="[
-        `si-tooltip--${geometry.placement}`,
-        `si-tooltip--${size}`,
-        { 'si-tooltip--measuring': !positioned },
-      ]"
-      :style="bubbleStyle"
-      role="tooltip"
-      :id="tooltipId"
-    >
-      <span
-        class="si-tooltip__arrow"
-        :class="`si-tooltip__arrow--${arrowSide}`"
-        :style="arrowStyle"
-        aria-hidden="true"
-      />
-      <!-- 内容可整体替换（作用域给纯文本与其无障碍关联 id） -->
-      <slot v-bind="contentScope">{{ text }}</slot>
-    </div>
-  </Transition>
+  <Teleport to="body">
+    <Transition name="si-tooltip-fade">
+      <div
+        v-if="isOpen"
+        ref="bubbleRef"
+        class="si-tooltip"
+        :class="[
+          `si-tooltip--${geometry.placement}`,
+          `si-tooltip--${size}`,
+          { 'si-tooltip--measuring': !positioned },
+        ]"
+        :style="bubbleStyle"
+        role="tooltip"
+        :id="tooltipId"
+      >
+        <span
+          class="si-tooltip__arrow"
+          :class="`si-tooltip__arrow--${arrowSide}`"
+          :style="arrowStyle"
+          aria-hidden="true"
+        />
+        <!-- 内容可整体替换（作用域给纯文本与其无障碍关联 id） -->
+        <slot v-bind="contentScope">{{ text }}</slot>
+      </div>
+    </Transition>
+  </Teleport>
 </template>
 
 <script setup lang="ts">

@@ -89,8 +89,8 @@
         icon="unfoldMoreHorizontal"
         icon-position="right"
         :class="{ 'gp-action-btn--active': derived.isPushing(project.id) }"
-        :disabled="!hasAnyRemote(project) || derived.isPushing(project.id) || derived.isPulling(project.id)"
-        :title="i18n.push"
+        :disabled="!hasAnyRemote(project) || derived.isPulling(project.id)"
+        :title="derived.isPushing(project.id) ? `${i18n.pushing} — ${i18n.cancelPush}` : i18n.push"
         aria-haspopup="menu"
         :aria-expanded="openMenu === 'push'"
         @click.stop="toggleMenu('push')"
@@ -102,6 +102,26 @@
         class="gp-inline-menu-popover"
         :aria-label="i18n.push"
       >
+        <!-- 推送中：菜单保持可打开，首项即取消入口（原先推送时整个菜单被禁用，
+             取消按钮只在最右侧主按钮上，用户找不到） -->
+        <template v-if="derived.isPushing(project.id)">
+          <button
+            class="gp-inline-menu-item gp-inline-menu-item--danger"
+            role="menuitem"
+            :title="i18n.cancelPush"
+            @click="ops.cancelPush(project.id); openMenu = null"
+          >
+            <Icon
+              icon="mdi:stop"
+              height="12"
+            />
+            <span>{{ i18n.cancelPush }}</span>
+          </button>
+          <div
+            class="gp-inline-menu-divider"
+            role="separator"
+          />
+        </template>
         <button
           v-for="r in remotes"
           :key="`push-${r.key}`"

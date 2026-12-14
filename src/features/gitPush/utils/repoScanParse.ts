@@ -15,7 +15,17 @@ export function parseHumanSizeToBytes(s: string): number {
 }
 
 /**
- * 解析 `git count-objects -vH` 输出：打包体积 + 松散对象体积 + 对象总数（count + in-pack）。
+ * 体积字段解析：`-v` 给 KiB 整数（不是字节，需 ×1024），`-vH` 给人类可读串（"12.50 MiB"）。
+ * 快筛统一用 `-v`：1 KiB 粒度比 `-vH` 的两位小数 MiB 更细；代价是 <1 KiB 的小仓库会显示 0。
+ */
+function parseSizeField(raw: string): number {
+  const value = raw.trim()
+  return /^\d+$/.test(value) ? Number(value) * 1024 : parseHumanSizeToBytes(value)
+}
+
+/**
+ * 解析 `git count-objects` 输出：打包体积 + 松散对象体积 + 对象总数（count + in-pack）。
+ * 同时兼容 `-v`（KiB 整数）与 `-vH`（人类可读，旧调用方/旧测试仍在用）。
  *
  * 原先同一段解析在 scan / sizeAfter / measureRepoSize 三处各写一遍（只取字段不同），
  * 抽出来后新增字段只需改这里。`size`（松散对象）是快筛「仓库占用」与 packSize 的差额，
@@ -27,8 +37,8 @@ export function parseCountObjects(raw: string): { packSize: number, looseSize: n
   let objectCount = 0
   for (const line of raw.split("\n")) {
     const [k, v] = line.split(":").map((p) => p.trim())
-    if (k === "size") looseSize = parseHumanSizeToBytes(v || "")
-    else if (k === "size-pack") packSize = parseHumanSizeToBytes(v || "")
+    if (k === "size") looseSize = parseSizeField(v || "")
+    else if (k === "size-pack") packSize = parseSizeField(v || "")
     else if (k === "count" || k === "in-pack") objectCount += Number(v) || 0
   }
   return { packSize, looseSize, objectCount }

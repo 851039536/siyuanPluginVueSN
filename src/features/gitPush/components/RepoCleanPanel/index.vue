@@ -83,6 +83,7 @@
           :progress="batchProgress"
           :stale="batchStale"
           :summary="batchSummary"
+          :cached-at="batchCachedAt"
           :threshold-mb="thresholdMb"
           :busy="scanning || batchRunning || pruning"
           @open-project="openProjectFromBatch"
@@ -314,6 +315,7 @@ const {
   progress: batchProgress,
   stale: batchStale,
   summary: batchSummary,
+  cachedAt: batchCachedAt,
   hasResult: batchHasResult,
   runAll: runBatchAll,
   cancel: cancelBatch,

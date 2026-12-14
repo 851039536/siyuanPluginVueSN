@@ -1840,6 +1840,11 @@ export class GitPushManager {
     return this.repoCleanOps.measureFootprint(projectPath, signal)
   }
 
+  /** 仓库公共对象库目录（快筛按对象库去重；worktree/共享克隆见 RepoCleanOps.getGitCommonDir） */
+  async getGitCommonDir(projectPath: string, signal?: AbortSignal): Promise<string> {
+    return this.repoCleanOps.getGitCommonDir(projectPath, signal)
+  }
+
   /**
    * BFG 清理后的远端覆盖情况（强推/收尾之后实测）。
    * 结果页用它判断「远端是否真的干净」，不再用「其它本地分支数」糊弄。

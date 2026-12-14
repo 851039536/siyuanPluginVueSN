@@ -1,7 +1,7 @@
-// 仓库清理共享常量单测（阈值档位 / 步骤定义 / 下拉补值 / 按名删除取名字 / 远端新鲜度）
-import type { BfgRemoteCoverage, RepoRemoteRef, RepoRemoteRefState } from "../types/meta"
+// 仓库清理共享常量单测（阈值档位 / 步骤定义 / 下拉补值 / 按名删除取名字 / 远端新鲜度 / 排行汇总）
+import type { BfgRemoteCoverage, RepoBatchScanRow, RepoRemoteRef, RepoRemoteRefState } from "../types/meta"
 import { describe, expect, it } from "vitest"
-import { REPO_CLEAN_STEPS, REPO_CLEAN_THRESHOLD_MB, blobDeleteGlob, blobDeleteGlobs, blobDeleteGlobReason, remoteFreshness, thresholdOptionsOf } from "./repoClean"
+import { REPO_CLEAN_STEPS, REPO_CLEAN_THRESHOLD_MB, batchRowSpace, blobDeleteGlob, blobDeleteGlobs, blobDeleteGlobReason, remoteFreshness, summarizeBatchRows, thresholdOptionsOf } from "./repoClean"
 
 describe("仓库清理常量", () => {
   it("阈值档位递增且无重复", () => {
@@ -100,5 +100,51 @@ describe("remoteFreshness（清理前远端新鲜度）", () => {
 
   it("覆盖度读取失败（null）：返回空，不据此硬拦", () => {
     expect(remoteFreshness(null, new Set(["github"]))).toEqual({ ahead: [], diverged: [] })
+  })
+})
+
+/** 构造一条排行行（默认有快筛占用，可按需覆盖） */
+function scanRow(overrides: Partial<RepoBatchScanRow> & Pick<RepoBatchScanRow, "projectId">): RepoBatchScanRow {
+  return { name: overrides.projectId, path: `/repos/${overrides.projectId}`, status: "ok", ...overrides }
+}
+
+const FOOTPRINT_1G = { packSize: 1000, looseSize: 0, gitBytes: 1000, objectCount: 5, scannedAt: "" }
+
+describe("batchRowSpace（排行口径）", () => {
+  it("优先快筛总占用，回退详细体检的打包体积，缺数据为 0", () => {
+    expect(batchRowSpace({ footprint: FOOTPRINT_1G })).toBe(1000)
+    expect(batchRowSpace({
+      summary: { packSize: 80, objectCount: 1, oversizedCount: 0, oversizedBytes: 0, topBlobPath: "", topBlobSize: 0, scannedAt: "", thresholdMb: 1 },
+    })).toBe(80)
+    expect(batchRowSpace({})).toBe(0)
+  })
+})
+
+describe("summarizeBatchRows（全部项目排行汇总）", () => {
+  it("共享对象库只计一次：total 按项目数、gitBytes 按对象库去重", () => {
+    const rows = [
+      scanRow({ projectId: "a", commonDir: "c:/repo/.git", footprint: FOOTPRINT_1G }),
+      scanRow({ projectId: "b", commonDir: "c:/repo/.git", footprint: FOOTPRINT_1G }),
+      scanRow({ projectId: "c", commonDir: "c:/other/.git", footprint: { ...FOOTPRINT_1G, gitBytes: 500 } }),
+    ]
+    expect(summarizeBatchRows(rows)).toEqual({ total: 3, affected: 0, analyzed: 0, gitBytes: 1500 })
+  })
+
+  it("旧缓存没有 commonDir：退化为逐项目相加（保持旧行为）", () => {
+    const rows = [
+      scanRow({ projectId: "a", footprint: FOOTPRINT_1G }),
+      scanRow({ projectId: "b", footprint: FOOTPRINT_1G }),
+    ]
+    expect(summarizeBatchRows(rows).gitBytes).toBe(2000)
+  })
+
+  it("只统计有数据的行；超阈值行计入 affected", () => {
+    const summary = { packSize: 100, objectCount: 2, oversizedCount: 1, oversizedBytes: 10, topBlobPath: "a", topBlobSize: 10, scannedAt: "", thresholdMb: 1 }
+    const rows = [
+      scanRow({ projectId: "a", summary }),
+      scanRow({ projectId: "b", status: "error" }),
+      scanRow({ projectId: "c", summary: { ...summary, oversizedCount: 0, oversizedBytes: 0 } }),
+    ]
+    expect(summarizeBatchRows(rows)).toEqual({ total: 2, affected: 1, analyzed: 2, gitBytes: 200 })
   })
 })

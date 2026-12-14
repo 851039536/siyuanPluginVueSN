@@ -4,7 +4,7 @@
 // 五步流程的 key 在 RepoCleanOps 的 `RepoCleanStep` 与向导的 `STEPS` 各写一份，
 // 靠注释约束「改一边记得改另一边」。收敛到一处后，新增档位/步骤只改这里。
 // 本文件只放常量与类型，不 import 任何运行时模块，Ops 侧可以安全地 `import type`。
-import type { BfgRemoteCoverage, RepoRemoteRef } from "../types/meta"
+import type { BfgRemoteCoverage, RepoBatchScanRow, RepoRemoteRef } from "../types/meta"
 
 /** 大文件阈值档位（MB）：工具栏下拉与清理向导共用 */
 export const REPO_CLEAN_THRESHOLD_MB = [1, 5, 10, 50, 100] as const
@@ -41,6 +41,46 @@ export function thresholdOptionsOf(currentMb: number): number[] {
     return [...REPO_CLEAN_THRESHOLD_MB]
   }
   return [...REPO_CLEAN_THRESHOLD_MB, currentMb].sort((a, b) => a - b)
+}
+
+/**
+ * 排行行的空间口径：优先快筛总占用，其次详细体检的打包体积（旧缓存没有 footprint）。
+ * 排序、量级条与汇总共用，避免多处各写一份 `?? 0`。
+ */
+export function batchRowSpace(row: Pick<RepoBatchScanRow, "footprint" | "summary">): number {
+  return row.footprint?.gitBytes ?? row.summary?.packSize ?? 0
+}
+
+/**
+ * 全部项目排行的汇总。
+ *
+ * `total` 按项目数、`gitBytes` 按公共对象库去重：worktree / 共享克隆指向同一份 objects，
+ * 逐行相加会把同一份 pack 算 N 次。旧缓存没有 `commonDir`，退化为逐项目相加。
+ */
+export function summarizeBatchRows(rows: readonly RepoBatchScanRow[]): {
+  total: number
+  affected: number
+  analyzed: number
+  gitBytes: number
+} {
+  let total = 0
+  let affected = 0
+  let analyzed = 0
+  let gitBytes = 0
+  const countedStores = new Set<string>()
+  for (const row of rows) {
+    if (!row.footprint && !row.summary) continue
+    total++
+    const storeKey = row.commonDir ?? `project:${row.projectId}`
+    if (!countedStores.has(storeKey)) {
+      countedStores.add(storeKey)
+      gitBytes += batchRowSpace(row)
+    }
+    if (!row.summary) continue
+    analyzed++
+    if (row.summary.oversizedCount > 0) affected++
+  }
+  return { total, affected, analyzed, gitBytes }
 }
 
 /**

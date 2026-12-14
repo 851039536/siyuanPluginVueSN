@@ -86,9 +86,9 @@ export class RepoCleanOps {
   ): Promise<RepoScanResult> {
     const thresholdBytes = thresholdMb * 1024 * 1024
 
-    // 1. 体积汇总（size-pack / count 为人类可读串；输出很小，无需流式）
+    // 1. 体积汇总（size-pack 为 KiB 整数，count 为对象数；输出很小，无需流式）
     onStage?.("repoPackScan")
-    const countRaw = await this.executor.execGit(projectPath, ["count-objects", "-vH"], signal, SCAN_TIMEOUT_MS)
+    const countRaw = await this.executor.execGit(projectPath, ["count-objects", "-v"], signal, SCAN_TIMEOUT_MS)
     const { packSize, objectCount } = parseCountObjects(countRaw)
 
     // 2. 全部对象 hash→type/size（--batch-all-objects 无需 stdin；--unordered 提速，顺序无关）
@@ -693,16 +693,18 @@ export class RepoCleanOps {
   }
 
   /**
-   * 仓库占用快照（全部项目快筛）：只读一条 `count-objects -vH`，不枚举对象、不联网。
+   * 仓库占用快照（全部项目快筛）：只读一条 `count-objects -v`，不枚举对象、不联网。
    *
    * 与 scan 的差别是「回答哪个仓库最占空间」而不是「哪个仓库有大文件」：
    * 不跑 cat-file / rev-list / log，因此 N 个项目也只是 N 条轻量命令。
+   * 用 `-v` 而不是 `-vH`：`-v` 是 KiB 整数（解析时 ×1024），1 KiB 粒度比 `-vH`
+   * 两位小数 MiB 更细；代价是 <1 KiB 的小仓库会显示 0。
    * 口径是 `.git` 总占用 = 松散对象（size）+ 打包体积（size-pack），不含工作区。
    *
    * @param signal 取消信号；取消时 reject("操作已取消")
    */
   async measureFootprint(projectPath: string, signal?: AbortSignal): Promise<RepoFootprint> {
-    const raw = await this.executor.execGit(projectPath, ["count-objects", "-vH"], signal)
+    const raw = await this.executor.execGit(projectPath, ["count-objects", "-v"], signal)
     const { packSize, looseSize, objectCount } = parseCountObjects(raw)
     return {
       packSize,
@@ -713,14 +715,31 @@ export class RepoCleanOps {
     }
   }
 
+  /**
+   * 解析仓库的公共对象库目录，作为「同一份 objects 只测一次」的分组键。
+   *
+   * worktree 与 `--reference` 克隆共享 .git/objects：逐个项目 count-objects 会把同一份 pack
+   * 重复计入排行与合计。普通仓库返回相对 `.git`，linked worktree 返回主仓绝对路径，
+   * 统一 resolve；Windows 再转小写，避免盘符大小写不同把同一库拆成两组。
+   *
+   * @returns 归一化后的目录路径（只作分组键，不用于展示）
+   */
+  async getGitCommonDir(projectPath: string, signal?: AbortSignal): Promise<string> {
+    const raw = (await this.executor.execGit(projectPath, ["rev-parse", "--git-common-dir"], signal)).trim()
+    const node = getNodeFsPathOs()
+    if (!node) return `${projectPath}\0${raw}`
+    const resolved = node.path.resolve(projectPath, raw)
+    return node.path.sep === "\\" ? resolved.toLowerCase() : resolved
+  }
+
   /** 测量仓库 .git 打包体积（size-pack，字节）：清理前后对比、强推收尾后刷新结果卡都走这里 */
   async measureRepoSize(projectPath: string): Promise<number> {
     return this.readPackSize(projectPath)
   }
 
-  /** 读取 .git 打包体积（count-objects size-pack，字节） */
+  /** 读取 .git 打包体积（count-objects size-pack，字节；用 -v 保留原始精度） */
   private async readPackSize(projectPath: string): Promise<number> {
-    const raw = await this.executor.execGit(projectPath, ["count-objects", "-vH"], undefined, SCAN_TIMEOUT_MS)
+    const raw = await this.executor.execGit(projectPath, ["count-objects", "-v"], undefined, SCAN_TIMEOUT_MS)
     return parseCountObjects(raw).packSize
   }
 

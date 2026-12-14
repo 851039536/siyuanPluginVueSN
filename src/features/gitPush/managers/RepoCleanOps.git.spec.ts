@@ -7,6 +7,7 @@
 import type { BfgCleanPlan } from "../types/meta"
 import type { GitPushStorage } from "../types/storage"
 import { execFileSync } from "node:child_process"
+import { randomBytes } from "node:crypto"
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -158,7 +159,8 @@ describe("RepoCleanOps.scan（流式）", () => {
 describe("RepoCleanOps.measureFootprint（全部项目快筛）", () => {
   it("只读 count-objects：返回打包 + 松散体积与对象数", async () => {
     const repo = newRepo("footprint")
-    writeFileSync(join(repo, "a.bin"), "x".repeat(4096))
+    // 不可压缩数据：count-objects -v 的 size 是 KiB 整数，压缩后 <1 KiB 会被截成 0
+    writeFileSync(join(repo, "a.bin"), randomBytes(64 * 1024))
     git(repo, ["add", "-A"])
     git(repo, ["commit", "-q", "-m", "one"])
 
@@ -194,6 +196,23 @@ describe("RepoCleanOps.measureFootprint（全部项目快筛）", () => {
     const controller = new AbortController()
     controller.abort()
     await expect(ops().measureFootprint(repo, controller.signal)).rejects.toThrow("操作已取消")
+  })
+})
+
+describe("RepoCleanOps.getGitCommonDir（快筛共享对象库去重）", () => {
+  it("linked worktree 与主仓归一化到同一公共对象库路径", async () => {
+    const repo = newRepo("common-dir")
+    writeFileSync(join(repo, "a.txt"), "x")
+    git(repo, ["add", "-A"])
+    git(repo, ["commit", "-q", "-m", "one"])
+    const wt = join(ROOT, "common-dir-wt")
+    git(repo, ["worktree", "add", "-q", wt])
+
+    const mainDir = await ops().getGitCommonDir(repo)
+    const wtDir = await ops().getGitCommonDir(wt)
+    expect(wtDir).toBe(mainDir)
+    // 归一化结果是 .git 目录本身，不是项目根目录
+    expect(mainDir.endsWith(".git")).toBe(true)
   })
 })
 

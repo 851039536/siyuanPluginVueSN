@@ -5,11 +5,12 @@
 // 摘要写缓存（跨会话恢复排行），明细 result 只留内存供下钻直接展示。
 // 快筛模式只读 count-objects（并发 4），回答「谁最占空间」；大文件明细交给行下钻。
 import type { Ref } from "vue"
-import type { GitProject, GitPushManager, RepoBatchScanMode, RepoBatchScanRow, RepoBatchScanStatus, RepoBatchScanSummary, RepoScanResult } from "../types"
+import type { GitProject, GitPushManager, RepoBatchScanMode, RepoBatchScanRow, RepoBatchScanStatus, RepoBatchScanSummary, RepoFootprint, RepoScanResult } from "../types"
 import { computed, onUnmounted, ref } from "vue"
 import { getErrorMessage } from "@/utils/stringUtils"
 import { poolProcess } from "../utils/runtime"
 import { resolveValidPath } from "../utils/project"
+import { batchRowSpace, summarizeBatchRows } from "../utils/repoClean"
 
 /**
  * 项目级并发（深度模式）。
@@ -54,11 +55,6 @@ function toSummary(result: RepoScanResult, thresholdMb: number): RepoBatchScanSu
 /** 状态行（项目身份统一从这里取，避免每处手拼） */
 function rowOf(project: Pick<GitProject, "id" | "name" | "path">, status: RepoBatchScanStatus): RepoBatchScanRow {
   return { projectId: project.id, name: project.name, path: project.path, status }
-}
-
-/** 排行用的空间口径：优先快筛总占用，其次详细体检的打包体积（旧缓存没有 footprint） */
-function spaceOf(row: RepoBatchScanRow): number {
-  return row.footprint?.gitBytes ?? row.summary?.packSize ?? 0
 }
 
 export function useRepoCleanBatch(
@@ -114,7 +110,7 @@ export function useRepoCleanBatch(
       .sort((a, b) => {
         const weight = STATUS_WEIGHT[a.status] - STATUS_WEIGHT[b.status]
         if (weight !== 0) return weight
-        const space = spaceOf(b) - spaceOf(a)
+        const space = batchRowSpace(b) - batchRowSpace(a)
         if (space !== 0) return space
         const oversized = (b.summary?.oversizedBytes ?? 0) - (a.summary?.oversizedBytes ?? 0)
         if (oversized !== 0) return oversized
@@ -125,23 +121,9 @@ export function useRepoCleanBatch(
   /**
    * 汇总（只统计有结果的项目）：
    * total = 有 footprint 或 summary 的行；analyzed = 做过详细体检的行；
-   * affected = 其中存在超阈值大文件的行；gitBytes = 各行占用之和（快筛总占用优先）。
+   * affected = 其中存在超阈值大文件的行；gitBytes 按公共对象库去重（见 summarizeBatchRows）。
    */
-  const summary = computed(() => {
-    let total = 0
-    let affected = 0
-    let analyzed = 0
-    let gitBytes = 0
-    for (const row of displayRows.value) {
-      if (!row.footprint && !row.summary) continue
-      total++
-      gitBytes += spaceOf(row)
-      if (!row.summary) continue
-      analyzed++
-      if (row.summary.oversizedCount > 0) affected++
-    }
-    return { total, affected, analyzed, gitBytes }
-  })
+  const summary = computed(() => summarizeBatchRows(displayRows.value))
 
   /** 是否有可展示的结果（含缓存恢复） */
   const hasResult = computed(() => displayRows.value.length > 0)
@@ -170,6 +152,7 @@ export function useRepoCleanBatch(
               ? { ...row.summary, thresholdMb: row.summary.thresholdMb ?? cache.thresholdMb }
               : undefined,
             footprint: row.footprint,
+            commonDir: row.commonDir,
           }
         })
       rows.value = restored
@@ -191,6 +174,7 @@ export function useRepoCleanBatch(
         path: row.path,
         ...(row.summary ? { summary: row.summary } : {}),
         ...(row.footprint ? { footprint: row.footprint } : {}),
+        ...(row.commonDir ? { commonDir: row.commonDir } : {}),
       }))
     if (persisted.length === 0) return
     try {
@@ -230,6 +214,9 @@ export function useRepoCleanBatch(
 
     const concurrency = scanMode === "quick" ? QUICK_SCAN_CONCURRENCY : BATCH_SCAN_CONCURRENCY
     const results: RepoBatchScanRow[] = new Array(snapshot.length)
+    // 同一公共对象库只测一次：worktree/共享克隆的 count-objects 返回同一份 pack，
+    // 逐项目重复测量既浪费命令，也会让排行与合计重复计数。
+    const footprintByStore = new Map<string, Promise<RepoFootprint>>()
     try {
       await poolProcess(snapshot, concurrency, async (project, index) => {
         if (signal.aborted) {
@@ -245,10 +232,22 @@ export function useRepoCleanBatch(
           // 多设备兼容：按本机实际存在的路径扫描（主路径 → localPaths），避免公司电脑路径在本机 ENOENT
           const repoPath = resolveValidPath(project)
           if (scanMode === "quick") {
-            const footprint = await manager.measureRepoFootprint(repoPath, signal)
+            // 解析对象库失败（路径异常等）只降级为「按项目去重」，不因此让整行失败
+            const commonDir = await manager.getGitCommonDir(repoPath, signal).catch((e: unknown) => {
+              if (signal.aborted) throw e
+              return ""
+            })
+            const storeKey = commonDir || `project:${project.id}`
+            let pending = footprintByStore.get(storeKey)
+            if (!pending) {
+              pending = manager.measureRepoFootprint(repoPath, signal)
+              footprintByStore.set(storeKey, pending)
+            }
+            const footprint = await pending
             results[index] = {
               ...rowOf(project, footprint.objectCount === 0 ? "empty" : "ok"),
               footprint,
+              commonDir: commonDir || undefined,
               summary: keepPrior?.summary,
               result: keepPrior?.result,
             }
@@ -259,6 +258,7 @@ export function useRepoCleanBatch(
               summary: toSummary(result, threshold),
               result,
               footprint: keepPrior?.footprint,
+              commonDir: keepPrior?.commonDir,
             }
           }
         } catch (e: unknown) {
@@ -311,6 +311,7 @@ export function useRepoCleanBatch(
       summary: toSummary(result, thresholdMb.value),
       result,
       footprint: prior && prior.path === project.path ? prior.footprint : undefined,
+      commonDir: prior && prior.path === project.path ? prior.commonDir : undefined,
     }
     if (index >= 0) rows.value[index] = next
     else rows.value = [...rows.value, next]
@@ -331,6 +332,8 @@ export function useRepoCleanBatch(
     stale,
     summary,
     hasResult,
+    /** 本轮/缓存的完成时间（ISO；界面上显示「上次扫描」时效） */
+    cachedAt,
     runAll,
     cancel,
     /** 等待当前轮次收敛（取消后用于「先停批量，再启动单项目扫描」） */

@@ -769,7 +769,7 @@ export type RepoBatchScanStatus = "pending" | "scanning" | "ok" | "empty" | "err
 export type RepoBatchScanMode = "quick" | "deep"
 
 /**
- * 仓库占用快照（快筛产物）：只来自 `git count-objects -vH`，不枚举对象。
+ * 仓库占用快照（快筛产物）：只来自 `git count-objects -v`，不枚举对象。
  *
  * 为什么单独成类型而不并进 RepoScanResult：快筛与详细体检是两级数据，
  * 快筛行可能只有它、没有 Top N 明细；两者字段生命周期不同，混在一起会让
@@ -818,6 +818,11 @@ export interface RepoBatchScanRow {
   error?: string
   /** 快筛占用（快速模式写；详细模式可能沿用上一轮同路径的快筛结果） */
   footprint?: RepoFootprint
+  /**
+   * 公共对象库目录（归一化分组键）：worktree / 共享克隆命中同一值时，
+   * 合计占用只计一次。旧缓存没有该字段，按「每个项目各一份」处理。
+   */
+  commonDir?: string
   summary?: RepoBatchScanSummary
   result?: RepoScanResult
 }
@@ -838,6 +843,8 @@ export interface RepoBatchScanCache {
     path: string
     summary?: RepoBatchScanSummary
     footprint?: RepoFootprint
+    /** 公共对象库目录（可选；旧缓存没有，恢复后合计按项目逐个相加） */
+    commonDir?: string
   }>
 }
 

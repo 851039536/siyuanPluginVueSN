@@ -53,6 +53,7 @@ function makeManager(
   scan: (call: ScanCall) => Promise<RepoScanResult>,
   initialCache: RepoBatchScanCache = EMPTY_CACHE,
   footprint: (call: FootprintCall) => Promise<RepoFootprint> = async () => footprintResult(100),
+  commonDir: (path: string) => string = (path) => path,
 ) {
   const saves: RepoBatchScanCache[] = []
   const calls: ScanCall[] = []
@@ -68,6 +69,7 @@ function makeManager(
       footprintCalls.push(call)
       return footprint(call)
     },
+    getGitCommonDir: async (path: string) => commonDir(path),
     storage: {
       repoCleanBatchCache: {
         loadOrDefault: async () => initialCache,
@@ -293,6 +295,25 @@ describe("useRepoCleanBatch", () => {
       const cache = saves[saves.length - 1]
       expect(cache?.rows).toHaveLength(2)
       expect(cache?.rows.every((row) => !!row.footprint && !row.summary)).toBe(true)
+    } finally {
+      scope.stop()
+    }
+  })
+
+  it("快筛：共享对象库只测一次，合计只计一份", async () => {
+    const shared = "E:/repos/shared/.git"
+    const { manager, footprintCalls } = makeManager(
+      async () => scanResult(0, 0, ""),
+      EMPTY_CACHE,
+      async () => footprintResult(500),
+      () => shared,
+    )
+    const { batch, scope } = run(manager, [project("a"), project("b")])
+    try {
+      await batch.runAll("quick")
+      expect(footprintCalls).toHaveLength(1)
+      expect(batch.summary.value).toEqual({ total: 2, affected: 0, analyzed: 0, gitBytes: 500 })
+      expect(batch.rows.value.every((row) => row.commonDir === shared)).toBe(true)
     } finally {
       scope.stop()
     }

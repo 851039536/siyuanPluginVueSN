@@ -44,6 +44,20 @@ describe("parseCountObjects", () => {
   it("空输出返回全 0", () => {
     expect(parseCountObjects("")).toEqual({ packSize: 0, looseSize: 0, objectCount: 0 })
   })
+
+  it("解析 git count-objects -v 的 KiB 整数输出（×1024 转字节）", () => {
+    const raw = [
+      "count: 10",
+      "size: 1",
+      "in-pack: 20",
+      "packs: 1",
+      "size-pack: 2",
+      "prune-packable: 0",
+      "garbage: 0",
+      "size-garbage: 0",
+    ].join("\n")
+    expect(parseCountObjects(raw)).toEqual({ packSize: 2 * 1024, looseSize: 1024, objectCount: 30 })
+  })
 })
 
 describe("parseBatchCheckLine", () => {

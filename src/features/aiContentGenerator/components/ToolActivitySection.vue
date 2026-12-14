@@ -25,7 +25,11 @@
         v-for="(step, index) in steps"
         :key="step.id"
         class="agent-tool-item"
-        :class="{ 'is-error': step.isError }"
+        :class="{
+          'is-error': step.isError && step.status !== 'skipped',
+          'is-skipped': step.status === 'skipped',
+          'is-unknown': step.status === 'unknown',
+        }"
       >
         <div class="agent-tool-head">
           <span class="agent-tool-index">{{ index + 1 }}.</span>
@@ -43,7 +47,7 @@
             ></span>
             <IconWrapper
               v-else
-              :name="step.status === 'done' ? 'check' : 'warning'"
+              :name="statusIcon(step.status)"
               :size="12"
             />
           </span>
@@ -59,6 +63,13 @@
           class="agent-tool-result"
         >
           {{ preview(step.content) }}
+        </div>
+        <!-- 状态说明：拒绝/超时/结果未知不是普通错误，单独给出可读文案 -->
+        <div
+          v-if="step.status === 'skipped' || step.status === 'unknown'"
+          class="agent-tool-note"
+        >
+          {{ step.status === "skipped" ? i18n.agentWriteSkipped : i18n.agentWriteUnknown }}
         </div>
       </li>
     </ul>
@@ -89,8 +100,12 @@ const TOOL_ICONS: Record<string, IconKey> = {
   get_current_document: "file",
   read_document: "fileOutline",
   search_documents: "search",
+  read_block: "fileOutline",
+  list_blocks: "list",
   web_search: "search",
   get_time: "calendar",
+  update_block: "edit",
+  append_block: "plus",
 }
 
 const iconOf = (name: string): IconKey => TOOL_ICONS[name] ?? "sparkles"
@@ -104,8 +119,17 @@ const phaseText = computed(() => {
   if (props.phase === "thinking") return props.i18n.agentPhaseThinking
   if (props.phase === "tool") return props.i18n.agentPhaseTool
   if (props.phase === "writing") return props.i18n.agentPhaseWriting
+  if (props.phase === "confirm") return props.i18n.agentPhaseConfirm
+  if (props.phase === "snapshot") return props.i18n.agentPhaseSnapshot
   return ""
 })
+
+/** 工具结果状态 → 图标（skipped 用盾牌，unknown 用警告，失败用警告） */
+const statusIcon = (status: AgentToolStep["status"]): IconKey => {
+  if (status === "done") return "check"
+  if (status === "skipped") return "shieldCheck"
+  return "warning"
+}
 
 /** 参数展示：空对象/空串不占一行，超长截断 */
 const normalizeArgs = (args: string): string => {

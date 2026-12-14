@@ -1157,10 +1157,14 @@ export interface CloudSnapshotTag {
 /**
  * 创建本地快照
  * @param memo 快照备注说明
+ * @returns 快照 ID（内核返回 `{ ID, Created }`，此处收敛为 ID；失败抛出）
  */
 export async function createSnapshot(memo: string): Promise<string> {
   const url = "/api/repo/createSnapshot"
-  return request(url, { memo })
+  const data = await requestOrThrow(url, { memo })
+  const id = typeof data?.ID === "string" ? data.ID : ""
+  if (!id) throw new Error("创建快照失败：接口未返回快照 ID")
+  return id
 }
 
 /**

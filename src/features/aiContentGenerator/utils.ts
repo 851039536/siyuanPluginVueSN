@@ -253,3 +253,9 @@ export function splitMarkdownBlocks(content: string): string[] {
 
   return blocks
 }
+
+// ============ 块写入结果解析 ============
+
+// 实现下沉到 agent/siyuan/blockResult（纯函数、可单测）；此处仅保持既有导入路径可用
+export { extractInsertedBlockIds } from "./agent/siyuan/blockResult"
+export type { ResdoOperationLike, ResdoResultLike } from "./agent/siyuan/blockResult"

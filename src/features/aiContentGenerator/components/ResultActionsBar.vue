@@ -45,6 +45,18 @@
       :aria-label="i18n.undoEditTitle"
       @click="$emit('undoEdit')"
     />
+    <!-- 纯图标按钮：撤回 Agent 写入（ariaLabel："撤回本次 Agent 写入"） -->
+    <Button
+      v-if="canUndoWrites"
+      variant="ghost"
+      size="xsmall"
+      icon="history"
+      :disabled="isUndoingWrites"
+      :loading="isUndoingWrites"
+      :title="i18n.agentUndoWritesTitle"
+      :aria-label="i18n.agentUndoWritesTitle"
+      @click="$emit('undoAgentWrites')"
+    />
     <!-- 纯图标按钮：复制（ariaLabel："复制"） -->
     <Button
       variant="ghost"
@@ -106,6 +118,10 @@ defineProps<{
   canInsertSubDoc: boolean
   /** 是否可撤回编辑（存在可撤回历史） */
   canUndo: boolean
+  /** 是否存在可撤回的 Agent 写入 */
+  canUndoWrites?: boolean
+  /** 撤回 Agent 写入进行中 */
+  isUndoingWrites?: boolean
   /** 是否显示"直接审查"按钮（有生成内容且未在生成/审核中） */
   showDirectReview: boolean
   /** 对话轮次数（父组件已按 2 条/轮折算） */
@@ -117,6 +133,7 @@ defineEmits<{
   (e: "applyEdit"): void
   (e: "insertSubdoc"): void
   (e: "undoEdit"): void
+  (e: "undoAgentWrites"): void
   (e: "copy"): void
   (e: "clear"): void
   (e: "directReview"): void

@@ -40,6 +40,15 @@
   &.is-error .agent-tool-name {
     color: var(--b3-theme-error);
   }
+
+  // 用户拒绝/超时：不是错误，用警示色区分「未执行」
+  &.is-skipped .agent-tool-name {
+    color: var(--b3-theme-on-surface-light);
+  }
+
+  &.is-unknown .agent-tool-name {
+    color: $c-warning;
+  }
 }
 
 .agent-tool-head {
@@ -100,6 +109,13 @@
   white-space: pre-wrap;
   max-height: 120px;
   overflow-y: auto;
+}
+
+.agent-tool-note {
+  margin-top: $s-px2;
+  font-size: $t-2xs;
+  line-height: $lh-normal;
+  color: var(--b3-theme-on-surface-light);
 }
 
 @keyframes agent-tool-spin {

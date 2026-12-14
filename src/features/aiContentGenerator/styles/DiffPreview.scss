@@ -28,6 +28,12 @@
   gap: $s-2;
 }
 
+// 紧凑模式：确认弹窗内只显示增删统计（单行、无标题/视图切换）
+.diff-toolbar--compact {
+  justify-content: flex-end;
+  padding: $s-px3 $s-2;
+}
+
 .diff-toolbar-title {
   font-size: $t-xs;
   font-weight: $fw-medium;

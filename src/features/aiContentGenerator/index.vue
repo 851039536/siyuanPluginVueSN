@@ -15,6 +15,9 @@
       :model="effectiveModelInfo.model"
       :agent-mode="agentMode"
       :supports-agent="supportsAgent"
+      :pending-approval="!!pendingApproval"
+      :snapshot-status="agentSnapshot.status"
+      :snapshot-error="agentSnapshot.error"
       @update:agentMode="handleAgentModeChange"
       @retry="handleAgentRetry"
     />
@@ -43,6 +46,8 @@
         :can-apply="canApplyEdit"
         :can-insert-sub-doc="canInsertSubDoc"
         :can-undo="canUndoEdit"
+        :can-undo-writes="agentWriteCount > 0"
+        :is-undoing-writes="isUndoingWrites"
         :conversation-count="Math.floor(conversationHistory.length / 2)"
         :generation-tip="generationTip"
         :agent-steps="agentSteps"
@@ -52,6 +57,7 @@
         @applyEdit="handleApplyEdit"
         @insertSubdoc="insertSubDocument"
         @undoEdit="handleUndoEdit"
+        @undoAgentWrites="handleUndoAgentWrites"
         @copy="copyContent"
         @clear="handleClearAll"
         @toggleReasoning="showReasoning = !showReasoning"
@@ -85,6 +91,9 @@
       :enable-review="enableReview"
       :agent-mode="agentMode"
       :supports-agent="supportsAgent"
+      :agent-write-enabled="agentWriteEnabled"
+      :agent-max-steps="agentMaxSteps"
+      :agent-snapshot-mode="agentSnapshotMode"
       @aiEdit="aiEditAction"
       @stop="handleStop"
       @selectTargetDoc="selectTargetDocument"
@@ -100,6 +109,17 @@
       @update:enableThinking="enableThinking = $event"
       @update:reasoningEffort="reasoningEffort = $event"
       @update:enableReview="enableReview = $event"
+      @update:agentWriteEnabled="agentWriteEnabled = $event"
+      @update:agentMaxSteps="agentMaxSteps = $event"
+      @update:agentSnapshotMode="agentSnapshotMode = $event"
+    />
+
+    <!-- 写操作确认弹窗：有挂起确认时显示（弹窗关闭/Esc 等价拒绝） -->
+    <AgentApprovalDialog
+      v-if="pendingApproval"
+      :i18n="i18n"
+      :request="pendingApproval"
+      @decide="decideApproval"
     />
   </div>
 </template>
@@ -139,11 +159,13 @@ import { useDocumentTarget } from "./composables/useDocumentTarget"
 import {
   buildSkillSystemPrompt,
   canExecuteEdit,
+  localize,
   renderMarkdown,
 } from "./utils"
 import MainContentArea from "./components/MainContentArea.vue"
 import BottomInputArea from "./components/BottomInputArea.vue"
 import AgentStatusBar from "./components/AgentStatusBar.vue"
+import AgentApprovalDialog from "./components/AgentApprovalDialog.vue"
 
 // ============ Props ============
 
@@ -164,6 +186,8 @@ interface Props {
   getAgentCapability?: (model?: string) => AgentCapability
   /** 清除模块侧「该 provider::model 不支持 tools」判定 */
   onResetAgentCapability?: () => void
+  /** 撤回本次会话内的全部 Agent 写入 */
+  onUndoAgentWrites?: () => Promise<{ ok: boolean, failed: number }>
 }
 
 const props = defineProps<Props>()
@@ -178,6 +202,12 @@ const enableThinking = ref(false)
 const reasoningEffort = ref<DeepSeekReasoningEffort>("high")
 const webSearch = ref(false)
 const agentMode = ref(true)
+/** Agent 执行能力：允许修改笔记（默认关闭） */
+const agentWriteEnabled = ref(false)
+/** 写前快照策略（auto / off） */
+const agentSnapshotMode = ref<"auto" | "off">("auto")
+/** Agent 单轮最大步数 */
+const agentMaxSteps = ref(8)
 
 const resolvedModel = computed(() =>
   selectedModel.value === "custom" ? customModel.value : selectedModel.value,
@@ -214,6 +244,7 @@ const {
   searchStatus, searchResults, conversationHistory,
   agentSteps, agentPhase, agentStep, agentDraft,
   agentFallbackReason, agentRunCompleted, resetAgentFallback,
+  pendingApproval, agentSnapshot, agentWriteCount, decideApproval, resetAgentWriteCount,
   availableModels, supportsThinking,
   effectiveModelInfo, provider,
   handleStop, buildGenerateOptions, executeGeneration, clearConversation, cleanupRaf,
@@ -300,6 +331,32 @@ const handleUndoEdit = async () => {
   clearReviewState()
 }
 
+/** 撤回本次会话内 Agent 的全部写入（runtime 内写日志逆序恢复/删块） */
+const isUndoingWrites = ref(false)
+const handleUndoAgentWrites = async () => {
+  if (isUndoingWrites.value) return
+  const undo = props.onUndoAgentWrites
+  if (!undo) return
+
+  isUndoingWrites.value = true
+  try {
+    const result = await undo()
+    if (result.ok) {
+      resetAgentWriteCount()
+      showMessage(props.i18n.agentUndoWritesSuccess, 2000, "info")
+      // 回读目标正文：撤销后面板不应继续显示撤销前的内容
+      if (editTargetDoc.value) await refreshTargetContent()
+    } else {
+      showMessage(localize(props.i18n, "agentUndoWritesPartial", { n: result.failed }), 3000, "error")
+    }
+  } catch (error) {
+    console.error("撤回 Agent 写入失败:", error)
+    showMessage(props.i18n.agentUndoWritesFailed, 3000, "error")
+  } finally {
+    isUndoingWrites.value = false
+  }
+}
+
 // 编辑可用性计算（依赖审核状态，须在 useReview 之后定义）
 const canApplyEdit = computed(() =>
   !!editTargetDoc.value && !isApplying.value && !isGenerating.value && !isReviewing.value && !isAutoFixing.value,
@@ -359,6 +416,11 @@ const buildAgentContext = (
       : {}),
     baseSystemPrompt,
     webSearch: webSearch.value,
+    write: {
+      enabled: agentWriteEnabled.value,
+      snapshot: agentSnapshotMode.value,
+    },
+    maxSteps: agentMaxSteps.value,
     ...(searchQuery ? { searchQuery } : {}),
   }
 }
@@ -534,6 +596,9 @@ const saveSettings = async () => {
     webSearch: webSearch.value,
     enableReview: enableReview.value,
     agentMode: agentMode.value,
+    agentWriteEnabled: agentWriteEnabled.value,
+    agentSnapshotMode: agentSnapshotMode.value,
+    agentMaxSteps: agentMaxSteps.value,
     skillId: skills.value[currentSkillIndex.value]?.id ?? "",
   }
   try {
@@ -567,6 +632,10 @@ const loadSettings = async () => {
   enableReview.value = settings.enableReview
   // 缺字段/旧记录按默认开启；显式 false 才关闭
   agentMode.value = settings.agentMode ?? true
+  // 写入能力默认关闭：只有显式存的 true 才开启
+  agentWriteEnabled.value = settings.agentWriteEnabled === true
+  agentSnapshotMode.value = settings.agentSnapshotMode === "off" ? "off" : "auto"
+  agentMaxSteps.value = [4, 8, 16].includes(settings.agentMaxSteps) ? settings.agentMaxSteps : 8
   // skillId 需区分"无记录"（保留 loadSkills 首技能默认选中）与 ""（明确无技能）
   savedSkillId = saved === null ? null : settings.skillId
   isSettingsLoaded = true
@@ -579,7 +648,10 @@ const scheduleSaveSettings = () => {
 }
 
 watch(
-  [selectedModel, customModel, enableThinking, reasoningEffort, webSearch, enableReview, agentMode],
+  [
+    selectedModel, customModel, enableThinking, reasoningEffort, webSearch, enableReview,
+    agentMode, agentWriteEnabled, agentSnapshotMode, agentMaxSteps,
+  ],
   scheduleSaveSettings,
 )
 
@@ -622,6 +694,8 @@ const handleClearTargetDoc = () => {
 /** 「清空对话」：同时重置模块侧 Agent 会话，避免下一轮带上旧工具日志 */
 const handleClearConversation = () => {
   clearConversation()
+  // 模块侧会话重置会同时清空写日志：面板计数必须同步归零，否则「撤回」会指向不存在的写入
+  resetAgentWriteCount()
   props.onResetAgentSession?.()
 }
 

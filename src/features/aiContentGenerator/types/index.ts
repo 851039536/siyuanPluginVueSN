@@ -19,8 +19,8 @@ export const AGENT_DOC_MAX_CHARS = 20_000
 /** 内存会话事件上限（超出按最近优先裁剪） */
 export const AGENT_SESSION_MAX_EVENTS = 60
 
-/** Agent 当前阶段（ToolActivitySection 状态文案） */
-export type AgentPhase = "idle" | "thinking" | "tool" | "writing"
+/** Agent 当前阶段（ToolActivitySection / AgentStatusBar 状态文案） */
+export type AgentPhase = "idle" | "thinking" | "tool" | "writing" | "confirm" | "snapshot"
 
 /** Agent 状态条状态（AgentStatusBar） */
 export type AgentRunStatus =
@@ -38,7 +38,8 @@ export interface AgentToolStep {
   name: string
   /** 原始 JSON 参数字符串（展示时截断） */
   args: string
-  status: "pending" | "done" | "error"
+  /** skipped = 用户拒绝/超时未执行；unknown = 执行中断、结果未知 */
+  status: "pending" | "done" | "error" | "skipped" | "unknown"
   content: string
   isError: boolean
 }
@@ -47,10 +48,21 @@ export interface AgentToolStep {
 export const AGENT_TOOL_LABELS: Record<string, string> = {
   get_current_document: "toolGetCurrentDoc",
   read_document: "toolReadDoc",
+  read_block: "toolReadBlock",
+  list_blocks: "toolListBlocks",
   search_documents: "toolSearchDocs",
   web_search: "toolWebSearch",
   get_time: "toolGetTime",
+  update_block: "toolUpdateBlock",
+  append_block: "toolAppendBlock",
 }
+
+/** 副作用 key → i18n 键（确认弹窗与工具卡片徽章共用） */
+export const AGENT_TOOL_EFFECT_LABELS = {
+  localWrite: "agentEffectLocalWrite",
+  dataEgress: "agentEffectDataEgress",
+  externalCost: "agentEffectExternalCost",
+} as const
 
 /** 审核评级：需改进（与 @/types/ai ReviewRating 对应，消除两处硬编码） */
 export const RATING_NEEDS_FIX: ReviewRating = "需改进"

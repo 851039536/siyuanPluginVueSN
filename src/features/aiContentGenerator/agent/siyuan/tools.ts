@@ -1,4 +1,4 @@
-// 思源只读工具插件（首版只注册读操作；pre-execute 白名单是写工具上线前的最后一道闸）
+// 思源只读工具插件（写入能力在 tools-write.ts，由 guard 统一确认/快照）
 // 工具通过 config 拿到本轮目标文档与搜索配置，不依赖全局单例
 
 import type { SearchApiConfig } from "@/types/ai"
@@ -6,21 +6,12 @@ import * as api from "@/api"
 import { stripFrontmatter } from "@/utils/stringUtils"
 import { formatSearchResults, searchWeb } from "@/utils/webSearch"
 import type { Context } from "../cordis"
-import type { ToolDefinition, ToolExecution } from "../tools"
+import type { ToolDefinition } from "../tools"
 import { AGENT_DOC_MAX_CHARS, AGENT_TOOL_RESULT_MAX_CHARS } from "../../types"
 import type { AgentRunContext } from "./runContext"
 
 export const name = "tool-siyuan"
 export const inject = ["tools"]
-
-/** 只读白名单：新增工具必须同步这里，否则 pre-execute 会拦截 */
-const ALLOWED_TOOL_NAMES = new Set([
-  "get_current_document",
-  "read_document",
-  "search_documents",
-  "web_search",
-  "get_time",
-])
 
 /** 结果截断：所有工具输出都不得超过预算，避免一次工具调用撑爆下一步上下文 */
 export function truncateToolResult(text: string, maxChars: number = AGENT_TOOL_RESULT_MAX_CHARS): string {
@@ -103,6 +94,13 @@ export function apply(ctx: Context, config: AgentRunContext): void {
       type: "object",
       properties: {},
     },
+    meta: {
+      title: "读取当前文档",
+      source: "native",
+      effects: {
+        localRead: true,
+      },
+    },
     async execute(): Promise<string> {
       const target = config.target
       if (!target) {
@@ -128,6 +126,13 @@ export function apply(ctx: Context, config: AgentRunContext): void {
         },
       },
       required: ["id"],
+    },
+    meta: {
+      title: "读取文档",
+      source: "native",
+      effects: {
+        localRead: true,
+      },
     },
     async execute(args): Promise<string> {
       const id = typeof args?.id === "string" ? args.id.trim() : ""
@@ -161,6 +166,13 @@ export function apply(ctx: Context, config: AgentRunContext): void {
       },
       required: ["query"],
     },
+    meta: {
+      title: "检索文档",
+      source: "native",
+      effects: {
+        localRead: true,
+      },
+    },
     async execute(args): Promise<string> {
       const query = typeof args?.query === "string" ? args.query.trim() : ""
       if (!query) return "缺少检索关键词。"
@@ -173,11 +185,108 @@ export function apply(ctx: Context, config: AgentRunContext): void {
   })
 
   register({
+    name: "read_block",
+    description: "按块 id 读取单个块的 Markdown 与版本号（updated）。修改块之前必须先调用它，写工具要原样回传 updated。",
+    parameters: {
+      type: "object",
+      properties: {
+        id: {
+          type: "string",
+          description: "块 id",
+        },
+      },
+      required: ["id"],
+    },
+    meta: {
+      title: "读取块",
+      source: "native",
+      effects: {
+        localRead: true,
+      },
+    },
+    async execute(args): Promise<string> {
+      const id = typeof args?.id === "string" ? args.id.trim() : ""
+      if (!id) return "缺少参数 id。"
+      if (!isValidBlockId(id)) return `无效的块 id：${id}`
+
+      const info = await api.getBlockByID(id).catch(() => null)
+      if (!info) return `无法读取块：${id}`
+      const markdown = (await api.getBlockMarkdown(id).catch(() => null)) ?? ""
+      if (!markdown.trim() && !(info.content ?? "").trim()) {
+        return `块为空或无法读取：${id}`
+      }
+
+      return truncateToolResult(JSON.stringify({
+        id,
+        type: info.type ?? "",
+        updated: info.updated ?? "",
+        markdown: stripFrontmatter(markdown),
+      }), AGENT_DOC_MAX_CHARS)
+    },
+  })
+
+  register({
+    name: "list_blocks",
+    description: "列出当前目标文档内的块：每行「块 id | 类型 | 内容摘要」。修改某个段落/标题前，先用它定位目标块 id，再用 read_block 读取。",
+    parameters: {
+      type: "object",
+      properties: {
+        id: {
+          type: "string",
+          description: "文档块 id；缺省用当前目标文档",
+        },
+      },
+    },
+    meta: {
+      title: "列出块",
+      source: "native",
+      effects: {
+        localRead: true,
+      },
+    },
+    async execute(args): Promise<string> {
+      let docId = typeof args?.id === "string" ? args.id.trim() : ""
+      if (!docId) {
+        const target = config.target
+        if (!target) {
+          return "当前没有选中的目标文档。请先让用户选择文档，或传入文档 id。"
+        }
+        if (target.isBlock) {
+          const info = await api.getBlockByID(target.id).catch(() => null)
+          docId = info?.root_id || target.id
+        } else {
+          docId = target.id
+        }
+      }
+      if (!isValidBlockId(docId)) return `无效的文档 id：${docId}`
+
+      // 只接受已校验格式的块 id，无字符串拼接注入面
+      const rows = await api.sql(
+        `SELECT id, type, content FROM blocks WHERE root_id = '${docId}' AND type != 'd' ORDER BY sort, id LIMIT 200`,
+      ).catch(() => null)
+      if (!Array.isArray(rows) || rows.length === 0) {
+        return `没有读取到文档 ${docId} 的块（可能为空文档）。`
+      }
+
+      const lines = rows.map((row) => {
+        const preview = String(row.content ?? "").replace(/\s+/g, " ").trim().slice(0, 80)
+        return `${String(row.id ?? "")} | ${String(row.type ?? "")} | ${preview}`
+      })
+      return truncateToolResult(lines.join("\n"))
+    },
+  })
+
+  register({
     name: "get_time",
     description: "获取当前的日期和时间",
     parameters: {
       type: "object",
       properties: {},
+    },
+    meta: {
+      title: "获取时间",
+      source: "native",
+      effects: {},
     },
     execute: () => new Date().toLocaleString("zh-CN", { hour12: false }),
   })
@@ -197,6 +306,15 @@ export function apply(ctx: Context, config: AgentRunContext): void {
         },
         required: ["query"],
       },
+      meta: {
+        title: "联网搜索",
+        source: "native",
+        effectScope: "external",
+        effects: {
+          dataEgress: true,
+          externalCost: true,
+        },
+      },
       async execute(args, exec): Promise<string> {
         const query = typeof args?.query === "string" ? args.query.trim() : ""
         if (!query) return "缺少搜索关键词。"
@@ -207,15 +325,4 @@ export function apply(ctx: Context, config: AgentRunContext): void {
       },
     })
   }
-
-  // 读白名单：未来接入写工具前，任何未登记的工具都不得执行
-  ctx.effect(() => ctx.on("tools/pre-execute", (exec: ToolExecution, next: () => any) => {
-    if (!ALLOWED_TOOL_NAMES.has(exec.name)) {
-      return {
-        allow: false,
-        reason: "只读模式不允许该工具",
-      }
-    }
-    return next()
-  }))
 }

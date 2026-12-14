@@ -11,6 +11,7 @@ import {
   processContentByType,
   splitMarkdownBlocks,
   convertToSiyuanMarkdown,
+  extractInsertedBlockIds,
   localize,
 } from "../utils"
 
@@ -193,10 +194,10 @@ export function useEditOperations(deps: UseEditOperationsDeps) {
               throw new Error(localize(i18n, "applyInsertEmptyResult"))
             }
             // insertBlock 返回 IResdoOperations[]（数组元素是 { doOperations } 对象），
-            // 需在 doOperations 中查找 insert 动作对应的新块 ID
-            const newBlockId = insertResult[0]?.doOperations?.find(
-              (op) => op.action === "insert",
-            )?.id ?? insertResult[0]?.doOperations?.[0]?.id
+            // 新块 ID 的解析口径与 Agent 写工具共用 extractInsertedBlockIds
+            const newBlockId = extractInsertedBlockIds(
+              insertResult as unknown as Parameters<typeof extractInsertedBlockIds>[0],
+            )[0]
             if (!newBlockId) {
               insertionUncertain = true
               throw new Error(localize(i18n, "applyInsertNoBlockId"))

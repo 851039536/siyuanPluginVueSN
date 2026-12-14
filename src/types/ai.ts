@@ -84,6 +84,59 @@ export interface AiToolSchema {
   parameters: Record<string, unknown>
 }
 
+// ============ Agent 工具能力与审批 ============
+
+/**
+ * 工具可能产生的副作用（对齐思源 kernel/mcp/tools.ToolEffects 四维）。
+ * `localWrite` / `dataEgress` / `externalCost` 任一为真都必须先经用户确认。
+ */
+export type ToolEffectKey = "localRead" | "localWrite" | "dataEgress" | "externalCost"
+
+export type ToolEffects = Partial<Record<ToolEffectKey, boolean>>
+
+/** 写操作影响范围：决定「写前快照」是否有回滚价值（对齐思源 EffectScope） */
+export type ToolEffectScope = "local" | "external" | "mixed" | "unknown"
+
+/** 工具来源（展示/统计用；未声明按 native 处理） */
+export type ToolSource = "native" | "plugin" | "mcp"
+
+/** 一次写操作的确认请求（宿主渲染确认弹窗） */
+export interface AgentApprovalRequest {
+  /** `${sessionId}::${callId}` */
+  id: string
+  /** 模型函数名（如 update_block） */
+  tool: string
+  /** 面向用户的中文标题（缺省显示 tool） */
+  title?: string
+  effects: ToolEffects
+  effectScope?: ToolEffectScope
+  args: Record<string, unknown>
+  /** 供确认弹窗预览：replace 用 diff，append 只展示追加片段 */
+  preview?: {
+    kind: "replace" | "append"
+    targetTitle?: string
+    blockId?: string
+    original?: string
+    next?: string
+  }
+}
+
+/** 用户对确认请求的决定 */
+export interface AgentApprovalDecision {
+  approved: boolean
+  /** 本会话内总是允许该工具（仅内存，不落盘） */
+  remember?: "session" | false
+}
+
+/** 一次成功写入的投影（宿主据此提供「撤回 Agent 写入」） */
+export interface AgentWriteEvent {
+  kind: "update" | "append"
+  blockId: string
+  docId: string
+  insertedBlockId?: string
+  chars: number
+}
+
 /** 工具流请求的 wire message（与 OpenAI Chat Completions 对齐） */
 export type AiWireMessage =
   | { role: "system" | "user"; content: string }
@@ -117,7 +170,15 @@ export interface AiToolCallOptions {
 export type AgentUiEvent =
   | { kind: "step"; step: number }
   | { kind: "tool-start"; id: string; name: string; args: string }
-  | { kind: "tool-result"; id: string; name: string; content: string; isError: boolean }
+  | {
+    kind: "tool-result"
+    id: string
+    name: string
+    content: string
+    isError: boolean
+    /** skipped = 用户拒绝/超时未执行；unknown = 执行被中断、结果未知 */
+    state?: "done" | "skipped" | "unknown"
+  }
   | { kind: "retry"; attempt: number; maxAttempts: number }
 
 /**
@@ -140,6 +201,17 @@ export interface AgentRequestContext {
   webSearch?: boolean
   /** 显式搜索关键词（供 web_search 工具初始提示，不强制） */
   searchQuery?: string
+  /**
+   * 执行能力（默认关闭 = 只读）。
+   * 开启后写工具才注册，且每次写入都要经宿主确认。
+   */
+  write?: {
+    enabled: boolean
+    /** 写前快照策略；auto = 每会话首次本地写入前创建一次 */
+    snapshot: "auto" | "off"
+  }
+  /** 单轮最大步数覆盖（缺省用 AGENT_MAX_STEPS） */
+  maxSteps?: number
 }
 
 /**
@@ -192,6 +264,16 @@ export interface GenerateOptions {
   onAgentEvent?: (event: AgentUiEvent) => void
   /** Agent 模式不可用 / 已回退时的回调，参数为可展示的原因 */
   onAgentUnsupported?: (reason?: string) => void
+  /** 写操作确认（宿主弹窗并等待用户决定；缺省 = 拒绝所有副作用操作） */
+  onAgentApproval?: (request: AgentApprovalRequest) => Promise<AgentApprovalDecision>
+  /** 一次写入已落库（宿主用它显示「撤回 Agent 写入」） */
+  onAgentWrite?: (event: AgentWriteEvent) => void
+  /** 写前快照状态（宿主展示「正在创建快照…」/失败原因） */
+  onAgentSnapshot?: (info: {
+    status: "creating" | "created" | "failed"
+    snapshotId?: string
+    error?: string
+  }) => void
 }
 
 /** 目标文档接口 */

@@ -1,0 +1,74 @@
+// Agent 写操作确认弹窗（AgentApprovalDialog.vue）
+// 外壳与按钮由共享 Dialog / Button / Tag 渲染，此处只负责内容区布局
+@use "@/variables.scss" as *;
+
+.agent-approval {
+  display: flex;
+  flex-direction: column;
+  gap: $s-2;
+  min-width: 0;
+}
+
+.agent-approval-summary {
+  display: flex;
+  align-items: flex-start;
+  gap: $s-2;
+}
+
+.agent-approval-icon {
+  color: $c-warning;
+  flex-shrink: 0;
+  margin-top: $s-px2;
+}
+
+.agent-approval-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: $s-px2;
+}
+
+.agent-approval-name {
+  font-size: $t-sm;
+  font-weight: $fw-medium;
+  color: var(--b3-theme-on-background);
+}
+
+.agent-approval-target {
+  font-size: $t-xs;
+  color: var(--b3-theme-on-surface);
+  word-break: break-all;
+}
+
+.agent-approval-effects {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $s-px3;
+}
+
+.agent-approval-diff {
+  max-height: 320px;
+}
+
+// 追加预览：单块 Markdown 原文，等宽 + 限高滚动
+.agent-approval-append {
+  margin: 0;
+  padding: $s-2;
+  max-height: 320px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: $ff-mono;
+  font-size: $t-xs;
+  line-height: $lh-normal;
+  color: var(--b3-theme-on-background);
+  background: var(--b3-theme-surface);
+  border: 1px solid var(--b3-theme-surface-lighter);
+  border-radius: $r-sm;
+}
+
+.agent-approval-hint {
+  margin: 0;
+  font-size: $t-2xs;
+  color: var(--b3-theme-on-surface-light);
+}

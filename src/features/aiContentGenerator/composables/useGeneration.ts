@@ -5,6 +5,8 @@
 import { ref, computed, type Ref, type ComputedRef } from "vue"
 import type { Plugin } from "siyuan"
 import type {
+  AgentApprovalDecision,
+  AgentApprovalRequest,
   AgentRequestContext,
   AgentUiEvent,
   DeepSeekReasoningEffort,
@@ -13,6 +15,7 @@ import type {
 } from "@/types/ai"
 import { PROVIDER_MODELS, DEEPSEEK_V4_MODEL_PREFIX } from "@/config/aiModels"
 import { resolveAiModelName } from "@/utils/aiConfigSource"
+import { AGENT_APPROVAL_TIMEOUT_MS } from "../agent/approval"
 import type { AgentPhase, AgentToolStep } from "../types"
 import {
   buildChatHistory,
@@ -108,6 +111,18 @@ export function useGeneration(opts: UseGenerationOptions) {
   const agentFallbackReason = ref("")
   /** 本次运行是否以 Agent 模式完成（用于「完成 / 未调用工具」状态） */
   const agentRunCompleted = ref(false)
+  /** 等待用户确认的写操作（null = 无待确认） */
+  const pendingApproval = ref<AgentApprovalRequest | null>(null)
+  /** 确认请求的 Promise resolver（停止/换轮时用拒绝收尾） */
+  let approvalResolver: ((decision: AgentApprovalDecision) => void) | null = null
+  /** 确认弹窗自带的超时定时器：与 ApprovalService 同一口径，保证弹窗按时消失 */
+  let approvalTimer: ReturnType<typeof setTimeout> | null = null
+  /** 写前快照状态（AgentStatusBar 展示） */
+  const agentSnapshot = ref<{ status: "idle" | "creating" | "created" | "failed", error?: string }>({
+    status: "idle",
+  })
+  /** 本次会话已落库的 Agent 写入条数（>0 时显示「撤回 Agent 写入」） */
+  const agentWriteCount = ref(0)
 
   // ===== 多轮对话 =====
   const conversationHistory = ref<ConversationTurn[]>([])
@@ -228,6 +243,9 @@ export function useGeneration(opts: UseGenerationOptions) {
     agentStep.value = 0
     agentDraft.value = ""
     agentRunCompleted.value = false
+    agentSnapshot.value = { status: "idle" }
+    // 上一轮若留下未决确认（异常/停止），按拒绝收尾，避免弹窗悬挂
+    settleApproval({ approved: false, remember: false })
     // 回退原因不在新一轮开始时清空：它属于 provider::model，切换模型/重试时才清除
     return runId
   }
@@ -346,6 +364,44 @@ export function useGeneration(opts: UseGenerationOptions) {
   // ===== Agent 事件 → UI 状态 =====
 
   /**
+   * 宿主确认：面板弹窗 → 用户决定。
+   * 同一时刻只允许一个确认（并发请求按拒绝处理，避免两个弹窗抢 resolver）。
+   */
+  const requestApproval = (request: AgentApprovalRequest): Promise<AgentApprovalDecision> => {
+    if (approvalResolver) {
+      return Promise.resolve({ approved: false, remember: false })
+    }
+    pendingApproval.value = request
+    agentPhase.value = "confirm"
+    if (approvalTimer) clearTimeout(approvalTimer)
+    approvalTimer = setTimeout(() => {
+      approvalTimer = null
+      settleApproval({ approved: false, remember: false })
+    }, AGENT_APPROVAL_TIMEOUT_MS)
+    return new Promise<AgentApprovalDecision>((resolve) => {
+      approvalResolver = resolve
+    })
+  }
+
+  /** 结算确认请求（批准/拒绝/超时/停止共用） */
+  const settleApproval = (decision: AgentApprovalDecision): void => {
+    const resolve = approvalResolver
+    approvalResolver = null
+    if (approvalTimer) {
+      clearTimeout(approvalTimer)
+      approvalTimer = null
+    }
+    pendingApproval.value = null
+    if (agentPhase.value === "confirm") agentPhase.value = "tool"
+    resolve?.(decision)
+  }
+
+  /** 面板确认弹窗回填决定 */
+  const decideApproval = (decision: AgentApprovalDecision): void => {
+    settleApproval(decision)
+  }
+
+  /**
    * 工具调用会把「已流出的中间说明」移入 agentDraft 并清空正文，
    * 保证最终 generatedContent 只包含最后一步的正文。
    */
@@ -381,7 +437,9 @@ export function useGeneration(opts: UseGenerationOptions) {
     if (event.kind === "tool-result") {
       const step = agentSteps.value.find((item) => item.id === event.id)
       if (step) {
-        step.status = event.isError ? "error" : "done"
+        step.status = event.isError
+          ? (event.state === "skipped" ? "skipped" : event.state === "unknown" ? "unknown" : "error")
+          : "done"
         step.content = event.content
         step.isError = event.isError
       }
@@ -466,6 +524,26 @@ export function useGeneration(opts: UseGenerationOptions) {
         if (!isActiveRun()) return
         agentFallbackReason.value = reason || localize(opts.i18n, "agentFallbackUnsupported")
       },
+      onAgentApproval: (request: AgentApprovalRequest) => {
+        if (!isActiveRun()) return Promise.resolve({ approved: false, remember: false })
+        return requestApproval(request)
+      },
+      onAgentWrite: () => {
+        // 写入已落库：不受批次失效影响（停止/换轮后仍要能撤回）
+        agentWriteCount.value += 1
+      },
+      onAgentSnapshot: (info) => {
+        if (!isActiveRun()) return
+        agentSnapshot.value = {
+          status: info.status,
+          ...(info.error ? { error: info.error } : {}),
+        }
+        if (info.status === "creating") {
+          agentPhase.value = "snapshot"
+        } else if (agentPhase.value === "snapshot") {
+          agentPhase.value = "tool"
+        }
+      },
       ...(agent ? { agent } : {}),
       // 真正的多轮消息：由请求层按 system → history → user 组装
       ...(chatHistory.length > 0 ? { history: chatHistory } : {}),
@@ -519,6 +597,8 @@ export function useGeneration(opts: UseGenerationOptions) {
       // 仅当前有效批次可重置共享状态：停止后旧请求的 finally 不得清掉新请求状态
       if (isActiveRun()) {
         activeRunId = null
+        // 未决确认按拒绝收尾（停止/异常时不再等待用户）
+        settleApproval({ approved: false, remember: false })
         // 未结算的工具步骤按本次运行结果收尾，避免永远停在「执行中」
         for (const step of agentSteps.value) {
           if (step.status !== "pending") continue
@@ -538,6 +618,8 @@ export function useGeneration(opts: UseGenerationOptions) {
 
   /** 停止生成 */
   const handleStop = () => {
+    // 先结算确认，再中止请求：弹窗立即消失，确认 Promise 不会悬挂
+    settleApproval({ approved: false, remember: false })
     if (abortController.value) {
       abortController.value.abort()
     }
@@ -582,6 +664,13 @@ export function useGeneration(opts: UseGenerationOptions) {
     agentStep.value = 0
     agentDraft.value = ""
     agentRunCompleted.value = false
+    agentSnapshot.value = { status: "idle" }
+    settleApproval({ approved: false, remember: false })
+  }
+
+  /** 撤回完成后清零写入计数 */
+  const resetAgentWriteCount = (): void => {
+    agentWriteCount.value = 0
   }
 
   return {
@@ -604,6 +693,9 @@ export function useGeneration(opts: UseGenerationOptions) {
     agentDraft,
     agentFallbackReason,
     agentRunCompleted,
+    pendingApproval,
+    agentSnapshot,
+    agentWriteCount,
     // computed
     availableModels,
     supportsThinking,
@@ -618,5 +710,7 @@ export function useGeneration(opts: UseGenerationOptions) {
     refreshProvider,
     clearDisplayState,
     resetAgentFallback,
+    decideApproval,
+    resetAgentWriteCount,
   }
 }

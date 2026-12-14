@@ -57,6 +57,8 @@ describe("思源只读工具", () => {
     expect(names.sort()).toEqual([
       "get_current_document",
       "get_time",
+      "list_blocks",
+      "read_block",
       "read_document",
       "search_documents",
     ])
@@ -204,7 +206,7 @@ describe("思源只读工具", () => {
     expect(result.content).toContain("缺少参数 id")
   })
 
-  it("pre-execute 白名单拦截未登记工具", async () => {
+  it("未注册工具返回明确错误（确认门不再维护只读白名单）", async () => {
     const app = await createApp()
     const result = await app.tools.execute({
       name: "delete_block",
@@ -212,7 +214,58 @@ describe("思源只读工具", () => {
     })
 
     expect(result.isError).toBe(true)
-    expect(result.content).toContain("已拦截")
+    expect(result.content).toContain("没有这个工具")
+  })
+
+  it("read_block 返回 markdown 与 updated（写工具的前置读取凭证）", async () => {
+    vi.mocked(api.getBlockByID).mockResolvedValueOnce({
+      id: "20240101120000-abc1234",
+      root_id: "20240101120000-doc0001",
+      content: "段落",
+      type: "p",
+      updated: "20240101120500",
+    } as any)
+    vi.mocked(api.getBlockMarkdown).mockResolvedValueOnce("段落内容")
+
+    const app = await createApp()
+    const result = await app.tools.execute({
+      name: "read_block",
+      args: { id: "20240101120000-abc1234" },
+    })
+
+    expect(result.isError).toBeUndefined()
+    const payload = JSON.parse(result.content)
+    expect(payload).toMatchObject({
+      id: "20240101120000-abc1234",
+      updated: "20240101120500",
+      markdown: "段落内容",
+    })
+  })
+
+  it("list_blocks 返回块 id、类型与内容摘要", async () => {
+    vi.mocked(api.sql).mockResolvedValueOnce([
+      {
+        id: "20240101120000-abc1234",
+        type: "p",
+        content: "第一段内容",
+      },
+      {
+        id: "20240101120000-h000001",
+        type: "h",
+        content: "小标题",
+      },
+    ])
+
+    const app = await createApp()
+    const result = await app.tools.execute({
+      name: "list_blocks",
+      args: { id: "20240101120000-doc0001" },
+    })
+
+    expect(result.isError).toBeUndefined()
+    expect(result.content).toContain("20240101120000-abc1234 | p | 第一段内容")
+    expect(result.content).toContain("20240101120000-h000001 | h | 小标题")
+    expect(vi.mocked(api.sql).mock.calls[0][0]).toContain("root_id = '20240101120000-doc0001'")
   })
 
   it("联网开关 + Key 均具备时才注册 web_search", async () => {

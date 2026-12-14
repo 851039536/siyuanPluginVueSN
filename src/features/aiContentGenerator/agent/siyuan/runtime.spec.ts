@@ -16,6 +16,10 @@ vi.mock("@/utils/aiApi", () => ({
 }))
 
 vi.mock("@/api", () => ({
+  createSnapshot: vi.fn().mockResolvedValue("snap-1"),
+  deleteBlock: vi.fn(),
+  updateBlock: vi.fn(),
+  appendBlock: vi.fn(),
   exportMdContent: vi.fn().mockResolvedValue({ content: "正文" }),
   getBlockMarkdown: vi.fn().mockResolvedValue("正文"),
   getBlockByID: vi.fn(),

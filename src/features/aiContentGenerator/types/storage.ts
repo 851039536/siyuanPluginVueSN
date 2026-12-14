@@ -17,6 +17,12 @@ export interface AISettings {
   enableReview: boolean
   /** Agent 模式（工具调用 + 多步生成）；供应商不支持时自动回退单次生成 */
   agentMode: boolean
+  /** Agent 执行能力：允许修改笔记（默认关闭；开启后每次写入需确认） */
+  agentWriteEnabled: boolean
+  /** 写前快照策略：auto = 每会话首次写入前创建一次；off = 不创建 */
+  agentSnapshotMode: "auto" | "off"
+  /** Agent 单轮最大步数（4/8/16） */
+  agentMaxSteps: number
   /** 上次选中的技能 id（空串 = 明确选择"无技能"） */
   skillId: string
 }
@@ -29,6 +35,9 @@ export const DEFAULT_AI_SETTINGS: AISettings = {
   webSearch: false,
   enableReview: false,
   agentMode: true,
+  agentWriteEnabled: false,
+  agentSnapshotMode: "auto",
+  agentMaxSteps: 8,
   skillId: "",
 }
 

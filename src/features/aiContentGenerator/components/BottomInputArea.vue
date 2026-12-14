@@ -155,6 +155,42 @@
       >
         {{ i18n.reviewToggleLabel }}
       </Switch>
+      <!-- 开关："允许写入"（Agent 执行能力：开启后每次写入都请求确认，默认关闭） -->
+      <Switch
+        v-if="agentMode && supportsAgent"
+        size="xsmall"
+        :model-value="agentWriteEnabled"
+        :title="i18n.agentWriteTitle"
+        @update:model-value="$emit('update:agentWriteEnabled', $event)"
+      >
+        <IconWrapper
+          name="shieldAlert"
+          :size="12"
+        />
+        <span>{{ i18n.agentWriteLabel }}</span>
+      </Switch>
+      <!-- 下拉：Agent 单轮最大步数（4 / 8 / 16） -->
+      <Select
+        v-if="agentMode && supportsAgent"
+        class="agent-steps-select"
+        size="xsmall"
+        placement="top"
+        :model-value="String(agentMaxSteps)"
+        :options="agentStepOptions"
+        :title="i18n.agentStepsTitle"
+        @update:model-value="onAgentStepsChange"
+      />
+      <!-- 下拉：写前快照策略（auto = 每会话首写前创建一次 / off = 不创建） -->
+      <Select
+        v-if="agentMode && supportsAgent && agentWriteEnabled"
+        class="agent-snapshot-select"
+        size="xsmall"
+        placement="top"
+        :model-value="agentSnapshotMode"
+        :options="agentSnapshotOptions"
+        :title="i18n.agentSnapshotTitle"
+        @update:model-value="onAgentSnapshotModeChange"
+      />
     </div>
 
     <!-- 第三行：输入框 + 执行按钮 -->
@@ -252,6 +288,12 @@ interface Props {
   agentMode: boolean
   /** 当前供应商是否支持工具调用（false 时开关禁用） */
   supportsAgent: boolean
+  /** Agent 是否允许修改笔记（默认关闭） */
+  agentWriteEnabled: boolean
+  /** Agent 单轮最大步数（4/8/16） */
+  agentMaxSteps: number
+  /** 写前快照策略 */
+  agentSnapshotMode: "auto" | "off"
 }
 
 const props = defineProps<Props>()
@@ -272,6 +314,9 @@ const emit = defineEmits<{
   'update:enableThinking': [value: boolean]
   'update:reasoningEffort': [value: DeepSeekReasoningEffort]
   'update:enableReview': [value: boolean]
+  'update:agentWriteEnabled': [value: boolean]
+  'update:agentMaxSteps': [value: number]
+  'update:agentSnapshotMode': [value: "auto" | "off"]
 }>()
 
 /** 快捷动作按钮：文案与图标均来自 ACTION_META 单一数据源 */
@@ -324,6 +369,29 @@ const reasoningEffortOptions = computed<SelectOption[]>(() => [
   { value: "high", label: props.i18n.reasoningEffortHigh },
   { value: "max", label: props.i18n.reasoningEffortMax },
 ])
+
+/** Agent 步数选项（4/8/16；文案模板 {n} 由 i18n 提供） */
+const AGENT_STEP_CHOICES = [4, 8, 16] as const
+const agentStepOptions = computed<SelectOption[]>(() => AGENT_STEP_CHOICES.map((n) => ({
+  value: String(n),
+  label: (props.i18n.agentStepsOption || "{n}").replace("{n}", String(n)),
+})))
+
+/** 步数变更（Select 值为 string | number | boolean | null，收敛为 4/8/16） */
+const onAgentStepsChange = (value: string | number | boolean | null) => {
+  const parsed = Number(value)
+  emit("update:agentMaxSteps", AGENT_STEP_CHOICES.includes(parsed as 4 | 8 | 16) ? parsed : 8)
+}
+
+/** 快照策略选项 */
+const agentSnapshotOptions = computed<SelectOption[]>(() => [
+  { value: "auto", label: props.i18n.agentSnapshotAuto },
+  { value: "off", label: props.i18n.agentSnapshotOff },
+])
+
+const onAgentSnapshotModeChange = (value: string | number | boolean | null) => {
+  emit("update:agentSnapshotMode", value === "off" ? "off" : "auto")
+}
 
 // 技能预览弹窗状态
 const showSkillPreview = ref(false)

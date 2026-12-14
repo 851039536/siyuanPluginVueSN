@@ -1,7 +1,20 @@
 <!-- Diff 对比预览组件：原文/新文差异视图（vue-diff），支持合并/分栏切换、增删行数统计与暗色主题适配 -->
 <template>
   <div class="diff-preview">
-    <div class="diff-toolbar">
+    <!-- 紧凑模式（确认弹窗内）：只保留增删行统计，不提供合并/分栏切换 -->
+    <div
+      v-if="compact"
+      class="diff-toolbar diff-toolbar--compact"
+    >
+      <span class="diff-stats">
+        <span class="stat-added">+{{ diffStats.addCount }}</span>
+        <span class="stat-removed">-{{ diffStats.removeCount }}</span>
+      </span>
+    </div>
+    <div
+      v-else
+      class="diff-toolbar"
+    >
       <div class="diff-toolbar-left">
         <!-- 工具栏标题："Diff 对比" -->
         <span class="diff-toolbar-title">{{ i18n.diffTitle }}</span>
@@ -74,9 +87,13 @@ interface Props {
   i18n: Record<string, string>
   originalContent: string
   newContent: string
+  /** 紧凑模式：隐藏视图切换工具栏，仅保留增删统计（确认弹窗内复用） */
+  compact?: boolean
 }
 
-const props = defineProps<Props>()
+const props = withDefaults(defineProps<Props>(), {
+  compact: false,
+})
 
 const diffMode = ref<"split" | "unified">("unified")
 const isDarkTheme = ref(false)

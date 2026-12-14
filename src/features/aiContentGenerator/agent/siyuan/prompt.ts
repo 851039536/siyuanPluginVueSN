@@ -19,6 +19,16 @@ const AGENT_RULES = [
 
 const DEFAULT_PERSONA = "你是一个专业的文档编辑助手，擅长优化 Markdown 文档，直接输出编辑后的完整文档。"
 
+/** 写入模式纪律：与思源“读后写、写前确认、以工具结果为准”的约定对齐 */
+const WRITE_RULES = [
+  "## 写入纪律（已开启）",
+  "1. 修改任何块之前，先用 list_blocks 定位目标块 id，再调用 read_block 读取该块，并原样回传它的 updated 作为 baseUpdated；没有读取凭证时不得写入。",
+  "2. 一次工具调用只做一类写操作（改一个块或追加一段），不要把多处修改塞进一次调用。",
+  "3. 写操作会由系统向用户请求确认；被拒绝或确认超时表示未执行，禁止换参数反复重试同一操作，应在回答中说明未写入。",
+  "4. 只有工具明确返回成功后，才可以声称“已写入”；工具报错时如实告知失败原因。",
+  "5. 优先做最小改动，保持原文标题层级、段落结构与语言风格。",
+].join("\n")
+
 function buildContextSection(run: AgentRunContext): string {
   const target = run.target
   if (!target) {
@@ -56,4 +66,11 @@ export function apply(ctx: Context, run: AgentRunContext): void {
     order: 20,
     render: () => buildContextSection(run),
   }))
+  if (run.write?.enabled) {
+    ctx.effect(() => ctx.systemPrompt.section({
+      id: "write-rules",
+      order: 15,
+      render: () => WRITE_RULES,
+    }))
+  }
 }

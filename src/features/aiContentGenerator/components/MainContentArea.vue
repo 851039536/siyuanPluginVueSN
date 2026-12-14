@@ -101,12 +101,15 @@
           :can-apply="canApply"
           :can-insert-sub-doc="canInsertSubDoc"
           :can-undo="canUndo"
+          :can-undo-writes="canUndoWrites"
+          :is-undoing-writes="isUndoingWrites"
           :show-direct-review="showDirectReview"
           :conversation-count="conversationCount"
           @stop="$emit('stop')"
           @applyEdit="$emit('applyEdit')"
           @insertSubdoc="$emit('insertSubdoc')"
           @undoEdit="$emit('undoEdit')"
+          @undoAgentWrites="$emit('undoAgentWrites')"
           @copy="$emit('copy')"
           @clear="$emit('clear')"
           @directReview="$emit('directReview')"
@@ -260,6 +263,10 @@ interface Props {
   canApply: boolean
   canInsertSubDoc: boolean
   canUndo: boolean
+  /** 是否存在可撤回的 Agent 写入 */
+  canUndoWrites?: boolean
+  /** 撤回 Agent 写入进行中 */
+  isUndoingWrites?: boolean
 
   // 自动修复
   isAutoFixing?: boolean
@@ -292,6 +299,7 @@ defineEmits<{
   (e: "applyEdit"): void
   (e: "insertSubdoc"): void
   (e: "undoEdit"): void
+  (e: "undoAgentWrites"): void
   (e: "copy"): void
   (e: "clear"): void
   (e: "toggleReasoning"): void

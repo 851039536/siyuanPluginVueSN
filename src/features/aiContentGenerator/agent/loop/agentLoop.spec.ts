@@ -8,7 +8,12 @@ import LlmRuntime from "../llm"
 import SessionStore from "../session"
 import ToolRuntime from "../tools"
 import SystemPrompt from "../systemPrompt"
-import AgentLoop, { AgentMaxStepsError } from "./index"
+import AgentLoop, {
+  AgentLoopStuckError,
+  AgentMaxStepsError,
+  AgentToolBudgetError,
+  canonicalToolSignature,
+} from "./index"
 import * as mockAdapter from "../adapters/mockAdapter"
 
 /** 注册一个最小时间工具，用于验证「模型 → 工具 → 模型」往返 */
@@ -28,7 +33,12 @@ const timeTool = {
   },
 }
 
-async function createApp(options: { maxSteps?: number, adapter?: any, provider?: string } = {}) {
+async function createApp(options: {
+  maxSteps?: number
+  maxToolCalls?: number
+  adapter?: any
+  provider?: string
+} = {}) {
   const app = new Context()
   await app.plugin(LlmRuntime)
   await app.plugin(SessionStore)
@@ -38,6 +48,7 @@ async function createApp(options: { maxSteps?: number, adapter?: any, provider?:
   await app.plugin(AgentLoop, {
     provider: options.provider ?? "mock",
     maxSteps: options.maxSteps ?? 4,
+    ...(options.maxToolCalls ? { maxToolCalls: options.maxToolCalls } : {}),
   })
   await app.plugin(timeTool)
   return app
@@ -277,5 +288,78 @@ describe("AgentLoop", () => {
     const session = app.sessions.create()
 
     await expect(app.agentLoop.run(session, "x")).resolves.toBe("ok")
+  })
+
+  it("同一工具重复调用：第三次跳过、第五次中止整轮", async () => {
+    const alwaysSame = {
+      name: "llm-repeat",
+      inject: ["llm"],
+      apply(ctx: any) {
+        ctx.effect(() => ctx.llm.registerAdapter("repeat", {
+          async *stream() {
+            yield {
+              type: "tool-call",
+              call: {
+                id: `repeat-${Date.now()}-${Math.random()}`,
+                name: "get_time",
+                arguments: "{\"x\":1,\"y\":2}",
+              },
+            }
+          },
+        }))
+      },
+    }
+    const app = await createApp({
+      adapter: alwaysSame,
+      provider: "repeat",
+      maxSteps: 10,
+    })
+    const session = app.sessions.create()
+
+    await expect(app.agentLoop.run(session, "循环")).rejects.toBeInstanceOf(AgentLoopStuckError)
+
+    const toolResults = session.log.filter((entry) => entry.type === "tool-result")
+    // 第 1、2 次执行，第 3、4 次跳过，第 5 次直接抛错
+    expect(toolResults).toHaveLength(4)
+    expect(toolResults[2].type === "tool-result" ? toolResults[2].state : "").toBe("skipped")
+    expect(toolResults[3].type === "tool-result" ? toolResults[3].state : "").toBe("skipped")
+  })
+
+  it("工具调用次数超预算时中止", async () => {
+    const alwaysTool = {
+      name: "llm-budget",
+      inject: ["llm"],
+      apply(ctx: any) {
+        let call = 0
+        ctx.effect(() => ctx.llm.registerAdapter("budget", {
+          async *stream() {
+            call++
+            yield {
+              type: "tool-call",
+              call: {
+                id: `budget-${call}`,
+                name: "get_time",
+                arguments: `{"n":${call}}`,
+              },
+            }
+          },
+        }))
+      },
+    }
+    const app = await createApp({
+      adapter: alwaysTool,
+      provider: "budget",
+      maxSteps: 10,
+      maxToolCalls: 2,
+    })
+    const session = app.sessions.create()
+
+    await expect(app.agentLoop.run(session, "预算")).rejects.toBeInstanceOf(AgentToolBudgetError)
+  })
+
+  it("canonicalToolSignature 忽略对象键顺序", () => {
+    expect(canonicalToolSignature("t", { a: 1, b: 2 }))
+      .toBe(canonicalToolSignature("t", { b: 2, a: 1 }))
+    expect(canonicalToolSignature("t", { a: 1 })).not.toBe(canonicalToolSignature("u", { a: 1 }))
   })
 })

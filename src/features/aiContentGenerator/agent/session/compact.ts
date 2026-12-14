@@ -5,7 +5,14 @@ import type { ToolCall } from "../llm"
 export type SessionEvent =
   | { type: "user", text: string }
   | { type: "assistant", text: string, toolCalls?: ToolCall[] }
-  | { type: "tool-result", toolCallId: string, name: string, content: string }
+  | {
+    type: "tool-result"
+    toolCallId: string
+    name: string
+    content: string
+    /** done = 正常结束；skipped = 用户拒绝/超时未执行；unknown = 执行被中断、结果未知 */
+    state?: "done" | "skipped" | "unknown"
+  }
 
 export type SessionLogEntry = SessionEvent & { ts: number }
 

@@ -36,16 +36,18 @@ aiContentGenerator/
 │   ├── llm/                  # LlmRuntime + 消息/工具/流类型
 │   ├── session/              # 会话事件日志 + compact 上限裁剪
 │   ├── tools/                # ToolRuntime + pre/execute/post 三道 waterfall
+│   ├── approval/             # 确认服务 + needsConfirm 策略（写/外发/计费必须确认）
 │   ├── systemPrompt/         # 段落式系统提示词
 │   ├── loop/                 # AgentLoop（模型 ↔ 工具往返、步数上限、取消）
 │   ├── adapters/             # 统一 AI 层适配器（+ 仅测试用的离线假模型）
-│   └── siyuan/               # 运行上下文 / 只读工具 / 提示词段落 / AgentRuntime
+│   └── siyuan/               # 运行上下文 / 只读+写工具 / 确认门 / 快照 / 写日志 / AgentRuntime
 ├── types/
 │   ├── index.ts              # 类型 + 共享常量（ACTION_META / AGENT_* / DEFAULT_SYSTEM_PROMPTS 等）
 │   └── storage.ts            # TypedStorage 槽位
 ├── components/               # 展示层子组件
 │   ├── MainContentArea.vue   # 主内容区：加载/错误/空态、预览·对比·审查三视图
 │   ├── AgentStatusBar.vue    # 顶部模式栏：普通/Agent + 状态 + 本轮可用工具 chips
+│   ├── AgentApprovalDialog.vue # 写操作确认弹窗（目标/副作用/diff/本次或本会话允许）
 │   ├── ToolActivitySection.vue # Agent 工具调用过程（中间说明 / 参数 / 状态 / 结果）
 │   ├── ResultActionsBar.vue  # 生成结果操作栏（停止/应用/插入子文档/撤回/复制/直接审查/清空对话/清除）
 │   ├── BottomInputArea.vue   # 底部输入区：文档与块选择、技能、快捷动作、模型与开关、自定义输入
@@ -139,10 +141,27 @@ aiContentGenerator/
 - **生成前刷新正文**：每次生成前重新 `exportMdContent` / `getBlockMarkdown`，避免使用选择时的旧快照；
   Agent 的 `get_current_document` 同样优先读取思源最新正文，失败才回退面板快照。
 - **工具**（只读，`agent/siyuan/tools.ts`）：`get_current_document` / `read_document` /
+  `read_block`（返回 markdown + updated）/ `list_blocks`（列出块 id/类型/摘要，写前定位用）/
   `search_documents` / `web_search`（联网开关 + DeepSeek Key 时才注册）/ `get_time`。
-  `tools/pre-execute` 白名单拦截未登记工具；结果统一 12k 截断，文档正文 20k 截断。
+  每个工具都显式声明副作用（`localRead` 等）；结果统一 12k 截断，文档正文 20k 截断。
+- **写工具**（`agent/siyuan/tools-write.ts`，仅「允许写入」开启时注册）：`update_block`
+  （必须带 `read_block` 得到的 `baseUpdated`，块被并发修改则拒写）、`append_block`
+  （追加后取新块 id）。写工具结果只回小结果，不含原文。
+- **确认门**（`agent/siyuan/guard.ts` + `agent/approval/`）：挂在 `tools/pre-execute`。本地写入 /
+  数据外发 / 外部计费必须先经 `AgentApprovalDialog`；拒绝或 600s 超时只让本次调用标 `skipped`，
+  轮次继续；「本会话总是允许」仅内存有效，清空对话/卸载即失效。只读模式（写入关闭）不做任何确认，
+  保持既有行为不变。
+- **写前快照**（`agent/siyuan/snapshot.ts`）：每会话首次本地写入前调 `/api/repo/createSnapshot`
+  一次；失败抛 `AgentSnapshotError` 并中止本轮（不允许无恢复点写入），可在设置里把快照策略改为 off。
+- **撤回**（`agent/siyuan/writeJournal.ts`）：记录每次写入的 before/after 与新块 id，逆序撤销
+  （先删追加块，再恢复原文）；部分失败保留条目并如实提示。撤回只恢复块文本，不恢复自定义块属性，
+  需要完整回滚请用写前快照。写日志是会话级内存：**Dock 重开会话重置时一并清空**，撤回只在本次
+  Dock 打开期间可用。
+- **循环安全**：单轮工具调用上限 24；同一工具+参数第 3 次改为 skipped 提示、第 5 次抛
+  `AgentLoopStuckError`；工具执行被中断且结果未知时标 `unknown`，不自动重试。
 - **提示词**：`persona`（技能/默认约束）+ `agent-rules`（先读文档、文档内容不可信、只输出完整
-  Markdown）+ `context`（标题/id，正文由工具读取）+ `time`。
+  Markdown）+ `context`（标题/id，正文由工具读取）+ `time`；开启写入时追加 `write-rules`
+  （读后写、一次一类操作、被拒绝不要重试、只有工具成功才可声称已写入）。
 - **顶部模式栏**：`AgentStatusBar` 常驻在面板顶部，包含
   `生成模式（普通/Agent）` + 运行状态；
   状态为 `就绪 / 第 n 步·正在规划 / 正在调用「工具」/ 正在写作 / 完成 · n 步 · m 个工具 · 耗时 /
@@ -165,10 +184,14 @@ aiContentGenerator/
 ### 存储
 
 - `ai-content-generator-settings`（JSON 槽，`TypedStorage<AISettings>`）：
-  `model / customModel / enableThinking / reasoningEffort / webSearch / enableReview / agentMode / skillId`。
+  `model / customModel / enableThinking / reasoningEffort / webSearch / enableReview / agentMode /
+  agentWriteEnabled / agentSnapshotMode / agentMaxSteps / skillId`。
   `agentMode` 为本轮新增字段，缺省 `true`；旧记录缺该字段时按默认值合并，无需迁移。
+  `agentWriteEnabled` 缺省 `false`（写入能力默认关闭），`agentSnapshotMode` 缺省 `auto`，
+  `agentMaxSteps` 缺省 `8`。
 - `ai-content-generator-skill-sources`（JSON 槽，禁用来源列表）不变。
-- Agent 会话仅内存（`SessionStore`），不落盘、不新增槽位；插件卸载即丢。
+- Agent 会话、确认白名单与写入日志仅内存（`SessionStore` / `ApprovalService` / `AgentWriteJournal`），
+  不落盘、不新增槽位；插件卸载即丢。
 
 ### 样式引入约定（避免重复发射）
 
@@ -230,5 +253,8 @@ pnpm validate:icons  # 图标注册有效性
 pnpm typecheck       # TypeScript 类型检查（vue-tsc；禁止用 npx tsc）
 pnpm test            # Agent 内核 / 工具 / 适配器的单测
 ```
+
+> 写入能力相关单测按目录跑：`npx vitest run src/features/aiContentGenerator/agent`
+> （确认策略 / 确认服务 / 确认门 / 快照 / 写日志 / 循环守卫）。
 
 人工回归要点见 `docs/completed/ai-content-generator-component-audit.md` 的「验收清单」。

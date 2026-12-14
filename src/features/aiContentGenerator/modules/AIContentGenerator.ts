@@ -32,7 +32,8 @@ import AIContentGeneratorPanel from "../index.vue"
 import { localize } from "../utils"
 import type { AgentRunHooks } from "../agent/siyuan/runtime"
 import { AgentRuntime } from "../agent/siyuan/runtime"
-import { AgentMaxStepsError } from "../agent/loop"
+import { AgentLoopStuckError, AgentMaxStepsError, AgentToolBudgetError } from "../agent/loop"
+import { AgentSnapshotError } from "../agent/siyuan/snapshot"
 import { AGENT_MAX_STEPS } from "../types"
 
 /**
@@ -227,6 +228,16 @@ export class AIContentGenerator {
     this.agentRuntime?.resetSession()
   }
 
+  /** 撤回本次会话内的全部 Agent 写入（面板「撤回 Agent 写入」调用） */
+  public async undoAgentWrites(): Promise<{ ok: boolean, failed: number }> {
+    if (!this.agentRuntime) return { ok: false, failed: 0 }
+    const result = await this.agentRuntime.undoWrites()
+    return {
+      ok: result.ok,
+      failed: result.failed,
+    }
+  }
+
   /** 当前 provider::model 的 Agent 能力快照（Dock 重开时恢复状态条）；modelOverride 为面板本地选择的模型 */
   public getAgentCapability(modelOverride?: string): AgentCapability {
     const apiConfig = this.getApiConfig()
@@ -294,6 +305,7 @@ export class AIContentGenerator {
         onResetAgentCapability: () => {
           this.resetAgentCapability()
         },
+        onUndoAgentWrites: () => this.undoAgentWrites(),
       },
     })
   }
@@ -457,17 +469,41 @@ export class AIContentGenerator {
         baseSystemPrompt: agent.baseSystemPrompt,
         webSearch: !!agent.webSearch,
         searchConfig: agent.webSearch ? apiConfig.searchConfig ?? null : null,
+        ...(agent.write
+          ? {
+              write: {
+                enabled: !!agent.write.enabled,
+                snapshot: agent.write.snapshot,
+                confirmMode: "risk" as const,
+              },
+            }
+          : {}),
+        ...(agent.maxSteps ? { maxSteps: agent.maxSteps } : {}),
       }, hooks, {
         model: apiConfig.model,
         maxTokens: options.maxTokens,
         signal: options.signal,
         // 有目标文档时首步强制读取，保证 Agent 与普通生成有实质差异
         requireFirstTool: agent.target ? "get_current_document" : undefined,
+        ...(options.onAgentApproval
+          ? { approval: { request: options.onAgentApproval } }
+          : {}),
+        ...(options.onAgentWrite ? { onWrite: options.onAgentWrite } : {}),
+        ...(options.onAgentSnapshot ? { onSnapshot: options.onAgentSnapshot } : {}),
       })
     } catch (error) {
       // 步数上限是用户可理解的失败：转成 i18n 文案，避免把内部错误名暴露给界面
       if (error instanceof AgentMaxStepsError) {
-        throw new Error(this.t("agentMaxSteps", { n: AGENT_MAX_STEPS }))
+        throw new Error(this.t("agentMaxSteps", { n: agent.maxSteps ?? AGENT_MAX_STEPS }))
+      }
+      if (error instanceof AgentSnapshotError) {
+        throw new Error(this.t("agentSnapshotFailed", { error: error.message }))
+      }
+      if (error instanceof AgentToolBudgetError) {
+        throw new Error(this.t("agentToolBudget"))
+      }
+      if (error instanceof AgentLoopStuckError) {
+        throw new Error(this.t("agentLoopStuck"))
       }
       throw error
     }

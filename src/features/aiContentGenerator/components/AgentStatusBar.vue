@@ -92,6 +92,12 @@ const props = defineProps<{
   agentMode: boolean
   /** 当前供应商是否支持工具调用 */
   supportsAgent: boolean
+  /** 是否有写操作等待用户确认 */
+  pendingApproval?: boolean
+  /** 写前快照状态 */
+  snapshotStatus?: "idle" | "creating" | "created" | "failed"
+  /** 快照失败原因 */
+  snapshotError?: string
 }>()
 
 defineEmits<{
@@ -111,6 +117,19 @@ const text = computed(() => {
     case "ready":
       return props.i18n.agentStatusReady
     case "running": {
+      if (props.snapshotStatus === "creating") {
+        return props.i18n.agentStatusSnapshotCreating
+      }
+      if (props.pendingApproval) {
+        return localize(props.i18n, "agentStatusAwaitingConfirm", {
+          tool: toolLabel.value,
+        })
+      }
+      if (props.snapshotStatus === "failed") {
+        return localize(props.i18n, "agentSnapshotFailed", {
+          error: props.snapshotError || "",
+        })
+      }
       if (props.phase === "tool" && toolLabel.value) {
         return localize(props.i18n, "agentStatusTool", {
           n: props.step,

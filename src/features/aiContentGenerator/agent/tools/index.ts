@@ -7,6 +7,12 @@
 import type { Context } from "../cordis"
 import { Service } from "../cordis"
 import type { ToolSchema } from "../llm"
+import type {
+  AgentApprovalRequest,
+  ToolEffectScope,
+  ToolEffects,
+  ToolSource,
+} from "@/types/ai"
 
 declare module "../cordis/context" {
   interface Context {
@@ -15,13 +21,45 @@ declare module "../cordis/context" {
 }
 
 export interface ToolDefinition extends ToolSchema {
-  execute(args: any, exec: ToolExecution): Promise<string> | string
+  /**
+   * 能力元数据（对齐思源 kernel/mcp/tools.Tool 的安全字段）。
+   * 只影响确认/快照策略，不会发给模型。
+   */
+  meta?: ToolMeta
+  execute(args: any, exec: ToolExecution): Promise<string | ToolResult> | string | ToolResult
+}
+
+/** 确认弹窗预览规格（对齐 AgentApprovalRequest.preview） */
+export type ToolPreview = NonNullable<AgentApprovalRequest["preview"]>
+
+export interface ToolMeta {
+  /** 面向用户的中文标题（确认弹窗 / 工具卡片） */
+  title?: string
+  /** 来源；未声明按 native 处理 */
+  source?: ToolSource
+  /** 写操作影响范围（决定是否需要写前快照） */
+  effectScope?: ToolEffectScope
+  /**
+   * 静态副作用。**未声明 = 按「可能写入」处理**（对齐思源 ReadOnlyHint 语义），
+   * 因此只读工具也必须显式声明 `{ localRead: true }`。
+   */
+  effects?: ToolEffects
+  /** 按参数动态判定副作用（优先于静态 effects），适合同一工具不同 action 的场景 */
+  effectsFor?: (args: any) => ToolEffects
+  /** 确认弹窗预览（有副作用且需确认时由确认门调用；仅用于展示） */
+  preview?: (args: any) => Promise<ToolPreview | undefined> | ToolPreview | undefined
 }
 
 export interface ToolExecution {
   name: string
   args: any
   sessionId?: string
+  /** 模型给出的工具调用 id（确认请求与 UI 关联用） */
+  callId?: string
+  /** 本次调用解析出的副作用（pre-execute 之前由调用方填充） */
+  effects?: ToolEffects
+  /** 本次调用的中文标题 */
+  title?: string
   /** 用户取消信号：工具应尽早检查并中止（联网搜索等） */
   signal?: AbortSignal
 }
@@ -29,6 +67,16 @@ export interface ToolExecution {
 export interface ToolResult {
   content: string
   isError?: boolean
+  /** done = 正常结束；skipped = 用户拒绝/超时未执行；unknown = 执行被中断、结果未知 */
+  state?: "done" | "skipped" | "unknown"
+  /** 结构化元信息（宿主渲染引用/撤回；模型只读 content） */
+  meta?: {
+    docId?: string
+    blockIds?: string[]
+    truncated?: boolean
+    totalChars?: number
+    undoToken?: string
+  }
 }
 
 export interface ToolDecision {
@@ -69,6 +117,11 @@ export class ToolRuntime extends Service {
     return this.tools.has(name)
   }
 
+  /** 读取工具定义（确认门需要它的 meta；未注册返回 undefined） */
+  get(name: string): ToolDefinition | undefined {
+    return this.tools.get(name)
+  }
+
   async execute(exec: ToolExecution): Promise<ToolResult> {
     const decision = await this.ctx.waterfall("tools/pre-execute", exec, async (): Promise<ToolDecision> => ({ allow: true })) as ToolDecision
 
@@ -77,6 +130,7 @@ export class ToolRuntime extends Service {
       result = {
         content: `已拦截：${decision.reason ?? "不允许调用"} ${exec.name}`,
         isError: true,
+        state: "skipped",
       }
     } else {
       result = await this.ctx.waterfall("tools/execute", exec, async (): Promise<ToolResult> => {
@@ -86,7 +140,10 @@ export class ToolRuntime extends Service {
           isError: true,
         }
         try {
-          return { content: await tool.execute(exec.args, exec) }
+          const output = await tool.execute(exec.args, exec)
+          return typeof output === "string"
+            ? { content: output, state: "done" }
+            : { ...output, state: output.state ?? "done" }
         } catch (error: any) {
           return {
             content: `工具出错：${error?.message ?? String(error)}`,

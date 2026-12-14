@@ -1,0 +1,57 @@
+// 速记 — Tab 导航栏样式（下划线式）
+
+@use "@/variables.scss" as *;
+@use "./index.scss" as *;
+
+.panel-tabs {
+  display: flex;
+  gap: $s-3;
+  padding: $s-1 $s-3;
+  border-bottom: 1px solid var(--b3-border-color);
+  flex-shrink: 0;
+  // 窄面板兜底：横向可滚动且不折行（滚动条隐藏，避免挤占高度）
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+.panel-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: $s-1;
+  padding: $s-1;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--b3-theme-on-surface-light);
+  font-size: $t-xs;
+  font-family: inherit;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: color 0.12s, border-color 0.12s;
+
+  &:hover {
+    color: var(--b3-theme-on-surface);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--b3-theme-primary);
+    outline-offset: 1px;
+  }
+
+  // 激活态：品牌蓝下划线 + 文字
+  &--active {
+    color: var(--b3-theme-primary);
+    border-bottom-color: var(--b3-theme-primary);
+    font-weight: $fw-semibold;
+  }
+}
+
+// Tab 条目计数徽标（等宽数字，避免切换 Tab 时宽度跳动）
+.panel-tab__count {
+  @extend %qn-count-badge;
+}

@@ -1,10 +1,12 @@
 /**
  * 速记功能 — 共享工具函数
- * 提供条目 ID 生成、持久化失败提示守卫与 AI 润色流式回填辅助，供多个 composable / 组件复用，避免复制粘贴
+ * 提供条目 ID 生成、持久化失败提示守卫、AI 润色流式回填与提交快捷键处理，供多个 composable / 组件复用
  */
+import type { QuickNoteI18n } from "./types"
 import type { PolishFn } from "./composables/useAiPolish"
 import { pushMsg } from "@/api"
 import { PolishError } from "./composables/useAiPolish"
+import { isSubmitShortcut } from "./pureUtils"
 
 /** 生成条目唯一 ID（时间戳 + 随机串） */
 export function generateId(): string {
@@ -17,7 +19,7 @@ export function generateId(): string {
  * 视图层的 CRUD 调用无需 await —— 写盘顺序由 QuickNoteStorage 的串行锁保证
  * @param i18n 功能文案（saveFailed 提示键）
  */
-export function createPersistGuard(i18n: Record<string, string>): (task: () => Promise<void>) => void {
+export function createPersistGuard(i18n: QuickNoteI18n): (task: () => Promise<void>) => void {
   return (task) => {
     task().catch((err) => {
       console.error("[quickNote] 保存失败:", err)
@@ -38,7 +40,7 @@ export async function polishText(
   polish: PolishFn,
   target: { value: string },
   original: string,
-  i18n: Record<string, string>,
+  i18n: QuickNoteI18n,
 ): Promise<void> {
   try {
     target.value = ""
@@ -50,6 +52,7 @@ export async function polishText(
       target.value = original
     }
   } catch (err) {
+    console.error("[quickNote] AI 润色失败:", err)
     target.value = original
     if (err instanceof PolishError && err.code === "NO_API_KEY") {
       pushMsg(i18n.polishNoApiKey, 5000, "info")
@@ -57,4 +60,34 @@ export async function polishText(
       pushMsg(i18n.polishFailed, 5000, "error")
     }
   }
+}
+
+/**
+ * 创建 AI 润色点击处理器：并发锁 + 空文本守卫 + 失败恢复原稿
+ * 三个使用点（待办表单 / 灵感表单 / 灵感编辑态）共用，避免逐处复制守卫代码
+ */
+export function createPolishHandler(
+  polish: PolishFn,
+  isPolishing: () => boolean,
+  target: { value: string },
+  i18n: QuickNoteI18n,
+): () => Promise<void> {
+  return async () => {
+    if (isPolishing() || !target.value.trim()) return
+    await polishText(polish, target, target.value, i18n)
+  }
+}
+
+/**
+ * 提交快捷键（Ctrl+Enter / ⌘+Enter）统一处理：命中则阻止默认换行并执行提交
+ * @returns 是否命中并已执行
+ */
+export function handleSubmitShortcut(
+  event: KeyboardEvent,
+  submit: () => void,
+): boolean {
+  if (!isSubmitShortcut(event)) return false
+  event.preventDefault()
+  submit()
+  return true
 }

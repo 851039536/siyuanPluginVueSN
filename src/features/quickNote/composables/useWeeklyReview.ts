@@ -8,6 +8,7 @@ import type { Ref } from "vue"
 import type {
   ProjectItem,
   TodoItem,
+  TodoPriority,
 } from "../types"
 import type { ChartData } from "@/components/chart.types"
 import {
@@ -66,13 +67,14 @@ export function useWeeklyReview(
   const weekTotal = computed(() => completedInRange.value.length)
 
   /** 上一周完成事项总数（环比对比基准） */
-  const prevWeekTotal = computed(() =>
-    todosRef.value.filter((t) => {
+  const prevWeekTotal = computed(() => {
+    const prevEnd = weekStart.value
+    const prevStart = prevEnd - WEEK_MS
+    return todosRef.value.filter((t) => {
       if (!t.done || !t.doneAt) return false
-      const prevStart = weekStart.value - WEEK_MS
-      return t.doneAt >= prevStart && t.doneAt < weekStart.value
-    }).length,
-  )
+      return t.doneAt >= prevStart && t.doneAt < prevEnd
+    }).length
+  })
 
   /** 环比趋势：选中周完成数 - 上周完成数（正=上升，负=下降，0=持平） */
   const trend = computed(() => weekTotal.value - prevWeekTotal.value)
@@ -80,21 +82,45 @@ export function useWeeklyReview(
   /** 日均完成数（保留 1 位小数） */
   const weekAvg = computed(() => Math.round((weekTotal.value / 7) * 10) / 10)
 
+  /** 选中周完成事项的优先级计数（单次遍历，供环形图复用） */
+  const priorityCounts = computed<Record<TodoPriority, number>>(() => {
+    const counts: Record<TodoPriority, number> = {
+      urgent: 0,
+      high: 0,
+      medium: 0,
+      low: 0,
+    }
+    for (const todo of completedInRange.value) {
+      counts[todo.priority] += 1
+    }
+    return counts
+  })
+
   /** 优先级分布（环形图数据）：选中周各优先级完成数 */
   const priorityDistribution = computed<ChartData[]>(() => {
-    const priorities = Object.keys(PRIORITY_META) as Array<keyof typeof PRIORITY_META>
-    return priorities.map((p) => ({
-      label: p, // 由图表层经 i18n 转文案
-      value: completedInRange.value.filter((t) => t.priority === p).length,
-      color: PRIORITY_META[p].color,
+    const priorities = Object.keys(PRIORITY_META) as TodoPriority[]
+    return priorities.map((priority) => ({
+      label: priority, // 由图表层经 i18n 转文案
+      value: priorityCounts.value[priority],
+      color: PRIORITY_META[priority].color,
     }))
+  })
+
+  /** 选中周完成事项的项目计数（单次遍历，供条形图复用） */
+  const completedByProject = computed(() => {
+    const counts = new Map<string, number>()
+    for (const todo of completedInRange.value) {
+      if (!todo.projectId) continue
+      counts.set(todo.projectId, (counts.get(todo.projectId) ?? 0) + 1)
+    }
+    return counts
   })
 
   /** 项目精力分布（条形图数据）：选中周各项目关联待办完成数 */
   const projectEffort = computed<ChartData[]>(() => {
     return projectsRef.value.map((proj) => ({
       label: proj.name,
-      value: completedInRange.value.filter((t) => t.projectId === proj.id).length,
+      value: completedByProject.value.get(proj.id) ?? 0,
       color: STATUS_META[proj.status]?.color ?? STATUS_META.active.color,
     }))
   })

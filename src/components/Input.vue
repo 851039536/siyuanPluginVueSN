@@ -29,6 +29,7 @@
           ref="textareaRef"
           :value="modelValue"
           :placeholder="placeholder"
+          :aria-label="ariaLabel"
           :disabled="disabled"
           :readonly="readonly"
           :maxlength="maxlength"
@@ -56,6 +57,7 @@
           :type="inputType"
           :value="modelValue"
           :placeholder="placeholder"
+          :aria-label="ariaLabel"
           :disabled="disabled"
           :readonly="readonly"
           :maxlength="maxlength"
@@ -143,6 +145,8 @@ interface Props {
   type?: InputType
   size?: InputSize
   placeholder?: string
+  /** 无可见标签时的无障碍名称（绑到内部原生控件） */
+  ariaLabel?: string
   disabled?: boolean
   readonly?: boolean
   label?: string

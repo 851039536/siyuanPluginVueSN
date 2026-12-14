@@ -22,8 +22,43 @@ export function parseDateStr(str: string): Date | null {
   return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
 }
 
+/** 一天毫秒数 */
+const DAY_MS = 86_400_000
+
 /** 一周毫秒数（周界递推用） */
-export const WEEK_MS = 7 * 86_400_000
+export const WEEK_MS = 7 * DAY_MS
+
+/** 本地日期零点（抹掉时刻，避免同一天不同时间被算成 1 天） */
+function startOfDay(date: Date): number {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
+}
+
+/** 两个日期相差的整天数（忽略时刻；to - from，负数表示 to 早于 from） */
+export function diffInDays(fromStart: Date, toStart: Date): number {
+  return Math.round((startOfDay(toStart) - startOfDay(fromStart)) / DAY_MS)
+}
+
+/** 毫秒时间戳 → 本地 "MM/DD"（复盘周界展示用） */
+export function formatMonthDay(ts: number): string {
+  const date = new Date(ts)
+  return `${String(date.getMonth() + 1).padStart(2, "0")}/${String(date.getDate()).padStart(2, "0")}`
+}
+
+/** 毫秒时间戳 → 本地 "MM/DD HH:mm"（灵感创建时间展示用） */
+export function formatShortDateTime(ts: number): string {
+  const date = new Date(ts)
+  const hour = String(date.getHours()).padStart(2, "0")
+  const minute = String(date.getMinutes()).padStart(2, "0")
+  return `${formatMonthDay(ts)} ${hour}:${minute}`
+}
+
+/**
+ * 提交快捷键判定：Ctrl+Enter（Windows/Linux）或 ⌘+Enter（macOS）
+ * 只看键名与修饰键，便于在 node 环境单测（不依赖 DOM 事件）
+ */
+export function isSubmitShortcut(e: { key: string, ctrlKey: boolean, metaKey: boolean }): boolean {
+  return e.key === "Enter" && (e.ctrlKey || e.metaKey)
+}
 
 /**
  * 指定周偏移的周一零点时间戳（offset=0 本周，1 上周…）
@@ -171,7 +206,6 @@ const COMPLETED_TODO_RETENTION_DAYS = 63
 const INSPIRATION_LIMIT = 500
 /** 项目条数上限（裁剪时进行中优先，已完成仅填充剩余名额） */
 const PROJECT_LIMIT = 200
-const DAY_MS = 86_400_000
 
 /** 裁剪超期已完成待办；无裁剪时返回原数组引用（供变更判定） */
 function trimCompletedTodos(todos: TodoItem[], cutoff: number): TodoItem[] {

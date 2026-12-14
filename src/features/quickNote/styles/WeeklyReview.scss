@@ -45,7 +45,8 @@
 
 .qn-review__stats {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  // 内在自适应：面板缩窄时自动减少列数，不依赖视口媒体查询
+  grid-template-columns: repeat(auto-fit, minmax(88px, 1fr));
   gap: $s-2;
 }
 
@@ -94,7 +95,8 @@
 
 .qn-review__charts {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  // 宽度足够时双列，缩到 360px 面板宽度时自动落单列
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: $s-3;
 }
 
@@ -201,11 +203,4 @@
 // 无卡点柔和提示
 .qn-review__block-empty {
   @extend %qn-empty-state;
-}
-
-// 窄屏：双图表回落单列（360px 下每列过窄会导致图例与轴标签重叠）
-@include mobile {
-  .qn-review__charts {
-    grid-template-columns: 1fr;
-  }
 }

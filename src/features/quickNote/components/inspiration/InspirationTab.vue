@@ -1,3 +1,4 @@
+<!-- 速记 — 灵感 Tab（新增表单 + 标签筛选 + 灵感列表） -->
 <template>
   <section class="panel-section">
     <!-- 灵感新增表单 + 标签筛选栏 -->
@@ -12,21 +13,13 @@
     />
     <div class="insp-list">
       <!-- 空态提示（区分「暂无灵感」与「当前标签下无结果」，后者提供清除筛选入口） -->
-      <div
+      <EmptyState
         v-if="filteredInspirations.length === 0"
-        class="qn-empty"
-      >
-        <IconWrapper
-          name="sparkles"
-          :size="16"
-        />
-        <span class="qn-empty__text">{{ activeTag === null ? i18n.inspEmpty : i18n.inspEmptyTag }}</span>
-        <button
-          v-if="activeTag !== null"
-          class="qn-empty__action"
-          @click="handleSelectTag(null)"
-        >{{ i18n.clearFilter }}</button>
-      </div>
+        icon="sparkles"
+        :text="activeTag === null ? i18n.inspEmpty : i18n.inspEmptyTag"
+        :action-label="activeTag === null ? undefined : i18n.clearFilter"
+        @action="handleSelectTag(null)"
+      />
       <InspirationItem
         v-for="item in filteredInspirations"
         :key="item.id"
@@ -34,7 +27,7 @@
         :i18n="i18n"
         :polishing="polishing"
         :polish="polish"
-        @update="(c, t) => inspirations.update(item.id, c, t)"
+        @update="(content, tags) => handleInspUpdate(item.id, content, tags)"
         @remove="handleInspRemove(item.id)"
         @filter-tag="handleSelectTag"
       />
@@ -43,21 +36,22 @@
 </template>
 
 <script setup lang="ts">
+import type { PolishFn } from "../../composables/useAiPolish"
+import type { ConfirmDialogApi } from "../../composables/useConfirmDialog"
+import type { InspirationsApi } from "../../composables/useInspirations"
 /**
  * 速记功能 — 灵感 Tab
  * 灵感新增表单 + 标签筛选栏 + 灵感列表；标签筛选状态由 inspirations composable 持有，
  * 删除/更新直达 composable，编辑态由 InspirationItem 自管理；
  * AI 润色函数由父层注入并透传给表单与各条目（子组件不自行创建 composable）
  */
-import type { PolishFn } from "../../composables/useAiPolish"
-import type { ConfirmDialogApi } from "../../composables/useConfirmDialog"
-import type { InspirationsApi } from "../../composables/useInspirations"
+import type { QuickNoteI18n } from "../../types"
+import EmptyState from "../common/EmptyState.vue"
 import InspirationForm from "./InspirationForm.vue"
 import InspirationItem from "./InspirationItem.vue"
-import IconWrapper from "@/components/IconWrapper.vue"
 
 const props = defineProps<{
-  i18n: Record<string, string>
+  i18n: QuickNoteI18n
   inspirations: InspirationsApi
   /** AI 润色进行中（透传表单与条目） */
   polishing: boolean
@@ -77,7 +71,7 @@ const activeTag = inspirations.activeTag
 const filteredInspirations = inspirations.filteredInspirations
 
 /** 删除灵感（经父层确认弹窗二次确认） */
-const handleInspRemove = (id: string) => {
+const handleInspRemove = (id: string): void => {
   props.confirm.open({
     header: props.i18n.deleteConfirm,
     acceptLabel: props.i18n.delete,
@@ -89,12 +83,19 @@ const handleInspRemove = (id: string) => {
 }
 
 /** 切换筛选标签 */
-const handleSelectTag = (tag: string | null) => {
+const handleSelectTag = (tag: string | null): void => {
   inspirations.activeTag.value = tag
+}
+
+/** 保存灵感编辑（内容 + 原始标签输入） */
+const handleInspUpdate = (id: string, content: string, tags: string): void => {
+  inspirations.update(id, {
+    content,
+    tags,
+  })
 }
 </script>
 
 <style scoped lang="scss">
-@use "../../styles/index.scss";
 @use "../../styles/utilities.scss";
 </style>

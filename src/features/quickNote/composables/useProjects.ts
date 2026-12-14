@@ -7,6 +7,9 @@ import type {
   AppData,
   ProjectItem,
   ProjectProgress,
+  ProjectSubmitPayload,
+  ProjectUpdatePatch,
+  QuickNoteI18n,
   TodoItem,
 } from "../types"
 import type { QuickNoteStorage } from "../types/storage"
@@ -25,7 +28,7 @@ export type ProjectsApi = ReturnType<typeof useProjects>
 export function useProjects(
   storage: QuickNoteStorage,
   todosRef: Ref<TodoItem[]>,
-  i18n: Record<string, string>,
+  i18n: QuickNoteI18n,
 ) {
   const projects: Ref<ProjectItem[]> = ref([])
 
@@ -57,7 +60,7 @@ export function useProjects(
   }
 
   /** 新增项目 */
-  const add = (partial: Omit<ProjectItem, "id" | "createdAt" | "updatedAt">): void => {
+  const add = (partial: Omit<ProjectSubmitPayload, "id">): void => {
     const name = partial.name.trim()
     if (!name) return
     const ts = Date.now()
@@ -72,11 +75,11 @@ export function useProjects(
       updatedAt: ts,
     }
     projects.value = [item, ...projects.value]
-    runPersist(() => persist())
+    runPersist(persist)
   }
 
   /** 更新项目（文本字段与新增模式一致做 trim） */
-  const update = (id: string, patch: Partial<Omit<ProjectItem, "id" | "createdAt">>): void => {
+  const update = (id: string, patch: ProjectUpdatePatch): void => {
     const project = projects.value.find((p) => p.id === id)
     if (!project) return
     const {

@@ -53,14 +53,19 @@ export class QuickNoteStorage {
 
   /**
    * 单次读取统一数据槽（含增长型数据裁剪，裁剪有变更时落盘）
-   * 供面板挂载时一次性取快照，避免三个 composable 各读一次
+   * 供面板挂载时一次性取快照，避免三个 composable 各读一次。
+   * 读取与裁剪写入在同一把串行锁内完成，避免裁剪结果覆盖并发写。
    */
   async loadAll(): Promise<AppData> {
-    const data = await this.data.loadOrDefault()
-    const pruned = pruneAppData(data, Date.now())
-    if (pruned === data) return data
-    await this.mutate(() => pruned)
-    return pruned
+    return this.runExclusive(async () => {
+      const current = await this.data.loadOrDefault()
+      const pruned = pruneAppData(current, Date.now())
+      if (pruned === current) return current
+      if (!(await this.data.save(pruned))) {
+        throw new Error("quick-note-data 保存失败")
+      }
+      return pruned
+    })
   }
 
   /**

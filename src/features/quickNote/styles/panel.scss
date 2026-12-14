@@ -1,8 +1,6 @@
-// QuickNote 根面板样式
+// 速记根面板样式（壳层布局、滚动区、缩放把手、加载错误态）
 // 仅 quickNote/index.vue 的 scoped style 引用 → 全项目只发射一份。
-// index.scss 只导出 %占位类（@use 不转发成员），Token 需直接 @use 全局壳。
 @use "@/variables.scss" as *;
-@use './index.scss' as *;
 
 .quick-note-panel {
   // 缩放把手定位锚点（把手绝对定位到面板右下角）
@@ -49,265 +47,31 @@
   }
 }
 
-// ========== 最小化态：纯图标小按钮（点击展开） ==========
-
-.mini-bar {
-  // 30×30：容器由 Manager 固定为 32px，四周留 1px 兼容 border-box / content-box
-  position: relative;
-  flex-shrink: 0;
-  width: 30px;
-  height: 30px;
-  margin: auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: none;
-  border-radius: $r-base;
-  background: transparent;
-  color: var(--b3-theme-primary);
-  // 可拖动把手（pointer 拖拽需禁用默认触控手势）
-  cursor: grab;
-  touch-action: none;
-  transition: background 0.12s;
-  animation: qn-mini-in 0.12s ease;
-
-  &:hover {
-    background: var(--b3-theme-surface-lighter);
-  }
-
-  &:active {
-    cursor: grabbing;
-  }
-}
-
-// 右上角未完成待办计数徽标（超过 99 折叠为 99+）
-.mini-bar__count {
-  position: absolute;
-  top: $s-px2;
-  right: $s-px2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: $s-3;
-  height: $s-3;
-  padding: 0 $s-px3;
-  border: 1px solid var(--b3-theme-background);
-  border-radius: $r-full;
-  background: var(--b3-card-error-color);
-  color: var(--b3-theme-on-primary);
-  // 辅助文字
-  font-size: $t-2xs;
-  font-weight: $fw-semibold;
-  line-height: $lh-tight;
-  pointer-events: none;
-}
-
-// 图标入场：缩小时轻微缩放淡入，配合容器尺寸过渡
-@keyframes qn-mini-in {
-  from {
-    opacity: 0;
-    transform: scale(0.85);
-  }
-
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .mini-bar {
-    animation: none;
-  }
-}
-
-// ========== 面板头部（紧凑拖拽把手） ==========
-
-.panel-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: $s-1 $s-2;
-  border-bottom: 1px solid var(--b3-border-color);
-  flex-shrink: 0;
-  // 拖拽把手：禁止选中文本/默认触控手势，grab 光标提示可拖动
-  cursor: grab;
-  user-select: none;
-  touch-action: none;
-
-  &:active {
-    cursor: grabbing;
-  }
-}
-
-.panel-title {
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: $s-2;
-  font-size: $t-xs;
-  font-weight: $fw-semibold;
-  color: var(--b3-theme-on-surface);
-}
-
-.panel-title__icon {
-  opacity: 0.85;
-}
-
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: $s-1;
-}
-
-// 预设位置菜单容器（为下拉菜单提供定位锚点）
-.position-menu-wrap {
-  position: relative;
-}
-
-// 预设位置下拉菜单（Codex 风格：边框代替阴影）
-.position-menu {
-  position: absolute;
-  top: calc(100% + #{$s-1});
-  right: 0;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  min-width: 72px;
-  padding: $s-1;
-  border: 1px solid var(--b3-border-color);
-  border-radius: $r-base;
-  background: var(--b3-theme-background);
-}
-
-.position-menu__item {
-  padding: $s-1 $s-2;
-  border: none;
-  border-radius: $r-base;
-  background: transparent;
-  color: var(--b3-theme-on-surface);
-  font-size: $t-xs;
-  font-family: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: background 0.12s;
-
-  &:hover {
-    background: var(--b3-theme-surface-lighter);
-  }
-
-  &--active {
-    background: var(--b3-theme-surface-lighter);
-    color: var(--b3-theme-primary);
-  }
-}
-
-// ========== Tab 导航栏（下划线式） ==========
-
-.panel-tabs {
-  display: flex;
-  gap: $s-3;
-  padding: $s-1 $s-3;
-  border-bottom: 1px solid var(--b3-border-color);
-  flex-shrink: 0;
-  // 窄屏兜底：横向可滚动且不折行（滚动条隐藏，避免挤占高度）
-  overflow-x: auto;
-  white-space: nowrap;
-  scrollbar-width: none;
-
-  &::-webkit-scrollbar {
-    display: none;
-  }
-}
-
-.panel-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: $s-1;
-  padding: $s-1;
-  border: none;
-  border-bottom: 2px solid transparent;
-  background: transparent;
-  color: var(--b3-theme-on-surface-light);
-  font-size: $t-xs;
-  font-family: inherit;
-  flex-shrink: 0;
-  cursor: pointer;
-  transition: color 0.12s, border-color 0.12s;
-
-  &:hover {
-    color: var(--b3-theme-on-surface);
-  }
-
-  // 激活态：品牌蓝下划线 + 文字
-  &--active {
-    color: var(--b3-theme-primary);
-    border-bottom-color: var(--b3-theme-primary);
-    font-weight: $fw-semibold;
-  }
-}
-
-// Tab 条目计数徽标（等宽数字，避免切换 Tab 时宽度跳动）
-.panel-tab__count {
-  padding: 0 $s-1;
-  border-radius: $r-full;
-  background: var(--b3-theme-surface);
-  border: 1px solid var(--b3-border-color);
-  // 辅助文字
-  font-size: $t-2xs;
-  font-weight: $fw-normal;
-  color: var(--b3-theme-on-surface-light);
-  font-variant-numeric: tabular-nums;
-}
-
-// ========== Tab 内容区（可滚动，右侧留滚动条呼吸空间） ==========
-
+// ========== Tab 内容区（唯一滚动容器） ==========
+// scrollbar-gutter: stable 预留滚动条轨道，不再靠非对称 padding 人工留位；
+// 左右与上下栏统一 $s-3，底部多留一档避开右下角缩放把手。
 .panel-body {
   flex: 1;
   overflow-y: auto;
-  padding: $s-3 $s-2 $s-3 $s-3;
+  padding: $s-3;
+  padding-bottom: $s-4;
   display: flex;
   flex-direction: column;
   gap: $s-3;
+  scrollbar-gutter: stable;
 }
 
-// ========== 加载骨架屏（数据未就绪时占位，替代白屏） ==========
+// ========== 数据加载失败态（阻止在空数据上继续编辑） ==========
 
-.qn-skeleton {
+.qn-load-error {
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: $s-2;
-}
+  padding: $s-8 0;
+  text-align: center;
+  color: var(--b3-theme-on-surface-light);
 
-.qn-skeleton__bar {
-  height: $s-6;
-  border-radius: $r-base;
-  background: var(--b3-theme-surface-lighter);
-  animation: qn-skeleton-pulse 1s ease-in-out infinite alternate;
-
-  // 三条占位条宽度错落，避免读成真实内容
-  &:nth-child(2) {
-    width: 85%;
-  }
-
-  &:nth-child(3) {
-    width: 70%;
-  }
-}
-
-@keyframes qn-skeleton-pulse {
-  from {
-    opacity: 0.45;
-  }
-
-  to {
-    opacity: 0.9;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .qn-skeleton__bar {
-    animation: none;
-  }
+  // 辅助文字
+  font-size: $t-2xs;
 }

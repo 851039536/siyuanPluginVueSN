@@ -1,0 +1,41 @@
+// 速记 — 加载骨架屏样式
+
+@use "@/variables.scss" as *;
+
+.qn-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: $s-2;
+}
+
+.qn-skeleton__bar {
+  height: $s-6;
+  border-radius: $r-base;
+  background: var(--b3-theme-surface-lighter);
+  animation: qn-skeleton-pulse 1s ease-in-out infinite alternate;
+
+  // 三条占位条宽度错落，避免读成真实内容
+  &:nth-child(2) {
+    width: 85%;
+  }
+
+  &:nth-child(3) {
+    width: 70%;
+  }
+}
+
+@keyframes qn-skeleton-pulse {
+  from {
+    opacity: 0.45;
+  }
+
+  to {
+    opacity: 0.9;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qn-skeleton__bar {
+    animation: none;
+  }
+}

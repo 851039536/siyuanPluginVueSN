@@ -1,8 +1,8 @@
+<!-- 速记 — 待办 Tab（表单 + 按日期分组列表 + 已完成列表） -->
 <template>
   <section class="panel-section">
     <!-- 待办新增/编辑表单 -->
     <TodoForm
-      ref="formRef"
       :projects="projects"
       :editing-todo="editingTodo"
       :i18n="i18n"
@@ -11,21 +11,12 @@
       @submit="handleTodoSubmit"
       @cancel="handleTodoCancel"
     />
-    <!-- 空态：无任何待办时给出引导入口 -->
-    <div
+    <!-- 空态：无任何待办时给出引导（表单就在上方，不再重复操作入口） -->
+    <EmptyState
       v-if="isEmpty"
-      class="qn-empty"
-    >
-      <IconWrapper
-        name="circleOutline"
-        :size="16"
-      />
-      <span class="qn-empty__text">{{ i18n.todoEmpty }}</span>
-      <button
-        class="qn-empty__action"
-        @click="formRef?.expand()"
-      >{{ i18n.addTodo }}</button>
-    </div>
+      icon="circleOutline"
+      :text="i18n.todoEmpty"
+    />
     <div class="todo-group-list">
       <!-- 按日期分组的未完成任务 -->
       <template v-for="group in todoGroups">
@@ -36,7 +27,7 @@
         >
           <!-- 分组标题 -->
           <div class="todo-group__label">
-            {{ i18n[groupLabelKey(group.key)] }}
+            {{ i18n[GROUP_LABEL_KEYS[group.key]] }}
             <span class="todo-group__count">{{ group.list.length }}</span>
           </div>
           <TodoItem
@@ -58,7 +49,6 @@
         v-if="doneTodos.length > 0"
         class="todo-group"
       >
-        <!-- 分组标题："已完成" -->
         <div class="todo-group__label">
           {{ i18n.done }}
           <span class="todo-group__count">{{ doneTodos.length }}</span>
@@ -90,6 +80,8 @@ import type { ConfirmDialogApi } from "../../composables/useConfirmDialog"
  * AI 润色函数由父层注入并透传给 TodoForm（子组件不自行创建 composable）
  */
 import type {
+  DateGroup,
+  QuickNoteI18n,
   TodoItem as TodoItemType,
   TodoSubmitPayload,
 } from "../../types"
@@ -99,12 +91,13 @@ import {
   computed,
   ref,
 } from "vue"
-import IconWrapper from "@/components/IconWrapper.vue"
+import EmptyState from "../common/EmptyState.vue"
 import TodoForm from "./TodoForm.vue"
 import TodoItem from "./TodoItem.vue"
+import { GROUP_LABEL_KEYS } from "../../types"
 
 const props = defineProps<{
-  i18n: Record<string, string>
+  i18n: QuickNoteI18n
   todoList: TodoListApi
   projectsApi: ProjectsApi
   /** AI 润色进行中（透传 TodoForm） */
@@ -123,11 +116,9 @@ const projects = projectsApi.projects
 
 /** 编辑中的待办（null 为新增模式） */
 const editingTodo = ref<TodoItemType | null>(null)
-/** 表单实例（空态「添加待办」需展开并聚焦表单） */
-const formRef = ref<InstanceType<typeof TodoForm> | null>(null)
 
 /** 按日期分组的未完成任务（今天/明天/本周/更远） */
-const todoGroups = computed(() => [
+const todoGroups = computed<Array<{ key: DateGroup, list: TodoItemType[] }>>(() => [
   {
     key: "today",
     list: todoList.groupedPending.value.today,
@@ -146,9 +137,6 @@ const todoGroups = computed(() => [
   },
 ])
 
-/** 分组标题 i18n 键 */
-const groupLabelKey = (key: string) => `group${key.charAt(0).toUpperCase()}${key.slice(1)}`
-
 /** 已完成待办（按完成时间倒序） */
 const doneTodos = todoList.doneTodos
 
@@ -158,11 +146,11 @@ const isEmpty = computed(() =>
 )
 
 /** 关联项目名（无则返回空字符串） */
-const projectNameOf = (todo: TodoItemType) =>
+const projectNameOf = (todo: TodoItemType): string =>
   projectsApi.projects.value.find((p) => p.id === todo.projectId)?.name ?? ""
 
 /** 删除待办（经父层确认弹窗二次确认） */
-const handleTodoRemove = (id: string) => {
+const handleTodoRemove = (id: string): void => {
   props.confirm.open({
     header: props.i18n.deleteConfirm,
     acceptLabel: props.i18n.delete,
@@ -174,12 +162,12 @@ const handleTodoRemove = (id: string) => {
 }
 
 /** 开始编辑待办（回填表单） */
-const startTodoEdit = (todo: TodoItemType) => {
+const startTodoEdit = (todo: TodoItemType): void => {
   editingTodo.value = todo
 }
 
 /** 提交待办（分发新增/更新） */
-const handleTodoSubmit = (payload: TodoSubmitPayload) => {
+const handleTodoSubmit = (payload: TodoSubmitPayload): void => {
   if (payload.id) {
     const {
       id,
@@ -193,12 +181,11 @@ const handleTodoSubmit = (payload: TodoSubmitPayload) => {
 }
 
 /** 取消编辑（清空回填，回到新增模式） */
-const handleTodoCancel = () => {
+const handleTodoCancel = (): void => {
   editingTodo.value = null
 }
 </script>
 
 <style scoped lang="scss">
-@use "../../styles/index.scss";
 @use "../../styles/utilities.scss";
 </style>

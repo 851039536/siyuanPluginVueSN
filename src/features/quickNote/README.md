@@ -1,6 +1,6 @@
 # 速记（quickNote）
 
-日常待办、灵感收集、项目跟进与每周复盘的综合工作面板。保持 persistent Modal 弹窗形态，支持拖拽移动、右下角缩放与最小化收纳为纯图标小按钮；白底蓝绿商务风格，顶部固定「今天要处理的」聚焦视图自动汇总今日到期/逾期任务与卡点项目。
+日常待办、灵感收集、项目跟进与每周复盘的综合工作面板。保持 persistent Modal 弹窗形态，支持拖拽移动、右下角缩放与最小化收纳为纯图标小按钮；白底蓝绿商务风格，顶部固定「今天要处理的」聚焦视图自动汇总今日到期/逾期任务与卡点项目。面板在 360px 至最大尺寸间可自由缩放，内部布局按容器宽度内在自适应。
 
 ## 功能
 
@@ -8,7 +8,7 @@
 
 - 今日到期与逾期未完成的任务红字标出，逾期项截止日期加粗强调，逾期项排前
 - 状态为「卡住」的项目列出来标红，提示当前卡点
-- 无紧急事项时显示绿色柔和提示
+- 展开态最多展示 3 条，其余经「还有 N 项」跳到待办 Tab；无紧急事项时只留一行绿色提示，计数为 0 时不显示红色徽章
 
 ### 今天待办
 
@@ -16,6 +16,7 @@
 - 完成任务打勾标记，已完成任务灰显删除线
 - 过期未做任务整行标红，提供「一键顺延到明天」按钮（累计顺延次数）
 - 未来任务按日期分组（今天/明天/本周/更远）
+- 输入框内 Ctrl/⌘+Enter 快速提交（Enter 仍用于换行）
 - 昨天未完成任务启动时自动顺延到今天（面板常驻跨天时同样触发，`lastRolloverDate` 防重复）
 
 > **注意**：每日自动顺延会把逾期项的截止日期改写为今天，因此**次日打开时该任务通常已不再标红**（仅保留「已顺延 N」计数）。
@@ -47,20 +48,56 @@
 
 ## 视觉风格
 
-白底简洁商务风格，蓝绿色主色调（`$color-info` 蓝 + `$color-success` 绿），页头使用克制 CSS 渐变配图（蓝→绿 135° 对角，叠加半透明白），不喧宾夺主。数据可视化使用项目通用 `Chart.vue` 组件（Chart.js 内核）。
+白底简洁商务风格，蓝绿色主色调（`$color-info` 蓝 + `$color-success` 绿），页头与 Tab 栏以边框分隔、不使用装饰性渐变或阴影。数据可视化使用项目通用 `Chart.vue` 组件（Chart.js 内核）。
+
+## 布局与响应式
+
+面板尺寸由用户拖拽决定（360×320 起），因此内部布局**不依赖视口媒体查询**：
+
+- 表单次要字段行用 `flex-wrap` + `min-width`：宽度不足时日期/下拉自动换行，而不是被压扁
+- 项目表单「当前进度 / 下一步」用 `repeat(auto-fit, minmax(160px, 1fr))`，窄面板自动落单列
+- 复盘统计卡 `minmax(88px, 1fr)`、双图 `minmax(200px, 1fr)`，缩到 360px 时自动单列
+- `@include mobile` 只承担移动端字号与触摸命中区扩展，不参与列数切换
+
+纵向节奏：头部 30px（`$s-1` 上下 + 22px 控件）、Tab 栏 `$s-1 $s-3`、内容区统一 `$s-3` 内边距；
+内容区用 `scrollbar-gutter: stable` 预留滚动条轨道，不再用非对称 padding 人工留位，底部多留 `$s-4`
+避开右下角缩放把手。「今天要处理的」固定条默认最多 3 条，0 条时只留一行提示。
+
+## 共享组件与自绘边界
+
+表单与操作控件统一走 `src/components/`：`Input` / `Textarea` / `DatePicker` / `Select` /
+`Button` / `ProgressBar` / `Tag` / `ConfirmDialog` / `Chart`。尺寸统一为 `small`（28px 视觉高度、
+12px 字号），纯图标按钮走 `size="xsmall"`（22px、图标 12），与全库档位一致；亮/暗主题、焦点环、
+禁用态由共享组件承担。
+
+以下控件保留自绘，均为「共享组件无等价语义」的场景，需在改动时同步维护：
+
+| 控件 | 原因 |
+|------|------|
+| Tab 按钮（`.panel-tab`） | 需要 `role="tab"` + roving tabindex + KeepAlive 草稿保活；共享 `Tabs` 套件无法在不丢草稿的前提下接管 |
+| 优先级色点组 | 四色圆形单选，无等价共享控件；已补 `role="radiogroup"` / `role="radio"` / `aria-checked` 与焦点环 |
+| 计数徽章（`%qn-count-badge`） | Tab / 分组 / 聚焦区共用的小号计数，需贴文字基线且等宽数字；`Tag` / `Badge` 几何过重 |
+| 右下角缩放把手 | 指针专用命中区，不是可聚焦控件 |
+| 定位菜单项 | 原生 `<button role="menuitemradio">` + 方向键/Home/End/Esc 键盘语义，需自行管理焦点归还 |
 
 ## 目录职责
 
 ```
 quickNote/
 ├── index.ts                    # QuickNoteManager（persistent Modal 生命周期 + 位置/尺寸/拖拽/缩放/最小化应用）+ registerQuickNote
-├── index.vue                   # 弹窗主面板壳层（TodayFocus 聚焦区 + 四大 Tab 导航 + 缩放把手 + 状态同步 + composable 编排）
+├── index.vue                   # 弹窗主面板壳层（加载/失败重试 + 聚焦区 + Tab 导航 + 缩放把手 + 状态同步 + composable 编排）
 ├── pointerSession.ts           # 指针会话底座（pointerId 过滤 / pointercancel / 失焦 / buttons===0 兜底与幂等清理）
 ├── layout.ts                   # 布局应用层（状态 → 遮罩 flex / 容器绝对定位 / 尺寸与视口钳制）
-├── pureUtils.ts                # 无依赖纯函数（日期换算 / 周界计算 / 标签拆分 / 逾期判定 / 每日顺延 / 数据裁剪 / 面板几何约束），可直接单测
-├── pureUtils.spec.ts           # 上述纯函数的单元测试（含 pruneAppData 裁剪用例）
-├── utils.ts                    # generateId / createPersistGuard 写盘失败提示 / polishText 润色回填辅助
+├── pureUtils.ts                # 无依赖纯函数（日期换算 / 周界 / 标签拆分 / 逾期 / 顺延 / 裁剪 / 面板几何 / 快捷键判定），可直接单测
+├── pureUtils.spec.ts           # 上述纯函数的单元测试（含 pruneAppData、diffInDays、formatShortDateTime 用例）
+├── utils.ts                    # generateId / createPersistGuard / polishText / createPolishHandler / handleSubmitShortcut
 ├── components/
+│   ├── shell/MiniBar.vue       # 最小化图标条（共享 Button + 未完成计数徽章）
+│   ├── shell/PanelHeader.vue   # 面板头部（标题 + 定位菜单键盘语义 + 最小化/关闭）
+│   ├── shell/PanelTabs.vue     # Tab 栏（计数 + ←→/Home/End roving tabindex）
+│   ├── shell/PanelSkeleton.vue # 数据加载骨架屏
+│   ├── common/EmptyState.vue   # 统一空态（图标 + 文案 + 可选操作）
+│   ├── common/ItemActions.vue  # 条目行内操作（编辑/删除双按钮）
 │   ├── today/TodayFocus.vue    # 「今天要处理的」今日到期/逾期任务 + 卡住项目标红列表
 │   ├── todo/TodoTab.vue        # 待办 Tab（表单 + 分组列表 + 已完成列表，持有编辑中状态）
 │   ├── todo/TodoItem.vue       # 待办单条目（优先级色条/逾期标红/顺延按钮）
@@ -74,21 +111,27 @@ quickNote/
 │   └── review/WeeklyReview.vue # 每周复盘（周切换头 + 统计卡片行 + 环形图 + 条形图 + 卡点清单，index.vue 直接渲染）
 ├── composables/
 │   ├── useAiPolish.ts          # AI 润色：并发锁 + API Key 校验 + callAISmart 流式 + 错误码（**仅在 index.vue 实例化一次**）
+│   ├── useAutoCollapse.ts      # 表单次要字段展开/失焦收起（三个新增表单共用）
 │   ├── useTodoList.ts          # 待办 CRUD + 每日自动顺延 + 逾期检测 + 日期分组 + 日期基准校准（导出 TodoListApi 类型）
 │   ├── useInspirations.ts      # 灵感 CRUD + 标签筛选（导出 InspirationsApi 类型）
 │   ├── useProjects.ts          # 项目 CRUD + 关联待办进度计算 + 卡住筛选（todosRef 构造参数注入，导出 ProjectsApi 类型）
 │   ├── useWeeklyReview.ts      # 复盘周切换纯派生（weekOffset 回溯任意周统计 + 卡点汇总，导出 ReviewApi 类型）
-│   └── useConfirmDialog.ts     # 删除二次确认弹窗受控状态（index.vue 单实例持有，经 props 下传各 Tab）
+│   └── useConfirmDialog.ts     # 删除二次确认弹窗受控状态（index.vue 单实例持有，经 props 下传各 Tab；回调异常记录日志）
 ├── types/
-│   ├── index.ts                # 类型入口（re-export position + data + events，外部导入路径不变）
+│   ├── index.ts                # 类型入口（re-export data + events + i18n + position + tabs，外部导入路径不变）
+│   ├── i18n.ts                 # 文案键白名单 + QuickNoteI18n 类型 + getQuickNoteI18n（缺键补空串）
+│   ├── i18n.spec.ts            # 白名单与中英文分片的双向一致性契约
 │   ├── position.ts             # 弹窗位置/尺寸设置类型 + 位置 → 对齐 / 收起图标映射表
 │   ├── events.ts               # 面板交互事件名常量（遮罩收起 / 状态回放）
-│   ├── data.ts                 # 待办/灵感/项目数据模型 + 进度类型 + 优先级/状态元数据映射表
+│   ├── data.ts                 # 数据模型 + 更新载荷类型 + 分组键 + 优先级/状态元数据映射表
+│   ├── tabs.ts                 # 四个 Tab 的 key / i18n 标签键单一数据源
 │   └── storage.ts              # QuickNoteStorage（data + settings 两槽 + 统一数据槽串行写锁 mutate / 单次加载 loadAll）
 └── styles/
-    ├── index.scss              # 仅共享 %占位类（icon-btn/primary-btn/cancel-btn/helper-text/empty-state），零 CSS
-    ├── panel.scss              # 面板壳 + Tab 导航（仅 index.vue 引用）
-    ├── utilities.scss          # 跨组件共享类（qn-icon-btn / panel-section / 分组列表）
+    ├── index.scss              # 仅共享 %占位类（count-badge / helper-text / empty-state），零 CSS
+    ├── panel.scss              # 根面板 + 滚动区 + 缩放把手 + 加载错误态（仅 index.vue 引用）
+    ├── utilities.scss          # 跨组件共享类（panel-section / 分组列表 / 灵感与项目列表）
+    ├── MiniBar.scss / PanelHeader.scss / PanelTabs.scss / PanelSkeleton.scss
+    ├── EmptyState.scss / ItemActions.scss
     ├── TodayFocus.scss         # 「今天要处理的」聚焦区
     ├── TodoItem.scss / TodoForm.scss
     ├── InspirationItem.scss / InspirationForm.scss
@@ -126,8 +169,14 @@ index.vue  useAiPolish(plugin)  →  { polishing, polish }
 `mutate(current => payload)` 在锁内「读最新 → 合并 → 写回」，避免跨模块交错写用旧快照覆盖彼此的数组；
 `save` 返回失败会抛出异常，由 `createPersistGuard` 统一 console.error + 顶部提示。
 
-**单次加载**：面板挂载时 `storage.loadAll()` 只读一次统一数据槽（并顺带执行增长裁剪），快照分发给三个
-composable；`loaded` 未就绪前聚焦区与 Tab 内容不渲染，杜绝加载期交互被旧快照覆盖。
+**单次加载**：面板挂载时 `storage.loadAll()` 只读一次统一数据槽（并在同一把串行锁内执行增长裁剪后落盘），
+快照分发给三个 composable；`loaded` 未就绪前聚焦区与 Tab 内容不渲染，杜绝加载期交互被旧快照覆盖。
+
+**加载失败**：`loadData()` 失败时 `loaded` 保持 `false`，内容区渲染 `role="alert"` 错误提示 + 「重试」，
+不再进入「空数据可编辑」状态 —— 否则用户新增一条记录就会用空数组覆盖既有数据。
+
+**Tab 计数语义**：待办 = 未完成数、灵感 = 总数（不随标签筛选变化）、项目 = 非已完成数、复盘不计数；
+数据就绪前不渲染计数，避免 0→N 跳动。
 
 **自动顺延**：`useTodoList.load()` 读取 `lastRolloverDate` 与今天对比，非今天则将已逾期未完成任务顺延到今天并累计
 `rolloverCount`，更新 `lastRolloverDate` 后持久化。面板是 persistent Modal 常驻不销毁，因此 `refreshNow()`

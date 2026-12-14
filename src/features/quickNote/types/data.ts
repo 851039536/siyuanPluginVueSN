@@ -2,6 +2,7 @@
  * 速记功能 — 数据模型类型与元数据映射表
  * 定义三大数据模块（待办/灵感/项目）的领域类型、统一存储对象、优先级/状态元数据
  */
+import type { QuickNoteI18n } from "./i18n"
 
 /** 待办优先级（紧急/高/中/低） */
 export type TodoPriority = "urgent" | "high" | "medium" | "low"
@@ -106,6 +107,29 @@ export interface ProjectSubmitPayload {
   blockers: string
 }
 
+/** 待办更新载荷（仅允许编辑表单暴露的字段） */
+export type TodoUpdatePatch = Partial<Pick<TodoItem, "content" | "priority" | "dueDate" | "projectId">>
+
+/** 灵感更新载荷（tags 为原始输入字符串，由 composable 拆分） */
+export interface InspirationUpdatePatch {
+  content: string
+  tags: string
+}
+
+/** 项目更新载荷（id / createdAt 不可改） */
+export type ProjectUpdatePatch = Partial<Omit<ProjectItem, "id" | "createdAt">>
+
+/** 待办日期分组键 */
+export type DateGroup = "today" | "tomorrow" | "week" | "future"
+
+/** 分组键 → i18n 标签键映射（替代运行期拼接 `group${Xxx}` 键名） */
+export const GROUP_LABEL_KEYS: Record<DateGroup, keyof QuickNoteI18n> = {
+  today: "groupToday",
+  tomorrow: "groupTomorrow",
+  week: "groupWeek",
+  future: "groupFuture",
+}
+
 /** 优先级选项列表（表单 Select 与元数据映射共用的单一数据源） */
 export const TODO_PRIORITIES: TodoPriority[] = ["urgent", "high", "medium", "low"]
 
@@ -118,7 +142,7 @@ export const PROJECT_STATUSES: ProjectStatus[] = ["active", "completed", "blocke
  */
 export const PRIORITY_META: Record<
   TodoPriority,
-  { rank: number, labelKey: string, color: string }
+  { rank: number, labelKey: keyof QuickNoteI18n, color: string }
 > = {
   urgent: {
     rank: 0,
@@ -145,7 +169,7 @@ export const PRIORITY_META: Record<
 /** 项目状态元数据（标签文案 i18n 键 + 语义色，色值约束同 PRIORITY_META） */
 export const STATUS_META: Record<
   ProjectStatus,
-  { labelKey: string, color: string }
+  { labelKey: keyof QuickNoteI18n, color: string }
 > = {
   active: {
     labelKey: "statusActive",

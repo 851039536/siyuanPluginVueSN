@@ -1,71 +1,11 @@
 // 速记共享占位类（纯声明，零 CSS 输出）
-// 子 SCSS 仍通过 `@use "./index.scss" as *` 后 @extend 复用。
-// 真实 CSS 分两处：panel.scss（根面板，仅 index.vue）/ utilities.scss（跨组件共享类）。
+// 子 SCSS 通过 `@use "./index.scss" as *` 后 @extend 复用。
+// 真实 CSS 分三类：panel.scss（根面板，仅 index.vue）、utilities.scss（跨组件共享类）、
+// 以及各组件同名 SCSS（组件专属）。
 
 @use "@/variables.scss" as *;
 
-// ========== 共享占位类（子 SCSS 经 @use "./index.scss" as * 后 @extend 复用） ==========
-
-/** 28×28 图标操作按钮（灰色边框 + 透明底 + hover 高亮） */
-%qn-icon-btn-28 {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 1px solid var(--b3-border-color);
-  border-radius: $r-base;
-  background: transparent;
-  color: var(--b3-theme-on-surface-light);
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: background 0.12s, color 0.12s, border-color 0.12s;
-
-  &:hover {
-    background: var(--b3-theme-surface-lighter);
-    color: var(--b3-theme-on-surface);
-  }
-
-  &:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
-  }
-}
-
-/** 品牌蓝色主按钮（背景填充 + hover 降透明） */
-%qn-primary-btn {
-  border: none;
-  border-radius: $r-base;
-  background: var(--b3-theme-primary);
-  color: var(--b3-theme-on-primary);
-  // 辅助文字
-  font-size: $t-2xs;
-  font-family: inherit;
-  cursor: pointer;
-  transition: opacity 0.12s;
-
-  &:hover {
-    opacity: 0.85;
-  }
-
-  &:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
-  }
-}
-
-/** 取消按钮（灰色边框 + 透明底） */
-%qn-cancel-btn {
-  border: 1px solid var(--b3-border-color);
-  border-radius: $r-base;
-  background: transparent;
-  // 辅助文字
-  font-size: $t-2xs;
-  font-family: inherit;
-  cursor: pointer;
-  transition: background 0.12s, border-color 0.12s, color 0.12s;
-}
+// ========== 共享占位类 ==========
 
 /** 辅助文字（2xs 字号 + 次要色） */
 %qn-helper-text {
@@ -81,4 +21,21 @@
   color: var(--b3-theme-on-surface-light);
   font-style: italic;
   opacity: 0.6;
+}
+
+/**
+ * 计数徽章（Tab / 分组 / 聚焦区共用）
+ * 等宽数字：切换计数时宽度不跳动（团队计数徽章范式）
+ */
+%qn-count-badge {
+  padding: 0 $s-1;
+  border: 1px solid var(--b3-border-color);
+  border-radius: $r-full;
+  background: var(--b3-theme-surface);
+  color: var(--b3-theme-on-surface-light);
+  // 辅助文字
+  font-size: $t-2xs;
+  font-weight: $fw-normal;
+  font-family: $ff-mono;
+  font-variant-numeric: tabular-nums;
 }

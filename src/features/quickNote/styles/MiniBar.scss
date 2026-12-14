@@ -1,0 +1,73 @@
+// 速记 — 最小化图标条样式
+
+@use "@/variables.scss" as *;
+
+.mini-bar {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  margin: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  animation: qn-mini-in 0.12s ease;
+}
+
+// 共享 Button 的 30px 几何：只覆盖尺寸，颜色/悬停/焦点由组件承担
+.mini-bar__button {
+  width: 30px;
+  height: 30px;
+  min-height: 0;
+  padding: 0;
+  color: var(--b3-theme-primary);
+  // 可拖动把手（pointer 拖拽需禁用默认触控手势）
+  cursor: grab;
+  touch-action: none;
+
+  &:active {
+    cursor: grabbing;
+  }
+}
+
+// 右上角未完成待办计数徽标（超过 99 折叠为 99+）
+.mini-bar__count {
+  position: absolute;
+  top: $s-px2;
+  right: $s-px2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: $s-3;
+  height: $s-3;
+  padding: 0 $s-px3;
+  border: 1px solid var(--b3-theme-background);
+  border-radius: $r-full;
+  background: var(--b3-card-error-color);
+  color: var(--b3-theme-on-primary);
+  // 辅助文字
+  font-size: $t-2xs;
+  font-weight: $fw-semibold;
+  line-height: $lh-tight;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+// 图标入场：缩小时轻微缩放淡入，配合容器尺寸过渡
+@keyframes qn-mini-in {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mini-bar {
+    animation: none;
+  }
+}

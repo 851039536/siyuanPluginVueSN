@@ -1,6 +1,7 @@
 // 速记功能 — 项目卡片样式（Codex 风格：全 Token 化）
 
 @use "@/variables.scss" as *;
+@use "./index.scss" as *;
 
 .qn-proj-item {
   display: flex;
@@ -46,21 +47,9 @@
   white-space: nowrap;
 }
 
-// 状态徽章
-.qn-proj-item__status {
-  // 辅助文字
-  font-size: $t-2xs;
-  font-weight: $fw-semibold;
-  padding: 0 $s-2;
-  border: 1px solid;
-  border-radius: $r-full;
-  flex-shrink: 0;
-}
-
 .qn-proj-item__actions {
   display: flex;
   align-items: center;
-  gap: $s-1;
   flex-shrink: 0;
   // 桌面：行内操作按需显示（hover / 键盘聚焦时显现）
   opacity: 0;
@@ -138,21 +127,10 @@
   gap: $s-2;
 }
 
-// 进度条轨道
-.qn-proj-item__progress-track {
+// 共享 ProgressBar：仅保留行内伸缩
+.qn-proj-item__progress {
   flex: 1;
-  height: 6px;
-  border-radius: $r-full;
-  background: var(--b3-theme-surface-lighter);
-  overflow: hidden;
-}
-
-// 进度条填充（蓝绿渐变；唯一允许 transition width 0.3s 的例外）
-.qn-proj-item__progress-fill {
-  height: 100%;
-  border-radius: $r-full;
-  background: linear-gradient(90deg, var(--b3-theme-primary), var(--b3-theme-success));
-  transition: width 0.3s;
+  min-width: 0;
 }
 
 .qn-proj-item__progress-text {
@@ -161,27 +139,18 @@
   color: var(--b3-theme-on-surface-light);
   flex-shrink: 0;
   // 计数类数字等宽，避免进度变化时宽度跳动
+  font-family: $ff-mono;
   font-variant-numeric: tabular-nums;
 }
 
-// 折叠切换
+// 折叠切换（几何由共享 Button 承担）
 .qn-proj-item__toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: $s-px3;
   align-self: flex-start;
+  min-height: 0;
   padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--b3-theme-primary);
   // 辅助文字
   font-size: $t-2xs;
-  cursor: pointer;
-  transition: opacity 0.12s;
-
-  &:hover {
-    opacity: 0.8;
-  }
+  color: var(--b3-theme-primary);
 }
 
 .qn-proj-item__todo-list {
@@ -209,13 +178,12 @@
   }
 }
 
-// 移动端：行内操作常显（无 hover）、元信息禁用 10px、折叠开关竖向命中区扩展
+// 移动端：元信息禁用 10px、折叠开关竖向命中区扩展
 @include mobile {
   .qn-proj-item__actions {
     opacity: 1;
   }
 
-  .qn-proj-item__status,
   .qn-proj-item__flow-label,
   .qn-proj-item__blocker,
   .qn-proj-item__progress-text,

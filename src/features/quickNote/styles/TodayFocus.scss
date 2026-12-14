@@ -1,43 +1,32 @@
 // 速记功能 — 「今天要处理的」聚焦区样式（Codex 风格：全 Token 化）
 
 @use "@/variables.scss" as *;
+@use "./index.scss" as *;
 
 .qn-today-focus {
   display: flex;
   flex-direction: column;
-  gap: $s-2;
+  gap: $s-1;
   padding: $s-2 $s-3;
-  border-bottom: 1px solid var(--b3-border-color);
   background: var(--b3-theme-surface);
   flex-shrink: 0;
 }
 
-// 标题行（整行可点的折叠开关）
+// 标题行（整行可点的折叠开关；按钮几何交给共享 Button，这里只做行内排版）
 .qn-today-focus__header {
-  display: flex;
-  align-items: center;
-  gap: $s-1;
   width: 100%;
+  min-height: 0;
   padding: 0;
-  border: none;
-  background: transparent;
-  color: inherit;
-  font-family: inherit;
-  text-align: left;
-  cursor: pointer;
-}
+  color: var(--b3-theme-on-surface);
 
-// 折叠箭头（贴右侧）
-.qn-today-focus__chevron {
-  margin-left: auto;
-  color: var(--b3-theme-on-surface-light);
-}
+  // 块级 Button 默认居中，聚焦区标题需左对齐
+  :deep(.si-button__text) {
+    justify-content: flex-start;
+  }
 
-// 折叠内容区（v-show 控制显隐，自身不滚动）
-.qn-today-focus__body {
-  display: flex;
-  flex-direction: column;
-  gap: $s-1;
+  :deep(.si-button__icon) {
+    color: var(--b3-theme-on-surface-light);
+  }
 }
 
 // 区块标题（辅助文字：标签级）
@@ -52,14 +41,19 @@
   color: var(--b3-theme-on-surface);
 }
 
-// 计数徽标
+// 计数徽标（红色强调）
 .qn-today-focus__count {
-  // 辅助文字
-  font-size: $t-2xs;
-  padding: 0 $s-1;
-  border-radius: $r-full;
+  @extend %qn-count-badge;
+  border-color: var(--b3-card-error-color);
   background: var(--b3-card-error-color);
   color: $c-bg;
+}
+
+// 折叠内容区（v-show 控制显隐，自身不滚动）
+.qn-today-focus__body {
+  display: flex;
+  flex-direction: column;
+  gap: $s-1;
 }
 
 // 无紧急事项提示（绿色柔和）
@@ -73,7 +67,7 @@
   opacity: 0.85;
 }
 
-// 警示列表（限量 5 条，不建立内部滚动容器）
+// 警示列表（限量 3 条，不建立内部滚动容器）
 .qn-today-focus__list {
   list-style: none;
   margin: 0;
@@ -118,23 +112,12 @@
 
 // 「还有 N 项」出口（跳到待办 Tab 查看完整列表）
 .qn-today-focus__more {
-  display: inline-flex;
-  align-items: center;
-  gap: $s-px3;
   align-self: flex-start;
+  min-height: 0;
   padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--b3-theme-primary);
   // 辅助文字
   font-size: $t-2xs;
-  font-family: inherit;
-  cursor: pointer;
-  transition: opacity 0.12s;
-
-  &:hover {
-    opacity: 0.8;
-  }
+  color: var(--b3-theme-primary);
 }
 
 // 移动端：元信息禁用 10px，提升到 12px

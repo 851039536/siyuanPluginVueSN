@@ -1,0 +1,87 @@
+// 速记 — 面板头部样式（标题 + 定位菜单 + 窗口操作）
+
+@use "@/variables.scss" as *;
+
+.panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: $s-1 $s-2;
+  border-bottom: 1px solid var(--b3-border-color);
+  flex-shrink: 0;
+  // 拖拽把手：禁止选中文本/默认触控手势，grab 光标提示可拖动
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+
+  &:active {
+    cursor: grabbing;
+  }
+}
+
+.panel-title {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: $s-2;
+  font-size: $t-xs;
+  font-weight: $fw-semibold;
+  color: var(--b3-theme-on-surface);
+}
+
+.panel-title__icon {
+  opacity: 0.85;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+}
+
+// 预设位置菜单容器（为下拉菜单提供定位锚点）
+.position-menu-wrap {
+  position: relative;
+}
+
+// 预设位置下拉菜单（Codex 风格：边框代替阴影）
+.position-menu {
+  position: absolute;
+  top: calc(100% + #{$s-1});
+  right: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  min-width: 72px;
+  padding: $s-1;
+  border: 1px solid var(--b3-border-color);
+  border-radius: $r-base;
+  background: var(--b3-theme-background);
+}
+
+.position-menu__item {
+  padding: $s-1 $s-2;
+  border: none;
+  border-radius: $r-base;
+  background: transparent;
+  color: var(--b3-theme-on-surface);
+  font-size: $t-xs;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s;
+
+  &:hover {
+    background: var(--b3-theme-surface-lighter);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--b3-theme-primary);
+    outline-offset: 1px;
+  }
+
+  &--active {
+    background: var(--b3-theme-surface-lighter);
+    color: var(--b3-theme-primary);
+  }
+}

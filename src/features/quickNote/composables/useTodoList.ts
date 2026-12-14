@@ -7,7 +7,10 @@
 import type { Ref } from "vue"
 import type {
   AppData,
+  DateGroup,
+  QuickNoteI18n,
   TodoItem,
+  TodoUpdatePatch,
 } from "../types"
 import type { QuickNoteStorage } from "../types/storage"
 import {
@@ -15,6 +18,7 @@ import {
   ref,
 } from "vue"
 import {
+  diffInDays,
   isOverdueAgainst,
   parseDateStr,
   rolloverOverdue,
@@ -26,16 +30,13 @@ import {
   generateId,
 } from "../utils"
 
-/** 日期分组标签：今天 / 明天 / 本周 / 更远 */
-export type DateGroup = "today" | "tomorrow" | "week" | "future"
-
 /** 聚焦区条目（今日到期 + 逾期，overdue 标记供红色警示样式） */
 export type TodoFocusItem = TodoItem & { overdue: boolean }
 
 /** useTodoList 返回结构（供子组件 props 类型引用） */
 export type TodoListApi = ReturnType<typeof useTodoList>
 
-export function useTodoList(storage: QuickNoteStorage, i18n: Record<string, string>) {
+export function useTodoList(storage: QuickNoteStorage, i18n: QuickNoteI18n) {
   const todos: Ref<TodoItem[]> = ref([])
 
   /**
@@ -87,11 +88,11 @@ export function useTodoList(storage: QuickNoteStorage, i18n: Record<string, stri
     }
   }
 
-  /** 今天零点（所有日期比较共用的单次解析结果） */
-  const todayStart = computed(() => parseDateStr(toDateStr(new Date(now.value))))
-
   /** 今天日期串（YYYY-MM-DD） */
   const todayStr = computed(() => toDateStr(new Date(now.value)))
+
+  /** 今天零点（由 date 串解析，所有日期比较共用同一份结果） */
+  const todayStart = computed(() => parseDateStr(todayStr.value))
 
   /**
    * 加载待办并执行每日自动顺延
@@ -139,7 +140,7 @@ export function useTodoList(storage: QuickNoteStorage, i18n: Record<string, stri
   }
 
   /** 更新待办内容/优先级/截止日期/关联项目（content 与新增模式一致做 trim） */
-  const update = (id: string, patch: Partial<Pick<TodoItem, "content" | "priority" | "dueDate" | "projectId">>): void => {
+  const update = (id: string, patch: TodoUpdatePatch): void => {
     const todo = todos.value.find((t) => t.id === id)
     if (!todo) return
     const normalized = patch.content !== undefined
@@ -216,7 +217,7 @@ export function useTodoList(storage: QuickNoteStorage, i18n: Record<string, stri
     const due = parseDateStr(t.dueDate)
     const start = todayStart.value
     if (!due || !start) return "future"
-    const diffDays = Math.round((due.getTime() - start.getTime()) / 86400000)
+    const diffDays = diffInDays(start, due)
     if (diffDays <= 0) return "today"
     if (diffDays === 1) return "tomorrow"
     if (diffDays <= 7) return "week"

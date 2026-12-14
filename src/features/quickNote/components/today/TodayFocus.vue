@@ -1,14 +1,18 @@
+<!-- 速记 — 「今天要处理的」聚焦区（今日到期/逾期任务 + 卡住项目） -->
 <template>
   <div class="qn-today-focus">
     <!-- 区块标题行：整行可点，折叠/展开聚焦区（折叠态仅保留标题 + 计数） -->
-    <button
+    <Button
       class="qn-today-focus__header"
-      type="button"
+      variant="ghost"
+      size="xsmall"
+      block
+      :icon="collapsed ? 'chevronDown' : 'chevronUp'"
+      icon-position="right"
       :aria-expanded="!collapsed"
       aria-controls="qn-today-focus-body"
       @click="collapsed = !collapsed"
     >
-      <!-- 区块标题："今天要处理的" -->
       <span class="qn-today-focus__title">
         <IconWrapper
           name="alertCircle"
@@ -16,14 +20,12 @@
         />
         {{ i18n.todayFocus }}
       </span>
-      <!-- 计数徽标 -->
-      <span class="qn-today-focus__count">{{ totalCount }}</span>
-      <IconWrapper
-        :name="collapsed ? 'chevronDown' : 'chevronUp'"
-        :size="12"
-        class="qn-today-focus__chevron"
-      />
-    </button>
+      <!-- 计数徽标（0 条不渲染） -->
+      <span
+        v-if="totalCount > 0"
+        class="qn-today-focus__count"
+      >{{ totalCount }}</span>
+    </Button>
 
     <!-- 折叠态不渲染列表（v-show 保留 DOM，aria-controls 恒有效） -->
     <div
@@ -43,7 +45,7 @@
         {{ i18n.todayFocusEmpty }}
       </div>
 
-      <!-- 今日到期 + 逾期任务 + 卡住项目列表（限量 5 条，超出走「还有 N 项」出口） -->
+      <!-- 今日到期 + 逾期任务 + 卡住项目列表（限量 3 条，超出走「还有 N 项」出口） -->
       <ul
         v-else
         class="qn-today-focus__list"
@@ -84,44 +86,44 @@
       </ul>
 
       <!-- 超出限量：跳到待办 Tab 查看完整列表（避免聚焦区自建滚动容器） -->
-      <button
+      <Button
         v-if="restCount > 0"
         class="qn-today-focus__more"
-        type="button"
+        variant="ghost"
+        size="xsmall"
+        icon="chevronRight"
+        icon-position="right"
         @click="emit('showAll')"
       >
         {{ i18n.focusMore.replace("{n}", String(restCount)) }}
-        <IconWrapper
-          name="chevronRight"
-          :size="10"
-        />
-      </button>
+      </Button>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import type { ProjectItem, QuickNoteI18n } from "../../types"
 import type { TodoFocusItem } from "../../composables/useTodoList"
 /**
  * 速记功能 — 「今天要处理的」聚焦区
  * 顶部固定展示今日到期/逾期未完成任务与卡住项目，逾期项红色警示；
- * 标题行可折叠（折叠态仅保留计数），展开态最多渲染 5 条、其余经「还有 N 项」跳到待办 Tab，
+ * 标题行可折叠（折叠态仅保留计数），展开态最多渲染 3 条、其余经「还有 N 项」跳到待办 Tab，
  * 聚焦区自身不建立滚动容器（唯一滚动容器为面板 panel-body）；
  * 数据由父层经 props 注入（todayFocus 条目 + 卡住项目），无紧急事项时显示绿色柔和提示
  */
-import type { ProjectItem } from "../../types"
 import { computed, ref } from "vue"
+import Button from "@/components/Button.vue"
 import IconWrapper from "@/components/IconWrapper.vue"
 
 /** 展开态最多渲染的条目数（任务 + 卡住项目合计） */
-const MAX_VISIBLE = 5
+const MAX_VISIBLE = 3
 
 const props = defineProps<{
   /** 今日到期 + 逾期未完成任务（逾期项排前，含 overdue 标记） */
   focusTodos: TodoFocusItem[]
   /** 卡住项目 */
   blockedProjects: ProjectItem[]
-  i18n: Record<string, string>
+  i18n: QuickNoteI18n
 }>()
 
 const emit = defineEmits<{
@@ -148,5 +150,4 @@ const restCount = computed(() =>
 
 <style scoped lang="scss">
 @use "../../styles/TodayFocus.scss";
-@use "../../styles/index.scss";
 </style>

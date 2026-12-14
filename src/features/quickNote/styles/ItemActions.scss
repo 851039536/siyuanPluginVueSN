@@ -1,0 +1,14 @@
+// 速记 — 条目行内操作样式（按钮几何由共享 Button 承担，仅保留危险悬停色）
+
+@use "@/variables.scss" as *;
+
+.qn-item-actions {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  flex-shrink: 0;
+}
+
+.qn-item-actions__danger:hover {
+  color: var(--b3-card-error-color);
+}

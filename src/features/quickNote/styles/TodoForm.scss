@@ -1,7 +1,6 @@
 // 速记功能 — 待办新增表单样式（Codex 风格：全 Token 化）
 
 @use "@/variables.scss" as *;
-@use "./index.scss" as *;
 
 .qn-todo-form {
   display: flex;
@@ -9,10 +8,11 @@
   gap: $s-2;
 }
 
-// 行容器（输入+按钮 / 优先级+日期+项目）
+// 行容器（输入+按钮 / 优先级+日期+项目）；宽度不足时自然换行，不依赖视口媒体查询
 .qn-todo-form__row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: $s-2;
 }
 
@@ -21,64 +21,23 @@
   align-items: flex-end;
 }
 
-// 待办内容输入框
+// 待办内容输入框（共享 Textarea：外观由组件承担，仅保留行内伸缩）
 .qn-todo-form__input {
   flex: 1;
   min-width: 0;
 }
 
-// 多行输入框（Enter 换行，Ctrl+Enter 提交）
-.qn-todo-form__textarea {
-  resize: vertical;
-  min-height: 0;
-}
-
-// AI 润色图标按钮（新增/编辑模式共用，hover 色覆盖占位类默认值为品牌蓝）
-.qn-todo-form__icon-btn {
-  @extend %qn-icon-btn-28;
-
-  &:hover {
-    color: var(--b3-theme-primary);
-  }
-}
-
-// 添加按钮（品牌蓝色块）
-.qn-todo-form__add-btn {
-  @extend %qn-primary-btn;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
+.qn-todo-form__polish,
+.qn-todo-form__expand-btn {
   flex-shrink: 0;
 }
 
-// 取消按钮（边框，编辑模式）
-.qn-todo-form__cancel-btn {
-  @extend %qn-cancel-btn;
-  padding: $s-px2 $s-3;
-  color: var(--b3-theme-on-surface-light);
-  flex-shrink: 0;
-
-  &:hover {
-    background: var(--b3-theme-surface-lighter);
-    color: var(--b3-theme-on-surface);
-  }
-}
-
-// 保存按钮（品牌蓝色块，编辑模式）
-.qn-todo-form__save-btn {
-  @extend %qn-primary-btn;
-  padding: $s-px2 $s-3;
-  flex-shrink: 0;
-}
-
-// 优先级色块组
+// 优先级色块组（无等价共享控件，保留自绘并补齐焦点环）
 .qn-todo-form__priorities {
   display: flex;
   align-items: center;
   gap: $s-1;
+  flex-shrink: 0;
 }
 
 .qn-todo-form__prio {
@@ -98,6 +57,11 @@
     transform: scale(1.15);
   }
 
+  &:focus-visible {
+    outline: 2px solid var(--b3-theme-primary);
+    outline-offset: 2px;
+  }
+
   // 选中：描边高亮（用边框模拟外圈，避免 box-shadow 做分层）
   &--active {
     opacity: 1;
@@ -107,52 +71,14 @@
   }
 }
 
-// 截止日期选择
+// 截止日期（共享 DatePicker：外观由组件承担，仅保留固定宽度）
 .qn-todo-form__date {
-  display: flex;
-  align-items: center;
-  gap: $s-1;
-  color: var(--b3-theme-on-surface-light);
-  flex-shrink: 0;
-}
-
-.qn-todo-form__date-input {
-  width: 8.5rem;
-  padding: $s-1 $s-2;
-  // 辅助文字
-  font-size: $t-2xs;
+  flex: 0 1 8.5rem;
+  min-width: 7rem;
 }
 
 // 关联项目下拉（共享 Select：外观由组件承担，仅保留行内伸缩）
 .qn-todo-form__project {
-  flex: 1;
+  flex: 1 1 7rem;
   min-width: 0;
-}
-
-// 次要字段展开/收起按钮（贴输入框底沿，不参与伸缩）
-.qn-todo-form__expand-btn {
-  flex-shrink: 0;
-}
-
-// 窄屏：次要字段行换行，色点组独占一行，日期与项目各占约一半（360px 下不截断）
-@include mobile {
-  .qn-todo-form__row:not(.qn-todo-form__row--top) {
-    flex-wrap: wrap;
-  }
-
-  .qn-todo-form__priorities {
-    flex: 1 1 100%;
-  }
-
-  .qn-todo-form__date {
-    flex: 1 1 45%;
-  }
-
-  .qn-todo-form__date-input {
-    width: 100%;
-  }
-
-  .qn-todo-form__project {
-    flex: 1 1 45%;
-  }
 }

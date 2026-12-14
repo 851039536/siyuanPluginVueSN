@@ -1,0 +1,18 @@
+// 速记 — 统一空态样式
+
+@use "@/variables.scss" as *;
+@use "./index.scss" as *;
+
+.qn-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: $s-2;
+  padding: $s-6 0;
+  text-align: center;
+  color: var(--b3-theme-on-surface-light);
+}
+
+.qn-empty__text {
+  @extend %qn-empty-state;
+}

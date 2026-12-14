@@ -11,7 +11,11 @@ import {
   it,
 } from "vitest"
 import {
+  diffInDays,
+  formatMonthDay,
+  formatShortDateTime,
   getWeekStart,
+  isSubmitShortcut,
   isOverdueAgainst,
   parseDateStr,
   pruneAppData,
@@ -687,5 +691,49 @@ describe("pruneAppData", () => {
     expect(result.projects).toHaveLength(200)
     expect(result.projects.filter((p) => p.status === "completed")).toHaveLength(50)
     expect(result.todos[0]?.projectId).toBeNull()
+  })
+})
+
+describe("diffInDays", () => {
+  const start = new Date(2026, 5, 15)
+
+  it("同一天为 0，明天为 1，昨天为 -1", () => {
+    expect(diffInDays(start, new Date(2026, 5, 15))).toBe(0)
+    expect(diffInDays(start, new Date(2026, 5, 16))).toBe(1)
+    expect(diffInDays(start, new Date(2026, 5, 14))).toBe(-1)
+  })
+
+  it("跨月与跨年按整天数计算", () => {
+    expect(diffInDays(new Date(2026, 11, 31), new Date(2027, 0, 1))).toBe(1)
+    expect(diffInDays(new Date(2026, 0, 1), new Date(2026, 1, 1))).toBe(31)
+  })
+
+  it("时刻不参与计算（同一天的不同时间差仍为 0）", () => {
+    expect(diffInDays(new Date(2026, 5, 15, 0, 1), new Date(2026, 5, 15, 23, 59))).toBe(0)
+  })
+})
+
+describe("formatMonthDay / formatShortDateTime", () => {
+  it("月日补零为 MM/DD", () => {
+    expect(formatMonthDay(new Date(2026, 0, 5).getTime())).toBe("01/05")
+    expect(formatMonthDay(new Date(2026, 11, 31).getTime())).toBe("12/31")
+  })
+
+  it("时间补零为 MM/DD HH:mm（本地时间）", () => {
+    expect(formatShortDateTime(new Date(2026, 5, 5, 9, 7).getTime())).toBe("06/05 09:07")
+    expect(formatShortDateTime(new Date(2026, 5, 5, 23, 59).getTime())).toBe("06/05 23:59")
+  })
+})
+
+describe("isSubmitShortcut", () => {
+  it("Ctrl+Enter 与 ⌘+Enter 均视为提交", () => {
+    expect(isSubmitShortcut({ key: "Enter", ctrlKey: true, metaKey: false })).toBe(true)
+    expect(isSubmitShortcut({ key: "Enter", ctrlKey: false, metaKey: true })).toBe(true)
+  })
+
+  it("普通 Enter、其它键与组合键不算提交", () => {
+    expect(isSubmitShortcut({ key: "Enter", ctrlKey: false, metaKey: false })).toBe(false)
+    expect(isSubmitShortcut({ key: "a", ctrlKey: true, metaKey: false })).toBe(false)
+    expect(isSubmitShortcut({ key: "Escape", ctrlKey: true, metaKey: true })).toBe(false)
   })
 })

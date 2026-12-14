@@ -1,7 +1,6 @@
 // 速记功能 — 项目新增表单样式（Codex 风格：全 Token 化）
 
 @use "@/variables.scss" as *;
-@use "./index.scss" as *;
 
 .qn-proj-form {
   display: flex;
@@ -9,77 +8,46 @@
   gap: $s-2;
 }
 
+// 首行：项目名 + 状态 + 展开按钮；宽度不足时自然换行
 .qn-proj-form__row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: $s-2;
 }
 
 .qn-proj-form__name {
-  flex: 1;
+  flex: 1 1 12rem;
   min-width: 0;
-  font-weight: $fw-medium;
 }
 
-/* 共享 Select（外观由组件承担，仅保留固定宽度） */
+// 共享 Select（外观由组件承担，仅保留固定宽度）
 .qn-proj-form__status {
   width: 6.5rem;
   flex-shrink: 0;
 }
 
-// 次要字段展开/收起按钮（不参与伸缩）
 .qn-proj-form__expand-btn {
   flex-shrink: 0;
 }
 
-// 窄屏：状态选择独占整行（360px 下项目名不再被挤压）
-@include mobile {
-  .qn-proj-form__row {
-    flex-wrap: wrap;
-  }
-
-  .qn-proj-form__status {
-    width: 100%;
-    flex: 1 1 100%;
-  }
+// 进度详情：当前 / 下一步两列（窄面板自动落单列），卡点独占整行
+.qn-proj-form__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: $s-2;
 }
 
-// 常规字段（当前进度/下一步/卡点）
 .qn-proj-form__field {
-  width: 100%;
-  box-sizing: border-box;
-  // 辅助文字
-  font-size: $t-2xs;
+  min-width: 0;
+}
+
+.qn-proj-form__field--full {
+  grid-column: 1 / -1;
 }
 
 .qn-proj-form__actions {
   display: flex;
   justify-content: flex-end;
-}
-
-// 提交按钮（品牌蓝色块）
-.qn-proj-form__add-btn,
-.qn-proj-form__save-btn {
-  @extend %qn-primary-btn;
-  display: inline-flex;
-  align-items: center;
-  gap: $s-1;
-  padding: $s-1 $s-3;
-}
-
-// 取消按钮（编辑模式，灰色边框透明底，与保存按钮左右分布）
-.qn-proj-form__cancel-btn {
-  @extend %qn-cancel-btn;
-  display: inline-flex;
-  align-items: center;
-  padding: $s-1 $s-3;
-  color: var(--b3-theme-on-background);
-  // 悬停过渡只作用于背景色
-  transition: background 0.12s;
-  // 推右侧保存按钮到右，取消按钮自然左对齐
-  margin-right: auto;
-
-  &:hover {
-    background: var(--b3-list-hover);
-  }
+  gap: $s-2;
 }

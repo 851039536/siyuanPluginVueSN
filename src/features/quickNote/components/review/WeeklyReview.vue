@@ -1,35 +1,32 @@
+<!-- 速记 — 每周复盘面板（周切换、统计卡片、双图表、卡点汇总） -->
 <template>
   <div class="qn-review">
     <!-- 周切换头（← 更早 / 周标签 + 日期范围 / → 更近） -->
     <div class="qn-review__week-bar">
-      <button
-        class="qn-icon-btn"
+      <Button
+        variant="ghost"
+        size="xsmall"
+        icon="chevronLeft"
         :disabled="weekOffset >= maxWeekOffset"
         :title="i18n.reviewPrevWeek"
+        :aria-label="i18n.reviewPrevWeek"
         @click="weekOffset++"
-      >
-        <IconWrapper
-          name="chevronLeft"
-          :size="12"
-        />
-      </button>
+      />
       <div class="qn-review__week-info">
         <!-- 周标签："本周 / 上周 / N 周前" -->
         <span class="qn-review__week-label">{{ weekLabelText }}</span>
         <!-- 周日期范围："MM/DD - MM/DD" -->
         <span class="qn-review__week-range">{{ weekRangeText }}</span>
       </div>
-      <button
-        class="qn-icon-btn"
+      <Button
+        variant="ghost"
+        size="xsmall"
+        icon="chevronRight"
         :disabled="weekOffset === 0"
         :title="i18n.reviewNextWeek"
+        :aria-label="i18n.reviewNextWeek"
         @click="weekOffset--"
-      >
-        <IconWrapper
-          name="chevronRight"
-          :size="12"
-        />
-      </button>
+      />
     </div>
 
     <!-- 统计卡片行（本期完成 / 环比上周 / 日均完成） -->
@@ -54,7 +51,7 @@
       </div>
     </div>
 
-    <!-- 双图表区 -->
+    <!-- 双图表区（宽度不足时自动落单列） -->
     <div class="qn-review__charts">
       <!-- 优先级分布环形图 -->
       <div class="qn-review__chart-col">
@@ -131,24 +128,27 @@
 <script setup lang="ts">
 import type { ReviewApi } from "../../composables/useWeeklyReview"
 /**
- * 速记功能 — 每周复盘面板（完整重构版）
+ * 速记功能 — 每周复盘面板
  * 顶部周切换头（本周/上周/…最近 7 周，纯派生回溯）；统计卡片行（本期完成/环比上周/日均完成）；
  * 中部优先级分布环形图 + 项目精力分布条形图（随周切换）；底部卡点汇总（实时状态快照）；
  * 数据由 useWeeklyReview 从待办 doneAt 实时派生，经 props 注入
  */
+import type { QuickNoteI18n } from "../../types"
 import type {
   ChartData,
   ChartOptions,
 } from "@/components/chart.types"
 import { computed } from "vue"
+import Button from "@/components/Button.vue"
 import Chart from "@/components/Chart.vue"
 import IconWrapper from "@/components/IconWrapper.vue"
+import { formatMonthDay } from "../../pureUtils"
 import { PRIORITY_META } from "../../types"
 
 const props = defineProps<{
   /** 复盘数据 API（weekOffset 周切换 + 派生统计） */
   review: ReviewApi
-  i18n: Record<string, string>
+  i18n: QuickNoteI18n
 }>()
 
 // 解构出响应式引用（模板中顶层 ref 自动解包，可直接 weekOffset++ 切换周）
@@ -174,14 +174,8 @@ const weekLabelText = computed(() => {
   return props.i18n.reviewWeeksAgo.replace("{n}", String(weekOffset.value))
 })
 
-/** 时间戳 → "MM/DD" 短格式 */
-const formatMD = (ts: number): string => {
-  const d = new Date(ts)
-  return `${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}`
-}
-
 /** 周日期范围："MM/DD - MM/DD"（weekEnd 为下周一零点，不含） */
-const weekRangeText = computed(() => `${formatMD(weekStart.value)} - ${formatMD(weekEnd.value - 1)}`)
+const weekRangeText = computed(() => `${formatMonthDay(weekStart.value)} - ${formatMonthDay(weekEnd.value - 1)}`)
 
 // ==================== 统计卡片 ====================
 
@@ -237,6 +231,4 @@ const barOptions: ChartOptions = {
 
 <style scoped lang="scss">
 @use "../../styles/WeeklyReview.scss";
-@use "../../styles/index.scss";
-@use "../../styles/utilities.scss";
 </style>

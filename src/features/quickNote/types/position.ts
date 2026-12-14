@@ -3,6 +3,7 @@
  * 定义弹窗显示位置（五档预设 + 自定义）、设置接口，以及位置 → 遮罩 flex 对齐 / 最小化方向映射
  */
 import type { IconKey } from "@/config/icons"
+import type { QuickNoteI18n } from "./i18n"
 
 /** 弹窗显示位置（五档预设） */
 export type QuickNotePosition = "center" | "top" | "bottom" | "left" | "right"
@@ -32,6 +33,15 @@ export const QUICK_NOTE_POSITIONS: QuickNotePosition[] = [
   "left",
   "right",
 ]
+
+/** 位置 → i18n 标签键映射（替代运行期拼接 `position${Xxx}` 键名） */
+export const POSITION_LABEL_KEYS: Record<QuickNotePosition, keyof QuickNoteI18n> = {
+  center: "positionCenter",
+  top: "positionTop",
+  bottom: "positionBottom",
+  left: "positionLeft",
+  right: "positionRight",
+}
 
 /**
  * 位置 → 遮罩层 flex 对齐样式映射

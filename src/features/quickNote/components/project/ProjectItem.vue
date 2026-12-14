@@ -1,3 +1,4 @@
+<!-- 速记 — 项目卡片（状态徽章、进度流程、卡点警示、关联待办进度与折叠列表） -->
 <template>
   <div
     class="qn-proj-item"
@@ -7,38 +8,19 @@
     <div class="qn-proj-item__header">
       <div class="qn-proj-item__title-group">
         <span class="qn-proj-item__name">{{ project.name }}</span>
-        <!-- 状态徽章 -->
-        <span
-          class="qn-proj-item__status"
-          :style="{
-            color: statusMeta.color,
-            borderColor: statusMeta.color,
-          }"
-        >{{ i18n[statusMeta.labelKey] }}</span>
+        <Tag
+          size="xsmall"
+          :variant="statusVariant"
+        >
+          {{ i18n[statusMeta.labelKey] }}
+        </Tag>
       </div>
       <div class="qn-proj-item__actions">
-        <!-- 编辑按钮 -->
-        <button
-          class="qn-icon-btn"
-          :title="i18n.edit"
-          @click="emit('edit')"
-        >
-          <IconWrapper
-            name="edit"
-            :size="14"
-          />
-        </button>
-        <!-- 删除按钮 -->
-        <button
-          class="qn-icon-btn qn-icon-btn--danger"
-          :title="i18n.delete"
-          @click="emit('remove')"
-        >
-          <IconWrapper
-            name="delete"
-            :size="14"
-          />
-        </button>
+        <ItemActions
+          :i18n="i18n"
+          @edit="emit('edit')"
+          @remove="emit('remove')"
+        />
       </div>
     </div>
 
@@ -73,31 +55,32 @@
       <span>{{ i18n.blockerLabel }}: {{ project.blockers }}</span>
     </div>
 
-    <!-- 关联待办进度条 + 折叠列表 -->
-    <div class="qn-proj-item__todos">
+    <!-- 关联待办进度 + 折叠列表（无关联待办时整块不渲染） -->
+    <div
+      v-if="progress.total > 0"
+      class="qn-proj-item__todos"
+    >
       <div class="qn-proj-item__progress-row">
-        <!-- 进度条（蓝绿渐变填充，transition width 0.3s 为唯一例外） -->
-        <div class="qn-proj-item__progress-track">
-          <div
-            class="qn-proj-item__progress-fill"
-            :style="{ width: `${progressPercent}%` }"
-          />
-        </div>
-        <!-- 完成数/总数 -->
+        <!-- 进度条（共享 ProgressBar：单值进度，右侧旁注已完成数/总数） -->
+        <ProgressBar
+          class="qn-proj-item__progress"
+          size="small"
+          :value="progressPercent"
+          :show-value="false"
+        />
         <span class="qn-proj-item__progress-text">{{ progress.done }}/{{ progress.total }}</span>
       </div>
       <!-- 关联待办折叠切换 -->
-      <button
-        v-if="progress.total > 0"
+      <Button
         class="qn-proj-item__toggle"
+        variant="ghost"
+        size="xsmall"
+        :icon="showTodos ? 'chevronUp' : 'chevronDown'"
+        :aria-expanded="showTodos"
         @click="showTodos = !showTodos"
       >
-        <IconWrapper
-          :name="showTodos ? 'chevronUp' : 'chevronDown'"
-          :size="12"
-        />
         {{ showTodos ? i18n.hideTodos : i18n.showTodos }}
-      </button>
+      </Button>
       <!-- 关联待办列表（折叠显示） -->
       <ul
         v-if="showTodos"
@@ -129,13 +112,18 @@
 import type {
   ProjectItem,
   ProjectProgress,
+  QuickNoteI18n,
   TodoItem,
 } from "../../types"
 import {
   computed,
   ref,
 } from "vue"
+import Button from "@/components/Button.vue"
 import IconWrapper from "@/components/IconWrapper.vue"
+import ProgressBar from "@/components/ProgressBar.vue"
+import Tag from "@/components/Tag.vue"
+import ItemActions from "../common/ItemActions.vue"
 import { STATUS_META } from "../../types"
 
 const props = defineProps<{
@@ -144,7 +132,7 @@ const props = defineProps<{
   linkedTodos: TodoItem[]
   /** 完成进度（已完成数/总数） */
   progress: ProjectProgress
-  i18n: Record<string, string>
+  i18n: QuickNoteI18n
 }>()
 
 const emit = defineEmits<{
@@ -154,8 +142,15 @@ const emit = defineEmits<{
 
 const showTodos = ref(false)
 
-/** 当前项目状态元数据（标签 i18n 键 + 语义色） */
+/** 当前项目状态元数据（标签 i18n 键） */
 const statusMeta = computed(() => STATUS_META[props.project.status])
+
+/** 状态徽章颜色族（走共享 Tag 的主题语义色，避免硬编码十六进制） */
+const statusVariant = computed<"info" | "success" | "danger">(() => {
+  if (props.project.status === "blocked") return "danger"
+  if (props.project.status === "completed") return "success"
+  return "info"
+})
 
 /** 进度百分比（无待办时按 0%） */
 const progressPercent = computed(() =>
@@ -165,6 +160,4 @@ const progressPercent = computed(() =>
 
 <style scoped lang="scss">
 @use "../../styles/ProjectItem.scss";
-@use "../../styles/index.scss";
-@use "../../styles/utilities.scss";
 </style>

@@ -5,7 +5,9 @@
 import type { Ref } from "vue"
 import type {
   AppData,
+  InspirationUpdatePatch,
   InspirationItem,
+  QuickNoteI18n,
 } from "../types"
 import type { QuickNoteStorage } from "../types/storage"
 import {
@@ -21,7 +23,7 @@ import {
 /** useInspirations 返回结构（供子组件 props 类型引用） */
 export type InspirationsApi = ReturnType<typeof useInspirations>
 
-export function useInspirations(storage: QuickNoteStorage, i18n: Record<string, string>) {
+export function useInspirations(storage: QuickNoteStorage, i18n: QuickNoteI18n) {
   const inspirations: Ref<InspirationItem[]> = ref([])
   /** 当前选中的筛选标签（null = 全部） */
   const activeTag = ref<string | null>(null)
@@ -60,12 +62,12 @@ export function useInspirations(storage: QuickNoteStorage, i18n: Record<string, 
     runPersist(persist)
   }
 
-  /** 更新灵感内容与标签（tags 为原始字符串，自动拆分） */
-  const update = (id: string, content: string, tagsInput: string): void => {
+  /** 更新灵感内容与标签（patch.tags 为原始字符串，自动拆分） */
+  const update = (id: string, patch: InspirationUpdatePatch): void => {
     const item = inspirations.value.find((i) => i.id === id)
     if (!item) return
-    item.content = content.trim()
-    item.tags = splitTags(tagsInput)
+    item.content = patch.content.trim()
+    item.tags = splitTags(patch.tags)
     item.updatedAt = Date.now()
     runPersist(persist)
   }

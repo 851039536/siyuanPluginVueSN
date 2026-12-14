@@ -1,14 +1,18 @@
+<!-- 速记 — 项目新增/编辑表单（名称、状态、当前进度、下一步、卡点） -->
 <template>
   <div
-    ref="formRef"
+    :ref="setFormRef"
     class="qn-proj-form"
   >
     <!-- 名称 + 状态 -->
     <div class="qn-proj-form__row">
-      <input
-        v-model="name"
-        class="vp-input qn-proj-form__name"
+      <Input
+        class="qn-proj-form__name"
+        :model-value="name"
+        size="small"
         :placeholder="i18n.projNamePlaceholder"
+        :aria-label="i18n.projNamePlaceholder"
+        @update:model-value="handleNameInput"
         @focus="expanded = true"
         @blur="handleBlurCollapse"
       />
@@ -18,76 +22,86 @@
         class="qn-proj-form__status"
         :model-value="status"
         :options="statusOptions"
-        size="xsmall"
-        :aria-label="i18n[STATUS_META[status].labelKey]"
-        @update:model-value="(v) => status = toStatus(v)"
+        size="small"
+        :aria-label="i18n.status"
+        @update:model-value="handleStatusInput"
       />
       <!-- 次要字段展开/收起（收起态仅保留项目名输入） -->
-      <button
-        class="qn-icon-btn qn-proj-form__expand-btn"
+      <Button
+        class="qn-proj-form__expand-btn"
+        variant="ghost"
+        size="small"
+        :icon="expanded ? 'chevronUp' : 'chevronDown'"
         :title="expanded ? i18n.formCollapse : i18n.formExpand"
         :aria-expanded="expanded"
         @click="expanded = !expanded"
-      >
-        <IconWrapper
-          :name="expanded ? 'chevronUp' : 'chevronDown'"
-          :size="12"
-        />
-      </button>
+      />
     </div>
-    <!-- 当前进度 -->
-    <input
+
+    <!-- 进度详情：当前 / 下一步两列（窄面板自动单列），卡点独占整行 -->
+    <div
       v-show="expanded"
-      v-model="currentStep"
-      class="vp-input qn-proj-form__field"
-      :placeholder="i18n.currentStepPlaceholder"
-    />
-    <!-- 下一步 -->
-    <input
-      v-show="expanded"
-      v-model="nextStep"
-      class="vp-input qn-proj-form__field"
-      :placeholder="i18n.nextStepPlaceholder"
-    />
-    <!-- 卡点 -->
-    <input
-      v-show="expanded"
-      v-model="blockers"
-      class="vp-input qn-proj-form__field"
-      :placeholder="i18n.blockerPlaceholder"
-    />
+      class="qn-proj-form__grid"
+    >
+      <Input
+        class="qn-proj-form__field"
+        :model-value="currentStep"
+        size="small"
+        :placeholder="i18n.currentStepPlaceholder"
+        :aria-label="i18n.currentStepPlaceholder"
+        @update:model-value="handleCurrentStepInput"
+      />
+      <Input
+        class="qn-proj-form__field"
+        :model-value="nextStep"
+        size="small"
+        :placeholder="i18n.nextStepPlaceholder"
+        :aria-label="i18n.nextStepPlaceholder"
+        @update:model-value="handleNextStepInput"
+      />
+      <Input
+        class="qn-proj-form__field qn-proj-form__field--full"
+        :model-value="blockers"
+        size="small"
+        :placeholder="i18n.blockerPlaceholder"
+        :aria-label="i18n.blockerPlaceholder"
+        @update:model-value="handleBlockersInput"
+      />
+    </div>
+
     <!-- 提交按钮区（编辑模式：保存 + 取消；新增模式：添加项目） -->
     <div
       v-show="expanded"
       class="qn-proj-form__actions"
     >
       <template v-if="editingProject">
-        <!-- 取消按钮 -->
-        <button
-          class="qn-proj-form__cancel-btn"
+        <Button
+          variant="secondary"
+          outlined
+          size="small"
           @click="emit('cancel')"
-        >{{ i18n.cancel }}</button>
-        <!-- 保存按钮（编辑模式） -->
-        <button
-          class="qn-proj-form__save-btn"
-          :disabled="!name.trim()"
-          @click="handleSubmit"
-        >{{ i18n.save }}</button>
-      </template>
-      <template v-else>
-        <!-- 添加项目按钮（新增模式） -->
-        <button
-          class="qn-proj-form__add-btn"
+        >
+          {{ i18n.cancel }}
+        </Button>
+        <Button
+          variant="primary"
+          size="small"
           :disabled="!name.trim()"
           @click="handleSubmit"
         >
-          <IconWrapper
-            name="plus"
-            :size="12"
-          />
-          {{ i18n.addProject }}
-        </button>
+          {{ i18n.save }}
+        </Button>
       </template>
+      <Button
+        v-else
+        variant="primary"
+        size="small"
+        icon="plus"
+        :disabled="!name.trim()"
+        @click="handleSubmit"
+      >
+        {{ i18n.addProject }}
+      </Button>
     </div>
   </div>
 </template>
@@ -102,21 +116,24 @@
 import type {
   ProjectItem,
   ProjectSubmitPayload,
+  QuickNoteI18n,
 } from "../../types"
 import {
   computed,
   ref,
   watch,
 } from "vue"
-import IconWrapper from "@/components/IconWrapper.vue"
+import Button from "@/components/Button.vue"
+import Input from "@/components/Input.vue"
 import Select from "@/components/Select.vue"
+import { useAutoCollapse } from "../../composables/useAutoCollapse"
 import {
   PROJECT_STATUSES,
   STATUS_META,
 } from "../../types"
 
 const props = defineProps<{
-  i18n: Record<string, string>
+  i18n: QuickNoteI18n
   /** 编辑中的项目（非 null 时为编辑模式，null/undefined 为新增模式） */
   editingProject?: ProjectItem | null
 }>()
@@ -132,17 +149,14 @@ const status = ref<ProjectItem["status"]>("active")
 const currentStep = ref("")
 const nextStep = ref("")
 const blockers = ref("")
-/** 次要字段（状态/进度/下一步/卡点/提交）是否展开：默认收起为单行项目名输入，聚焦或编辑态展开 */
-const expanded = ref(false)
-/** 表单根节点（判断失焦后焦点是否仍落在表单内） */
-const formRef = ref<HTMLElement | null>(null)
 
-/** 失焦收起：焦点离开表单且项目名为空时回到单行态（内容未提交时不收起，避免输入丢失） */
-const handleBlurCollapse = (e: FocusEvent) => {
-  const next = e.relatedTarget as Node | null
-  if (next && formRef.value?.contains(next)) return
-  if (!name.value.trim()) expanded.value = false
-}
+/** 次要字段展开态与失焦收起（三个表单共用逻辑） */
+const {
+  expanded,
+  setFormRef,
+  expand,
+  handleBlurCollapse,
+} = useAutoCollapse(() => !!name.value.trim())
 
 /** 状态选项（STATUS_META 提供 i18n 键；值与 ProjectStatus 联合类型一致） */
 const statusOptions = computed(() =>
@@ -160,30 +174,61 @@ function toStatus(value: string | number | boolean | null): ProjectItem["status"
     : "active"
 }
 
-/** 编辑项目变化时回填/清空表单（immediate 确保首次渲染时也不遗漏）；编辑态强制展开次要字段 */
+/** Input 载荷统一收窄为字符串（空值即空串） */
+function toText(value: string | number | null): string {
+  return value === null ? "" : String(value)
+}
+
+const handleNameInput = (value: string | number | null): void => {
+  name.value = toText(value)
+}
+
+const handleStatusInput = (value: string | number | boolean | null): void => {
+  status.value = toStatus(value)
+}
+
+const handleCurrentStepInput = (value: string | number | null): void => {
+  currentStep.value = toText(value)
+}
+
+const handleNextStepInput = (value: string | number | null): void => {
+  nextStep.value = toText(value)
+}
+
+const handleBlockersInput = (value: string | number | null): void => {
+  blockers.value = toText(value)
+}
+
+/** 编辑项目变化时回填/清空表单；编辑态强制展开次要字段 */
 watch(
   () => props.editingProject,
   (p) => {
     if (p) {
-      expanded.value = true
+      expand()
       name.value = p.name
       status.value = p.status
       currentStep.value = p.currentStep
       nextStep.value = p.nextStep
       blockers.value = p.blockers
     } else {
-      name.value = ""
-      status.value = "active"
-      currentStep.value = ""
-      nextStep.value = ""
-      blockers.value = ""
+      resetForm()
+      expanded.value = false
     }
   },
   { immediate: true },
 )
 
-/** 提交：编辑模式带 id 提交（不清空，由父清空 editingProject 触发 watch 复位），新增模式提交后清空 */
-const handleSubmit = () => {
+/** 重置表单到新增默认值（状态复位为「进行中」防止上次选择泄漏） */
+function resetForm(): void {
+  name.value = ""
+  status.value = "active"
+  currentStep.value = ""
+  nextStep.value = ""
+  blockers.value = ""
+}
+
+/** 提交：编辑模式带 id 提交（由父清空 editingProject 触发 watch 复位），新增模式提交后立即清空 */
+const handleSubmit = (): void => {
   if (!name.value.trim()) return
   const payload: ProjectSubmitPayload = {
     name: name.value,
@@ -197,17 +242,11 @@ const handleSubmit = () => {
   }
   emit("submit", payload)
   if (!props.editingProject) {
-    // 新增模式：提交后立即清空表单，状态复位为「进行中」防止上次选择泄漏到后续新增
-    name.value = ""
-    status.value = "active"
-    currentStep.value = ""
-    nextStep.value = ""
-    blockers.value = ""
+    resetForm()
   }
 }
 </script>
 
 <style scoped lang="scss">
 @use "../../styles/ProjectForm.scss";
-@use "../../styles/index.scss";
 </style>

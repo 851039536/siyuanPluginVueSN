@@ -30,6 +30,7 @@ import {
 import { beginPointerSession } from "./pointerSession"
 import { clampBetween, resolvePanelPoint } from "./pureUtils"
 import {
+  getQuickNoteI18n,
   QUICK_NOTE_MASK_MINIMIZE_EVENT,
   QUICK_NOTE_POSITIONS,
   QUICK_NOTE_STATE_EVENT,
@@ -79,7 +80,7 @@ export class QuickNoteManager {
       persistent: true,
       buildProps: () => ({
         plugin,
-        i18n: (plugin.i18n?.quickNote as unknown as Record<string, string>) || {},
+        i18n: getQuickNoteI18n(plugin),
         manager: this,
         onClose: this.close,
       }),

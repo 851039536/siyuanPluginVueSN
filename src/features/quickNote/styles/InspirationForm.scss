@@ -1,7 +1,6 @@
 // 速记功能 — 灵感新增表单 + 标签筛选栏样式（Codex 风格：全 Token 化）
 
 @use "@/variables.scss" as *;
-@use "./index.scss" as *;
 
 .qn-insp-form {
   display: flex;
@@ -23,65 +22,28 @@
   gap: $s-1;
 }
 
-.qn-insp-form__expand-btn {
-  flex-shrink: 0;
-}
-
+// 共享 Textarea：外观由组件承担，仅保留行内伸缩
 .qn-insp-form__textarea {
   flex: 1;
   min-width: 0;
-  box-sizing: border-box;
-  padding: $s-2;
-  border: 1px solid var(--b3-border-color);
-  border-radius: $r-base;
-  background: var(--b3-theme-background);
-  color: var(--b3-theme-on-background);
-  font-size: $t-xs;
-  font-family: inherit;
-  line-height: $lh-normal;
-  resize: vertical;
-
-  &:focus {
-    outline: none;
-    border-color: var(--b3-theme-primary);
-  }
-
-  &::placeholder {
-    // 辅助文字：占位提示
-    font-size: $t-2xs;
-    color: var(--b3-theme-on-surface-light);
-  }
 }
 
+.qn-insp-form__expand-btn,
+.qn-insp-form__polish {
+  flex-shrink: 0;
+}
+
+// 次要字段行（标签输入 + 润色 + 添加）；宽度不足时自然换行
 .qn-insp-form__row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: $s-1;
 }
 
 .qn-insp-form__tag-input {
-  flex: 1;
+  flex: 1 1 8rem;
   min-width: 0;
-  padding: $s-1 $s-2;
-  // 辅助文字
-  font-size: $t-2xs;
-}
-
-// 图标操作按钮（AI 润色）
-.qn-insp-form__icon-btn {
-  @extend %qn-icon-btn-28;
-}
-
-// 添加按钮（品牌蓝色块）
-.qn-insp-form__add-btn {
-  @extend %qn-primary-btn;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  flex-shrink: 0;
 }
 
 // ========== 标签筛选栏 ==========
@@ -95,28 +57,13 @@
   border-top: 1px solid var(--b3-border-color);
 }
 
+// 胶囊形筛选按钮（几何由共享 Button 承担，这里只改成胶囊外观）
 .qn-insp-form__filter-tag {
+  min-height: 0;
   padding: $s-px1 $s-2;
-  border: 1px solid var(--b3-border-color);
   border-radius: $r-full;
-  background: transparent;
-  color: var(--b3-theme-on-surface-light);
   // 辅助文字
   font-size: $t-2xs;
-  cursor: pointer;
-  transition: background 0.12s, border-color 0.12s, color 0.12s;
-
-  &:hover {
-    border-color: var(--b3-theme-primary);
-    color: var(--b3-theme-primary);
-  }
-
-  // 选中态：品牌蓝填充
-  &--active {
-    background: var(--b3-theme-primary);
-    border-color: var(--b3-theme-primary);
-    color: var(--b3-theme-on-primary);
-  }
 }
 
 // 移动端：元信息禁用 10px、筛选胶囊竖向命中区扩展

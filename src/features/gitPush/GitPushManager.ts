@@ -115,7 +115,6 @@ import { GitPushStorage } from "./types/storage"
 import {
   buildDesktopTransferPayload,
   buildPushProfileEnv,
-  DEFAULT_LOG_LIMIT,
   getCurrentDeviceName,
   poolProcess,
 } from "./utils"
@@ -1372,9 +1371,12 @@ export class GitPushManager {
     return this.worktreeOps.getHeadOid(projectPath)
   }
 
-  /** 获取最近 N 条提交的变更规模（文件数/增删行数），供 LOG Tab 行悬停提示（批量单命令，失败返回空 Map） */
-  async getCommitShortStats(projectPath: string, count: number | "all" = DEFAULT_LOG_LIMIT): Promise<Map<string, CommitStat>> {
-    return this.worktreeOps.getCommitShortStats(projectPath, count)
+  /**
+   * 获取**单条**提交的变更规模（文件数/增删行数），供 LOG Tab 行悬停提示按需取。
+   * @returns merge / 空改动提交返回 null；git 失败抛出（卡片呈现「读取失败」并允许重试）
+   */
+  async getCommitShortStat(projectPath: string, hash: string): Promise<CommitStat | null> {
+    return this.worktreeOps.getCommitShortStat(projectPath, hash)
   }
 
   /** 解析某次提交涉及的文件变更列表（提交日志行内查看提交文件用） */

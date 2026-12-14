@@ -429,6 +429,37 @@ export function parseCommitLog(raw: string): CommitLogEntry[] {
 }
 
 /**
+ * 解析单行 shortstat 文本（`" 3 files changed, 10 insertions(+), 5 deletions(-)"`）。
+ *
+ * 单复数与缺项都用独立的 /\d+/ 提取，不依赖 "insertions" 的复数拼写（git 在 1 时输出 "insertion"）。
+ * 行内不含 "changed"（merge 提交、空改动提交、或空文本）返回 null —— 调用方据此区分
+ * 「已取但确实没有单提交改动量」与「解析失败」。
+ * 批量（`git log --shortstat`）与单条（`git show --shortstat`）共用本函数，避免两套解析漂移。
+ */
+export function parseShortStatLine(line: string): CommitStat | null {
+  const statLine = (line ?? "").trim()
+  if (!statLine || !statLine.includes("changed")) return null
+  const files = /(\d+)\s+files?\s+changed/.exec(statLine)
+  const insertions = /(\d+)\s+insertions?\(\+\)/.exec(statLine)
+  const deletions = /(\d+)\s+deletions?\(-\)/.exec(statLine)
+  return {
+    files: files ? Number.parseInt(files[1], 10) : 0,
+    insertions: insertions ? Number.parseInt(insertions[1], 10) : 0,
+    deletions: deletions ? Number.parseInt(deletions[1], 10) : 0,
+  }
+}
+
+/**
+ * 解析单条 `git show --shortstat --format=` 输出（只含 shortstat 行，可能为空）。
+ *
+ * 返回 null = 该提交没有单提交改动量：merge 提交按 git 约定无 diff、空改动提交亦然。
+ * 这是 LOG Tab 行悬停提示的按需取数入口（见 WorktreeOps.getCommitShortStat）。
+ */
+export function parseCommitShortStat(raw: string): CommitStat | null {
+  return parseShortStatLine(raw)
+}
+
+/**
  * 解析 `git log --shortstat --format=%x01%H` 输出为「完整 hash → 变更规模」映射。
  *
  * 用 0x01（%x01）作记录分隔而非换行：shortstat 是**可选行**（merge 提交与空改动提交没有该行），
@@ -438,8 +469,6 @@ export function parseCommitLog(raw: string): CommitLogEntry[] {
  *   - 仅一行 hash（merge 提交 / 无文件变更）→ 不产出条目，UI 不展示悬停提示
  *   - " N files changed, X insertions(+), Y deletions(-)"  → 完整统计
  *   - " N files changed, X insertions(+)" / " N files changed, Y deletions(-)" → 缺项按 0
- *
- * 单复数与缺项都用独立的 /\d+/ 提取，不依赖 "insertions" 的复数拼写（git 在 1 时输出 "insertion"）。
  */
 export function parseCommitShortStats(raw: string): Map<string, CommitStat> {
   const stats = new Map<string, CommitStat>()
@@ -451,17 +480,9 @@ export function parseCommitShortStats(raw: string): Map<string, CommitStat> {
     const [firstLine, ...rest] = trimmed.split("\n")
     const hash = firstLine.trim()
     if (!hash) continue
-    const statLine = rest.map((l) => l.trim()).find((l) => l.includes("changed"))
+    const stat = parseShortStatLine(rest.join("\n"))
     // merge / 空改动提交：无 shortstat 行 ⇒ 不登记（UI 据此跳过提示）
-    if (!statLine) continue
-    const files = /(\d+)\s+files?\s+changed/.exec(statLine)
-    const insertions = /(\d+)\s+insertions?\(\+\)/.exec(statLine)
-    const deletions = /(\d+)\s+deletions?\(-\)/.exec(statLine)
-    stats.set(hash, {
-      files: files ? Number.parseInt(files[1], 10) : 0,
-      insertions: insertions ? Number.parseInt(insertions[1], 10) : 0,
-      deletions: deletions ? Number.parseInt(deletions[1], 10) : 0,
-    })
+    if (stat) stats.set(hash, stat)
   }
   return stats
 }

@@ -39,6 +39,27 @@
   border: 1px solid rgba($c-warning, 0.24);
 }
 
+// 变更规模徽章（文件数 / +插入 / −删除）：等宽数字，增删按 diff 语义色区分
+.gp-fix-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: $s-1;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
+.gp-fix-stat-sep {
+  opacity: 0.5;
+}
+
+.gp-fix-stat-add {
+  color: var(--gp-diff-add-color);
+}
+
+.gp-fix-stat-del {
+  color: var(--gp-diff-del-color);
+}
+
 .gp-fix-block {
   display: flex;
   flex-direction: column;

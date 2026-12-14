@@ -12,6 +12,7 @@ import {
   parseCommitFiles,
   parseCommitLog,
   parseCommitNumstatZ,
+  parseCommitShortStat,
   parseCommitShortStats,
   parseNumstatZ,
   parseRefSnapshot,
@@ -389,6 +390,35 @@ describe("parseCommitShortStats", () => {
   it("大数字（千位分隔不含逗号的 git 原始输出）正确解析", () => {
     const s = parseCommitShortStats("\x01h\n 1234 files changed, 56789 insertions(+), 43210 deletions(-)")
     expect(s.get("h")).toEqual({ files: 1234, insertions: 56789, deletions: 43210 })
+  })
+})
+
+// 单条按需取数（`git show --shortstat --format=`）：悬停某条提交时才会走到这里。
+// 与批量解析共用 parseShortStatLine，本组用例同时锁「两种入口口径一致」，防止两套解析漂移。
+describe("parseCommitShortStat", () => {
+  it("完整 shortstat 行（git show 输出可能带首尾空白）", () => {
+    expect(parseCommitShortStat(" 3 files changed, 10 insertions(+), 5 deletions(-)\n"))
+      .toEqual({ files: 3, insertions: 10, deletions: 5 })
+  })
+
+  it("仅插入或仅删除时缺项按 0", () => {
+    expect(parseCommitShortStat(" 1 file changed, 7 insertions(+)")).toEqual({ files: 1, insertions: 7, deletions: 0 })
+    expect(parseCommitShortStat(" 1 file changed, 4 deletions(-)")).toEqual({ files: 1, insertions: 0, deletions: 4 })
+  })
+
+  it("单数拼写（1 file changed / 1 insertion / 1 deletion）不因复数正则失配而漏取", () => {
+    expect(parseCommitShortStat(" 1 file changed, 1 insertion(+), 1 deletion(-)"))
+      .toEqual({ files: 1, insertions: 1, deletions: 1 })
+  })
+
+  it("空输出（merge / 空改动提交）返回 null，与批量「不登记」同口径", () => {
+    expect(parseCommitShortStat("")).toBeNull()
+    expect(parseCommitShortStat("   \n")).toBeNull()
+  })
+
+  it("与批量解析结果一致（同一行分别走两个入口）", () => {
+    const line = " 5 files changed, 9 insertions(+), 2 deletions(-)"
+    expect(parseCommitShortStat(line)).toEqual(parseCommitShortStats(`\x01h\n${line}`).get("h"))
   })
 })
 

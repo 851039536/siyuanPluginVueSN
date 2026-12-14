@@ -178,7 +178,9 @@
           :loading="logLoading"
           :tag-commit-map="tagCommitMap"
           :remote-tags="remoteTags"
-          :stats="logStats"
+          :stat-of="commitStatOf"
+          :stat-status-of="commitStatStatusOf"
+          :request-stat="ensureCommitStat"
           @refresh-commit-log="() => reloadLog()"
           @fix-commit="openCommitFix"
           @add-tag="openTagCreate"
@@ -455,7 +457,9 @@ const {
   branches,
   logEntries,
   logLoading,
-  logStats,
+  commitStatOf,
+  commitStatStatusOf,
+  ensureCommitStat,
   stashList,
   tags,
   tagsLoading,
@@ -469,7 +473,6 @@ const {
   mdFiles,
   detailsError,
   ensureDetailsLoaded,
-  ensureLogStats,
   ensureRemoteTags,
   reloadLog,
   refreshTags,
@@ -863,7 +866,7 @@ function handleTagCreate(name: string, message?: string) {
 }
 
 // 切回 worktree 时刷新工作区（refresh 语义 + 最小间隔节流由调度器裁决，避免与面板内操作重复发 git）；
-// 切到 log 时懒加载该项的高代价统计（--shortstat），切到 tag 时懒加载网络 ls-remote 状态
+// 切到 log 只需日志本身（提交行数已改为行悬停按需取）；切到 tag 时懒加载网络 ls-remote 状态
 watch(stashTagTab, (val) => {
   // 记忆本次选择：卡片卸载（切分类 / 切智能视图）后重挂载时恢复
   rememberCardTab(props.project.id, val)
@@ -872,7 +875,6 @@ watch(stashTagTab, (val) => {
     return
   }
   void ensureDetailsLoaded()
-  if (val === "log") ensureLogStats()
   if (val === "tag") ensureRemoteTags()
 })
 
@@ -880,8 +882,7 @@ watch(stashTagTab, (val) => {
 onMounted(() => {
   if (stashTagTab.value === "worktree") return
   void ensureDetailsLoaded()
-  if (stashTagTab.value === "log") ensureLogStats()
-  else if (stashTagTab.value === "tag") ensureRemoteTags()
+  if (stashTagTab.value === "tag") ensureRemoteTags()
 })
 
 /** 交互控件判定：点这些元素只补项目状态，不触发详情懒加载（避免点「编辑 / 删除」也跑 4 条 git） */
@@ -896,9 +897,8 @@ function handleCardClick(e: MouseEvent) {
   const target = e.target as HTMLElement | null
   if (target?.closest(INTERACTIVE_CLICK_SELECTOR)) return
   void ensureDetailsLoaded()
-  // 当前激活面板若是 LOG/TAG，点空白处也补齐其懒加载域
-  if (stashTagTab.value === "log") ensureLogStats()
-  else if (stashTagTab.value === "tag") ensureRemoteTags()
+  // 当前激活面板若是 TAG，点空白处也补齐其远程 Tag 懒加载域（LOG 的行数已是悬停按需取）
+  if (stashTagTab.value === "tag") ensureRemoteTags()
 }
 
 // ── 工作区文件浏览器（顶栏按钮打开；角标点击回到工作区 Tab 并打开该文件差异）──

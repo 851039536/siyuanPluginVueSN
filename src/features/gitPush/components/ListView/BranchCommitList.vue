@@ -154,7 +154,6 @@
           class="bcl-msg bcl-msg--clickable"
           role="button"
           tabindex="0"
-          :title="`${entry.message}\n\n${i18n.commitFixTip}`"
           @click.stop="$emit('fixCommit', entry)"
           @keydown.enter.stop.prevent="$emit('fixCommit', entry)"
           @keydown.space.stop.prevent="$emit('fixCommit', entry)"
@@ -231,23 +230,43 @@
         </span>
 
         <!--
-          提交变更规模提示：直接复用 Tooltip 内建的 hover + focus 触发器（focus 经 focusin 冒泡，
-          覆盖行内按钮的键盘聚焦），本组件不再重复绑定事件；锚点即本行元素，逐行一个实例以保持触发器与锚点一一对应。
+          单行提示：提交信息全文 + 该提交的变更规模（悬停时按 hash 现取）+ 点击修正说明。
+          锚点是整行（悬停 hash/作者/空白处也能看到），提交信息 span 的原生 title 已移除，
+          不会再出现「原生气泡盖住行数气泡」的两套提示。
+          180ms 显示延迟让快速扫过列表时不发 git；结果由父层缓存，二次悬停 0 进程。
         -->
         <Tooltip
-          v-if="statOf(entry.hash)"
           :target="() => rowEls.get(entry.hash) ?? null"
           placement="top"
           size="xsmall"
-          :max-width="300"
+          :max-width="360"
+          :show-delay="180"
+          @show="requestStat?.(entry.hash)"
         >
-          <span class="bcl-stat">
+          <span class="bcl-tip-msg">{{ entry.message }}</span>
+          <span
+            v-if="hasStat(entry.hash)"
+            class="bcl-stat"
+          >
             <span>{{ statFiles(entry.hash) }}</span>
             <span class="bcl-stat-sep">·</span>
             <span class="bcl-stat-add">{{ statInsertions(entry.hash) }}</span>
             <span class="bcl-stat-sep">·</span>
             <span class="bcl-stat-del">{{ statDeletions(entry.hash) }}</span>
           </span>
+          <span
+            v-else-if="statStatusOf(entry.hash) === 'loading'"
+            class="bcl-stat bcl-stat--muted"
+          >{{ i18n.commitStatLoading }}</span>
+          <span
+            v-else-if="statStatusOf(entry.hash) === 'error'"
+            class="bcl-stat bcl-stat--muted"
+          >{{ i18n.commitStatFailed }}</span>
+          <span
+            v-else-if="hasNoStat(entry.hash)"
+            class="bcl-stat bcl-stat--muted"
+          >{{ i18n.commitStatNone }}</span>
+          <span class="bcl-tip-fix">{{ i18n.commitFixTip }}</span>
         </Tooltip>
       </div>
       <!-- 数据一次取回（上限 COMMIT_LOG_ALL_LIMIT），DOM 按页追加：先挂首页，避免一次创建数千行 -->
@@ -306,8 +325,15 @@ const props = defineProps<{
   tagCommitMap?: Map<string, string[]>
   /** 各远程已有的 Tag 名列表（remote 名 → Tag 名数组），供推送状态展示 */
   remoteTags?: Map<string, string[]>
-  /** 短 hash → 提交变更规模（--shortstat 后台批量取；未就绪/无该项时不展示悬停提示） */
-  stats?: Map<string, CommitStat>
+  /**
+   * 单条提交的变更规模（完整 hash → 统计；`null` = 已取但该提交没有单提交改动量）。
+   * `undefined` = 还没取过（父层在 requestStat 后写入）。
+   */
+  statOf?: (hash: string) => CommitStat | null | undefined
+  /** 取数状态（loading / error；取到结果后无值） */
+  statStatusOf?: (hash: string) => "loading" | "error" | undefined
+  /** 请求某条提交的变更规模（悬停气泡打开时调用；父层负责单飞与缓存） */
+  requestStat?: (hash: string) => void
 }>()
 
 /** 事件统一由模板里的 $emit 派发，脚本侧不再需要 emit 引用 */
@@ -425,20 +451,39 @@ function tagPushTitle(tag: string): string {
   return remotes.length ? `${tag} → ${remotes.join(", ")}` : `${tag} · ${props.i18n.tagNotPushed}`
 }
 
-// ── 提交变更规模提示（逐行一个 Tooltip，锚点为行元素）──
+// ── 提交行数提示（每行一个 Tooltip，锚点为整行）──
+//
+// 锚点用整行而不是只挂提交信息：用户「把鼠标移到某条提交上」可能落在 hash / 作者 / 空白处，
+// 只挂提交信息会导致「悬停了却没反应」。提示气泡里同时给出提交信息全文与行数，所以悬停任意
+// 位置看到的都是同一份信息；提交信息 span 的原生 title 已移除，不会与气泡互相盖。
 
 /** 行元素（hash → DOM）：作为该行 Tooltip 的定位锚点 */
 const rowEls = new Map<string, HTMLElement>()
 
-/** v-for 内的函数 ref：登记/注销行元素（元素移除时 Vue 传 null，同步清理避免残留） */
+/** v-for 内的函数 ref：登记/注销锚点元素（元素移除时 Vue 传 null，同步清理避免残留） */
 function setRowEl(hash: string, el: unknown) {
   if (el instanceof HTMLElement) rowEls.set(hash, el)
   else rowEls.delete(hash)
 }
 
-/** 取该提交的变更规模（未加载/merge 提交/超出统计上限时为 undefined） */
-function statOf(hash: string): CommitStat | undefined {
-  return props.stats?.get(hash)
+/** 取该提交的变更规模（未加载 → undefined；已取但无单提交改动量 → null） */
+function statOf(hash: string): CommitStat | null | undefined {
+  return props.statOf?.(hash)
+}
+
+/** 是否已拿到统计（合并 / 空改动提交为 false，走 hasNoStat 的提示分支） */
+function hasStat(hash: string): boolean {
+  return statOf(hash) != null
+}
+
+/** 是否「已取但该提交确实没有单提交改动量」（merge / 空改动提交） */
+function hasNoStat(hash: string): boolean {
+  return statOf(hash) === null
+}
+
+/** 取数状态（loading / error），未请求或已取到结果为 undefined */
+function statStatusOf(hash: string): "loading" | "error" | undefined {
+  return props.statStatusOf?.(hash)
 }
 
 /** 变更规模文案（三段均为 i18n 文案，随语言切换；增删两段在样式上分别着绿/红） */

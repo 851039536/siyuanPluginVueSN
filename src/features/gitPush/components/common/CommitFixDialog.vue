@@ -48,6 +48,17 @@
                 class="gp-fix-reason"
                 :title="ruleReasonDesc(target.reason, i18n)"
               >{{ ruleReasonText(target.reason, i18n) }}</span>
+              <!-- 该提交的变更规模（文件数 / +插入 / −删除）：修正前先看清这次改动有多大；merge 无此数据 -->
+              <span
+                v-if="commitStat"
+                class="gp-fix-stat"
+              >
+                <span>{{ tf("commitStatFiles", commitStat.files) }}</span>
+                <span class="gp-fix-stat-sep">·</span>
+                <span class="gp-fix-stat-add">{{ tf("commitStatInsertions", commitStat.insertions) }}</span>
+                <span class="gp-fix-stat-sep">·</span>
+                <span class="gp-fix-stat-del">{{ tf("commitStatDeletions", commitStat.deletions) }}</span>
+              </span>
             </div>
 
             <!-- 原提交信息（完整多行原文；提交日志的 %s 会折叠多行，故 init 时用 %B 重取） -->
@@ -235,6 +246,7 @@
 
 <script setup lang="ts">
 import type {
+  CommitStat,
   CommitFixTarget,
   GitProject,
 } from "../../types"
@@ -285,6 +297,8 @@ const loading = ref(true)
 const newMessage = ref(props.target.message)
 /** 完整原始提交信息（%B 多行原文；target.message 来自提交日志 %s，多行会被折叠成单行） */
 const fullMessage = ref("")
+/** 该提交的变更规模（文件数 / 增删行数；merge 或读取失败为 null，不展示该徽章） */
+const commitStat = ref<CommitStat | null>(null)
 const aiLoading = ref(false)
 /** AI 深度分析中（读取完整 diff 理解实际改动，耗时高于普通生成） */
 const deepLoading = ref(false)
@@ -350,15 +364,18 @@ async function init() {
     project.value = p ?? null
     if (!p) return
     const path = resolveValidPath(p)
-    const [head, wt, stuck, rawMessage] = await Promise.all([
+    const [head, wt, stuck, rawMessage, stat] = await Promise.all([
       manager.getHeadHash(path),
       manager.getWorkingTreeStatus(path),
       manager.isInRebaseState(path),
       manager.getCommitFullMessage(path, props.target.hash).catch(() => ""),
+      // 变更规模是辅助信息：读不到（merge / 超时 / 仓库异常）不阻塞修正流程
+      manager.getCommitShortStat(path, props.target.hash).catch(() => null),
     ])
     headHash.value = head
     workingTreeClean.value = !wt.hasChanges
     rebaseStuck.value = stuck
+    commitStat.value = stat
     // 多行提交信息以完整原文覆盖（加载阶段用户未交互，安全）；单行时与 target.message 一致无感知
     if (rawMessage) {
       fullMessage.value = rawMessage

@@ -97,6 +97,7 @@ export {
   parseCommitFiles,
   parseCommitLog,
   parseCommitNumstatZ,
+  parseCommitShortStat,
   parseCommitShortStats,
   parseNumstatZ,
   parseStashList,

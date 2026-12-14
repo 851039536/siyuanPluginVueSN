@@ -19,7 +19,6 @@ import { getErrorMessage } from "@/utils/stringUtils"
 // 使 WorktreeOps 无法在 Node 单测环境加载（branchDelete.git.spec.ts 需要真实实例）
 import { buildDiffContext, detectBinaryDiff } from "../utils/diffText"
 import { GitBufferOverflowError } from "../utils/errors"
-import { DEFAULT_LOG_LIMIT } from "../utils/format"
 import {
   buildNoIndexDiffArgs,
   buildShowPatchArgs,
@@ -30,7 +29,7 @@ import {
   parseChangesetDiff,
   parseCommitFiles,
   parseCommitLog,
-  parseCommitShortStats,
+  parseCommitShortStat,
   parseNumstatZ,
   parseRefSnapshot,
   parseStashList,
@@ -38,13 +37,6 @@ import {
   parseWorktreeStatusV2,
 } from "../utils/gitOutput"
 import { HistoryRewriter } from "./HistoryRewriter"
-
-/**
- * 提交变更规模统计的条数上限。
- * --shortstat 需为每条提交计算 diff，实测 200 条约 2.3s、500 条约 3.0s；
- * 上限取 500 兼顾覆盖率与耗时，超出部分的行不展示悬停统计（降级为原 title）。
- */
-const LOG_STAT_LIMIT = 500
 
 /** hunk 补丁应用超时：纯本地对象库操作，60s 足够，超时按失败呈现而非无限等待 */
 const PATCH_APPLY_TIMEOUT_MS = 60_000
@@ -612,36 +604,30 @@ export class WorktreeOps {
   }
 
   /**
-   * 获取最近 N 条提交的变更规模（文件数 + 增删行数），供 LOG Tab 行悬停提示。
+   * 读取**单条**提交的变更规模（文件数 + 增删行数），供 LOG Tab 行悬停提示按需取。
    *
-   * ⚠️ **必须批量取**，不能按需逐个 `git show --shortstat`：
-   * `--shortstat` 会让 git 为每条提交计算一次 diff（实测本仓库 200 条提交：
-   * 不带该选项 ~0.3s，带则 ~2.3s；单条 `git show --shortstat` 约 260ms）。
-   * 逐条懒加载 200 行 ≈ 52s，批量一次约 2.3s，故采用「后台一次性取 + 前端映射」。
+   * 为什么改成按需而不是批量：`--shortstat` 要为每条提交算一次 diff，批量取最近 500 条
+   * 实测约 3.0s，且列表只覆盖前 500 条（第 501 条起永远没有悬停数据）；而单条
+   * `git show --shortstat` 热态约 260ms，一次悬停只付一条的代价，配合前端缓存后
+   * 「打开日志页签」不再有固定开销，历史深处的提交也能看到行数。
+   * 逐条全扫确实更慢（200 条 ≈ 52s），但只有真被悬停的行才付这笔钱。
    *
-   * 上限 LOG_STAT_LIMIT 条：500 条实测约 3.0s，超过后 git 侧耗时增长趋缓但收益递减，
-   * 且远超 LOG 列表默认展示的 200 条；超出部分的行不展示悬停统计（降级为原 title）。
+   * merge 提交必须显式排除：`git show` 对 merge 会按第一父给出一个 diff（实测不是空），
+   * 那不是「该提交本身的改动量」；批量 `git log --shortstat` 对 merge 本来就不输出该行，
+   * 这里用 `%P` 在同一进程里判掉，保持与改前「merge 不展示行数」一致。
    *
-   * merge 提交按 git 约定无 shortstat 行，不会出现在返回的 Map 中（UI 跳过提示）。
+   * @param hash 完整提交 hash（`%H`，与提交日志条目同口径）
+   * @returns 该提交的单提交改动量；merge 提交与空改动提交返回 null
+   * @throws git 失败（仓库被删 / hash 不存在 / 超时）时抛出，由调用方呈现「读取失败」并允许重试
    */
-  async getCommitShortStats(projectPath: string, count: number | "all" = DEFAULT_LOG_LIMIT): Promise<Map<string, CommitStat>> {
-    try {
-      // 与 getCommitLog 的条数上限口径一致；"all" 同样加保护上限，避免超长历史上限击穿 maxBuffer
-      const limit = count === "all" ? LOG_STAT_LIMIT : Math.min(count, LOG_STAT_LIMIT)
-      // %x01 作记录分隔：shortstat 是可选行，换行切分无法定界（详见 parseCommitShortStats 注释）。
-      // 键用 %H 与 getCommitLog 的完整 hash 同口径（UI 按 entry.hash 直接命中）
-      const raw = await this.executor.execGit(projectPath, [
-        "log",
-        `-${limit}`,
-        "--shortstat",
-        "--format=%x01%H",
-      ])
-      if (!raw) return new Map()
-      return parseCommitShortStats(raw)
-    } catch {
-      // 统计失败按「无数据」降级：LOG Tab 仅少一层悬停提示，不影响列表本身
-      return new Map()
-    }
+  async getCommitShortStat(projectPath: string, hash: string): Promise<CommitStat | null> {
+    // 一次进程同时拿到父 hash 与 shortstat：`--format=%P` 打印父列表（根提交为空行），
+    // 其后的行才是 shortstat。不为「判断是不是 merge」多付一次 git。
+    const raw = await this.executor.execGit(projectPath, ["show", "--shortstat", "--format=%P", hash])
+    const newlineIdx = raw.indexOf("\n")
+    const parents = (newlineIdx === -1 ? raw : raw.slice(0, newlineIdx)).trim()
+    if (parents && parents.split(/\s+/).length > 1) return null
+    return parseCommitShortStat(newlineIdx === -1 ? "" : raw.slice(newlineIdx + 1))
   }
 
   /**

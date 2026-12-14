@@ -20,7 +20,11 @@ export type ProjectQueryKind =
   | "remoteRefresh"
   // ── 卡片自持数据域（原 CardDataDomain）──
   | "log"
-  /** 提交变更规模（文件数/增删行数，LOG Tab 行悬停提示用；--shortstat 批量单命令，与 log 分开缓存） */
+  /**
+   * 提交变更规模域（LOG Tab 行悬停提示用）。
+   * 已不再有批量查询：行数改为悬停某条提交时按需单条取（见 useCardData.ensureCommitStat），
+   * 本域现在的唯一作用是「历史被改写 → 按 hash 的缓存作废」的脏标记。
+   */
   | "logStats"
   | "branches"
   | "stash"

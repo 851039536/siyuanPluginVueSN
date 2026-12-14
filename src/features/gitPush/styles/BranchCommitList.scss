@@ -283,11 +283,33 @@
 }
 
 // ── 提交变更规模提示内容（Tooltip 气泡内）──
+// 提交信息全文：气泡里不再省略（行内已被 text-ellipsis 截断，气泡是看全的地方）
+.bcl-tip-msg {
+  display: block;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: $ff-mono;
+}
+
 .bcl-stat {
   display: inline-flex;
   align-items: center;
   gap: $s-1;
   font-variant-numeric: tabular-nums;
+}
+
+// 加载中 / 合并提交无改动量 / 读取失败：弱化呈现，与真实数字区分
+.bcl-stat--muted {
+  display: block;
+  margin-top: $s-1;
+  opacity: 0.7;
+}
+
+// 「点击修正」说明：气泡里的操作提示，与数字拉开一行
+.bcl-tip-fix {
+  display: block;
+  margin-top: $s-1;
+  opacity: 0.6;
 }
 
 .bcl-stat-sep {

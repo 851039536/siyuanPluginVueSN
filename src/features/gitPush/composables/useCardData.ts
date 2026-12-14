@@ -52,6 +52,19 @@ const diffLoadSemaphore = createSemaphore(DIFF_LOAD_CONCURRENCY)
 const FILE_DIFF_CACHE_LIMIT = 60
 
 /**
+ * 提交行数按需取数的并发上限。
+ * 单条 `git show --shortstat` 是本地命令，但仍是完整子进程；悬停扫过列表时若不限流，
+ * 会挤占 status / commit 的本地池槽位。全局 2 路足够（同一时刻只悬停一行）。
+ */
+const commitStatSemaphore = createSemaphore(2)
+
+/** 单卡提交行数缓存条目上限（按提交 hash 计；超出后淘汰最久未访问的条目） */
+const COMMIT_STAT_CACHE_LIMIT = 200
+
+/** 提交行数取数状态（loading 期间气泡显示「读取中」，error 允许下次悬停重试） */
+export type CommitStatLoadStatus = "loading" | "error"
+
+/**
  * 卡片态缓存上限（按项目数计；超出后淘汰最久未访问的条目）。
  *
  * ⚠️ 这个上限必须大于「一屏挂载的卡片数」：详细模式下**每张卡挂载都会建一条 state**
@@ -69,7 +82,18 @@ interface CardDataState {
   branches: Ref<BranchInfo[]>
   logEntries: Ref<CommitLogEntry[]>
   logLoading: Ref<boolean>
-  logStats: Ref<Map<string, CommitStat>>
+  /**
+   * 单条提交的变更规模缓存（完整 hash → 统计；null = 已取但该提交没有单提交改动量，
+   * 即 merge / 空改动提交）。用「逐键响应式记录」而不是整张 Map 替换，悬停一行只让
+   * 读过该键的那一行重渲染（本列表最多挂 500 行）。
+   */
+  commitStats: Ref<Record<string, CommitStat | null>>
+  /** 提交行数取数状态（与 commitStats 同键；取到结果后删除该键） */
+  commitStatStatus: Ref<Record<string, CommitStatLoadStatus>>
+  /** 在飞去重表（同 hash 并发悬停只发一次 git） */
+  commitStatInflight: Map<string, Promise<void>>
+  /** 提交行数缓存的代数（脏域清空时递增：清空前发起的取数不得写回新历史） */
+  commitStatEpoch: number
   stashList: Ref<StashEntry[]>
   tags: Ref<TagInfo[]>
   tagsLoading: Ref<boolean>
@@ -83,9 +107,8 @@ interface CardDataState {
   mdFiles: Ref<MdFileEntry[]>
   /** logLoading 引用计数（详情首载与手动刷新可能并发） */
   logLoadingRefCount: number
-  /** 日志 / 统计请求序号守卫（陈旧响应丢弃） */
+  /** 日志请求序号守卫（陈旧响应丢弃） */
   logRequestSeq: number
-  logStatsRequestSeq: number
   detailsLoaded: boolean
   detailsPromise: Promise<void> | null
   detailsFailures: number
@@ -98,7 +121,6 @@ interface CardDataState {
    * 「暂无提交记录」等于骗人，而且会把详情标记成已加载、此后再不重试。
    */
   detailsError: Ref<string>
-  logStatsRequested: boolean
   remoteTagsRequested: boolean
   /** 差异缓存的在飞去重表与版本记录 */
   diffInflight: Map<string, Promise<unknown>>
@@ -130,7 +152,10 @@ function createState(project: () => GitProject): CardDataState {
     branches: ref<BranchInfo[]>([]),
     logEntries: ref<CommitLogEntry[]>([]),
     logLoading: ref(false),
-    logStats: ref<Map<string, CommitStat>>(new Map()),
+    commitStats: ref<Record<string, CommitStat | null>>({}),
+    commitStatStatus: ref<Record<string, CommitStatLoadStatus>>({}),
+    commitStatInflight: new Map<string, Promise<void>>(),
+    commitStatEpoch: 0,
     stashList: ref<StashEntry[]>([]),
     tags: ref<TagInfo[]>([]),
     tagsLoading: ref(false),
@@ -143,13 +168,11 @@ function createState(project: () => GitProject): CardDataState {
     mdFiles: ref<MdFileEntry[]>([]),
     logLoadingRefCount: 0,
     logRequestSeq: 0,
-    logStatsRequestSeq: 0,
     detailsLoaded: false,
     detailsPromise: null,
     detailsFailures: 0,
     detailsCooldownUntil: 0,
     detailsError: ref(""),
-    logStatsRequested: false,
     remoteTagsRequested: false,
     diffInflight: new Map<string, Promise<unknown>>(),
     diffMeta: {},
@@ -262,22 +285,62 @@ export function useCardData(project: () => GitProject) {
   }
 
   /**
-   * 加载体提交变更规模（--shortstat 批量单命令，上限由 manager 侧收口到 LOG_STAT_LIMIT）。
+   * 取单条提交的变更规模（LOG Tab 行悬停按需取）。
    *
-   * 只在 LOG 面板首次可见与手动刷新时发起：这条命令为每条提交算一次 diff，
-   * 200 条约 2.3s、500 条约 3.0s，是全链路里最贵的一步，不能跟着列表重载走。
-   * 请求序号守卫：并发两笔时只允许后发的那笔写入。
+   * 为什么按需：批量 `--shortstat` 要为每条提交算一次 diff（本仓库 209 条实测 2.7s），
+   * 而且只覆盖最近 500 条；改成「悬停哪条取哪条」后打开日志页签零固定开销，历史深处的
+   * 提交也能看到行数。代价是一次悬停一次 git（热态约 260ms），用三种手段压住：
+   * ① UI 侧 180ms 悬停延迟（扫过列表不触发）；② 同 hash 单飞；③ 结果缓存。
+   *
+   * 失败写 error 状态（不写负缓存）：气泡据此显示「读取失败」，下次悬停自动重试。
    */
-  async function loadLogStats(force = false) {
-    const seq = ++state.logStatsRequestSeq
-    const stats = await scheduler.run(
-      state.projectId,
-      "logStats",
-      () => manager.getCommitShortStats(path(), "all"),
-      force ? { force: true } : undefined,
-    )
-    if (seq !== state.logStatsRequestSeq) return
-    state.logStats.value = stats
+  async function ensureCommitStat(hash: string) {
+    if (!hash) return
+    // 已缓存（含 null）或已在飞：直接返回，重复悬停不再发 git
+    if (hash in state.commitStats.value || state.commitStatInflight.has(hash)) return
+    // 代数快照：清空前发起的取数属于旧历史（hash 已失效），完成后不得写回新缓存
+    const epoch = state.commitStatEpoch
+    const exec = (async () => {
+      const release = await commitStatSemaphore.acquire()
+      try {
+        const stat = await manager.getCommitShortStat(path(), hash)
+        if (epoch !== state.commitStatEpoch) return
+        state.commitStats.value[hash] = stat
+        delete state.commitStatStatus.value[hash]
+        pruneRecordCache(state.commitStats.value, COMMIT_STAT_CACHE_LIMIT)
+        // 状态表同样封顶：错误状态不写负缓存，条目只随悬停过的 hash 增长，超限后淘汰最早的
+        // （被淘汰的只是「读取失败」提示，下次悬停会重试，不会丢已取到的统计）
+        pruneRecordCache(state.commitStatStatus.value, COMMIT_STAT_CACHE_LIMIT)
+      } catch {
+        if (epoch !== state.commitStatEpoch) return
+        // 不写 commitStats：保持「未加载」，下次悬停重新取
+        state.commitStatStatus.value[hash] = "error"
+      } finally {
+        release()
+        state.commitStatInflight.delete(hash)
+      }
+    })()
+    state.commitStatInflight.set(hash, exec)
+    state.commitStatStatus.value[hash] = "loading"
+    return exec
+  }
+
+  /** 已缓存的提交行数（undefined = 还没取过；null = 已取但该提交没有单提交改动量） */
+  function commitStatOf(hash: string): CommitStat | null | undefined {
+    return state.commitStats.value[hash]
+  }
+
+  /** 提交行数取数状态（取到结果后无值） */
+  function commitStatStatusOf(hash: string): CommitStatLoadStatus | undefined {
+    return state.commitStatStatus.value[hash]
+  }
+
+  /** 清空提交行数缓存（日志失效/写操作后调用：hash 变了或工作区已改写） */
+  function clearCommitStats() {
+    state.commitStatEpoch++
+    state.commitStats.value = {}
+    state.commitStatStatus.value = {}
+    state.commitStatInflight.clear()
   }
 
   async function loadStash(force = false) {
@@ -374,10 +437,9 @@ export function useCardData(project: () => GitProject) {
         // 若项目在打开面板前即处于冲突合并态，仅靠 dirty 信号（resolve/abort 触发）
         // 永远拉不到，故仍必须在首载时发起，只是不再占用首屏等待窗口。
         void loadConflicts().catch(() => {})
-        // ⚠️ 远程 Tag 状态（每远程 1 次网络 ls-remote）与提交变更统计（200 条约 2.3s）
-        //    不再在首载时发起：它们只被 LOG / TAG 面板消费，首载就发等于让「点一下卡片」
-        //    额外付最多 4 次网络命令 + 一次全历史 diff 扫描（审查报告 §P1）。
-        //    改为对应面板首次可见时懒加载（ensureRemoteTags / ensureLogStats）。
+        // ⚠️ 远程 Tag 状态（每远程 1 次网络 ls-remote）与提交变更行数不再在首载时发起：
+        //    前者只被 TAG 面板消费（改由面板首次可见时懒加载 ensureRemoteTags），
+        //    后者已改为 LOG 行悬停时按单条提交现取（ensureCommitStat，见该函数注释）。
       } catch (e: unknown) {
         // 加载失败不标记为已加载，允许重试；但连续失败后进入冷却，避免错误路径被反复触发。
         // 错误信息落进 detailsError：卡片据此显示错误态，而不是把「读不到」显示成「没有」。
@@ -393,16 +455,6 @@ export function useCardData(project: () => GitProject) {
     return promise
   }
 
-  /** LOG 面板首次可见时懒加载提交变更规模（--shortstat，代价高，失败静默；失败后允许下次切换重试） */
-  function ensureLogStats(): void {
-    if (state.logStatsRequested) return
-    state.logStatsRequested = true
-    loadLogStats().catch(() => {
-      // 失败回退标记：下次切到 LOG 面板可再试一次，避免一次 git 抖动后统计永久为空
-      state.logStatsRequested = false
-    })
-  }
-
   /** TAG 面板首次可见时懒加载远程 Tag 状态（网络 ls-remote，失败静默；失败后允许下次切换重试） */
   function ensureRemoteTags(): void {
     if (state.remoteTagsRequested) return
@@ -415,7 +467,7 @@ export function useCardData(project: () => GitProject) {
 
   /**
    * LOG Tab 手动刷新 / 父层写操作后重载：一律强制重取（均为「数据已变」场景）。
-   *  统计与列表并行：统计失败不影响列表，故不 await（列表渲染优先级更高）
+   *  行数统计是悬停按需取的（见 ensureCommitStat），不在这里预热。
    */
   async function reloadLog() {
     const endLoading = beginLogLoading()
@@ -431,7 +483,6 @@ export function useCardData(project: () => GitProject) {
     } finally {
       endLoading()
     }
-    if (state.logStatsRequested) void loadLogStats(true).catch(() => {})
   }
 
   /** TAG Tab 手动刷新（强制重取） */
@@ -561,9 +612,10 @@ export function useCardData(project: () => GitProject) {
     const safeReload = (p: Promise<unknown>) => { p.catch(() => {}) }
     if (kinds.has("log")) {
       safeReload(loadLog(true))
-      // 统计只在 LOG 面板用过（已请求过）时才跟着重载；否则等面板打开再懒加载
-      if (state.logStatsRequested) safeReload(loadLogStats(true))
     }
+    // 提交行数缓存按提交 hash 存：历史被改写（commit / amend / drop / rebase）后旧 hash 的
+    // 统计不再可信，必须清空；下一次悬停按新 hash 重取即可（无批量预热，清空代价为零）
+    if (kinds.has("log") || kinds.has("logStats")) clearCommitStats()
     if (kinds.has("branches")) safeReload(loadBranches(true))
     if (kinds.has("stash")) safeReload(loadStash(true))
     if (kinds.has("tags")) {
@@ -592,7 +644,9 @@ export function useCardData(project: () => GitProject) {
     branches: state.branches,
     logEntries: state.logEntries,
     logLoading: state.logLoading,
-    logStats: state.logStats,
+    commitStatOf,
+    commitStatStatusOf,
+    ensureCommitStat,
     stashList: state.stashList,
     tags: state.tags,
     tagsLoading: state.tagsLoading,
@@ -607,7 +661,6 @@ export function useCardData(project: () => GitProject) {
     mdFiles: state.mdFiles,
     detailsError: state.detailsError,
     ensureDetailsLoaded,
-    ensureLogStats,
     ensureRemoteTags,
     reloadLog,
     refreshTags,

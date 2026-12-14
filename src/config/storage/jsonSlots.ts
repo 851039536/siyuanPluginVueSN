@@ -279,6 +279,10 @@ export const JSON_SLOTS = [
   jsonSlot("formatAssistant.settings", ["formatAssistant"], "format-assistant-settings", "排版助手设置"),
   jsonSlot("aiContentGenerator.settings", ["aiContentGenerator"], "ai-content-generator-settings", "AI 信息生成设置"),
   jsonSlot("aiContentGenerator.skillSources", ["aiContentGenerator"], "ai-content-generator-skill-sources", "AI 技能加载来源"),
+  jsonSlot("aiContentGenerator.agentSessions", ["aiContentGenerator"], "ai-content-generator-agent-sessions", "AI 智能体会话", {
+    growth: true,
+    notes: "含会话正文（可能包含笔记内容）；上限 20 会话 / 200 条 / 单条 8k / 单会话 120k / 总量约 300k 字符，最旧整会话淘汰",
+  }),
   jsonSlot("componentPreview.size", ["componentPreview"], "component-preview-size", "组件预览尺寸"),
 
   // ==================== toolCollection ====================

@@ -14,6 +14,8 @@ import { resolveAiConfig } from "@/utils/aiConfigSource"
 import { Context } from "../cordis"
 import LlmRuntime from "../llm"
 import SessionStore, { type Session } from "../session"
+import type { AgentSessionRepository, StoredAgentSession } from "../session/persistence"
+import { buildStoredSession, sessionTitleFromEntries } from "../session/persistence"
 import ToolRuntime, { type ToolResult } from "../tools"
 import SystemPrompt from "../systemPrompt"
 import AgentLoop from "../loop"
@@ -29,6 +31,8 @@ import { AgentWriteJournal } from "./writeJournal"
 import type { AgentRunContext } from "./runContext"
 import {
   AGENT_MAX_STEPS,
+  AGENT_SESSION_BUDGET_CHARS,
+  AGENT_SESSION_MIN_RECENT_EVENTS,
   AGENT_SESSION_MAX_EVENTS,
 } from "../../types"
 
@@ -65,6 +69,11 @@ export interface AgentRunOptions extends AgentHostHooks {
   maxSteps?: number
 }
 
+export interface AgentRuntimeOptions {
+  /** 会话持久化仓库；缺省 = 仅内存（测试/移动端） */
+  sessionStorage?: AgentSessionRepository
+}
+
 /**
  * 一个插件实例共享一个 AgentRuntime：
  * - 内核只组装一次，跨轮复用（服务注册、会话日志、确认白名单、写日志、快照状态）；
@@ -73,8 +82,11 @@ export interface AgentRunOptions extends AgentHostHooks {
  */
 export class AgentRuntime {
   private readonly plugin: Plugin
+  private readonly sessionStorage: AgentSessionRepository | null
   private app: Context | null = null
   private session: Session | null = null
+  private sessionTitle: string | null = null
+  private sessionCreatedAt = Date.now()
   private running = false
   private retryHandler: ((info: AiRetryInfo) => void) | null = null
   private readonly fibers: Array<{ dispose: () => any }> = []
@@ -83,8 +95,9 @@ export class AgentRuntime {
   /** 写入日志（会话级：用于「撤回 Agent 写入」） */
   private readonly writeJournal = new AgentWriteJournal()
 
-  constructor(plugin: Plugin) {
+  constructor(plugin: Plugin, options: AgentRuntimeOptions = {}) {
     this.plugin = plugin
+    this.sessionStorage = options.sessionStorage ?? null
   }
 
   /** 每次请求实时解析配置：运行中切换供应商/模型也能生效 */
@@ -117,6 +130,7 @@ export class AgentRuntime {
   private ensureSession(app: Context): Session {
     if (!this.session) {
       this.session = app.sessions.create()
+      this.sessionCreatedAt = Date.now()
     }
     return this.session
   }
@@ -136,7 +150,17 @@ export class AgentRuntime {
       const app = await this.ensureApp()
       this.configureApproval(app, options)
       const session = this.ensureSession(app)
-      session.compact(AGENT_SESSION_MAX_EVENTS)
+      // 进入请求前按字符预算压缩旧事件并生成摘要（不额外调用模型）
+      session.applyBudgetCompaction({
+        budgetChars: AGENT_SESSION_BUDGET_CHARS,
+        maxEvents: AGENT_SESSION_MAX_EVENTS,
+        minRecentEvents: AGENT_SESSION_MIN_RECENT_EVENTS,
+      })
+      if (!this.sessionTitle) {
+        this.sessionTitle = sessionTitleFromEntries(session.log, "")
+          || input.replace(/\s+/g, " ").trim().slice(0, 40)
+          || "未命名会话"
+      }
       /** 失败/取消时回滚本轮写入，避免留下「有 user 无 assistant」的半截会话 */
       const logLength = session.log.length
 
@@ -196,8 +220,47 @@ export class AgentRuntime {
         this.retryHandler = null
       }
     } finally {
+      // 不论成功/失败都落盘当前会话（失败轮已在内存里回滚；存储失败不影响结果）
+      await this.persistSession()
       this.running = false
     }
+  }
+
+  /** 列出已保存的会话（无持久化时返回空数组） */
+  async listSessions(): Promise<StoredAgentSession[]> {
+    return this.sessionStorage ? await this.sessionStorage.list() : []
+  }
+
+  /** 恢复历史会话（替换当前内存会话；不恢复写入日志/确认白名单） */
+  async restoreSession(id: string): Promise<StoredAgentSession | null> {
+    if (this.running || !this.sessionStorage) return null
+    const stored = await this.sessionStorage.get(id)
+    if (!stored) return null
+
+    const app = await this.ensureApp()
+    const session = app.sessions.create(stored.id)
+    session.replaceLog(stored.entries, stored.summary ?? "")
+    this.session = session
+    this.sessionTitle = stored.title
+    this.sessionCreatedAt = stored.createdAt || Date.now()
+    this.writeJournal.clear()
+    this.snapshotGate.reset()
+    app.approval.resetSessionPermissions()
+    return stored
+  }
+
+  /** 删除已保存的会话 */
+  async deleteSession(id: string): Promise<boolean> {
+    if (!this.sessionStorage) return false
+    await this.sessionStorage.remove(id)
+    return true
+  }
+
+  /** 清空全部已保存会话 */
+  async clearSessions(): Promise<boolean> {
+    if (!this.sessionStorage) return false
+    await this.sessionStorage.clear()
+    return true
   }
 
   /** 撤回本次会话内的全部 Agent 写入（逆序：先删追加块，再恢复原文） */
@@ -214,6 +277,8 @@ export class AgentRuntime {
   resetSession(): void {
     this.session = null
     this.app?.sessions.clear()
+    this.sessionTitle = null
+    this.sessionCreatedAt = Date.now()
     this.writeJournal.clear()
     this.snapshotGate.reset()
     this.app?.approval.resetSessionPermissions()
@@ -244,5 +309,23 @@ export class AgentRuntime {
     app.approval.configure(config)
     // 新的一轮必须清掉上一轮挂起（停止/异常可能留下未决 Promise）
     app.approval.disposePending("new run")
+  }
+
+  /** 保存当前会话（id/title/entries/summary）；空日志或未接持久化时跳过 */
+  private async persistSession(): Promise<void> {
+    const session = this.session
+    if (!this.sessionStorage || !session || session.log.length === 0) return
+    try {
+      await this.sessionStorage.save(buildStoredSession({
+        id: session.id,
+        title: this.sessionTitle ?? sessionTitleFromEntries(session.log),
+        entries: session.log,
+        ...(session.summary ? { summary: session.summary } : {}),
+        createdAt: this.sessionCreatedAt,
+        updatedAt: Date.now(),
+      }))
+    } catch (error) {
+      console.warn("[AI Agent] 保存会话失败:", error)
+    }
   }
 }

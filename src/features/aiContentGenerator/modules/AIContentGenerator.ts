@@ -32,6 +32,9 @@ import AIContentGeneratorPanel from "../index.vue"
 import { localize } from "../utils"
 import type { AgentRunHooks } from "../agent/siyuan/runtime"
 import { AgentRuntime } from "../agent/siyuan/runtime"
+import { AgentSessionStorage } from "../agent/session/persistence"
+import type { StoredAgentSession } from "../agent/session/persistence"
+import { loadAgentInstructions } from "../agent/siyuan/instructions"
 import { AgentLoopStuckError, AgentMaxStepsError, AgentToolBudgetError } from "../agent/loop"
 import { AgentSnapshotError } from "../agent/siyuan/snapshot"
 import { AGENT_MAX_STEPS } from "../types"
@@ -209,6 +212,8 @@ export class AIContentGenerator {
   private dockHandle: DockAppHandle | null = null
   /** Agent 运行时：懒建，跨轮复用内核与会话（插件卸载时释放） */
   private agentRuntime: AgentRuntime | null = null
+  /** 会话持久化（与运行时共用同一实例） */
+  private agentSessionStorage: AgentSessionStorage | null = null
   /** 已确认不支持 tools 的 provider::model：同一组合后续直接走旧链路，避免反复撞 400 */
   private unsupportedKey: string | null = null
   /** 与 unsupportedKey 对应的可展示回退原因（面板状态条使用） */
@@ -219,8 +224,15 @@ export class AIContentGenerator {
   }
 
   private ensureAgentRuntime(): AgentRuntime {
-    this.agentRuntime ??= new AgentRuntime(this.plugin)
+    this.agentRuntime ??= new AgentRuntime(this.plugin, {
+      sessionStorage: this.ensureSessionStorage(),
+    })
     return this.agentRuntime
+  }
+
+  private ensureSessionStorage(): AgentSessionStorage {
+    this.agentSessionStorage ??= new AgentSessionStorage(this.plugin)
+    return this.agentSessionStorage
   }
 
   /** 清空 Agent 会话（面板「清空对话」调用） */
@@ -236,6 +248,22 @@ export class AIContentGenerator {
       ok: result.ok,
       failed: result.failed,
     }
+  }
+
+  /** 列出已保存的智能体会话 */
+  public async listAgentSessions(): Promise<StoredAgentSession[]> {
+    return await this.ensureSessionStorage().list()
+  }
+
+  /** 恢复指定会话（返回是否成功） */
+  public async restoreAgentSession(id: string): Promise<boolean> {
+    const runtime = this.ensureAgentRuntime()
+    return !!(await runtime.restoreSession(id))
+  }
+
+  /** 删除指定会话 */
+  public async deleteAgentSession(id: string): Promise<boolean> {
+    return await this.ensureSessionStorage().remove(id).then(() => true, () => false)
   }
 
   /** 当前 provider::model 的 Agent 能力快照（Dock 重开时恢复状态条）；modelOverride 为面板本地选择的模型 */
@@ -306,6 +334,9 @@ export class AIContentGenerator {
           this.resetAgentCapability()
         },
         onUndoAgentWrites: () => this.undoAgentWrites(),
+        onListAgentSessions: () => this.listAgentSessions(),
+        onRestoreAgentSession: (id: string) => this.restoreAgentSession(id),
+        onDeleteAgentSession: (id: string) => this.deleteAgentSession(id),
       },
     })
   }
@@ -345,6 +376,7 @@ export class AIContentGenerator {
 
     const runtime = this.agentRuntime
     this.agentRuntime = null
+    this.agentSessionStorage = null
     this.unsupportedKey = null
     this.agentFallbackReason = null
     // 内核卸载是异步的（依次 dispose fiber）；destroy 是同步钩子，这里 best-effort 并兜住异常
@@ -432,6 +464,8 @@ export class AIContentGenerator {
   private async runAgent(options: GenerateOptions, apiConfig: AiApiConfig): Promise<string> {
     const agent = options.agent!
     const input = agent.instruction.trim() || options.userInput
+    // 工作区指令（可缺省）：只作为偏好注入，不会覆盖系统规则/审批
+    const instructions = await loadAgentInstructions()
 
     const hooks: AgentRunHooks = {
       onTextDelta: (text) => options.onChunk?.(text),
@@ -481,6 +515,7 @@ export class AIContentGenerator {
             }
           : {}),
         ...(agent.maxSteps ? { maxSteps: agent.maxSteps } : {}),
+        ...(instructions ? { instructions } : {}),
       }, hooks, {
         model: apiConfig.model,
         maxTokens: options.maxTokens,

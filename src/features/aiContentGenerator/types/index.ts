@@ -18,6 +18,10 @@ export const AGENT_TOOL_RESULT_MAX_CHARS = 12_000
 export const AGENT_DOC_MAX_CHARS = 20_000
 /** 内存会话事件上限（超出按最近优先裁剪） */
 export const AGENT_SESSION_MAX_EVENTS = 60
+/** 会话进入模型请求前的字符预算（超出压缩为摘要） */
+export const AGENT_SESSION_BUDGET_CHARS = 24_000
+/** 预算压缩时至少保留的最近事件条数 */
+export const AGENT_SESSION_MIN_RECENT_EVENTS = 12
 
 /** Agent 当前阶段（ToolActivitySection / AgentStatusBar 状态文案） */
 export type AgentPhase = "idle" | "thinking" | "tool" | "writing" | "confirm" | "snapshot"

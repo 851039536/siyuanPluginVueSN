@@ -5,7 +5,8 @@ import type { Context } from "../cordis"
 import { Service } from "../cordis"
 import type { Message } from "../llm"
 import type { SessionEvent, SessionLogEntry } from "./compact"
-import { compactSessionLog } from "./compact"
+import type { BudgetCompactionOptions, BudgetCompactionResult } from "./compact"
+import { compactSessionLog, compactSessionLogWithBudget } from "./compact"
 
 declare module "../cordis/context" {
   interface Context {
@@ -25,6 +26,8 @@ function createSessionId(): string {
 export class Session {
   id: string
   log: SessionLogEntry[] = []
+  /** 被预算压缩的历史摘要（作为 system 段注入，标注为不可信背景） */
+  summary = ""
   private ctx: Context
 
   constructor(ctx: Context, id: string) {
@@ -67,9 +70,42 @@ export class Session {
     this.log = compactSessionLog(this.log, maxEvents)
   }
 
+  /** 按字符预算压缩并合并摘要（进入模型请求前调用） */
+  applyBudgetCompaction(options: BudgetCompactionOptions): BudgetCompactionResult {
+    const result = compactSessionLogWithBudget(this.log, options)
+    if (result.dropped > 0) {
+      this.log = result.kept
+      this.summary = mergeSummary(this.summary, result.summary, options.summaryMaxChars ?? 2_000)
+    }
+    return result
+  }
+
+  /** 恢复历史会话：替换日志与摘要（不清空上下文服务） */
+  replaceLog(entries: SessionLogEntry[], summary = ""): void {
+    this.log = entries.map((entry) => ({
+      ...entry,
+    }))
+    this.summary = summary
+  }
+
+  /** 清空日志与摘要（新会话） */
+  reset(): void {
+    this.log = []
+    this.summary = ""
+  }
+
   get length(): number {
     return this.log.length
   }
+}
+
+/** 合并旧摘要与新压缩摘要，超上限时保留开头（更早的关键事实）+ 省略标记 */
+function mergeSummary(existing: string, next: string, maxChars: number): string {
+  const parts = [existing.trim(), next.trim()].filter(Boolean)
+  if (parts.length === 0) return ""
+  const merged = parts.join("\n")
+  if (merged.length <= maxChars) return merged
+  return `${merged.slice(0, Math.max(0, maxChars - 1))}…`
 }
 
 export class SessionStore extends Service {

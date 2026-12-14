@@ -36,6 +36,18 @@
           {{ i18n.agentMode }}
         </Button>
       </div>
+      <!-- 纯图标按钮：历史会话（ariaLabel："历史会话"） -->
+      <Button
+        v-if="agentMode"
+        class="agent-sessions-btn"
+        variant="ghost"
+        size="xsmall"
+        dense
+        icon="history"
+        :title="i18n.agentSessionsOpen"
+        :aria-label="i18n.agentSessionsOpen"
+        @click="$emit('openSessions')"
+      />
     </div>
 
     <!-- 运行状态：仅 Agent 模式显示 -->
@@ -103,6 +115,7 @@ const props = defineProps<{
 defineEmits<{
   (e: "update:agentMode", value: boolean): void
   (e: "retry"): void
+  (e: "openSessions"): void
 }>()
 
 const toolLabel = computed(() => {

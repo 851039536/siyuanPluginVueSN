@@ -1,0 +1,67 @@
+// 智能体历史会话弹窗（AgentSessionDialog.vue）
+// 外壳/按钮/加载态由共享 Dialog / Button / Loader 渲染，此处仅负责列表布局
+@use "@/variables.scss" as *;
+
+.agent-sessions {
+  display: flex;
+  flex-direction: column;
+  gap: $s-1;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+.agent-sessions-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: $s-4;
+  font-size: $t-xs;
+  color: var(--b3-theme-on-surface-light);
+}
+
+.agent-sessions-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.agent-session-item {
+  display: flex;
+  align-items: center;
+  gap: $s-2;
+  padding: $s-1 0;
+
+  & + & {
+    border-top: 1px solid var(--b3-theme-surface-lighter);
+  }
+}
+
+.agent-session-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: $s-px2;
+}
+
+.agent-session-title {
+  font-size: $t-xs;
+  color: var(--b3-theme-on-background);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-session-meta {
+  font-size: $t-2xs;
+  color: var(--b3-theme-on-surface-light);
+}
+
+.agent-session-actions {
+  display: flex;
+  align-items: center;
+  gap: $s-px3;
+  flex-shrink: 0;
+}

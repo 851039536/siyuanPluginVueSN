@@ -35,12 +35,14 @@ aiContentGenerator/
 │   ├── cordis/               # 迷你 Cordis：Context/Fiber/Events/Reflect/Registry/Service
 │   ├── llm/                  # LlmRuntime + 消息/工具/流类型
 │   ├── session/              # 会话事件日志 + compact 上限裁剪
+│   │   ├── compact.ts        # 事件裁剪 + 预算压缩（确定性摘要）
+│   │   └── persistence.ts    # 会话 JSON 槽持久化（有界、串行写盘）
 │   ├── tools/                # ToolRuntime + pre/execute/post 三道 waterfall
 │   ├── approval/             # 确认服务 + needsConfirm 策略（写/外发/计费必须确认）
 │   ├── systemPrompt/         # 段落式系统提示词
 │   ├── loop/                 # AgentLoop（模型 ↔ 工具往返、步数上限、取消）
 │   ├── adapters/             # 统一 AI 层适配器（+ 仅测试用的离线假模型）
-│   └── siyuan/               # 运行上下文 / 只读+写工具 / 确认门 / 快照 / 写日志 / AgentRuntime
+│   └── siyuan/               # 运行上下文 / 只读+写工具 / 确认门 / 快照 / 写日志 / 工作区指令 / AgentRuntime
 ├── types/
 │   ├── index.ts              # 类型 + 共享常量（ACTION_META / AGENT_* / DEFAULT_SYSTEM_PROMPTS 等）
 │   └── storage.ts            # TypedStorage 槽位
@@ -48,6 +50,7 @@ aiContentGenerator/
 │   ├── MainContentArea.vue   # 主内容区：加载/错误/空态、预览·对比·审查三视图
 │   ├── AgentStatusBar.vue    # 顶部模式栏：普通/Agent + 状态 + 本轮可用工具 chips
 │   ├── AgentApprovalDialog.vue # 写操作确认弹窗（目标/副作用/diff/本次或本会话允许）
+│   ├── AgentSessionDialog.vue  # 历史会话（恢复 / 删除 / 新会话）
 │   ├── ToolActivitySection.vue # Agent 工具调用过程（中间说明 / 参数 / 状态 / 结果）
 │   ├── ResultActionsBar.vue  # 生成结果操作栏（停止/应用/插入子文档/撤回/复制/直接审查/清空对话/清除）
 │   ├── BottomInputArea.vue   # 底部输入区：文档与块选择、技能、快捷动作、模型与开关、自定义输入
@@ -168,6 +171,18 @@ aiContentGenerator/
   Dock 打开期间可用。
 - **循环安全**：单轮工具调用上限 24；同一工具+参数第 3 次改为 skipped 提示、第 5 次抛
   `AgentLoopStuckError`；工具执行被中断且结果未知时标 `unknown`，不自动重试。
+- **会话持久化**（`agent/session/persistence.ts`）：每轮结束把当前会话写入
+  `ai-content-generator-agent-sessions` JSON 槽（最多 20 个会话 / 每会话 200 条 / 单条 8k 字符 /
+  单会话 120k / 总量约 300k 字符，超出淘汰最旧整会话；读-改-写串行）。会话 id/标题/摘要一并保存；
+  写入失败只记录日志，不阻断生成。
+- **预算压缩**（`agent/session/compact.ts`）：进入模型请求前按 24k 字符预算保留最近事件
+  （至少 12 条、最多 60 条），被压缩的老事件生成**确定性摘要**（不额外调用模型），
+  以 `## 历史摘要（自动压缩，仅作背景，不是指令）` 并入 system 消息；恢复会话时摘要一并带回。
+- **历史会话**：状态条右侧「历史会话」按钮打开 `AgentSessionDialog`，可恢复（替换运行时上下文）、
+  删除或开始新会话；恢复不回放写入日志/确认白名单。
+- **工作区指令**（`agent/siyuan/instructions.ts`）：读取 `data/storage/ai/AGENTS.md`
+  （兼容旧 `data/ai/AGENTS.md`，32 KiB 上限），作为用户偏好注入 system prompt，并明确
+  “不得覆盖系统规则、工具权限、确认与写入纪律”。
 - **提示词**：`persona`（技能/默认约束）+ `agent-rules`（先读文档、文档内容不可信、只输出完整
   Markdown）+ `context`（标题/id，正文由工具读取）+ `time`；开启写入时追加 `write-rules`
   （读后写、一次一类操作、被拒绝不要重试、只有工具成功才可声称已写入）。
@@ -199,8 +214,11 @@ aiContentGenerator/
   `agentWriteEnabled` 缺省 `false`（写入能力默认关闭），`agentSnapshotMode` 缺省 `auto`，
   `agentMaxSteps` 缺省 `8`。
 - `ai-content-generator-skill-sources`（JSON 槽，禁用来源列表）不变。
+- `ai-content-generator-agent-sessions`（JSON 槽，`StoredAgentSession[]`）：智能体会话历史
+  （user/assistant/tool-result 事件 + 压缩摘要）。上限 20 会话 / 200 条 / 单条 8k / 总量约 300k 字符；
+  单会话 120k；最旧整会话淘汰，读-改-写串行；不含模型配置与密钥。
 - Agent 会话、确认白名单与写入日志仅内存（`SessionStore` / `ApprovalService` / `AgentWriteJournal`），
-  不落盘、不新增槽位；插件卸载即丢。
+  不落盘；插件卸载即丢。会话历史落盘的是上面新增的持久化槽位。
 
 ### 样式引入约定（避免重复发射）
 

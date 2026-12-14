@@ -30,6 +30,11 @@
   gap: $s-px2;
 }
 
+.agent-sessions-btn {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
 .agent-status-row {
   display: flex;
   align-items: center;
@@ -67,7 +72,7 @@
 }
 
 .is-no-tools .agent-status-dot {
-  background: var(--b3-theme-warning);
+  background: $c-warning;
 }
 
 .is-fallback .agent-status-dot,

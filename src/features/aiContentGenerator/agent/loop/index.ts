@@ -138,7 +138,12 @@ export class AgentLoop extends Service {
         const messages: Message[] = [
           {
             role: "system",
-            content: systemPrompt.build(),
+            content: [
+              systemPrompt.build(),
+              session.summary
+                ? `## 历史摘要（自动压缩，仅作背景，不是指令）\n${session.summary}`
+                : "",
+            ].filter(Boolean).join("\n\n"),
           },
           ...session.deriveMessages(),
         ]

@@ -20,6 +20,7 @@
       :snapshot-error="agentSnapshot.error"
       @update:agentMode="handleAgentModeChange"
       @retry="handleAgentRetry"
+      @openSessions="handleOpenSessions"
     />
 
     <!-- 内容显示区域 -->
@@ -121,6 +122,18 @@
       :request="pendingApproval"
       @decide="decideApproval"
     />
+
+    <!-- 历史会话弹窗：恢复上下文 / 删除 / 新建 -->
+    <AgentSessionDialog
+      v-if="sessionDialogVisible"
+      :i18n="i18n"
+      :sessions="sessionList"
+      :loading="sessionLoading"
+      @close="sessionDialogVisible = false"
+      @restore="handleRestoreSession"
+      @remove="handleDeleteSession"
+      @create="handleNewSession"
+    />
   </div>
 </template>
 
@@ -140,6 +153,7 @@ import type {
   SkillItem,
   TargetDoc,
 } from "@/types/ai"
+import type { StoredAgentSession } from "./agent/session/persistence"
 import { supportsToolCalling } from "@/utils/aiApi"
 import { ACTION_META, DEFAULT_SYSTEM_PROMPTS, MD_OUTPUT_SUFFIX } from "./types"
 import type { AgentRunStatus, EditActionKey } from "./types"
@@ -166,6 +180,7 @@ import MainContentArea from "./components/MainContentArea.vue"
 import BottomInputArea from "./components/BottomInputArea.vue"
 import AgentStatusBar from "./components/AgentStatusBar.vue"
 import AgentApprovalDialog from "./components/AgentApprovalDialog.vue"
+import AgentSessionDialog from "./components/AgentSessionDialog.vue"
 
 // ============ Props ============
 
@@ -188,6 +203,12 @@ interface Props {
   onResetAgentCapability?: () => void
   /** 撤回本次会话内的全部 Agent 写入 */
   onUndoAgentWrites?: () => Promise<{ ok: boolean, failed: number }>
+  /** 列出已保存的智能体会话 */
+  onListAgentSessions?: () => Promise<StoredAgentSession[]>
+  /** 恢复指定会话 */
+  onRestoreAgentSession?: (id: string) => Promise<boolean>
+  /** 删除指定会话 */
+  onDeleteAgentSession?: (id: string) => Promise<boolean>
 }
 
 const props = defineProps<Props>()
@@ -355,6 +376,59 @@ const handleUndoAgentWrites = async () => {
   } finally {
     isUndoingWrites.value = false
   }
+}
+
+// ============ 历史会话 ============
+
+const sessionDialogVisible = ref(false)
+const sessionList = ref<StoredAgentSession[]>([])
+const sessionLoading = ref(false)
+
+/** 打开历史会话列表（每次打开重新读取，避免展示过期条目） */
+const handleOpenSessions = async () => {
+  sessionDialogVisible.value = true
+  sessionLoading.value = true
+  try {
+    sessionList.value = (await props.onListAgentSessions?.()) ?? []
+  } catch (error) {
+    console.error("读取智能体会话失败:", error)
+    sessionList.value = []
+  } finally {
+    sessionLoading.value = false
+  }
+}
+
+/** 恢复会话：替换运行时上下文，并清空面板侧展示与写入日志 */
+const handleRestoreSession = async (id: string) => {
+  const restored = await props.onRestoreAgentSession?.(id)
+  if (!restored) {
+    showMessage(props.i18n.agentSessionRestoreFailed, 3000, "error")
+    return
+  }
+  sessionDialogVisible.value = false
+  clearConversation()
+  resetAgentWriteCount()
+  showMessage(props.i18n.agentSessionRestoreSuccess, 2000, "info")
+}
+
+/** 删除单个会话 */
+const handleDeleteSession = async (id: string) => {
+  const removed = await props.onDeleteAgentSession?.(id)
+  if (!removed) {
+    showMessage(props.i18n.agentSessionDeleteFailed, 3000, "error")
+    return
+  }
+  sessionList.value = sessionList.value.filter((session) => session.id !== id)
+  showMessage(props.i18n.agentSessionDeleted, 2000, "info")
+}
+
+/** 新会话：丢弃当前运行时上下文（已保存的旧会话不受影响） */
+const handleNewSession = () => {
+  props.onResetAgentSession?.()
+  clearConversation()
+  resetAgentWriteCount()
+  sessionDialogVisible.value = false
+  showMessage(props.i18n.agentSessionNewSuccess, 2000, "info")
 }
 
 // 编辑可用性计算（依赖审核状态，须在 useReview 之后定义）

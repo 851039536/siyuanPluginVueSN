@@ -24,4 +24,6 @@ export interface AgentRunContext {
   }
   /** 单轮最大步数覆盖（缺省用 AGENT_MAX_STEPS） */
   maxSteps?: number
+  /** 工作区 AGENTS.md 指令（已读取并截断；空串 = 无指令） */
+  instructions?: string
 }

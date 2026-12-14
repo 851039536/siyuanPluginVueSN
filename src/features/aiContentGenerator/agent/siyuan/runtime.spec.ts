@@ -10,6 +10,7 @@ import {
 } from "vitest"
 import { AgentRuntime } from "./runtime"
 import type { AgentRunContext } from "./runContext"
+import type { AgentSessionRepository, StoredAgentSession } from "../session/persistence"
 
 vi.mock("@/utils/aiApi", () => ({
   streamChatWithTools: vi.fn(),
@@ -195,6 +196,99 @@ describe("AgentRuntime", () => {
     await runtime.dispose()
 
     await expect(runtime.run("y", RUN, {})).resolves.toBe("ok")
+    await runtime.dispose()
+  })
+
+  it("运行结束后把会话落盘（user + assistant，标题取首条用户消息）", async () => {
+    const saved: StoredAgentSession[] = []
+    const repo: AgentSessionRepository = {
+      async list() {
+        return saved
+      },
+      async get(id) {
+        return saved.find((item) => item.id === id) ?? null
+      },
+      async save(session) {
+        const index = saved.findIndex((item) => item.id === session.id)
+        if (index >= 0) saved[index] = session
+        else saved.push(session)
+      },
+      async remove(id) {
+        const index = saved.findIndex((item) => item.id === id)
+        if (index >= 0) saved.splice(index, 1)
+      },
+      async clear() {
+        saved.length = 0
+      },
+    }
+    scriptedStream(async function* () {
+      yield {
+        type: "text",
+        text: "最终正文",
+      }
+    })
+
+    const runtime = new AgentRuntime({} as any, { sessionStorage: repo })
+    await runtime.run("这次的问题", RUN, {})
+
+    expect(saved).toHaveLength(1)
+    expect(saved[0].title).toContain("这次的问题")
+    expect(saved[0].entries.map((entry) => entry.type)).toEqual(["user", "assistant"])
+    await runtime.dispose()
+  })
+
+  it("restoreSession 把历史消息带进下一轮请求", async () => {
+    const stored: StoredAgentSession = {
+      id: "s-old",
+      title: "旧会话",
+      createdAt: 1,
+      updatedAt: 2,
+      entries: [
+        {
+          type: "user",
+          text: "旧问题",
+          ts: 1,
+        },
+        {
+          type: "assistant",
+          text: "旧回答",
+          ts: 2,
+        },
+      ],
+    }
+    const repo: AgentSessionRepository = {
+      async list() {
+        return [stored]
+      },
+      async get(id) {
+        return id === stored.id ? stored : null
+      },
+      async save() {},
+      async remove() {},
+      async clear() {},
+    }
+
+    const captured: any[][] = []
+    scriptedStream(async function* (messages) {
+      captured.push(messages)
+      yield {
+        type: "text",
+        text: "ok",
+      }
+    })
+
+    const runtime = new AgentRuntime({} as any, { sessionStorage: repo })
+    await expect(runtime.restoreSession("s-old")).resolves.not.toBeNull()
+    await runtime.run("新问题", RUN, {})
+
+    expect(captured[0].map((message) => message.role)).toEqual([
+      "system",
+      "user",
+      "assistant",
+      "user",
+    ])
+    expect(captured[0][1].content).toBe("旧问题")
+    expect(captured[0][2].content).toBe("旧回答")
     await runtime.dispose()
   })
 })

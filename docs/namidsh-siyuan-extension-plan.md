@@ -166,7 +166,7 @@ siyuan-tools-write
 
 > 实施口径以 [`ai-content-generator-agent-write-plan.md`](ai-content-generator-agent-write-plan.md) 为准：
 > M1 已落地 `update_block` / `append_block` + 写前快照 + 撤回 + 循环守卫，M2 已落地上下文/检索/反链/属性/
-> 受控网页抓取与引用；下表为完整蓝图，未落地部分见该文 §6。
+> 受控网页抓取与引用，M3 已落地会话落盘/预算压缩/历史会话/工作区指令；下表为完整蓝图，未落地部分见该文 §7。
 
 | 工具 | 参数 | 行为 | 审批 | 回滚 |
 |---|---|---|---|---|

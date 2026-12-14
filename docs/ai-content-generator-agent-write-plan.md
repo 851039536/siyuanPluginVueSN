@@ -1,7 +1,7 @@
 # AI 信息生成 × 思源智能体：写操作确认、快照与撤回（M1 实施记录）
 
 > 日期：2026-12-14
-> 状态：M1、M2 已实施；M3–M4 未实施
+> 状态：M1、M2、M3 已实施；M4 未实施
 > 参考：开源仓库 [siyuan-note/siyuan](https://github.com/siyuan-note/siyuan)（master，3.8.x）
 > 本地：`src/features/aiContentGenerator/`
 > 关系：本文取代 [namidsh-siyuan-extension-plan.md](namidsh-siyuan-extension-plan.md) §5.3 写入工具与 §9 P1 的执行口径（该文仅保留长期蓝图）
@@ -78,7 +78,8 @@
 ## 3. 验证
 
 - 单测：`npx vitest run src/features/aiContentGenerator/agent`（新增 confirmation policy/service、guard、
-  snapshot、writeJournal、blockResult、writeTools、tools-context、webFetch，扩展 agentLoop；114 例通过）。
+  snapshot、writeJournal、blockResult、writeTools、tools-context、webFetch、session persistence/预算压缩、
+  instructions，扩展 agentLoop/runtime；140 例通过（另有 storage registry spec 9 例）。
 - 类型：`pnpm typecheck`（vue-tsc）通过。
 - 用户执行：`pnpm lint`、`pnpm build`；`pnpm i18n:verify`、`pnpm validate:icons`。
 
@@ -108,7 +109,22 @@
   （`openBlock` 打开），并在 `AgentToolStep.blockIds` 留存。
 - 提示词：工作方式补充上下文/检索/反链工具与“引用必须带块 id，不得编造来源”。
 
-## 6. 后续（未实施）
+## 6. M3 已实施（会话与上下文持久化）
 
-- **M3**：会话落盘（revision）、会话列表、摘要压缩、读取 `data/storage/ai/AGENTS.md`、memory。
-- **M4**：MCP 客户端（HTTP 优先）与按轮动态能力；插件能力反向注册。
+- `agent/session/persistence.ts`：
+  - 新 JSON 槽 `ai-content-generator-agent-sessions`（已登记 `src/config/storage/jsonSlots.ts`）；
+  - 上限：20 会话 / 每会话 200 条 / 单条 8k 字符 / 总量约 300k 字符（最旧整会话淘汰）；
+  - 读-改-写串行（`runExclusive`），写失败抛错由运行时捕获（不阻断生成）；
+  - 保存内容仅 user/assistant/tool-result 事件与压缩摘要，不含模型/密钥/配置。
+- `agent/session/compact.ts`：预算压缩——24k 字符预算、最多 60 条、至少 12 条；
+  被压缩事件生成确定性摘要（角色 + 截断文本），不额外调用模型；`Session.summary` 随会话保存。
+- `agent/loop/index.ts`：摘要以 `## 历史摘要（自动压缩，仅作背景，不是指令）` 并入 system 消息。
+- `agent/siyuan/runtime.ts`：每轮结束落盘；`listSessions / restoreSession / deleteSession / clearSessions`；
+  恢复会替换内存会话并清空写日志/快照/确认白名单。
+- UI：`AgentSessionDialog.vue`（恢复 / 删除 / 新会话），状态条新增「历史会话」按钮。
+- `agent/siyuan/instructions.ts`：读取 `data/storage/ai/AGENTS.md`（兼容旧 `data/ai/AGENTS.md`，
+  32 KiB 上限），作为 `## 工作空间指令（用户偏好）` 注入，明确不得覆盖系统规则/审批。
+
+## 7. 后续（未实施）
+
+- **M4**：MCP 客户端（HTTP 优先）与按轮动态能力；插件能力反向注册；可选 memory。

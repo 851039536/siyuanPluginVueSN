@@ -19,7 +19,7 @@
 | [resourceManager-feature-expansion-plan.md](resourceManager-feature-expansion-plan.md) | 资源管理功能扩展路线图：对照 famotime/siyuan-assets-manager 源码，按简单→复杂列出入口/设置、引用追踪、回滚、去重、图片编辑等阶段与验收 | 未实施（2026-12-05） |
 | [webdav-client-plan.md](webdav-client-plan.md) | WebDAV 客户端功能实现计划：RaiDrive 界面能力对照、协议支持矩阵、数据结构、M1–M6 实施步骤与验证方案 | 未实施（2026-12-05） |
 | [namidsh-siyuan-extension-plan.md](namidsh-siyuan-extension-plan.md) | NamiDSH × 思源笔记扩展计划：上下文服务、块级读写工具、审批/撤销、宿主适配与 P0–P2 路线图 | 未实施（2026-12-04） |
-| [ai-content-generator-agent-write-plan.md](ai-content-generator-agent-write-plan.md) | AI 信息生成 × 思源智能体：工具副作用/确认/快照/撤回/循环守卫（M1），上下文与检索/反链/属性/受控网页抓取/引用（M2） | M1、M2 已实施（2026-12-14）；M3–M4 未实施 |
+| [ai-content-generator-agent-write-plan.md](ai-content-generator-agent-write-plan.md) | AI 信息生成 × 思源智能体：写入确认/快照/撤回/循环守卫（M1），上下文检索/反链/受控抓取/引用（M2），会话落盘/预算压缩/历史会话/工作区指令（M3） | M1–M3 已实施（2026-12-14）；M4 未实施 |
 | [everything-search-standalone-plan.md](everything-search-standalone-plan.md) | Everything 搜索去外置程序化：可行性评估与实施计划（内置引擎 + 可选 Everything） | 未实施（2026-12-03） |
 | [s3Backup-multipart-parallel-upload-plan.md](s3Backup-multipart-parallel-upload-plan.md) | S3 备份分片并行上传：可行性审查与实施方案（默认并发 3、可调 1–6、并发=1 回退串行） | 未实施（2026-12-03） |
 | [s3Backup-native-sync-check-performance-plan.md](s3Backup-native-sync-check-performance-plan.md) | 思源同步 S3 检查加速与状态栏实时化：问题诊断与分阶段实施方案（云端超时/缓存、本地结论先出、3B） | 未实施（2026-12-03） |

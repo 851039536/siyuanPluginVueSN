@@ -1,6 +1,6 @@
 /**
  * 编辑操作 Composable
- * 封装 applyEdit/undoEdit/insertSubDocument/copyContent/clearContent 逻辑
+ * 封装 applyEdit/undoEdit/copyContent/clearContent 逻辑
  */
 import { ref, computed, type Ref } from "vue"
 import { showMessage } from "siyuan"
@@ -54,7 +54,6 @@ export function useEditOperations(deps: UseEditOperationsDeps) {
 
   const isApplying = ref(false)
   const isUndoing = ref(false)
-  const isInsertingSubDoc = ref(false)
   const editHistoryStack = ref<EditHistory[]>([])
 
   const canUndoEdit = computed(() => editHistoryStack.value.length > 0)
@@ -291,67 +290,10 @@ export function useEditOperations(deps: UseEditOperationsDeps) {
     }
   }
 
-  /** 插入子文档 */
-  const insertSubDocument = async () => {
-    if (!editTargetDoc.value || !generatedContent.value) {
-      showMessage(localize(i18n, "insertSubDocNoContent"), 2000, "info")
-      return
-    }
-
-    isInsertingSubDoc.value = true
-
-    try {
-      const parentDoc = await api.getBlockByID(editTargetDoc.value.id)
-      if (!parentDoc || !parentDoc.box) {
-        throw new Error(localize(i18n, "insertSubDocNoParentInfo"))
-      }
-
-      // 父文档路径以文档 ID 解析：块模式下目标 ID 是块 ID，getHPathByID 对块 ID 无效
-      // （返回空串导致子文档被创建到笔记本根目录）
-      const parentDocId = editTargetDoc.value.isBlock
-        ? parentDoc.root_id
-        : editTargetDoc.value.id
-      const parentDocHPath = await api.getHPathByID(parentDocId)
-      if (!parentDocHPath) {
-        throw new Error(localize(i18n, "insertSubDocNoParentPath"))
-      }
-      const parentDocName = parentDocHPath.split("/").pop() || "文档"
-      const subDocTitle = `${parentDocName}总结`
-      const timestamp = new Date().toLocaleDateString("zh-CN").replace(/\//g, "-")
-      const finalSubDocTitle = `${subDocTitle}_${timestamp}`
-
-      const siyuanContent = processContentByType(generatedContent.value, false)
-
-      const subDocPath = `${parentDocHPath}/${finalSubDocTitle}`
-      const subDocId = await api.createDocWithMd(parentDoc.box, subDocPath, siyuanContent)
-
-      if (subDocId) {
-        showMessage(
-          localize(i18n, "insertSubDocSuccess", {
-            parent: parentDoc.content || editTargetDoc.value.title,
-            title: finalSubDocTitle,
-          }),
-          3000,
-          "info",
-        )
-      } else {
-        throw new Error(localize(i18n, "insertSubDocCreateFailed"))
-      }
-    } catch (error) {
-      showMessage(
-        localize(i18n, "insertSubDocFailed", { error: (error as Error).message }),
-        3000,
-        "error",
-      )
-    } finally {
-      isInsertingSubDoc.value = false
-    }
-  }
-
   return {
-    isApplying, isUndoing, isInsertingSubDoc,
+    isApplying, isUndoing,
     canUndoEdit,
     clearContent, clearTargetDocument,
-    copyContent, applyEdit, undoEdit, insertSubDocument,
+    copyContent, applyEdit, undoEdit,
   }
 }

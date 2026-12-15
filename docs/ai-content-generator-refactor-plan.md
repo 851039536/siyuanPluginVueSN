@@ -1,10 +1,15 @@
 # AI 信息生成：面板重构与功能瘦身计划
 
 > 日期：2026-12-14
-> 状态：计划（**仅文档，未改源码**）；重构待后续排期
+> 状态：**已实施（2026-12-15）**；P1–P3 全部完成，实施记录与偏差见 §12
 > 对象：`src/features/aiContentGenerator/`
 > 关联：[`ai-content-generator-agent-write-plan.md`](ai-content-generator-agent-write-plan.md)（智能体 M1–M3 已实施，M4 暂缓）
 > 背景：用户反馈当前面板“排版和功能怪怪的”，要求审查比对、删除不必要的功能；M4 先不做。
+
+> **实施摘要（2026-12-15）**：按 §10 的推荐项执行（交叉审核整块删除、插入子文档删除、
+> Skills 管理移入设置抽屉、功能名保持「AI 信息生成」、联网以 Agent 工具为主并在设置中标注回退模式 RAG）。
+> P1 与 P2 合并为一次改造（删除决策已定，不再维护隐藏旧代码的中间态），P3 清理已同批完成；
+> 偏差与验证结果见 §12。
 
 ---
 
@@ -185,7 +190,7 @@
 
 ## 5. 分阶段改造清单
 
-### P1：布局重构（不改功能，可回退）
+### P1：布局重构 ✅（2026-12-15 实施，与 P2 合并）
 
 **目标**：先解决“怪”的排版，验证信息架构；审核/插入/对话历史暂时隐藏但代码保留。
 
@@ -197,7 +202,7 @@
 6. 样式：新增/调整 `styles/AgentHeaderBar.scss`、`styles/AgentSettingsDrawer.scss`、`components/styles/BottomInputArea.scss`；清理不再使用的壳层规则。
 7. 验收：400px 下底栏 ≤ 2 行、可见控件 ≤ 10；首次打开即可输入；无运行时错误。
 
-### P2：功能删除（破坏性，执行前再次确认）
+### P2：功能删除 ✅（2026-12-15 已实施，按 §10 推荐项）
 
 1. **删除交叉审核**
    - 文件：`composables/useReview.ts`、`components/ReviewPanel.vue`、`components/ReviewRadarChart.vue`、`styles/ReviewPanel.scss`、`styles/ReviewRadarChart.scss`。
@@ -220,7 +225,7 @@
 8. **联网语义统一**
    - Agent 模式只用工具检索；`webSearch` 开关只控制是否注册 `web_search`；普通回退不再叠加 RAG（或在设置中明确标注“仅回退模式”）。
 
-### P3：清理与验收
+### P3：清理与验收 ✅（2026-12-15）
 
 1. i18n：删除审核/模式/对话/插入/步数/快照相关键（约 60–70 个），zh/en 同步；`pnpm i18n:verify`（仅允许既有 gitPush 缺口）。
 2. 类型/常量：清理 `types/ai.ts`、`types/index.ts`、`types/storage.ts` 中已删除功能的类型与默认值。
@@ -298,13 +303,13 @@ pnpm audit:storage        # 仅允许既有 gitPush 缺口
 
 ---
 
-## 10. 待确认（执行 P2 前）
+## 10. 待确认（执行 P2 前）— 已决策：均按推荐项
 
-1. **交叉审核**：整块删除（推荐）／保留精简“手动检查”（无自动审核、无雷达、无自动修复）／保持现状。
-2. **插入为子文档**：删除（推荐）／降级到“更多”菜单。
-3. **Skills 管理**：移入设置抽屉（推荐）／完全移除面板入口只留命令／维持现状。
-4. **功能显示名**：保持“AI 信息生成”（推荐）／改为“AI 助手”。
-5. **联网语义**：Agent 模式只保留工具检索（推荐）／保留 RAG+工具双轨。
+1. **交叉审核**：✅ 整块删除。
+2. **插入为子文档**：✅ 删除。
+3. **Skills 管理**：✅ 移入设置抽屉（重扫 / 管理 / 预览细则）。
+4. **功能显示名**：✅ 保持“AI 信息生成”。
+5. **联网语义**：✅ Agent 以工具检索为主；回退模式仍走 RAG，并在设置抽屉提示中明确标注。
 
 ---
 
@@ -314,3 +319,57 @@ pnpm audit:storage        # 仅允许既有 gitPush 缺口
 - **状态**：暂缓（2026-12-14），本计划与重构不实施。
 - **重新排期条件**：本重构 P1–P3 完成并经一轮真实使用验证后再评估。
 - 记录位置：[`ai-content-generator-agent-write-plan.md`](ai-content-generator-agent-write-plan.md) 的“后续”章节已改为“M4 暂缓”，与本文件保持一致。
+
+---
+
+## 12. 实施记录与偏差（2026-12-15）
+
+### 12.1 完成项
+
+- **P1 布局**：新增 `AgentHeaderBar`（共享 `Toolbar`：目标菜单 + 技能 + 状态 + 历史 + 设置）与
+  `AgentSettingsDrawer`（共享 `Drawer`）；`BottomInputArea` 改为始终可见的单行 Composer
+  （动作菜单 `TieredMenu` + `Textarea` + 发送/停止）；`MainContentArea` 的过程区收进默认收起的
+  `Panel`；操作条按状态分组（运行中停止 / 已写入撤回 / 普通结果应用·撤回编辑·复制 / 清除）。
+- **P2 删除**：交叉审核（`useReview`、`ReviewPanel`、`ReviewRadarChart`、样式、类型/常量/提示词/校验、
+  `enableReview`、`onReview` 接线）、普通/Agent 双模式（`agentMode`、模式分段、状态条 `off` 态）、
+  面板对话历史（`history.ts` + spec、`conversationHistory`、清空对话）、插入子文档
+  （`insertSubDocument` / `isInsertingSubDoc`）、Agent 步数/快照 UI（设置字段保留并继续传入上下文）、
+  Skills 面板入口收敛（`SkillSection` 只留选择器，管理/重扫/预览移入设置抽屉）。
+- **P3 清理**：i18n 删除 68 个失效键（zh/en 同步；其中 `agentThinkingDisabled` 按新设置抽屉需要恢复），
+  新增 18 个设置/Composer/过程相关键，最终 179 键；类型/样式/文档同步；
+  技能默认选中改为「无技能」（仅恢复显式持久化选择）；明确类型 `instructionLabel` 取代 `reviewLabel`。
+
+### 12.2 与计划的偏差（有意），及取舍理由
+
+1. **模型选择只放设置抽屉，不放 Header**：400px 下 Header 放 6 个元素会把技能与状态挤到不可读；
+   Header 保留 5 个元素（目标 / 技能 / 状态 / 历史 / 设置），模型在设置抽屉内（`Select` + 生效模型说明）。
+2. **P1 与 P2 合并实施**：删除决策已按 §10 确定，不再写「隐藏旧代码」的中间态，避免两次改动同一批文件。
+3. **设置抽屉增加「预览技能细则」**：`SkillPreviewModal` 需要调用方，预览入口随管理/重扫一并收进抽屉。
+4. **技能提示词统一走 `buildSkillSystemPrompt`**：有目标文档的自定义编辑在选中技能时也附带默认
+   「直接输出完整文档」约束（旧实现仅用技能内容）；与快捷动作路径一致。
+5. **无目标且无技能也可提交**（问答模式）：`canExecuteEdit` 改为「有目标 → 技能或输入任一；
+   无目标 → 输入非空即可」，并新增 `DEFAULT_SYSTEM_PROMPTS.answerQuestion`。
+6. **思考开关**：仅支持思考的模型可见；供应商支持工具调用时禁用并提示「Agent 会关闭思考」
+   （工具链路需要确定性输出），与旧行为一致但不再常驻主界面。
+7. **清空当前结果仍会隐藏「撤回 Agent 写入」**：撤回入口与结果区绑定（与旧行为一致）；如后续需要，
+   可把写入计数移到 Header 或独立常驻行（未在本次范围内）。
+8. **`resolveAiConfig` 的 `purpose: "review"` 保留在配置层**：本次删除调用方后它已无使用者，
+   但属共享 `utils/aiConfigSource` 能力（含共享单测），不在功能目录范围内，未顺手删除。
+
+### 12.3 验证结果
+
+```bash
+pnpm typecheck                              # ✅
+npx vitest run src/features/aiContentGenerator  # ✅ 21 files / 164 tests
+pnpm i18n:verify                            # ✅（仅既有跨分片基线冲突）
+pnpm validate:icons                         # ✅
+pnpm audit:storage                          # ✅
+```
+
+按仓库规则未由 AI 执行：`pnpm lint`、`pnpm build`（由用户执行）。
+
+### 12.4 §6 删除项清理清单
+
+全部完成（审核相关 7 项 + 对话历史 + 双模式 + 插入子文档 + 调参 UI + 审核/模式 i18n 共 68 键）。
+`src/features/aiContentGenerator` 内不再出现 `ReviewResult|useReview|ReviewPanel|enableReview|agentMode|
+conversationHistory|insertSubDocument|clearConversation` 引用（历史文档除外）。

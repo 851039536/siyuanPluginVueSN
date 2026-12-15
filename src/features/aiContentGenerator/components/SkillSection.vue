@@ -1,11 +1,10 @@
-<!-- 技能选择器区域组件：共享 Select（可搜索）选择技能 + 技能细则预览入口 -->
+<!-- 技能选择器：共享 Select（可搜索）选择技能（预览/刷新/管理入口已移入设置抽屉） -->
 <template>
   <div class="skill-selector-wrapper">
     <!-- 技能下拉：选中项与下拉选项均展示"技能名 + 来源工具色点" -->
     <Select
       class="skill-select"
       size="xsmall"
-      placement="top"
       :max-height="240"
       filterable
       :model-value="selectedSkillId"
@@ -78,35 +77,6 @@
         </span>
       </template>
     </Select>
-    <!-- 纯图标按钮：预览技能细则（ariaLabel："预览技能细则"） -->
-    <Button
-      v-if="hasCurrentSkill"
-      variant="ghost"
-      text
-      size="xsmall"
-      icon="eye"
-      :aria-label="i18n.skillPreviewTitle"
-      @click="$emit('showPreview')"
-    />
-    <!-- 纯图标按钮：重新扫描技能列表（ariaLabel："重新扫描技能"） -->
-    <Button
-      variant="ghost"
-      text
-      size="xsmall"
-      icon="refresh"
-      :aria-label="i18n.skillRefreshTitle"
-      :title="i18n.skillRefreshTitle"
-      @click="$emit('reloadSkills')"
-    />
-    <!-- 纯图标按钮：打开 Skills 管理弹窗（ariaLabel："管理技能"） -->
-    <Button
-      variant="ghost"
-      text
-      size="xsmall"
-      icon="settings"
-      :aria-label="i18n.manageSkills"
-      @click="showSkillsManager"
-    />
   </div>
 </template>
 
@@ -114,31 +84,23 @@
 import type { SelectOption } from "@/components/Select.vue"
 import type { SkillItem } from "@/types/ai"
 import { computed } from "vue"
-import Button from "@/components/Button.vue"
 import IconWrapper from "@/components/IconWrapper.vue"
 import Select from "@/components/Select.vue"
-import { showSkillsManager } from "../skills"
 import { getSourceDotColors } from "../utils"
 
 const props = defineProps<{
   /** 国际化文案 */
   i18n: Record<string, string>
-  currentSkillIndex: number
   currentSkill: SkillItem | null
   skills: SkillItem[]
 }>()
 
 const emit = defineEmits<{
   'selectSkill': [index: number]
-  'showPreview': []
-  'reloadSkills': []
 }>()
 
 /** "无技能"选项值（与 currentSkill 为空时的选中值一致） */
 const NONE_VALUE = ""
-
-/** 当前是否有选中技能（索引越界时 currentSkill 为 null，避免 UI 状态不一致） */
-const hasCurrentSkill = computed(() => props.currentSkillIndex >= 0 && !!props.currentSkill)
 
 /** 当前选中值：无技能时回落到"无技能"选项 */
 const selectedSkillId = computed(() => props.currentSkill?.id ?? NONE_VALUE)

@@ -3,7 +3,7 @@
  */
 import type { IconKey } from "@/config/icons"
 import type { SkillInfo } from "../skills/SkillsManager"
-import type { IssueSeverity, ReviewRating, SkillItem, SkillScope } from "@/types/ai"
+import type { SkillItem, SkillScope } from "@/types/ai"
 
 /** AI 快捷编辑动作类型（BottomInputArea 快捷操作键 / index.vue aiEditAction 共用） */
 export type EditActionKey = "polish" | "expand" | "condense" | "fix" | "rewrite" | "summary"
@@ -26,9 +26,8 @@ export const AGENT_SESSION_MIN_RECENT_EVENTS = 12
 /** Agent 当前阶段（ToolActivitySection / AgentStatusBar 状态文案） */
 export type AgentPhase = "idle" | "thinking" | "tool" | "writing" | "confirm" | "snapshot"
 
-/** Agent 状态条状态（AgentStatusBar） */
+/** Agent 状态（面板 Header 状态点文案） */
 export type AgentRunStatus =
-  | "off"
   | "ready"
   | "running"
   | "done"
@@ -76,16 +75,7 @@ export const AGENT_TOOL_EFFECT_LABELS = {
   externalCost: "agentEffectExternalCost",
 } as const
 
-/** 审核评级：需改进（与 @/types/ai ReviewRating 对应，消除两处硬编码） */
-export const RATING_NEEDS_FIX: ReviewRating = "需改进"
-
-/** 审核评级全枚举（validateRating 校验与审核 prompt 输出格式共用，消除多处硬编码） */
-export const RATING_VALUES: readonly ReviewRating[] = ["优秀", "良好", "需改进"]
-
-/** 问题严重程度级别列表（供 ReviewPanel 过滤选项与计数遍历，与 @/types/ai IssueSeverity 对应） */
-export const SEVERITY_LEVELS: readonly IssueSeverity[] = ["高", "中", "低"]
-
-/** AI 快捷编辑动作元数据（BottomInputArea 快捷按钮与 index.vue 动作执行/审核共用单一数据源） */
+/** AI 快捷编辑动作元数据（BottomInputArea 动作菜单与 index.vue 动作执行共用单一数据源） */
 export interface EditActionMeta {
   /** 快捷按钮文案的 i18n 键名（扁平无前缀，见 src/i18n/{zh_CN,en_US}/aiContentGenerator.json） */
   labelKey: string
@@ -93,8 +83,8 @@ export interface EditActionMeta {
   icon: IconKey
   /** 发送给 AI 的编辑指令 */
   prompt: string
-  /** 审核阶段理解"用户需求"的指令描述 */
-  reviewLabel: string
+  /** Agent 指令中描述「本轮任务」的一句话（不含文档正文，正文由工具读取） */
+  instructionLabel: string
 }
 
 /**
@@ -116,50 +106,48 @@ export const ACTION_META: Record<EditActionKey, EditActionMeta> = {
     labelKey: "actionPolish",
     icon: "edit",
     prompt: buildActionPrompt("请对以下文档进行润色优化，保持原有结构，提升语言质量和可读性，使表达更加专业、流畅", "优化后的完整文档内容"),
-    reviewLabel: "对文档进行润色优化",
+    instructionLabel: "对文档进行润色优化",
   },
   expand: {
     labelKey: "actionExpand",
     icon: "plus",
     prompt: buildActionPrompt("请对以下文档进行扩写，增加更详细的说明、例子和补充信息，使内容更加丰富和全面", "扩写后的完整文档内容"),
-    reviewLabel: "对文档进行扩写",
+    instructionLabel: "对文档进行扩写",
   },
   condense: {
     labelKey: "actionCondense",
     icon: "minus",
     prompt: buildActionPrompt("请对以下文档进行精简，去除冗余内容，保留核心要点，使表达更加简洁有力", "精简后的完整文档内容"),
-    reviewLabel: "对文档进行精简",
+    instructionLabel: "对文档进行精简",
   },
   fix: {
     labelKey: "actionFix",
     icon: "check",
     prompt: buildActionPrompt("请对以下文档进行错误检查和修正，包括拼写错误、语法错误、逻辑错误等", "修正后的完整文档内容"),
-    reviewLabel: "对文档进行错误修正",
+    instructionLabel: "对文档进行错误修正",
   },
   rewrite: {
     labelKey: "actionRewrite",
     icon: "refresh",
     prompt: buildActionPrompt("请用不同的表达方式重写以下文档，保持核心意思不变，但使用全新的语言风格和句式结构", "改写后的完整文档内容"),
-    reviewLabel: "对文档进行改写",
+    instructionLabel: "对文档进行改写",
   },
   summary: {
     labelKey: "actionSummary",
     icon: "list",
     prompt: buildActionPrompt("请为以下文档生成一个简洁的总结，包括主要内容和关键要点。总结应该清晰明了，突出文档的核心信息", "总结内容"),
-    reviewLabel: "为文档生成总结",
+    instructionLabel: "为文档生成总结",
   },
 }
 
-/** 默认系统提示词（文档编辑助手系列，统一"直接输出完整文档 + 无解释性文字"模板，消除 4 处相似文案） */
+/** 默认系统提示词（文档编辑助手系列，统一"直接输出完整文档 + 无解释性文字"模板） */
 export const DEFAULT_SYSTEM_PROMPTS = {
   /** 通用优化（快捷操作 polish / 无技能自定义编辑兜底共用） */
   polish: "你是一个专业的文档编辑助手，擅长优化Markdown文档。请直接输出优化后的完整文档，不要添加任何解释性文字。",
   /** 按用户指令编辑 */
   editByInstruction: "你是一个专业的文档编辑助手，擅长根据用户指令优化Markdown文档。请直接输出编辑后的完整文档，不要添加任何解释性文字。",
-  /** 按审核反馈自动修正 */
-  fixByReview: "你是一个专业的文档编辑助手，擅长根据审核反馈修正Markdown文档。请直接输出修正后的完整文档，不要添加任何解释性文字。",
-  /** 定向修复单个问题 */
-  fixIssue: "你是一个专业的文档编辑助手。请根据描述的问题定向修改，仅修正相关问题部分，保持其他内容不变。直接输出修改后的完整文档。",
+  /** 问答模式（无目标文档、无技能时直接提问） */
+  answerQuestion: "你是一个专业的写作与知识助手。请直接回答用户的问题，使用Markdown格式，不要添加与问题无关的寒暄。",
 } as const
 
 /** 作用域 → i18n 键（skillsViewer 与 aiContentGenerator 两个分片使用同名键） */

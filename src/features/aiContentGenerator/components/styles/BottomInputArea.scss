@@ -1,109 +1,34 @@
-// 底部输入区域专属样式（顶栏 + 快捷操作 + 选项栏 + 输入行）
-// 控件本体（按钮/下拉/开关/输入框）由 src/components 共享组件渲染，此处仅负责布局与宽度约束
+// 底部输入区（Composer）样式：单行结构 = 动作菜单 + 多行输入 + 发送/停止
+// 控件本体（按钮/菜单/文本域）由 src/components 共享组件渲染，此处只负责布局与宽度约束
 @use "@/variables.scss" as *;
 
-// ============ 区块壳层 ============
 .bottom-input-section {
+  flex-shrink: 0;
   padding: $s-px6;
   background: var(--b3-theme-surface);
   border-top: 1px solid var(--b3-theme-surface-lighter);
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: $s-1;
 }
 
-.top-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: $s-px6;
-}
-
-.top-bar-left {
-  display: flex;
-  align-items: center;
-  gap: $s-1;
-  flex: 1;
-  min-width: 0;
-}
-
-.top-bar-center {
-  display: flex;
-  align-items: center;
-  gap: $s-1;
-  flex-shrink: 0;
-}
-
-.top-bar-right {
-  display: flex;
-  align-items: center;
-  gap: $s-1;
-  flex-shrink: 0;
-}
-
-// ============ 文档/块选择器 ============
-.doc-selector {
-  display: flex;
-  align-items: center;
-  gap: $s-px2;
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 200px;
-
-  .doc-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-}
-
-// ============ AI 快捷操作栏（平铺按钮） ============
-.quick-actions-bar {
-  display: flex;
-  align-items: center;
-  gap: $s-px3;
-  flex-wrap: wrap;
-  padding: $s-px2 0;
-}
-
-// ============ 输入行 ============
-.input-row {
+.composer {
   display: flex;
   align-items: flex-end;
   gap: $s-px6;
-
-  .input-field { flex: 1; min-width: 0; }
-  .execute-btn { flex-shrink: 0; }
+  min-width: 0;
 }
 
-// ============ 选项行（模型选择 + 思考 + 审核） ============
-.options-bar {
+// 动作菜单触发器：窄栏内固定占位，不参与伸缩
+.composer-actions {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: $s-px6;
-  padding: $s-1 $s-px10;
-  border-top: 1px solid var(--b3-theme-surface-lighter);
 }
 
-// 宽度约束：避免长模型名撑破选项行
-.model-select {
-  max-width: 140px;
+// 输入框占据剩余宽度；min-width: 0 保证长文本不撑破面板
+.composer-input {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
-.model-custom-input {
-  max-width: 120px;
-}
-
-.reasoning-effort-select {
-  max-width: 110px;
-}
-
-.agent-steps-select {
-  max-width: 76px;
-}
-
-.agent-snapshot-select {
-  max-width: 104px;
+.composer-submit {
+  flex: 0 0 auto;
 }

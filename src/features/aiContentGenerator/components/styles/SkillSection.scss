@@ -5,12 +5,15 @@
   display: flex;
   align-items: center;
   gap: $s-1;
+  min-width: 0;
+  width: 100%;
 }
 
-// 固定宽度：技能名长短变化时触发器不再左右抖动，也避免长名撑破顶栏
+// 弹性宽度：随 Header 剩余空间伸缩，长技能名在触发器内省略（不撑破顶栏）
 .skill-select {
-  flex: 0 0 auto;
-  width: 180px;
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
 
   // 下拉面板单独放宽：短名与触发器同宽，长名按内容伸展到 280px 上限（超出省略、title 兜底）。
   // 左对齐向右扩展——顶栏左侧文档选择器为 flex:1 可压缩，向右有足够空间；

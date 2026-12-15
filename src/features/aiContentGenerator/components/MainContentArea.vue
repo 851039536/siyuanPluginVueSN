@@ -1,4 +1,4 @@
-<!-- AI内容生成器主内容展示区：加载态 / 空状态 / 错误提示 / 预览 / Diff对比 / 审查 Tab 与直接审查 / 流式输出 -->
+<!-- AI内容生成器主内容展示区：加载态 / 空状态 / 错误提示 / 预览·对比 / 过程折叠区 / 流式输出 -->
 <template>
   <div class="main-content-area">
     <!-- 加载状态（仅在没有内容时显示，思考过程中不遮挡） -->
@@ -52,7 +52,7 @@
               />
               {{ generationElapsed }}
             </span>
-            <!-- 分段切换：预览 / 对比 / 审查（选中态走主色 text 外观） -->
+            <!-- 分段切换：预览 / 对比（选中态走主色 text 外观） -->
             <div class="view-mode-toggle">
               <!-- 按钮："预览" -->
               <Button
@@ -65,7 +65,7 @@
               >
                 {{ i18n.viewModePreview }}
               </Button>
-              <!-- 按钮："对比" -->
+              <!-- 按钮："对比"（无差异时禁用） -->
               <Button
                 :variant="viewMode === 'diff' ? 'primary' : 'ghost'"
                 text
@@ -77,18 +77,6 @@
               >
                 {{ i18n.viewModeDiff }}
               </Button>
-              <!-- Tab："审查"（交叉审核结果独立页签） -->
-              <Button
-                :variant="viewMode === 'review' ? 'primary' : 'ghost'"
-                text
-                size="xsmall"
-                icon="sparkles"
-                :disabled="!generatedContent"
-                :title="i18n.reviewTab"
-                @click="viewMode = 'review'"
-              >
-                {{ i18n.reviewTab }}
-              </Button>
             </div>
           </template>
         </span>
@@ -97,49 +85,52 @@
           :is-generating="isGenerating"
           :is-applying="isApplying"
           :is-undoing="isUndoing"
-          :is-inserting-sub-doc="isInsertingSubDoc"
           :can-apply="canApply"
-          :can-insert-sub-doc="canInsertSubDoc"
           :can-undo="canUndo"
           :can-undo-writes="canUndoWrites"
           :is-undoing-writes="isUndoingWrites"
-          :show-direct-review="showDirectReview"
-          :conversation-count="conversationCount"
+          :agent-write-count="agentWriteCount"
           @stop="$emit('stop')"
           @applyEdit="$emit('applyEdit')"
-          @insertSubdoc="$emit('insertSubdoc')"
           @undoEdit="$emit('undoEdit')"
           @undoAgentWrites="$emit('undoAgentWrites')"
           @copy="$emit('copy')"
           @clear="$emit('clear')"
-          @directReview="$emit('directReview')"
-          @clearConversation="$emit('clearConversation')"
         />
       </div>
 
-      <!-- 思考过程（可折叠） -->
-      <ReasoningSection
-        :i18n="i18n"
-        :reasoning-content="reasoningContent"
-        :show-reasoning="showReasoning"
-        :is-generating="isGenerating"
-        @toggle="$emit('toggleReasoning')"
-      />
+      <!-- 过程（推理 · 工具 · 搜索收进同一个可折叠面板，默认收起） -->
+      <Panel
+        v-if="hasProcess"
+        v-model:collapsed="processCollapsed"
+        class="process-panel"
+        :header="i18n.processTitle"
+        toggleable
+      >
+        <!-- 思考过程（可折叠） -->
+        <ReasoningSection
+          :i18n="i18n"
+          :reasoning-content="reasoningContent"
+          :show-reasoning="showReasoning"
+          :is-generating="isGenerating"
+          @toggle="$emit('toggleReasoning')"
+        />
 
-      <!-- Agent 工具调用过程（可折叠；无工具调用时不渲染） -->
-      <ToolActivitySection
-        :i18n="i18n"
-        :steps="agentSteps"
-        :phase="agentPhase"
-        :draft="agentDraft"
-      />
+        <!-- Agent 工具调用过程（可折叠；无工具调用时不渲染） -->
+        <ToolActivitySection
+          :i18n="i18n"
+          :steps="agentSteps"
+          :phase="agentPhase"
+          :draft="agentDraft"
+        />
 
-      <!-- RAG 联网搜索结果（可折叠） -->
-      <SearchResultsSection
-        :i18n="i18n"
-        :search-results="searchResults"
-        :search-status="searchStatus"
-      />
+        <!-- RAG 联网搜索结果（可折叠） -->
+        <SearchResultsSection
+          :i18n="i18n"
+          :search-results="searchResults"
+          :search-status="searchStatus"
+        />
+      </Panel>
 
       <div class="result-content">
         <!-- 预览模式 -->
@@ -155,35 +146,6 @@
           :original-content="originalContent"
           :new-content="generatedContent"
         />
-        <!-- 审查模式（交叉审核结果独立页签） -->
-        <div
-          v-else-if="viewMode === 'review'"
-          class="review-tab"
-        >
-          <ReviewPanel
-            v-if="isReviewing || reviewResult"
-            :i18n="i18n"
-            :is-reviewing="isReviewing"
-            :review-result="reviewResult || null"
-            :is-auto-fixing="isAutoFixing"
-            @reReview="$emit('reReview')"
-            @autoFix="$emit('autoFix')"
-            @stopReview="$emit('stopReview')"
-            @fixIssue="$emit('fixIssue', $event)"
-          />
-          <!-- 审查 Tab 空态：尚无审核结果时的提示 -->
-          <div
-            v-else
-            class="review-tab-empty"
-          >
-            <IconWrapper
-              name="sparkles"
-              :size="22"
-              class="review-tab-empty-icon"
-            />
-            <p>{{ i18n.reviewTabEmpty }}</p>
-          </div>
-        </div>
       </div>
     </div>
 
@@ -214,13 +176,13 @@ import {
   ref,
   watch,
 } from "vue"
-import type { ReviewResult, SearchResult } from "@/types/ai"
+import type { SearchResult } from "@/types/ai"
 import type { AgentPhase, AgentToolStep } from "../types"
 import Button from "@/components/Button.vue"
 import IconWrapper from "@/components/IconWrapper.vue"
 import Loader from "@/components/Loader.vue"
+import Panel from "@/components/Panel.vue"
 import DiffPreview from "./DiffPreview.vue"
-import ReviewPanel from "./ReviewPanel.vue"
 import ResultActionsBar from "./ResultActionsBar.vue"
 import ContentAreaEmpty from "./ContentAreaEmpty.vue"
 import ReasoningSection from "./ReasoningSection.vue"
@@ -228,14 +190,13 @@ import SearchResultsSection from "./SearchResultsSection.vue"
 import ToolActivitySection from "./ToolActivitySection.vue"
 
 interface Props {
-  // 国际化文案（转传给 ReviewPanel 等子组件）
+  // 国际化文案（转传给子组件）
   i18n: Record<string, string>
 
   // 状态
   isGenerating: boolean
   isApplying: boolean
   isUndoing: boolean
-  isInsertingSubDoc: boolean
   errorMessage: string
 
   // 内容
@@ -255,24 +216,15 @@ interface Props {
   // 耗时
   generationElapsed?: string
 
-  // 审核
-  isReviewing?: boolean
-  reviewResult?: ReviewResult | null
-
   // 操作可用性
   canApply: boolean
-  canInsertSubDoc: boolean
   canUndo: boolean
   /** 是否存在可撤回的 Agent 写入 */
   canUndoWrites?: boolean
   /** 撤回 Agent 写入进行中 */
   isUndoingWrites?: boolean
-
-  // 自动修复
-  isAutoFixing?: boolean
-
-  // 对话（轮次数，父组件已按 2 条/轮折算）
-  conversationCount?: number
+  /** 本次会话已落库的 Agent 写入条数（>0 时操作条改为「已写入 N 处 / 撤回」） */
+  agentWriteCount?: number
 
   // 流式输出增强
   generationTip?: string
@@ -288,30 +240,26 @@ const props = withDefaults(defineProps<Props>(), {
   showReasoning: false,
   searchStatus: "",
   generationElapsed: "",
-  conversationCount: 0,
   agentSteps: () => [],
   agentPhase: "idle",
   agentDraft: "",
+  agentWriteCount: 0,
 })
 
 defineEmits<{
   (e: "stop"): void
   (e: "applyEdit"): void
-  (e: "insertSubdoc"): void
   (e: "undoEdit"): void
   (e: "undoAgentWrites"): void
   (e: "copy"): void
   (e: "clear"): void
   (e: "toggleReasoning"): void
-  (e: "autoFix"): void
-  (e: "reReview"): void
-  (e: "stopReview"): void
-  (e: "directReview"): void
-  (e: "fixIssue", issueIndex: number): void
-  (e: "clearConversation"): void
 }>()
 
-const viewMode = ref<"preview" | "diff" | "review">("preview")
+const viewMode = ref<"preview" | "diff">("preview")
+
+/** 过程面板默认收起：推理/工具/搜索属于按需查看的辅助信息 */
+const processCollapsed = ref(true)
 
 // 是否存在可展示内容（正文/思考/Agent 过程）：有内容时错误提示改为行内横幅，与内容并存
 const hasContent = computed(() =>
@@ -328,9 +276,13 @@ const hasDiff = computed(() => {
     && props.originalContent !== props.generatedContent
 })
 
-// "直接审查"按钮可用性：有生成内容且未在生成/审核中
-const showDirectReview = computed(() =>
-  !props.isGenerating && !!props.generatedContent && !props.isReviewing,
+// 是否渲染「过程」面板：推理 / 工具调用 / 搜索来源任一存在时才占位
+const hasProcess = computed(() =>
+  !!props.reasoningContent
+  || props.agentSteps.length > 0
+  || !!props.agentDraft
+  || props.searchResults.length > 0
+  || !!props.searchStatus,
 )
 
 // 生成开始时重置为预览模式：流式输出需要预览展示，且生成完成后默认停留在预览界面，由用户手动切换对比
@@ -339,16 +291,6 @@ watch(() => props.isGenerating, (newVal) => {
     viewMode.value = "preview"
   }
 })
-
-// 审核发起或结果就绪时自动切换到审查 Tab：点击"直接审查"后立即停留在审核页，审核完成后展示结果
-watch(
-  () => [props.isReviewing, props.reviewResult] as const,
-  ([reviewing, result]) => {
-    if (reviewing || result) {
-      viewMode.value = "review"
-    }
-  },
-)
 </script>
 
 <style scoped lang="scss">

@@ -45,7 +45,7 @@ export function localize(
 
 /**
  * 自定义编辑/提问的可执行判定（BottomInputArea 按钮态与 index.vue 提交校验共用）：
- * 有目标文档时（技能或输入任一即可）；无文档时必须同时具备技能与非空输入。
+ * 有目标文档时技能或输入任一即可；无目标时为问答模式，输入非空即可（技能可选）。
  */
 export function canExecuteEdit(
   hasTargetDoc: boolean,
@@ -53,7 +53,7 @@ export function canExecuteEdit(
   input: string,
 ): boolean {
   const hasInput = !!input.trim()
-  return hasTargetDoc ? (hasSkill || hasInput) : (hasSkill && hasInput)
+  return hasTargetDoc ? (hasSkill || hasInput) : hasInput
 }
 
 /**

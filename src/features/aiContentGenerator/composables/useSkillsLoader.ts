@@ -80,12 +80,11 @@ export function useSkillsLoader() {
       // 列表长度变化（来源开关 / 技能被删除）后索引需收敛，否则会停留在越界位置导致"看似选中实则为空"
       if (skills.value.length === 0) {
         currentSkillIndex.value = -1
-      } else if (currentSkillIndex.value < 0) {
-        // 首次加载或此前明确选过"无技能"：仅首次自动选中第一项（restoreSkillById 会随后覆盖）
-        currentSkillIndex.value = 0
       } else if (currentSkillIndex.value >= skills.value.length) {
-        currentSkillIndex.value = skills.value.length - 1
+        // 原选择已越界（技能被删除/来源被禁用）：回到"无技能"，不静默落到别的技能上
+        currentSkillIndex.value = -1
       }
+      // 首次加载默认「无技能」：技能会作为系统提示词静默改写行为，必须由用户显式选择
     } catch (err) {
       console.error("扫描技能失败:", err)
     }
@@ -93,9 +92,9 @@ export function useSkillsLoader() {
 
   /**
    * 按技能 id 恢复持久化的选择
-   * null（无持久化记录）→ 不操作，保留 loadSkills 的默认选中
+   * null（无持久化记录）→ 不操作，保留「无技能」默认
    * ""（明确选择"无技能"）→ 选中 -1
-   * 具体 id → 找到则选中对应技能；技能已不存在则回退默认逻辑
+   * 具体 id → 找到则选中对应技能；技能已不存在则保持「无技能」
    */
   function restoreSkillById(skillId: string | null): void {
     if (skillId === null) return

@@ -1,0 +1,73 @@
+// 设置抽屉样式：分组标题 + 行（左标签右控件）+ 纵向堆叠 + 只读说明
+@use "@/variables.scss" as *;
+
+.agent-settings {
+  display: flex;
+  flex-direction: column;
+  gap: $s-3;
+}
+
+.settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: $s-px6;
+  padding-bottom: $s-2;
+  border-bottom: 1px solid var(--b3-theme-surface-lighter);
+
+  &:last-child {
+    padding-bottom: 0;
+    border-bottom: none;
+  }
+}
+
+// 分组标题：等宽小字 + 大写间距，与内容区形成层级而不抢眼
+.settings-group-title {
+  margin: 0;
+  font-size: $t-2xs;
+  font-weight: $fw-semibold;
+  letter-spacing: 0.04em;
+  color: var(--b3-theme-on-surface);
+  opacity: 0.6;
+}
+
+// 行：左标签 + 右控件（开关类）
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $s-2;
+  min-width: 0;
+}
+
+.settings-row-label {
+  font-size: $t-xs;
+  color: var(--b3-theme-on-background);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// 纵向堆叠：标签在上、控件在下（下拉 / 自定义输入）
+.settings-stack {
+  display: flex;
+  flex-direction: column;
+  gap: $s-px3;
+  min-width: 0;
+}
+
+// 只读说明文案
+.settings-hint {
+  margin: 0;
+  font-size: $t-2xs;
+  line-height: $lh-normal;
+  color: var(--b3-theme-on-surface);
+  opacity: 0.6;
+}
+
+// 动作列表（纵向整宽按钮）
+.settings-actions {
+  display: flex;
+  flex-direction: column;
+  gap: $s-px3;
+}

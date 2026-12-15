@@ -30,13 +30,6 @@
   font-family: $ff-mono;
 }
 
-// ============ 对话计数徽章 ============
-.conv-count {
-  font-size: $t-2xs;
-  font-weight: $fw-semibold;
-  font-family: $ff-mono;
-}
-
 // ============ 内容区布局 ============
 .main-content-area {
   flex: 1;
@@ -98,45 +91,11 @@
   color: var(--b3-theme-primary);
 }
 
-.result-actions { display: flex; gap: $s-1; }
-
 .result-content {
   display: flex;
   flex-direction: column;
   flex: 1;
   min-height: 0;
-}
-
-// ============ 审查 Tab ============
-.review-tab {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding-right: $s-2; // 右侧留白，避免滚动条贴住侧边栏
-}
-
-.review-tab-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  flex: 1;
-  gap: $s-2;
-  color: var(--b3-theme-on-surface-light);
-  font-size: $t-2xs;
-
-  p {
-    margin: 0;
-    text-align: center;
-    line-height: $lh-normal;
-  }
-}
-
-.review-tab-empty-icon {
-  color: var(--b3-theme-primary);
-  opacity: 0.5;
 }
 
 // ============ 视图模式切换 ============

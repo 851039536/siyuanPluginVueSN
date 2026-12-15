@@ -1,0 +1,18 @@
+// 结果操作栏样式：动作按钮由共享 Button 渲染，此处只负责分组布局与写入计数文案
+@use "@/variables.scss" as *;
+
+.result-actions {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  flex-shrink: 0;
+}
+
+// 「已写入 N 处」：等宽小字，与右侧撤回按钮同高对齐
+.written-count {
+  font-size: $t-2xs;
+  font-weight: $fw-semibold;
+  font-family: $ff-mono;
+  color: var(--b3-theme-on-surface);
+  white-space: nowrap;
+}

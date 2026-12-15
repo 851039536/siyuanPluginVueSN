@@ -1,6 +1,6 @@
 /**
  * AI 内容生成管道 Composable
- * 封装流式生成、RAF 缓冲、对话历史、构建选项、执行封装
+ * 封装流式生成、RAF 缓冲、Agent 事件、构建选项、执行封装
  */
 import { ref, computed, type Ref, type ComputedRef } from "vue"
 import type { Plugin } from "siyuan"
@@ -17,20 +17,9 @@ import { PROVIDER_MODELS, DEEPSEEK_V4_MODEL_PREFIX } from "@/config/aiModels"
 import { resolveAiModelName } from "@/utils/aiConfigSource"
 import { AGENT_APPROVAL_TIMEOUT_MS } from "../agent/approval"
 import type { AgentPhase, AgentToolStep } from "../types"
-import {
-  buildChatHistory,
-  DEFAULT_HISTORY_LIMITS,
-  sliceHistoryText,
-} from "../history"
 import { localize } from "../utils"
 
 // ============ 类型定义 ============
-
-interface ConversationTurn {
-  role: "user" | "assistant"
-  content: string
-  timestamp: number
-}
 
 /** 硬编码的默认生成参数 */
 const DEFAULT_TEMPERATURE = 0.7
@@ -53,18 +42,8 @@ interface UseGenerationOptions {
   i18n: Record<string, string>
   plugin: Plugin
   onGenerate: (options: GenerateOptions) => Promise<string>
-  /** 生成完成后的审核回调（携带本次用户真实指令，供审核阶段理解需求） */
-  onAfterGenerate?: (reviewUserRequest?: string) => void
   /** 供应商切换时通知面板/模块重置 Agent 能力判定 */
   onAgentCapabilityReset?: () => void
-}
-
-/** executeGeneration 附加选项 */
-export interface ExecuteGenerationOptions {
-  /** 跳过自动审核（如自动修复内部循环） */
-  skipReview?: boolean
-  /** 本次用户真实指令（审核阶段优先使用，避免被 onSuccess 清空的输入兜底） */
-  reviewUserRequest?: string
 }
 
 // ============ Composable ============
@@ -123,10 +102,6 @@ export function useGeneration(opts: UseGenerationOptions) {
   })
   /** 本次会话已落库的 Agent 写入条数（>0 时显示「撤回 Agent 写入」） */
   const agentWriteCount = ref(0)
-
-  // ===== 多轮对话 =====
-  const conversationHistory = ref<ConversationTurn[]>([])
-  const MAX_CONVERSATION_TURNS = DEFAULT_HISTORY_LIMITS.maxTurns
 
   // ===== 模型 =====
   // 供应商以 ref 承载：plugin.settings 为非响应式对象，直接 computed 会在首评后永久缓存
@@ -333,34 +308,6 @@ export function useGeneration(opts: UseGenerationOptions) {
     }
   }
 
-  // ===== 对话历史 =====
-
-  /**
-   * 原子化添加对话轮次。
-   * 存储时按单条上限做 head+tail 采样，避免把整篇文档/超长回答无限留存在内存里；
-   * 发送时的「总预算 + 最近优先」裁剪由 buildChatHistory 统一处理。
-   */
-  const addConversationTurns = (userInput: string) => {
-    if (!generatedContent.value) return
-    conversationHistory.value.push({
-      role: "user",
-      content: sliceHistoryText(userInput, DEFAULT_HISTORY_LIMITS.maxMessageChars),
-      timestamp: Date.now(),
-    })
-    conversationHistory.value.push({
-      role: "assistant",
-      content: sliceHistoryText(generatedContent.value, DEFAULT_HISTORY_LIMITS.maxMessageChars),
-      timestamp: Date.now(),
-    })
-    if (conversationHistory.value.length > MAX_CONVERSATION_TURNS * 2) {
-      conversationHistory.value = conversationHistory.value.slice(-MAX_CONVERSATION_TURNS * 2)
-    }
-  }
-
-  const clearConversation = () => {
-    conversationHistory.value = []
-  }
-
   // ===== Agent 事件 → UI 状态 =====
 
   /**
@@ -468,8 +415,6 @@ export function useGeneration(opts: UseGenerationOptions) {
     // 绑定当前生成批次：旧批次迟到的流式/搜索回调不得写入新一批状态
     const runId = activeRunId
     const isActiveRun = () => runId !== null && runId === activeRunId
-    // 逐次组装：历史按「最近优先 + 单条/总字符上限」裁剪后再发给请求层
-    const chatHistory = buildChatHistory(conversationHistory.value)
 
     return {
       userInput,
@@ -546,8 +491,6 @@ export function useGeneration(opts: UseGenerationOptions) {
         }
       },
       ...(agent ? { agent } : {}),
-      // 真正的多轮消息：由请求层按 system → history → user 组装
-      ...(chatHistory.length > 0 ? { history: chatHistory } : {}),
     }
   }
 
@@ -557,12 +500,10 @@ export function useGeneration(opts: UseGenerationOptions) {
     context: string,
     buildOptions: () => GenerateOptions,
     onSuccess?: () => void,
-    execOptions: ExecuteGenerationOptions = {},
   ) => {
     // 防重入：生成进行中忽略新的生成请求（Ctrl+Enter/连点快捷操作可绕过按钮禁用）
     if (isGenerating.value) return
 
-    const { skipReview = false, reviewUserRequest } = execOptions
     let failed = false
     /** 本次运行是否走 Agent 分支（用于完成后的状态条） */
     let wasAgent = false
@@ -571,25 +512,23 @@ export function useGeneration(opts: UseGenerationOptions) {
     try {
       const options = buildOptions()
       wasAgent = !!options.agent?.enabled
-      const userInput = options.userInput
       const result = await opts.onGenerate(options)
       // 已被"停止"或新一轮生成取代：旧请求不得再写入任何共享状态
       if (!isActiveRun()) return
       // 用户主动停止（signal 中止）时流可能已返回部分内容：
-      // 视为失败，不把半截内容写入对话历史、不触发审核
+      // 视为失败，不触发成功回调
       if (options.signal?.aborted) {
         failed = true
         return
       }
-      // 空结果视为失败：不触发成功回调（输入不清空）、不写入对话历史、不自动审核
+      // 空结果视为失败：不触发成功回调（输入不清空）
       if (!result.trim()) {
         failed = true
         return
       }
-      addConversationTurns(userInput)
       onSuccess?.()
     } catch (error) {
-      // 中止/失败均标记 failed，避免对残缺内容触发审核
+      // 中止/失败均标记 failed
       failed = true
       // 旧请求的异常不得污染新一轮生成的状态
       if (!isActiveRun()) return
@@ -610,9 +549,6 @@ export function useGeneration(opts: UseGenerationOptions) {
         agentRunCompleted.value = wasAgent && !failed
         resetAllGenerationStates()
         recordGenerationElapsed()
-        if (!failed && !skipReview) {
-          opts.onAfterGenerate?.(reviewUserRequest)
-        }
       }
     }
   }
@@ -686,7 +622,6 @@ export function useGeneration(opts: UseGenerationOptions) {
     showReasoning,
     searchStatus,
     searchResults,
-    conversationHistory,
     // Agent
     agentSteps,
     agentPhase,
@@ -707,7 +642,6 @@ export function useGeneration(opts: UseGenerationOptions) {
     cleanupRaf,
     buildGenerateOptions,
     executeGeneration,
-    clearConversation,
     refreshProvider,
     clearDisplayState,
     resetAgentFallback,

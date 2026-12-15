@@ -1,8 +1,8 @@
-<!-- AI 内容生成面板：编排内容展示区与底部输入区，衔接技能/生成/审核/编辑操作 -->
+<!-- AI 内容生成面板：Header（目标/技能/状态/设置）+ 内容区 + Composer（动作/输入/发送） -->
 <template>
   <div class="ai-content-panel">
-    <!-- Agent 模式与运行状态（顶部常驻：模式切换 / 运行状态） -->
-    <AgentStatusBar
+    <!-- Header：目标选择 / 技能 / 运行状态 / 历史会话 / 设置（单行） -->
+    <AgentHeaderBar
       :i18n="i18n"
       :status="agentStatus"
       :phase="agentPhase"
@@ -13,14 +13,20 @@
       :current-tool="currentAgentTool"
       :provider="provider"
       :model="effectiveModelInfo.model"
-      :agent-mode="agentMode"
-      :supports-agent="supportsAgent"
       :pending-approval="!!pendingApproval"
       :snapshot-status="agentSnapshot.status"
       :snapshot-error="agentSnapshot.error"
-      @update:agentMode="handleAgentModeChange"
-      @retry="handleAgentRetry"
+      :edit-target-doc="editTargetDoc"
+      :skills="skills"
+      :current-skill="currentSkill"
+      :is-generating="isGenerating"
+      @selectTargetDoc="selectTargetDocument"
+      @selectTargetBlock="selectTargetBlock"
+      @clearTargetDoc="handleClearTargetDoc"
+      @update:currentSkillIndex="currentSkillIndex = $event"
       @openSessions="handleOpenSessions"
+      @openSettings="settingsVisible = true"
+      @retry="handleAgentRetry"
     />
 
     <!-- 内容显示区域 -->
@@ -30,7 +36,6 @@
         :is-generating="isGenerating"
         :is-applying="isApplying"
         :is-undoing="isUndoing"
-        :is-inserting-sub-doc="isInsertingSubDoc"
         :error-message="errorMessage"
         :displayed-content="displayedContent"
         :generated-content="generatedContent"
@@ -41,78 +46,66 @@
         :reasoning-content="reasoningContent"
         :show-reasoning="showReasoning"
         :generation-elapsed="generationElapsed"
-        :is-reviewing="isReviewing"
-        :review-result="reviewResult"
-        :is-auto-fixing="isAutoFixing"
         :can-apply="canApplyEdit"
-        :can-insert-sub-doc="canInsertSubDoc"
         :can-undo="canUndoEdit"
         :can-undo-writes="agentWriteCount > 0"
         :is-undoing-writes="isUndoingWrites"
-        :conversation-count="Math.floor(conversationHistory.length / 2)"
+        :agent-write-count="agentWriteCount"
         :generation-tip="generationTip"
         :agent-steps="agentSteps"
         :agent-phase="agentPhase"
         :agent-draft="agentDraft"
         @stop="handleStop"
         @applyEdit="handleApplyEdit"
-        @insertSubdoc="insertSubDocument"
         @undoEdit="handleUndoEdit"
         @undoAgentWrites="handleUndoAgentWrites"
         @copy="copyContent"
         @clear="handleClearAll"
         @toggleReasoning="showReasoning = !showReasoning"
-        @autoFix="handleAutoFix"
-        @reReview="handleReReview"
-        @stopReview="handleStopReview"
-        @directReview="handleDirectReview"
-        @fixIssue="handleFixIssue"
-        @clearConversation="handleClearConversation"
       />
     </div>
 
-    <!-- 底部输入区域 -->
+    <!-- 底部输入区（Composer）：始终可见，首次打开即可提问 -->
     <BottomInputArea
       :i18n="i18n"
       :is-generating="isGenerating"
       :edit-target-doc="editTargetDoc"
       :edit-custom-input="editCustomInput"
-      :skills="skills"
       :current-skill="currentSkill"
       :current-skill-index="currentSkillIndex"
-      :web-search="webSearch"
+      @aiEdit="aiEditAction"
+      @stop="handleStop"
+      @customEdit="handleCustomEdit"
+      @update:editCustomInput="editCustomInput = $event"
+    />
+
+    <!-- 设置抽屉：模型/联网、Agent 执行、技能、会话、危险操作 -->
+    <AgentSettingsDrawer
+      v-model:visible="settingsVisible"
+      :i18n="i18n"
       :selected-model="selectedModel"
       :custom-model="customModel"
       :available-models="availableModels"
       :effective-model="effectiveModelInfo.model"
       :effective-model-source="effectiveModelInfo.source"
       :supports-thinking="supportsThinking"
+      :supports-agent="supportsAgent"
       :enable-thinking="enableThinking"
       :reasoning-effort="reasoningEffort"
-      :enable-review="enableReview"
-      :agent-mode="agentMode"
-      :supports-agent="supportsAgent"
+      :web-search="webSearch"
       :agent-write-enabled="agentWriteEnabled"
       :agent-max-steps="agentMaxSteps"
-      :agent-snapshot-mode="agentSnapshotMode"
-      @aiEdit="aiEditAction"
-      @stop="handleStop"
-      @selectTargetDoc="selectTargetDocument"
-      @selectTargetBlock="selectTargetBlock"
-      @clearTargetDoc="handleClearTargetDoc"
-      @reloadSkills="handleReloadSkills"
-      @customEdit="handleCustomEdit"
-      @update:editCustomInput="editCustomInput = $event"
-      @update:currentSkillIndex="currentSkillIndex = $event"
-      @update:webSearch="webSearch = $event"
+      :current-skill="currentSkill"
       @update:selectedModel="selectedModel = $event"
       @update:customModel="customModel = $event"
       @update:enableThinking="enableThinking = $event"
       @update:reasoningEffort="reasoningEffort = $event"
-      @update:enableReview="enableReview = $event"
+      @update:webSearch="webSearch = $event"
       @update:agentWriteEnabled="agentWriteEnabled = $event"
-      @update:agentMaxSteps="agentMaxSteps = $event"
-      @update:agentSnapshotMode="agentSnapshotMode = $event"
+      @reloadSkills="handleReloadSkills"
+      @openSessions="handleOpenSessions"
+      @newSession="handleNewSession"
+      @clearResult="handleClearAll"
     />
 
     <!-- 写操作确认弹窗：有挂起确认时显示（弹窗关闭/Esc 等价拒绝） -->
@@ -149,8 +142,6 @@ import type {
   AgentRequestContext,
   DeepSeekReasoningEffort,
   GenerateOptions,
-  ReviewResult,
-  SkillItem,
   TargetDoc,
 } from "@/types/ai"
 import type { StoredAgentSession } from "./agent/session/persistence"
@@ -167,7 +158,6 @@ import {
 import { initSkillSourcePrefs, skillsManagerVisible } from "./skills"
 import { useSkillsLoader } from "./composables/useSkillsLoader"
 import { useGeneration } from "./composables/useGeneration"
-import { useReview } from "./composables/useReview"
 import { useEditOperations } from "./composables/useEditOperations"
 import { useDocumentTarget } from "./composables/useDocumentTarget"
 import {
@@ -178,7 +168,8 @@ import {
 } from "./utils"
 import MainContentArea from "./components/MainContentArea.vue"
 import BottomInputArea from "./components/BottomInputArea.vue"
-import AgentStatusBar from "./components/AgentStatusBar.vue"
+import AgentHeaderBar from "./components/AgentHeaderBar.vue"
+import AgentSettingsDrawer from "./components/AgentSettingsDrawer.vue"
 import AgentApprovalDialog from "./components/AgentApprovalDialog.vue"
 import AgentSessionDialog from "./components/AgentSessionDialog.vue"
 
@@ -188,14 +179,7 @@ interface Props {
   i18n: Record<string, string>
   plugin: Plugin
   onGenerate: (options: GenerateOptions) => Promise<string>
-  /** 交叉审核回调（modules 侧 addDock 始终注入） */
-  onReview: (
-    userRequest: string,
-    generatedContent: string,
-    skill?: SkillItem,
-    signal?: AbortSignal,
-  ) => Promise<ReviewResult>
-  /** 清空 Agent 会话（模块侧内存 session；缺省时仅清面板历史） */
+  /** 清空 Agent 会话（模块侧内存 session） */
   onResetAgentSession?: () => void
   /** 读取模块侧 Agent 能力快照（Dock 重开时恢复「已回退」状态）；参数为面板本地模型覆盖 */
   getAgentCapability?: (model?: string) => AgentCapability
@@ -222,13 +206,16 @@ const enableThinking = ref(false)
 /** 思考强度（DeepSeek 思考模式：low/high/max，默认 high） */
 const reasoningEffort = ref<DeepSeekReasoningEffort>("high")
 const webSearch = ref(false)
-const agentMode = ref(true)
 /** Agent 执行能力：允许修改笔记（默认关闭） */
 const agentWriteEnabled = ref(false)
-/** 写前快照策略（auto / off） */
+/**
+ * 写前快照策略与单轮步数是安全/性能默认值，不再暴露到界面：
+ * 保留状态只为按默认值传入 Agent 上下文（旧记录里的值仍被读取，避免行为回退）。
+ */
 const agentSnapshotMode = ref<"auto" | "off">("auto")
-/** Agent 单轮最大步数 */
 const agentMaxSteps = ref(8)
+/** 设置抽屉可见性 */
+const settingsVisible = ref(false)
 
 const resolvedModel = computed(() =>
   selectedModel.value === "custom" ? customModel.value : selectedModel.value,
@@ -247,28 +234,24 @@ const {
 
 // ============ 生成管道 ============
 
-// 审核后回调（需要在 useGeneration 创建后传递给 useReview，此处预声明）
-let onAfterGenerateCallback: ((reviewUserRequest?: string) => void) | null = null
-
 const gen = useGeneration({
   enableThinking, reasoningEffort, webSearch, selectedModel, customModel, resolvedModel,
   i18n: props.i18n,
   plugin: props.plugin,
   onGenerate: props.onGenerate,
-  onAfterGenerate: (reviewUserRequest?: string) => onAfterGenerateCallback?.(reviewUserRequest),
   onAgentCapabilityReset: () => props.onResetAgentCapability?.(),
 })
 
 const {
   generatedContent, displayedContent, isGenerating, errorMessage,
   generationElapsed, generationTip, reasoningContent, showReasoning,
-  searchStatus, searchResults, conversationHistory,
+  searchStatus, searchResults,
   agentSteps, agentPhase, agentStep, agentDraft,
   agentFallbackReason, agentRunCompleted, resetAgentFallback,
   pendingApproval, agentSnapshot, agentWriteCount, decideApproval, resetAgentWriteCount,
   availableModels, supportsThinking,
   effectiveModelInfo, provider,
-  handleStop, buildGenerateOptions, executeGeneration, clearConversation, cleanupRaf,
+  handleStop, buildGenerateOptions, executeGeneration, cleanupRaf,
   refreshProvider, clearDisplayState,
 } = gen
 
@@ -281,42 +264,19 @@ const editOps = useEditOperations({
 })
 
 const {
-  isApplying, isUndoing, isInsertingSubDoc,
+  isApplying, isUndoing,
   canUndoEdit,
   clearContent, clearTargetDocument,
-  copyContent, applyEdit, undoEdit, insertSubDocument,
+  copyContent, applyEdit, undoEdit,
 } = editOps
-
-// ============ 审核系统 ============
-
-const reviewDeps = {
-  generatedContent,
-  displayedContent,
-  currentSkill,
-  editTargetDoc,
-  editCustomInput,
-  i18n: props.i18n,
-  executeGeneration,
-  buildGenerateOptions,
-  onReview: props.onReview,
-}
-
-const { enableReview, isReviewing, reviewResult, isAutoFixing,
-  performReview, handleAutoFix, handleReReview, handleFixIssue,
-  handleStopReview, clearReviewState } = useReview(reviewDeps)
-
-onAfterGenerateCallback = performReview
 
 // ============ 5. 文档/块目标选择 ============
 
-/** 生成/审核/应用等占用中：自动跟随暂停，避免结果写到错误文档 */
+/** 生成/应用等占用中：自动跟随暂停，避免结果写到错误文档 */
 const isBusy = () =>
   isGenerating.value
   || isApplying.value
   || isUndoing.value
-  || isInsertingSubDoc.value
-  || isReviewing.value
-  || isAutoFixing.value
 
 /** 有未应用的生成结果：不自动切换目标，避免预览内容被替换 */
 const hasGeneratedResult = () =>
@@ -336,20 +296,13 @@ const {
   refreshTargetContent, cancelAutoFollow,
 } = docTarget
 
-/** 「直接审查」按钮：跳过 enableReview 开关强制对当前内容发起审核 */
-const handleDirectReview = () => {
-  performReview(undefined, true)
-}
-
-// 应用/撤回编辑后旧审核结果必然失效：清空审核态，避免拿旧 review 评价新内容
+// 应用/撤回编辑后原正文已变
 const handleApplyEdit = async () => {
   await applyEdit()
-  clearReviewState()
 }
 
 const handleUndoEdit = async () => {
   await undoEdit()
-  clearReviewState()
 }
 
 /** 撤回本次会话内 Agent 的全部写入（runtime 内写日志逆序恢复/删块） */
@@ -398,7 +351,7 @@ const handleOpenSessions = async () => {
   }
 }
 
-/** 恢复会话：替换运行时上下文，并清空面板侧展示与写入日志 */
+/** 恢复会话：替换运行时上下文，并重置面板侧展示与写入日志 */
 const handleRestoreSession = async (id: string) => {
   const restored = await props.onRestoreAgentSession?.(id)
   if (!restored) {
@@ -406,7 +359,6 @@ const handleRestoreSession = async (id: string) => {
     return
   }
   sessionDialogVisible.value = false
-  clearConversation()
   resetAgentWriteCount()
   showMessage(props.i18n.agentSessionRestoreSuccess, 2000, "info")
 }
@@ -425,18 +377,14 @@ const handleDeleteSession = async (id: string) => {
 /** 新会话：丢弃当前运行时上下文（已保存的旧会话不受影响） */
 const handleNewSession = () => {
   props.onResetAgentSession?.()
-  clearConversation()
   resetAgentWriteCount()
   sessionDialogVisible.value = false
   showMessage(props.i18n.agentSessionNewSuccess, 2000, "info")
 }
 
-// 编辑可用性计算（依赖审核状态，须在 useReview 之后定义）
+// 编辑可用性计算
 const canApplyEdit = computed(() =>
-  !!editTargetDoc.value && !isApplying.value && !isGenerating.value && !isReviewing.value && !isAutoFixing.value,
-)
-const canInsertSubDoc = computed(() =>
-  !!editTargetDoc.value && !isInsertingSubDoc.value && !isGenerating.value,
+  !!editTargetDoc.value && !isApplying.value && !isGenerating.value,
 )
 
 // ============ 视图层逻辑 ============
@@ -464,14 +412,12 @@ const supportsAgent = computed(() => supportsToolCalling(provider.value))
 
 /**
  * 构造 Agent 上下文：instruction 刻意不含文档正文（正文由工具读取）。
- * 关闭 Agent 时返回 false，让 buildGenerateOptions 完全回到旧链路。
+ * 生成只有一条链路——始终尝试 Agent，不支持时由模块侧自动回退单次生成。
  */
 const buildAgentContext = (
   instruction: string,
   baseSystemPrompt: string,
-): AgentRequestContext | false => {
-  if (!agentMode.value) return false
-
+): AgentRequestContext => {
   const doc = editTargetDoc.value
   const searchQuery = buildDocSearchQuery()
 
@@ -499,9 +445,8 @@ const buildAgentContext = (
   }
 }
 
-/** Agent 状态条：开关关 / 供应商不支持 / 已回退 / 运行中 / 完成 / 本次未调用工具 */
+/** Header 状态：供应商不支持 / 已回退 / 运行中 / 完成 / 本次未调用工具 / 就绪 */
 const agentStatus = computed<AgentRunStatus>(() => {
-  if (!agentMode.value) return "off"
   if (!supportsAgent.value) return "unsupported"
   if (agentFallbackReason.value) return "fallback"
   if (isGenerating.value) return "running"
@@ -521,13 +466,7 @@ const resetAgentCapabilityState = () => {
   props.onResetAgentCapability?.()
 }
 
-/** Agent 开关变更：重新打开视为一次显式重试 */
-const handleAgentModeChange = (value: boolean) => {
-  agentMode.value = value
-  if (value) resetAgentCapabilityState()
-}
-
-/** 状态条「重试 Agent」：只重置判定，下次生成会重新尝试（不自动重跑） */
+/** Header「重试 Agent」：只重置判定，下次生成会重新尝试（不自动重跑） */
 const handleAgentRetry = () => {
   resetAgentCapabilityState()
   showMessage(props.i18n.agentRetryReady, 2000, "info")
@@ -555,11 +494,8 @@ const aiEditAction = async (action: EditActionKey) => {
   )
 
   // Agent 指令不含正文：模型先调用 get_current_document 读取当前文档
-  const agentInstruction = `${ACTION_META[action].reviewLabel}。请先读取当前文档，再按要求直接输出结果（Markdown 正文）。`
+  const agentInstruction = `${ACTION_META[action].instructionLabel}。请先读取当前文档，再按要求直接输出结果（Markdown 正文）。`
   const agent = buildAgentContext(agentInstruction, systemPromptText)
-
-  // 新一轮生成会把内容整体替换：旧审核结果与在途审核立即作废
-  clearReviewState()
 
   await executeGeneration(
     props.i18n.taskAiEdit,
@@ -569,52 +505,41 @@ const aiEditAction = async (action: EditActionKey) => {
       buildDocSearchQuery(),
       agent,
     ),
-    undefined,
-    { reviewUserRequest: ACTION_META[action].reviewLabel },
   )
 }
 
 const handleCustomEdit = async () => {
   // 与 BottomInputArea 按钮态共用同一判定，避免"按钮可点但提交被拦"或反之
   if (!canExecuteEdit(!!editTargetDoc.value, !!currentSkill.value, editCustomInput.value)) {
-    const hasTargetOrSkill = !!editTargetDoc.value || !!currentSkill.value
-    showMessage(
-      hasTargetOrSkill ? props.i18n.msgInputQuestion : props.i18n.msgSelectDocOrSkill,
-      2000,
-      "info",
-    )
+    showMessage(props.i18n.msgInputQuestion, 2000, "info")
     return
   }
 
   // 本轮生成绑定当前目标：先取消待执行的自动跟随，避免刷新期间目标被切走
   cancelAutoFollow()
 
-  // 有目标文档时先刷新正文；无目标（仅技能提问）不需要刷新
+  // 有目标文档时先刷新正文；无目标（问答模式）不需要刷新
   if (editTargetDoc.value && !(await refreshTargetContent())) {
     showMessage(props.i18n.docRefreshFailed, 3000, "error")
     return
   }
-
-  // 执行前快照输入指令：onSuccess 会清空 editCustomInput，审核阶段需要真实指令
-  const reviewRequest = editCustomInput.value.trim()
-
-  // 新一轮生成会把内容整体替换：旧审核结果与在途审核立即作废
-  clearReviewState()
 
   await executeGeneration(props.i18n.taskCustomEdit, () => {
     let finalSystemPrompt: string
     let userInput: string
 
     if (!editTargetDoc.value) {
-      finalSystemPrompt = currentSkill.value!.content
+      // 问答模式：技能内容（可选）作为 persona，无技能时用通用问答提示词
+      finalSystemPrompt = buildSkillSystemPrompt(
+        currentSkill.value,
+        DEFAULT_SYSTEM_PROMPTS.answerQuestion,
+      )
       userInput = editCustomInput.value
     } else {
-      let baseSystemPrompt: string
-      if (currentSkill.value) {
-        baseSystemPrompt = currentSkill.value.content
-      } else {
-        baseSystemPrompt = DEFAULT_SYSTEM_PROMPTS.editByInstruction
-      }
+      const baseSystemPrompt = buildSkillSystemPrompt(
+        currentSkill.value,
+        DEFAULT_SYSTEM_PROMPTS.editByInstruction,
+      )
 
       if (editCustomInput.value.trim()) {
         userInput = `请根据以下指令对文档进行编辑。${MD_OUTPUT_SUFFIX}编辑后的完整文档内容：
@@ -646,14 +571,14 @@ ${editTargetDoc.value.content}`
     )
   }, () => {
     editCustomInput.value = ""
-  }, { reviewUserRequest: reviewRequest })
+  })
 }
 
 // ============ 设置持久化 ============
 
 let isSettingsLoaded = false
 /** 首次设置加载完成后才启用「模型变更重置」：避免恢复回退状态后被初始化 watcher 清掉 */
-let agentModelWatchReady = false
+let modelWatchReady = false
 const settingsSaveTimers = new TimerRegistry()
 let settingsSaveTimer: TimerHandle | null = null
 const SETTINGS_SAVE_DEBOUNCE_MS = 300
@@ -668,8 +593,6 @@ const saveSettings = async () => {
     enableThinking: enableThinking.value,
     reasoningEffort: reasoningEffort.value,
     webSearch: webSearch.value,
-    enableReview: enableReview.value,
-    agentMode: agentMode.value,
     agentWriteEnabled: agentWriteEnabled.value,
     agentSnapshotMode: agentSnapshotMode.value,
     agentMaxSteps: agentMaxSteps.value,
@@ -703,14 +626,11 @@ const loadSettings = async () => {
   enableThinking.value = settings.enableThinking
   reasoningEffort.value = settings.reasoningEffort
   webSearch.value = settings.webSearch
-  enableReview.value = settings.enableReview
-  // 缺字段/旧记录按默认开启；显式 false 才关闭
-  agentMode.value = settings.agentMode ?? true
   // 写入能力默认关闭：只有显式存的 true 才开启
   agentWriteEnabled.value = settings.agentWriteEnabled === true
   agentSnapshotMode.value = settings.agentSnapshotMode === "off" ? "off" : "auto"
   agentMaxSteps.value = [4, 8, 16].includes(settings.agentMaxSteps) ? settings.agentMaxSteps : 8
-  // skillId 需区分"无记录"（保留 loadSkills 首技能默认选中）与 ""（明确无技能）
+  // skillId 需区分"无记录"（默认无技能）与 ""（明确无技能）
   savedSkillId = saved === null ? null : settings.skillId
   isSettingsLoaded = true
 }
@@ -723,8 +643,8 @@ const scheduleSaveSettings = () => {
 
 watch(
   [
-    selectedModel, customModel, enableThinking, reasoningEffort, webSearch, enableReview,
-    agentMode, agentWriteEnabled, agentSnapshotMode, agentMaxSteps,
+    selectedModel, customModel, enableThinking, reasoningEffort, webSearch,
+    agentWriteEnabled, agentSnapshotMode, agentMaxSteps,
   ],
   scheduleSaveSettings,
 )
@@ -732,7 +652,7 @@ watch(
 // 生效模型变更（Dock 本地或全局）：上一模型的支持判定不再成立，重置 Agent 回退状态
 // 初始化与首次加载期间跳过，避免刚恢复的回退状态被 watcher 清掉
 watch(() => effectiveModelInfo.value.model, (next, prev) => {
-  if (!agentModelWatchReady || next === prev) return
+  if (!modelWatchReady || next === prev) return
   resetAgentCapabilityState()
 })
 
@@ -745,32 +665,23 @@ watch(skillsManagerVisible, async (visible) => {
   await reloadSkills()
 })
 
-/** 面板技能区的刷新按钮：外部装/删技能后可即时同步，无需重开 Dock */
+/** 设置抽屉的「重新扫描技能」：外部装/删技能后可即时同步，无需重开 Dock */
 const handleReloadSkills = () => {
   void reloadSkills()
 }
 
 // ============ 清除所有展示态 ============
 
-/** 「清除」按钮：组合清理内容、生成展示态与审核态，避免残留区块仍被渲染 */
+/** 「清除」按钮：组合清理内容与生成展示态，避免残留区块仍被渲染 */
 const handleClearAll = () => {
   clearContent()
   clearDisplayState()
-  clearReviewState()
 }
 
 /** 清除目标：同时取消待执行的自动跟随，避免刚清空就被重新加载 */
 const handleClearTargetDoc = () => {
   cancelAutoFollow()
   clearTargetDocument()
-}
-
-/** 「清空对话」：同时重置模块侧 Agent 会话，避免下一轮带上旧工具日志 */
-const handleClearConversation = () => {
-  clearConversation()
-  // 模块侧会话重置会同时清空写日志：面板计数必须同步归零，否则「撤回」会指向不存在的写入
-  resetAgentWriteCount()
-  props.onResetAgentSession?.()
 }
 
 // ============ 生命周期 ============
@@ -787,17 +698,17 @@ onMounted(async () => {
   restoreSkillById(savedSkillId)
   // 读取当前 AI 供应商（模型列表依赖该响应式值），并在全局设置更新后同步刷新
   refreshProvider()
-  // 恢复模块侧「该 provider::model 已回退」判定（Dock 重开/面板重建后状态条不丢）
+  // 恢复模块侧「该 provider::model 已回退」判定（Dock 重开/面板重建后状态不丢）
   const capability = props.getAgentCapability?.(resolvedModel.value || undefined)
   if (capability?.fallbackReason) {
     agentFallbackReason.value = capability.fallbackReason
   }
-  // Dock 重开时面板对话历史已清空：同步清空模块侧 Agent 会话，避免 UI 与会话不一致
+  // Dock 重开时面板展示已清空：同步清空模块侧 Agent 会话，避免 UI 与会话不一致
   props.onResetAgentSession?.()
   window.addEventListener("settingsUpdated", refreshProvider)
   // 等首轮 watcher 冲刷完再启用模型变更监听
   await nextTick()
-  agentModelWatchReady = true
+  modelWatchReady = true
 })
 
 onUnmounted(() => {

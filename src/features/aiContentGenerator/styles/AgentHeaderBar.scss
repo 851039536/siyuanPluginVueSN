@@ -1,0 +1,93 @@
+// 面板 Header 样式：共享 Toolbar 承担三段布局，此处只负责宽度约束与状态点配色
+@use "@/variables.scss" as *;
+
+.agent-header {
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--b3-theme-surface-lighter);
+  // 注意：这里不能给 Toolbar 段加 overflow: hidden —— 技能 Select 的下拉是
+  // position: absolute（挂在本组件内），会被裁成只有一行高。长内容由
+  // min-width: 0 + 元素自身 ellipsis 收敛（Toolbar 两段已设 flex: 1 1 0）
+}
+
+// ============ 目标选择 ============
+.target-btn {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 132px;
+}
+
+.target-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// ============ 技能选择（Header 内占据左侧剩余空间） ============
+.header-skill {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+// ============ 运行状态 ============
+.agent-header-status {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  min-width: 0;
+  flex: 0 1 auto;
+  padding: 0 $s-px3;
+  font-size: $t-2xs;
+  line-height: $lh-normal;
+  color: var(--b3-theme-on-surface);
+  cursor: default;
+}
+
+.agent-header-dot {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: $r-full;
+  background: var(--b3-theme-primary);
+}
+
+.agent-header-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.72;
+}
+
+.is-running .agent-header-dot {
+  animation: agent-header-pulse 1s ease-in-out infinite;
+}
+
+.is-done .agent-header-dot {
+  background: var(--b3-theme-success);
+}
+
+.is-no-tools .agent-header-dot {
+  background: $c-warning;
+}
+
+.is-fallback .agent-header-dot,
+.is-unsupported .agent-header-dot {
+  background: var(--b3-theme-error);
+}
+
+.is-fallback .agent-header-text,
+.is-unsupported .agent-header-text {
+  color: var(--b3-theme-error);
+  opacity: 0.85;
+}
+
+@keyframes agent-header-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .is-running .agent-header-dot {
+    animation: none;
+  }
+}

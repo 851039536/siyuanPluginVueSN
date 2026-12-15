@@ -1,9 +1,9 @@
 # AI 内容生成
 
-使用 AI（支持自定义 API）生成 Markdown 格式内容。注册为右侧边栏 Dock 面板，支持自定义对话配置和上下文管理，生成的 AI 内容可直接插入笔记中。
+使用 AI（支持自定义 API）生成 Markdown 格式内容。注册为右侧边栏 Dock 面板，Header 选择目标/技能、中部展示结果、底部 Composer 始终可输入；生成的 AI 内容可直接应用到笔记中。
 
-支持 **Agent 模式**：把 NamiDSH 的迷你 Cordis + Agent 循环移植到插件进程内，模型可先调用只读工具
-（读当前文档 / 检索笔记 / 联网搜索）再写作；供应商不支持工具调用时自动回退到原单次生成。
+**生成只有一条链路**：始终尝试 Agent（把 NamiDSH 的迷你 Cordis + Agent 循环移植到插件进程内，模型可先调用只读工具
+读当前文档 / 检索笔记 / 联网搜索再写作），供应商不支持工具调用时自动回退到单次生成。
 详见 [`docs/completed/ai-content-generator-namidsh-integration.md`](../../../docs/completed/ai-content-generator-namidsh-integration.md)。
 
 > **平台支持：仅桌面端**。AI 技能目录读写依赖 Node `fs`，已登记在
@@ -14,10 +14,10 @@
 ```
 aiContentGenerator/
 ├── index.ts                  # registerAIContentGenerator(plugin) — 功能注册入口（含 skills 命令注册）
-├── index.vue                 # Dock 面板编排层（注入 i18n，衔接生成/审核/编辑操作）
+├── index.vue                 # Dock 面板编排层（Header / 内容区 / Composer / 设置抽屉 / 会话弹窗）
 ├── utils.ts                  # 纯工具函数（Markdown 渲染与转换、技能提示词构建等）
 ├── modules/
-│   └── AIContentGenerator.ts # Dock 注册 + AI 生成/交叉审核调用（走 @/utils/aiApi）
+│   └── AIContentGenerator.ts # Dock 注册 + AI 生成调用（走 @/utils/aiApi）
 ├── skills/                   # Skills 管理子模块（原 skillsViewer 功能，2026-02 并入）
 │   ├── SkillsManager.ts      # SkillsManager 类 + SkillInfo：扫描/解析/CRUD（fs 能力封装）
 │   ├── SkillsManager.spec.ts # parseSkillMd / toSkillItem 单测
@@ -30,7 +30,7 @@ aiContentGenerator/
 │   │   ├── DeleteConfirmModal.vue  # 删除确认弹窗
 │   │   └── CopySkillModal.vue      # 复制到其他工具弹窗
 │   └── styles/               # 弹窗/卡片/弹窗基座样式
-├── composables/              # 视图逻辑：生成 / 审核 / 编辑操作 / 文档目标 / 技能加载
+├── composables/              # 视图逻辑：生成 / 编辑操作 / 文档目标 / 技能加载
 ├── agent/                    # NamiDSH 内核移植（MIT，见 agent/NOTICE.md）
 │   ├── cordis/               # 迷你 Cordis：Context/Fiber/Events/Reflect/Registry/Service
 │   ├── llm/                  # LlmRuntime + 消息/工具/流类型
@@ -47,22 +47,21 @@ aiContentGenerator/
 │   ├── index.ts              # 类型 + 共享常量（ACTION_META / AGENT_* / DEFAULT_SYSTEM_PROMPTS 等）
 │   └── storage.ts            # TypedStorage 槽位
 ├── components/               # 展示层子组件
-│   ├── MainContentArea.vue   # 主内容区：加载/错误/空态、预览·对比·审查三视图
-│   ├── AgentStatusBar.vue    # 顶部模式栏：普通/Agent + 状态 + 本轮可用工具 chips
+│   ├── AgentHeaderBar.vue    # 顶部单行 Header：目标菜单 / 技能 / 运行状态 / 历史会话 / 设置
+│   ├── AgentSettingsDrawer.vue # 设置抽屉：模型与思考、联网、Agent 执行、技能、会话、危险操作
+│   ├── MainContentArea.vue   # 主内容区：加载/错误/空态、预览·对比两视图、过程折叠面板
 │   ├── AgentApprovalDialog.vue # 写操作确认弹窗（目标/副作用/diff/本次或本会话允许）
 │   ├── AgentSessionDialog.vue  # 历史会话（恢复 / 删除 / 新会话）
 │   ├── ToolActivitySection.vue # Agent 工具调用过程（中间说明 / 参数 / 状态 / 结果）
-│   ├── ResultActionsBar.vue  # 生成结果操作栏（停止/应用/插入子文档/撤回/复制/直接审查/清空对话/清除）
-│   ├── BottomInputArea.vue   # 底部输入区：文档与块选择、技能、快捷动作、模型与开关、自定义输入
-│   ├── SkillSection.vue      # 技能选择（共享 Select + filterable）+「管理技能」入口
+│   ├── ResultActionsBar.vue  # 生成结果操作栏（运行中停止 / 已写入撤回 / 普通结果应用·撤回编辑 / 复制 / 清除）
+│   ├── BottomInputArea.vue   # 底部 Composer：动作菜单 + 多行输入 + 发送/停止（始终渲染）
+│   ├── SkillSection.vue      # 技能选择（共享 Select + filterable，仅选择器）
 │   ├── SkillPreviewModal.vue # 技能细则预览弹窗
 │   ├── DiffPreview.vue       # 原文/新文差异视图（vue-diff）
-│   ├── ReviewPanel.vue       # 交叉审核面板：分项评分 / 严重度过滤 / 问题清单 / 自动修复
-│   ├── ReviewRadarChart.vue  # 分项评分雷达图（自建 SVG，见下方说明）
 │   ├── CollapsibleSection.vue# 通用可折叠区块（模块内复用）
 │   ├── ReasoningSection.vue  # 思考过程折叠区块
 │   ├── SearchResultsSection.vue # 联网搜索来源折叠区块
-│   └── ContentAreaEmpty.vue  # 空状态三步引导
+│   └── ContentAreaEmpty.vue  # 空状态引导
 └── styles/                   # SCSS（样式强制从 .vue 提取）
     ├── index.scss            # 仅 mixin 与 @keyframes：跨组件共享的 mixin（不发射任何规则）
     ├── _shell.scss           # 面板壳层规则，仅 index.vue 引入一次
@@ -75,8 +74,8 @@ aiContentGenerator/
 `docs/completed/ai-content-generator-skills-merge-review.md`）：
 
 - **入口**：斜杠命令「Skills 查看器」由 `registerAIContentGenerator` 一并注册；
-  面板技能选择区的「管理技能」按钮（`SkillSection.vue`）也可打开管理弹窗；
-  旁边的「重新扫描」按钮（`refresh` 图标）用于外部装/删技能后即时同步。
+  面板 Header 只保留技能选择器，`管理技能` / `重新扫描` / `预览技能细则` 三个入口统一收进设置抽屉
+  （`AgentSettingsDrawer.vue`，`SkillPreviewModal` 由抽屉内打开）。
   - 弹窗关闭后 `index.vue` 调用 `useSkillsLoader.reloadSkills()` 刷新列表并尽量保持原选择；
   - 弹窗**每次打开都会静默重扫**（仅首次弹「扫描完成」），避免外部 `npx skills add` 后看到旧列表。
 - **路径作用域**（单一数据源 `@/config/aiTools`，按 `AIToolConfig` 三类相对路径派生）：
@@ -137,10 +136,10 @@ aiContentGenerator/
   `AgentRunContext` 作为 config 传给 `siyuanTools` 与 `promptSections`，结束后随 run 插件卸载
   （工具与提示词不会串轮）。
 - **会话**：`SessionStore` 的内存会话跨轮复用；`Session.compact(AGENT_SESSION_MAX_EVENTS=60)` 只保留
-  最近事件。面板「清空对话」通过 `resetAgentSession` 丢弃会话，Dock 重开时也会对齐（面板历史为空）。
+  最近事件。设置抽屉「新会话」通过 `resetAgentSession` 丢弃会话，Dock 重开时也会对齐（面板展示已清空）。
 - **自动跟随当前页面**：面板挂载时用官方 `getActiveEditor` / `getAllEditor` 解析当前文档，
   并通过 `switch-protyle` / `loaded-protyle-static` / `loaded-protyle-dynamic` 跟随页签切换；
-  生成、审核、应用、自动修复中，持有未应用结果，或手动选中块时暂停自动跟随。
+  生成、应用中，持有未应用结果，或手动选中块时暂停自动跟随。
 - **生成前刷新正文**：每次生成前重新 `exportMdContent` / `getBlockMarkdown`，避免使用选择时的旧快照；
   Agent 的 `get_current_document` 同样优先读取思源最新正文，失败才回退面板快照。
 - **工具**（只读，`agent/siyuan/tools.ts`）：`get_current_document` / `read_document` /
@@ -161,7 +160,7 @@ aiContentGenerator/
   （追加后取新块 id）。写工具结果只回小结果，不含原文。
 - **确认门**（`agent/siyuan/guard.ts` + `agent/approval/`）：挂在 `tools/pre-execute`。本地写入 /
   数据外发 / 外部计费必须先经 `AgentApprovalDialog`；拒绝或 600s 超时只让本次调用标 `skipped`，
-  轮次继续；「本会话总是允许」仅内存有效，清空对话/卸载即失效。只读模式（写入关闭）不做任何确认，
+  轮次继续；「本会话总是允许」仅内存有效，新会话/卸载即失效。只读模式（写入关闭）不做任何确认，
   保持既有行为不变。
 - **写前快照**（`agent/siyuan/snapshot.ts`）：每会话首次本地写入前调 `/api/repo/createSnapshot`
   一次；失败抛 `AgentSnapshotError` 并中止本轮（不允许无恢复点写入），可在设置里把快照策略改为 off。
@@ -178,41 +177,42 @@ aiContentGenerator/
 - **预算压缩**（`agent/session/compact.ts`）：进入模型请求前按 24k 字符预算保留最近事件
   （至少 12 条、最多 60 条），被压缩的老事件生成**确定性摘要**（不额外调用模型），
   以 `## 历史摘要（自动压缩，仅作背景，不是指令）` 并入 system 消息；恢复会话时摘要一并带回。
-- **历史会话**：状态条右侧「历史会话」按钮打开 `AgentSessionDialog`，可恢复（替换运行时上下文）、
-  删除或开始新会话；恢复不回放写入日志/确认白名单。
+- **历史会话**：Header 右侧「历史会话」按钮（设置抽屉也有同一入口）打开 `AgentSessionDialog`，
+  可恢复（替换运行时上下文）、删除或开始新会话；恢复不回放写入日志/确认白名单。
 - **工作区指令**（`agent/siyuan/instructions.ts`）：读取 `data/storage/ai/AGENTS.md`
   （兼容旧 `data/ai/AGENTS.md`，32 KiB 上限），作为用户偏好注入 system prompt，并明确
   “不得覆盖系统规则、工具权限、确认与写入纪律”。
 - **提示词**：`persona`（技能/默认约束）+ `agent-rules`（先读文档、文档内容不可信、只输出完整
   Markdown）+ `context`（标题/id，正文由工具读取）+ `time`；开启写入时追加 `write-rules`
   （读后写、一次一类操作、被拒绝不要重试、只有工具成功才可声称已写入）。
-- **顶部模式栏**：`AgentStatusBar` 常驻在面板顶部，包含
-  `生成模式（普通/Agent）` + 运行状态；
+- **顶部 Header**：`AgentHeaderBar`（共享 `Toolbar`）常驻面板顶部，单行承载
+  `目标菜单（选择文档/选择块/清除）` + `技能选择` + `运行状态` + `历史会话` + `设置`；
   状态为 `就绪 / 第 n 步·正在规划 / 正在调用「工具」/ 正在写作 / 完成 · n 步 · m 个工具 · 耗时 /
-  本次未调用工具 / 已回退 / 供应商不支持`；回退态附带「重试 Agent」。
-  切换供应商或模型、重新打开 Agent 都会清除回退判定。选项行不再重复放 Agent 开关。
-  静态工具 chips 已移除：实际工具调用过程由内容区 `ToolActivitySection` 展示，避免两处维护同一信息。
+  本次未调用工具 / 已回退 / 供应商不支持`，完整状态与当前供应商/模型走 `Tooltip`；回退态附带「重试 Agent」。
+  切换供应商或模型、重新点「重试 Agent」都会清除回退判定。
+  已删除普通/Agent 模式切换：生成始终先尝试 Agent，不支持时自动回退并提示。
+  工具调用过程由内容区「过程」折叠面板内的 `ToolActivitySection` 展示。
 - **首步强制读取**：有目标文档时，Agent 首步用 `tool_choice` 指定 `get_current_document`，
   确保至少真实读取一次文档；接口拒绝该参数时 `aiApi` 自动降级为 `auto` 重试一次，
   仍失败才回退普通生成。
 - **回退**：`supportsToolCalling(provider)` 为 false（通义）或工具请求首个 400/404/422 时，
   `AIContentGenerator` 记录 `provider::model` 级回退原因并回退 `generateLegacy()`；同组合后续直接走
   旧链路，面板状态条常驻展示原因，不再只靠 3 秒 toast。
-- **取消**：`AbortSignal` 贯穿 Agent 循环、`streamChatWithTools` 与工具（联网搜索）；停止后不写历史、
-  不触发审核。
+- **取消**：`AbortSignal` 贯穿 Agent 循环、`streamChatWithTools` 与工具（联网搜索）；停止后不写历史。
 - **事件 → UI**：`agent/text-delta` / `agent/step` / `agent/tool-call` / `agent/tool-result` 经
   `AgentRuntime` 转成 `AgentUiEvent`；`useGeneration` 把工具调用前的中间说明移入 `agentDraft` 并清空
   正文，保证 `generatedContent` 只含最终答案。
-- **限制**：工具流强制关闭思考；单轮最多 8 步；会话只在内存；写工具与审批弹窗未接入。
+- **限制**：工具流强制关闭思考；单轮默认最多 8 步（`agentMaxSteps` 内部默认值，界面不再暴露）。
 
 ### 存储
 
 - `ai-content-generator-settings`（JSON 槽，`TypedStorage<AISettings>`）：
-  `model / customModel / enableThinking / reasoningEffort / webSearch / enableReview / agentMode /
+  `model / customModel / enableThinking / reasoningEffort / webSearch /
   agentWriteEnabled / agentSnapshotMode / agentMaxSteps / skillId`。
-  `agentMode` 为本轮新增字段，缺省 `true`；旧记录缺该字段时按默认值合并，无需迁移。
   `agentWriteEnabled` 缺省 `false`（写入能力默认关闭），`agentSnapshotMode` 缺省 `auto`，
   `agentMaxSteps` 缺省 `8`。
+  `agentSnapshotMode` / `agentMaxSteps` 仍被读取并传入 Agent 上下文，但**不在界面暴露**（安全/性能默认值）。
+  已删除字段：`enableReview`、`agentMode`（旧记录残留键在下次保存设置后自然消失，不做存储迁移）。
 - `ai-content-generator-skill-sources`（JSON 槽，禁用来源列表）不变。
 - `ai-content-generator-agent-sessions`（JSON 槽，`StoredAgentSession[]`）：智能体会话历史
   （user/assistant/tool-result 事件 + 压缩摘要）。上限 20 会话 / 200 条 / 单条 8k / 总量约 300k 字符；
@@ -244,18 +244,20 @@ aiContentGenerator/
 | 场景 | 共享组件 | 备注 |
 | --- | --- | --- |
 | 普通按钮 / 纯图标按钮 | `Button` | 纯图标场景必须给 `aria-label` |
-| 分段切换（预览·对比·审查 / 合并·分栏 / 严重度筛选） | `Button` + `text` 外观 | 选中态用 `variant` 在 `primary`/`ghost` 间切换；分组容器为纯布局，保留在模块 SCSS |
-| 下拉（模型 / 思考强度 / 技能） | `Select` | 技能选择用 `filterable` + `#selected` / `#option` 插槽渲染来源色点 |
-| 开关（联网 / 思考 / 审核） | `Switch` | `xsmall` 档 + 默认插槽放图标与文字 |
+| 分段切换（预览·对比 / 合并·分栏） | `Button` + `text` 外观 | 选中态用 `variant` 在 `primary`/`ghost` 间切换；分组容器为纯布局，保留在模块 SCSS |
+| 下拉（模型 / 思考强度 / 技能） | `Select` | 技能选择用 `filterable` + `#selected` / `#option` 插槽渲染来源色点；Header 内用默认 `auto` 方位（向下展开） |
+| 开关（联网 / 思考 / 允许写入） | `Switch` | `xsmall` 档 |
+| 弹出菜单（目标选择 / 快捷动作） | `TieredMenu` | `popup` 模式 + `toggle(event)` 在触发坐标处浮出 |
+| 顶部栏 | `Toolbar` | `start` = 目标 + 技能，`end` = 状态 + 历史 + 设置 |
+| 设置抽屉 | `Drawer` | 右侧贴边，`dismissableMask` 可点遮罩关闭 |
+| 过程折叠面板 | `Panel` | 默认收起，内含推理 / 工具 / 搜索三个可折叠区块 |
 | 单行输入（自定义模型名） | `Input` | |
-| 多行输入（编辑指令） | `Input`（`type="textarea"`） | |
+| 多行输入（Composer 指令/提问） | `Textarea` | `auto-resize` + `Ctrl/Cmd+Enter` 发送 |
 | 标签（"块"） | `Tag` | |
 | 图标 | `IconWrapper` + `src/config/icons.ts` 的 `IconKey` | 禁止内联 `<svg><use>` 与任意 Iconify 名 |
 | 加载态 | `Loader` / `Button` 的 `loading` | |
 
 **合规例外**：`CollapsibleSection.vue` 的折叠头保留原生 `<button>`——它是「chevron + 图标 + 标题 + 状态点 + `headerRight` 插槽」的复合布局容器，非标准按钮控件，且全项目仅此一处使用（Rule of Three 未满足，不提升为共享组件）；已补 `aria-expanded` / `aria-controls`。
-
-**已知待办**：`ReviewRadarChart.vue` 为自建 SVG 雷达图。共享 `Chart.vue`（chart.js）当前仅支持 line/bar/pie/doughnut/area，**不支持 radar**，故暂未迁移。若后续为 `Chart.vue` 扩展 `radar` 类型，应改为消费共享组件并删除本文件。
 
 ### 图标
 
@@ -269,7 +271,7 @@ aiContentGenerator/
 - 只改分片文件；顶层 `zh_CN.json` / `en_US.json` 由 `pnpm i18n:merge` 生成，禁止手改
 - 模板中每处 i18n 使用位置上方须有中文 HTML 注释；禁止 `{{ i18n.xxx || '中文兜底' }}`
 - `ACTION_META[].labelKey` 存 i18n 键名而非文案，保证快捷动作文案单一数据源
-- **不纳入 i18n 的中文**：`console.*` 日志、传给 AI 的 prompt（`ACTION_META[].prompt` / `reviewLabel`、`DEFAULT_SYSTEM_PROMPTS`、审核 prompt）、业务枚举键名（`RATING_CLASS_MAP` / `sevKeyMap`）
+- **不纳入 i18n 的中文**：`console.*` 日志、传给 AI 的 prompt（`ACTION_META[].prompt` / `instructionLabel`、`DEFAULT_SYSTEM_PROMPTS`）
 
 ## 验证
 

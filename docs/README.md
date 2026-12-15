@@ -16,6 +16,7 @@
 
 | 文件 | 主题 | 状态 |
 |---|---|---|
+| [doc-analysis-capability-review.md](doc-analysis-capability-review.md) | 文档分析能力审查：UI 可展示内容、文档/资源文件操作候选、冗余与闭合问题（对照思源 v3.9.0；先修指标语义、发布内容和查询口径，再扩展） | 部分实施（2026-12-15） |
 | [resourceManager-feature-expansion-plan.md](resourceManager-feature-expansion-plan.md) | 资源管理功能扩展路线图：对照 famotime/siyuan-assets-manager 源码，按简单→复杂列出入口/设置、引用追踪、回滚、去重、图片编辑等阶段与验收 | 未实施（2026-12-05） |
 | [webdav-client-plan.md](webdav-client-plan.md) | WebDAV 客户端功能实现计划：RaiDrive 界面能力对照、协议支持矩阵、数据结构、M1–M6 实施步骤与验证方案 | 未实施（2026-12-05） |
 | [namidsh-siyuan-extension-plan.md](namidsh-siyuan-extension-plan.md) | NamiDSH × 思源笔记扩展计划：上下文服务、块级读写工具、审批/撤销、宿主适配与 P0–P2 路线图 | 未实施（2026-12-04） |

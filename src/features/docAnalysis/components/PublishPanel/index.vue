@@ -48,7 +48,7 @@
           size="xsmall"
           dense
           icon="themeColor"
-          :disabled="!mdText"
+          :disabled="!mdText || loading"
           :title="props.i18n.formatRuleTitle"
           @click="handleFormat"
         >
@@ -56,6 +56,40 @@
         </Button>
       </div>
     </div>
+
+    <!-- 当前文档来源与编辑状态 -->
+    <div
+      v-if="docTitle || isDirty"
+      class="publish-source"
+    >
+      <span
+        class="publish-source__title"
+        :title="docTitle || props.i18n.publishLocalDraft"
+      >{{ docTitle || props.i18n.publishLocalDraft }}</span>
+      <Tag
+        v-if="isDirty"
+        size="xsmall"
+        variant="warning"
+      >
+        {{ props.i18n.publishDraftDirty }}
+      </Tag>
+    </div>
+
+    <!-- 加载/读取失败：读取失败时编辑区不保留上一份文档内容 -->
+    <Message
+      v-if="loading"
+      class="publish-tip"
+      severity="info"
+    >
+      {{ props.i18n.publishLoading }}
+    </Message>
+    <Message
+      v-else-if="loadError"
+      class="publish-tip"
+      severity="error"
+    >
+      {{ loadError }}
+    </Message>
 
     <!-- 流程提示（可关闭，点击 × 后不再显示） -->
     <Message
@@ -96,6 +130,7 @@
         <MarkdownEditor
           v-model="mdText"
           :placeholder="placeholderText"
+          :disabled="loading"
           :i18n="props.i18n"
         />
       </div>
@@ -117,7 +152,7 @@
           size="xsmall"
           dense
           icon="copy"
-          :disabled="!renderedHtml"
+          :disabled="!renderedHtml || loading"
           :title="props.i18n.copyHtmlTitle"
           @click="copyHtml"
         >
@@ -128,7 +163,7 @@
           size="xsmall"
           dense
           icon="copy"
-          :disabled="!mdText"
+          :disabled="!mdText || loading"
           :title="props.i18n.copyMdTitle"
           @click="copyMarkdown"
         >
@@ -139,7 +174,7 @@
           size="xsmall"
           dense
           icon="download"
-          :disabled="!renderedHtml"
+          :disabled="!renderedHtml || loading"
           :title="props.i18n.downloadTitle"
           @click="downloadHtml"
         >
@@ -150,7 +185,7 @@
           size="xsmall"
           dense
           icon="openInNew"
-          :disabled="!mdText"
+          :disabled="!mdText || loading"
           :title="props.i18n.publishTitle"
           @click="publishToDoocs"
         >
@@ -167,6 +202,7 @@ import { ref } from "vue"
 import Button from "@/components/Button.vue"
 import Checkbox from "@/components/Checkbox.vue"
 import Message from "@/components/Message.vue"
+import Tag from "@/components/Tag.vue"
 import Textarea from "@/components/Textarea.vue"
 import type { DocI18n } from "../../types/index"
 import { usePublishEditor } from "../../composables/usePublishEditor"
@@ -193,6 +229,10 @@ const showTip = ref(true)
 /** 编辑/渲染/导出逻辑（文档内容、防抖渲染、推广配置持久化） */
 const {
   mdText,
+  docTitle,
+  loading,
+  loadError,
+  isDirty,
   renderedHtml,
   wordCount,
   placeholderText,

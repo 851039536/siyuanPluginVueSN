@@ -18,7 +18,7 @@ import { getDocAnalysisStorage } from "../utils/docStorage"
 import {
   buildPromoteFooterHtml,
   buildPromoteFooterMd,
-  copyDocForPublish,
+  copyDraftForPublish,
   getPromoteConfig,
   openExternalPublish,
   setPromoteConfig,
@@ -42,8 +42,16 @@ export function usePublishEditor(deps: UsePublishEditorDeps) {
   const storage = getDocAnalysisStorage(deps.plugin)
 
   const mdText = ref("")
+  /** 从文档加载的原始正文，用于判断当前编辑区是否已修改 */
+  const sourceMd = ref("")
+  /** 当前文档标题（来自导出结果 hPath），用于发布时补标题 */
+  const docTitle = ref("")
+  /** 正文加载状态（切换文档时旧内容立即清空） */
+  const loading = ref(false)
+  const loadError = ref("")
   const currentTheme = ref<PublishTheme>(DEFAULT_THEME)
   const renderedHtml = ref("")
+  const isDirty = computed(() => mdText.value !== sourceMd.value)
 
   // ============================================================
   // 推广文案设置（开关 + 自定义文案，持久化到 storage）
@@ -86,23 +94,44 @@ export function usePublishEditor(deps: UsePublishEditorDeps) {
   // 加载文档内容（docId 变化即重载，令牌失效在途旧请求）
   // ============================================================
   let contentToken = 0
+  /** 300ms 防抖渲染管线状态提前声明，供加载时取消旧渲染 */
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null
+  let lastRenderedMd = ""
 
   async function loadDocContent() {
     const docId = deps.getDocId()
+    const token = ++contentToken
+
+    // 先清空上一次文档的状态：读取失败/空文档不能继续显示旧正文
+    if (debounceTimer) {
+      clearTimeout(debounceTimer)
+      debounceTimer = null
+    }
+    lastRenderedMd = ""
+    mdText.value = ""
+    sourceMd.value = ""
+    docTitle.value = ""
+    renderedHtml.value = ""
+    loadError.value = ""
+    loading.value = false
     if (!docId) return
 
-    const token = ++contentToken
+    loading.value = true
     try {
       const result = await exportMdContent(docId)
       if (token !== contentToken) return
-      if (result?.content) {
-        // 剥离文档属性 front matter，编辑器内只保留正文
-        mdText.value = stripFrontMatter(result.content)
-      }
+      // 剥离文档属性 front matter，编辑器内只保留正文
+      const content = stripFrontMatter(result?.content || "")
+      mdText.value = content
+      sourceMd.value = content
+      docTitle.value = (result?.hPath || "").split("/").filter(Boolean).pop() || ""
     } catch (e) {
       if (token !== contentToken) return
       console.error("[文档分析] 加载文档内容失败:", e)
+      loadError.value = deps.i18n.publishFetchFailed
       showMessage(deps.i18n.publishFetchFailed, 3000, "error")
+    } finally {
+      if (token === contentToken) loading.value = false
     }
   }
 
@@ -117,6 +146,9 @@ export function usePublishEditor(deps: UsePublishEditorDeps) {
   // 占位文本与字数
   // ============================================================
   const placeholderText = computed(() => {
+    if (loading.value) {
+      return deps.i18n.publishLoading
+    }
     if (deps.getDocId()) {
       return deps.i18n.editorLoaded
     }
@@ -125,17 +157,15 @@ export function usePublishEditor(deps: UsePublishEditorDeps) {
 
   const wordCount = computed(() => {
     const text = mdText.value || ""
-    // 中文字符计数 + 英文单词计数
+    // 汉字按字计，连续的英文字母/数字按一个词计，得到页面内使用的估算字数
     const cnChars = (text.match(/[\u4e00-\u9fff]/g) || []).length
-    return cnChars > 0 ? cnChars.toLocaleString() : "0"
+    const enWords = (text.match(/[A-Za-z0-9]+(?:[._'-][A-Za-z0-9]+)*/g) || []).length
+    return (cnChars + enWords).toLocaleString()
   })
 
   // ============================================================
   // 300ms 防抖渲染管线
   // ============================================================
-  let debounceTimer: ReturnType<typeof setTimeout> | null = null
-  let lastRenderedMd = ""
-
   function scheduleRender() {
     if (debounceTimer) {
       clearTimeout(debounceTimer)
@@ -192,7 +222,11 @@ export function usePublishEditor(deps: UsePublishEditorDeps) {
     if (!renderedHtml.value) return
     // 末尾追加公众号推广文案（HTML 版，启用且文案非空时）
     const footer = buildPromoteFooterHtml(getPromoteConfig())
-    await copyToClipboard(renderedHtml.value + footer)
+    const copied = await copyToClipboard(renderedHtml.value + footer)
+    if (!copied) {
+      showMessage(deps.i18n.publishClipboardFailed, 3000, "error")
+      return
+    }
     showMessage(deps.i18n.copyHtmlSuccess, 2000, "info")
   }
 
@@ -201,7 +235,11 @@ export function usePublishEditor(deps: UsePublishEditorDeps) {
     // 末尾追加公众号推广文案（Markdown 版，启用且文案非空时）
     const footer = buildPromoteFooterMd(getPromoteConfig())
     const md = mdText.value.trim() ? mdText.value + footer : mdText.value
-    await copyToClipboard(md)
+    const copied = await copyToClipboard(md)
+    if (!copied) {
+      showMessage(deps.i18n.publishClipboardFailed, 3000, "error")
+      return
+    }
     showMessage(deps.i18n.copyMdSuccess, 2000, "info")
   }
 
@@ -214,8 +252,9 @@ export function usePublishEditor(deps: UsePublishEditorDeps) {
   }
 
   async function publishToDoocs() {
-    if (!mdText.value) return
-    const ok = await copyDocForPublish(deps.getDocId() || "", "", deps.i18n)
+    if (!mdText.value || loading.value) return
+    // “发布”明确使用当前编辑区草稿，而不是重新导出原文档
+    const ok = await copyDraftForPublish(mdText.value, docTitle.value, deps.i18n)
     if (ok) openExternalPublish("https://md.doocs.org/", "md.doocs.org", deps.i18n, 400)
   }
 
@@ -236,6 +275,10 @@ export function usePublishEditor(deps: UsePublishEditorDeps) {
 
   return {
     mdText,
+    docTitle,
+    loading,
+    loadError,
+    isDirty,
     renderedHtml,
     wordCount,
     placeholderText,

@@ -23,9 +23,9 @@ export interface DocInfo {
   notebookId: string
   /** 笔记本名称 */
   notebookName: string
-  /** 内容大小（字节） */
+  /** 内容字符量（非文档字节数；列表已不再展示，仅供统计口径使用） */
   contentSize: number
-  /** 字数 */
+  /** 内容字符量（非思源状态栏的准确字数） */
   wordCount: number
   /** 最后更新时间（yyyyMMddHHmmss 格式字符串，如 "20210604222535"） */
   updated?: string
@@ -93,6 +93,8 @@ export interface QueryState {
   errorMessage: string
   /** 是否已查询过 */
   hasQueried: boolean
+  /** 是否达到单次查询上限（可能未返回全部匹配文档） */
+  truncated: boolean
 }
 
 /** 重名文档组 */
@@ -107,11 +109,11 @@ export interface DuplicateNameGroup {
 export interface DocStats {
   /** 总文档数 */
   totalDocs: number
-  /** 0B 空文档数 */
+  /** 内容字符量为 0 的文档数（历史字段名 zeroByte） */
   zeroByteDocs: number
-  /** < 1KB 文档数 */
+  /** 内容字符量小于 1K 的文档数 */
   smallDocs: number
-  /** 1~10KB 文档数 */
+  /** 内容字符量 1K~10K 的文档数 */
   mediumDocs: number
   /** 7天内更新的文档数 */
   updatedIn7Days: number
@@ -155,9 +157,9 @@ export interface DocStats {
   orphanDocs: number
   /** 各平台已发布文档数（key 为 platform.id，如 csdn/zhihu） */
   platformCounts: Record<string, number>
-  /** 10~100KB 文档数 */
+  /** 内容字符量 10K~100K 的文档数 */
   largeDocs: number
-  /** >100KB 文档数 */
+  /** 内容字符量大于 100K 的文档数 */
   xlargeDocs: number
   /** 字数分布 */
   wordCountDistribution: WordCountBin[]
@@ -350,7 +352,7 @@ export interface DeductionOptionDef {
 export interface HealthSettings {
   /** 参与扣分计算的扣分项 key 列表 */
   enabledDeductions: DeductionKey[]
-  /** 0B 排除书签值：带这些书签的文档整体排除出统计口径（不计入总文档数与 0B 数） */
+  /** 排除书签值：带这些书签的文档整体排除出统计口径（不计入总文档数与 0 字符数） */
   zeroByteExcludeBookmarks: string[]
 }
 

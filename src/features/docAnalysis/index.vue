@@ -38,7 +38,7 @@
         :hide-zero="viewSettings.hideZero"
         :i18n="i18n"
         @selectCategory="handleSelectCategory"
-        @selectBookmark="queryByBookmark"
+        @selectBookmark="handleSelectBookmark"
         @selectPlatform="handleSelectPlatform"
         @selectDepth="handleSelectDepth"
       />
@@ -84,7 +84,7 @@
       :error="attrsError"
       :i18n="i18n"
       @close="handleCloseAttrs"
-      @refresh="handleRefreshAttrs"
+      @changed="handleAttrsChanged"
       @publish="handlePublishDoc"
     />
 
@@ -98,9 +98,10 @@
       :filter-options="filterOptions"
       :notebooks="notebooks"
       :stats="docStats"
+      :saving="settingsSaving"
       :i18n="i18n"
       @close="settingsVisible = false"
-      @saved="persistSettings"
+      @saved="handleSettingsSaved"
     />
   </div>
 </template>
@@ -110,6 +111,7 @@ import type { Plugin } from "siyuan"
 import type {
   DocI18n,
   DocTabKey,
+  SettingsDraft,
   ViewSettings,
 } from "./types/index"
 import {
@@ -199,6 +201,8 @@ const {
 const visiblePlatforms = computed(() => PLATFORM_META.value.filter((p) => !p.hidden))
 
 const settingsVisible = ref(false)
+/** 统一设置保存中：阻止重复提交，成功前保持弹窗打开 */
+const settingsSaving = ref(false)
 
 /** 视图偏好（隐藏零值等，由设置弹窗统一保存） */
 const viewSettings = ref<ViewSettings>({ ...DEFAULT_VIEW_SETTINGS })
@@ -217,8 +221,28 @@ const { persistSettings } = useSettingsPersist({
   analyze: analyzeDocStats,
 })
 
+async function handleSettingsSaved(draft: SettingsDraft) {
+  if (settingsSaving.value) return
+  settingsSaving.value = true
+  try {
+    if (await persistSettings(draft)) settingsVisible.value = false
+  } finally {
+    settingsSaving.value = false
+  }
+}
+
 /** 当前选中的平台过滤 */
 const activePlatformFilter = ref("")
+
+/** 当前列表结果的来源；用于数据写入后按原语义刷新，而不是猜成普通查询 */
+type ListContext =
+  | { kind: "plain" }
+  | { kind: "stats", category: string }
+  | { kind: "bookmark", value: string }
+  | { kind: "platform-missing", matcher: string }
+  | { kind: "platform-published", platformId: string }
+
+const listContext = ref<ListContext | null>(null)
 
 /** 当前过滤平台的显示名称 */
 const activePlatformName = computed(() => {
@@ -230,11 +254,13 @@ const activePlatformName = computed(() => {
 function handlePlatformFilter(matcher: string) {
   if (activePlatformFilter.value === matcher) {
     activePlatformFilter.value = ""
+    listContext.value = null
     // 清除过滤时同步重置列表结果，保持 chip 高亮与列表数据一致
     resetQueryState()
     return
   }
   activePlatformFilter.value = matcher
+  listContext.value = { kind: "platform-missing", matcher }
   queryByMissingPlatform(matcher)
 }
 
@@ -266,6 +292,8 @@ const {
 /** 执行查询 */
 function handleQuery() {
   statsFilter.value = ""
+  activePlatformFilter.value = ""
+  listContext.value = { kind: "plain" }
   queryDocs()
   activeTab.value = "list"
 }
@@ -278,26 +306,42 @@ function handleAnalyze() {
 
 /** 点击统计卡片 */
 function handleSelectCategory(category: string) {
+  activePlatformFilter.value = ""
+  listContext.value = statsFilter.value === category ? null : { kind: "stats", category }
   queryByStatsCategory(category)
   activeTab.value = "list"
 }
 
 /** 点击深度柱状图 */
 function handleSelectDepth(depth: number) {
-  queryByStatsCategory(`depth_${depth}`)
+  const category = `depth_${depth}`
+  activePlatformFilter.value = ""
+  listContext.value = statsFilter.value === category ? null : { kind: "stats", category }
+  queryByStatsCategory(category)
   activeTab.value = "list"
 }
 
 /** 点击发布状态分区的平台分布行：查询已发布到该平台的文档 */
 function handleSelectPlatform(platformId: string) {
+  activePlatformFilter.value = ""
+  listContext.value = { kind: "platform-published", platformId }
   queryByPlatformPublished(platformId)
   activeTab.value = "list"
 }
 
-/** 重置统计口径过滤（统计下钻 key + 重名排除）并清空列表结果 */
+/** 点击书签分布行：查询带该书签的文档，并切换到列表查看 */
+function handleSelectBookmark(value: string) {
+  activePlatformFilter.value = ""
+  listContext.value = { kind: "bookmark", value }
+  void queryByBookmark(value)
+  activeTab.value = "list"
+}
+
+/** 重置统计下钻/平台过滤上下文并清空列表结果（不改持久化的重名排除设置） */
 function resetStatsState() {
   statsFilter.value = ""
-  duplicateNameFilter.value = []
+  activePlatformFilter.value = ""
+  listContext.value = null
   resetQueryState()
 }
 
@@ -322,6 +366,36 @@ function handleSortChange(field: string) {
 function toggleSortOrder() {
   const newOrder = filterOptions.sortOrder === "asc" ? "desc" : "asc"
   updateSort(filterOptions.sortField, newOrder)
+}
+
+/**
+ * 属性写入成功（如标记/取消发布）后，属性、列表与已分析的统计都需要重新取数；
+ * 保留当前下钻/平台过滤语义，避免把用户正在看的列表重置成未筛选状态。
+ */
+async function handleAttrsChanged() {
+  handleRefreshAttrs()
+  if (hasAnalyzed.value) await analyzeDocStats()
+  if (!queryState.hasQueried) return
+
+  const context = listContext.value
+  if (!context) return
+  switch (context.kind) {
+    case "stats":
+      await queryByStatsCategory(context.category, { force: true })
+      break
+    case "bookmark":
+      await queryByBookmark(context.value)
+      break
+    case "platform-missing":
+      await queryByMissingPlatform(context.matcher)
+      break
+    case "platform-published":
+      await queryByPlatformPublished(context.platformId)
+      break
+    case "plain":
+      await queryDocs()
+      break
+  }
 }
 
 onMounted(async () => {

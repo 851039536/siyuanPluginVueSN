@@ -118,7 +118,6 @@
         v-if="doc.wordCount > 0"
         class="wordcount-value"
       >{{ formatWords }}</span>
-      <span class="size-value">{{ formatSize }}</span>
     </div>
   </div>
 </template>
@@ -129,7 +128,6 @@ import { Icon } from "@iconify/vue"
 import { computed } from "vue"
 import Button from "@/components/Button.vue"
 import {
-  formatBytes,
   formatWordCount,
 } from "../../utils/format"
 import { formatI18n, resolveI18n } from "../../utils/docI18n"
@@ -157,8 +155,7 @@ function fill(key: string, values: Record<string, string | number>): string {
   return formatI18n(props.i18n, key, values)
 }
 
-const formatSize = computed(() => formatBytes(props.doc.contentSize))
-// 字数文案模板：wordCountNormal="{count} 字"、wordCountLarge="{countTenK} 万字"
+// 字符量文案模板：wordCountNormal="{count} 字符"、wordCountLarge="{countTenK} 万字符"
 const formatWords = computed(() => formatWordCount(props.doc.wordCount, props.i18n.wordCountNormal, props.i18n.wordCountLarge))
 
 /** 深度徽章文案（"{count}层"） */

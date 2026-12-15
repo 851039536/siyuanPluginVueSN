@@ -12,7 +12,7 @@ import {
   buildTimeConfig,
 } from "./categoryQueryConfig"
 import { buildIdInClause, buildIdNotInClause } from "./sqlHelpers"
-import { DOC_DEPTH_EXPR, IMAGE_SUBQUERY, REF_SUBQUERY } from "./sqlConstants"
+import { DOC_DEPTH_EXPR } from "./sqlConstants"
 
 /** 上次分析产出的 ID 集（按含义命名，避免位次耦合） */
 export interface CategoryIdSets {
@@ -93,8 +93,7 @@ export function resolveCategoryPlan(
   if (category === "hasRef") {
     return {
       config: {
-        extraSelect: "COALESCE(r.ref_count, 0) as ref_count, 0 as image_count,",
-        extraJoin: `INNER JOIN (${REF_SUBQUERY}) r ON b.id = r.root_id`,
+        extraWhere: "AND COALESCE(r.ref_count, 0) > 0",
         orderBy: "r.ref_count DESC",
       },
     }
@@ -102,8 +101,7 @@ export function resolveCategoryPlan(
   if (category === "hasImage") {
     return {
       config: {
-        extraSelect: "0 as ref_count, COALESCE(img.image_count, 0) as image_count,",
-        extraJoin: `INNER JOIN (${IMAGE_SUBQUERY}) img ON b.id = img.root_id`,
+        extraWhere: "AND COALESCE(img.image_count, 0) > 0",
         orderBy: "img.image_count DESC",
       },
     }

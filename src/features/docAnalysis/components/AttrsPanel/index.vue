@@ -156,7 +156,7 @@ const props = defineProps<Props>()
 
 const emit = defineEmits<{
   (e: "close"): void
-  (e: "refresh"): void
+  (e: "changed"): void
   (e: "publish", docId: string): void
 }>()
 
@@ -242,7 +242,7 @@ async function togglePublished(platform: PlatformStatusItem, publish: boolean) {
     else if (matchKey) {
       await setBlockAttrs(props.docId, { [matchKey]: null })
     }
-    emit("refresh")
+    emit("changed")
   }
   catch (e) {
     console.error("[文档分析] 标记发布状态失败:", e)
@@ -297,7 +297,8 @@ async function copyAllAttrs() {
       return `${k}: ${v}`
     })
     .join("\n")
-  await copyToClipboard(text)
+  const copied = await copyToClipboard(text)
+  if (!copied) showMessage(props.i18n.publishClipboardFailed, 3000, "error")
 }
 
 async function goToDoocs() {

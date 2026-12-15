@@ -233,13 +233,5 @@
       border-radius: $r-base;
       white-space: nowrap;
     }
-
-    .size-value {
-      font-size: $t-xs;
-      font-family: $ff-mono;
-      color: var(--b3-theme-on-surface-light);
-      opacity: 0.7;
-      white-space: nowrap;
-    }
   }
 }

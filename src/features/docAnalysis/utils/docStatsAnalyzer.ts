@@ -9,23 +9,9 @@ import { daysAgoStr } from "./sqlHelpers"
 import { fetchDocPlatformSets } from "./platformPublish"
 import { SIZE_WORDCOUNT_SUBQUERY, DOC_DEPTH_EXPR } from "./sqlConstants"
 
-/**
- * 子维度失败标记：单个维度查询失败时置位，由 analyzeDocStats 汇总后统一提示一次，
- * 避免逐条弹窗刷屏，同时不静默吞掉错误。
- */
-let partialFailure = false
-
-/** 记录子维度失败（统一日志前缀 + 置位汇总标记） */
+/** 记录子维度失败（统一日志前缀；完整性由各分析函数的返回值带回调用方） */
 function reportFailure(label: string, error: unknown) {
-  partialFailure = true
   console.error(`[文档分析] ${label}失败:`, error)
-}
-
-/** 读取并清除子维度失败标记（每次分析结束时消费一次） */
-export function consumeAnalysisFailure(): boolean {
-  const failed = partialFailure
-  partialFailure = false
-  return failed
 }
 
 /** 时间分档 → SQL 别名（与 DocStats 字段一一对应） */
@@ -40,7 +26,7 @@ const TIME_BUCKET_ALIASES: Record<string, string> = {
 // 各维度分析（通过闭包修改 docStats / depthStats reactive）
 // ============================================================
 
-export async function analyzeUpdateTime(notebookCondition: string, docStats: DocStats) {
+export async function analyzeUpdateTime(notebookCondition: string, docStats: DocStats): Promise<boolean> {
   try {
     // 区间语义唯一定义在 TIME_INTERVALS（与 buildTimeConfig 共用），此处只负责映射为 SQL 条件
     const bucketSelects = Object.entries(TIME_INTERVALS).map(([key, [lower, upper]]) => {
@@ -66,10 +52,11 @@ export async function analyzeUpdateTime(notebookCondition: string, docStats: Doc
       docStats.updatedIn2To3Months = r.in_2_to_3_months || 0
       docStats.updatedOverHalfYear = r.over_half_year || 0
     }
-  } catch (e) { reportFailure("更新时间分析", e) }
+    return true
+  } catch (e) { reportFailure("更新时间分析", e); return false }
 }
 
-export async function analyzeDepth(notebookCondition: string, docStats: DocStats, depthStats: DepthStats) {
+export async function analyzeDepth(notebookCondition: string, docStats: DocStats, depthStats: DepthStats): Promise<boolean> {
   // 先重置，避免空笔记本重新分析时残留上次的深度分布
   depthStats.depthDistribution = []
   depthStats.maxDepth = 0
@@ -95,10 +82,11 @@ export async function analyzeDepth(notebookCondition: string, docStats: DocStats
       depthStats.avgDepth = Math.round(avgDepth * 10) / 10
       docStats.deepDocs = distribution.filter((d) => d.depth >= 5).reduce((s: number, d) => s + d.count, 0)
     }
-  } catch (e) { reportFailure("文档深度分析", e) }
+    return true
+  } catch (e) { reportFailure("文档深度分析", e); return false }
 }
 
-export async function analyzeWordCount(notebookCondition: string, docStats: DocStats) {
+export async function analyzeWordCount(notebookCondition: string, docStats: DocStats): Promise<boolean> {
   try {
     const rows = await sql(`
       SELECT
@@ -123,14 +111,15 @@ export async function analyzeWordCount(notebookCondition: string, docStats: DocS
         { id: WC_TOP_BIN_ID, count: r.wc_20000_plus || 0 },
       ]
     }
-  } catch (e) { reportFailure("字数分布分析", e) }
+    return true
+  } catch (e) { reportFailure("字数分布分析", e); return false }
 }
 
 export async function analyzeContentScan(
   notebookCondition: string,
   docStats: DocStats,
 ) {
-  const result = { incomingRefDocIds: new Set<string>(), orphanDocIds: new Set<string>() }
+  const result = { incomingRefDocIds: new Set<string>(), orphanDocIds: new Set<string>(), failed: false }
   try {
     // 性能护栏：超过 10000 篇文档时截断，引用/孤立统计会存在偏差
     const allDocs = await sql(`SELECT id FROM blocks WHERE type = 'd' ${notebookCondition} LIMIT 10000`)
@@ -183,11 +172,16 @@ export async function analyzeContentScan(
     for (const id of allDocIds) { if (!hasOutOrIn.has(id)) orphans.add(id) }
     result.orphanDocIds = orphans
     docStats.orphanDocs = orphans.size
-  } catch (e) { reportFailure("内容扫描分析", e) }
+  } catch (e) {
+    reportFailure("内容扫描分析", e)
+    result.incomingRefDocIds = new Set()
+    result.orphanDocIds = new Set()
+    result.failed = true
+  }
   return result
 }
 
-export async function analyzeBookmarks(notebookCondition: string, docStats: DocStats) {
+export async function analyzeBookmarks(notebookCondition: string, docStats: DocStats): Promise<boolean> {
   try {
     // 完全动态化：单一 GROUP BY 查询所有书签值，不写死任何系统书签
     const rows = await sql(`
@@ -202,7 +196,8 @@ export async function analyzeBookmarks(notebookCondition: string, docStats: DocS
       : []
     docStats.bookmarkDistribution = distribution
     docStats.bookmarkedDocs = distribution.reduce((sum, d) => sum + d.count, 0)
-  } catch (e) { reportFailure("书签分析", e) }
+    return true
+  } catch (e) { reportFailure("书签分析", e); return false }
 }
 
 export async function analyzePlatformPublish(
@@ -214,6 +209,7 @@ export async function analyzePlatformPublish(
     platformUnpublishedCounts: {} as Record<string, number>,
     fullPublishDocIds: new Set<string>(),
     noPublishDocIds: new Set<string>(),
+    failed: false,
   }
   try {
     const docMap = await fetchDocPlatformSets(notebookCondition, platformMeta)
@@ -258,16 +254,23 @@ export async function analyzePlatformPublish(
     result.platformUnpublishedCounts = unpubCounts
     result.fullPublishDocIds = fullSet
     result.noPublishDocIds = noSet
-  } catch (e) { reportFailure("平台发布状态分析", e) }
+  } catch (e) {
+    reportFailure("平台发布状态分析", e)
+    result.failed = true
+  }
   return result
 }
 
 export async function analyzeContentQuality(notebookCondition: string, docStats: DocStats) {
-  const result = { taggedDocIds: new Set<string>() }
+  const result = { taggedDocIds: new Set<string>(), failed: false }
   try {
     const tagRows = await sql(`SELECT id FROM blocks WHERE type = 'd' AND tag != '' ${notebookCondition} LIMIT 50000`)
     if (tagRows) for (const row of tagRows) result.taggedDocIds.add(String(row.id))
-  } catch (e) { reportFailure("标签统计", e) }
+  } catch (e) {
+    reportFailure("标签统计", e)
+    result.failed = true
+    result.taggedDocIds = new Set()
+  }
   docStats.taggedDocs = result.taggedDocIds.size
 
   try {
@@ -277,6 +280,11 @@ export async function analyzeContentQuality(notebookCondition: string, docStats:
     ])
     docStats.aliasedDocs = aliasRows?.[0]?.cnt ?? 0
     docStats.memoedDocs = memoRows?.[0]?.cnt ?? 0
-  } catch (e) { reportFailure("别名/备注统计", e) }
+  } catch (e) {
+    reportFailure("别名/备注统计", e)
+    result.failed = true
+    docStats.aliasedDocs = 0
+    docStats.memoedDocs = 0
+  }
   return result
 }

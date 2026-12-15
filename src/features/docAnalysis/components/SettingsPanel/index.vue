@@ -78,6 +78,7 @@
         variant="ghost"
         size="xsmall"
         dense
+        :disabled="saving"
         @click="handleCancel"
       >
         {{ i18n.cancel }}
@@ -131,6 +132,8 @@ interface Props {
   notebooks: NotebookInfo[]
   /** 文档统计（书签分布供 0B 排除书签选项） */
   stats: DocStats
+  /** 父级正在持久化设置（保存期间禁止重复提交与关闭） */
+  saving: boolean
   /** docAnalysis 分片 i18n（标题/分区/操作文案） */
   i18n: DocI18n
 }
@@ -144,7 +147,6 @@ const emit = defineEmits<{
 
 /** 平台分区校验是否通过（保存按钮禁用条件） */
 const platformValid = ref(true)
-const saving = ref(false)
 
 /** 配置分区 key */
 type SectionKey = "health" | "exclude" | "platform" | "query" | "standard"
@@ -193,33 +195,30 @@ const bookmarkDistribution = computed(() => props.stats.bookmarkDistribution)
 
 /** Dialog 关闭请求（右上角 × / Esc / 遮罩）统一上报 close */
 function handleVisibleChange(value: boolean) {
-  if (!value) emit("close")
+  if (!value) {
+    if (props.saving) return
+    emit("close")
+  }
 }
 
 /** 统一保存：回写副本并 emit，由父级写入各持久化槽位 */
 function handleSave() {
-  if (!platformValid.value || saving.value) return
-  saving.value = true
-  try {
-    emit("saved", {
-      enabledDeductions: [...draft.enabledDeductions],
-      zeroByteExcludeBookmarks: [...draft.zeroByteExcludeBookmarks],
-      duplicateNames: [...draft.duplicateNames],
-      hideZero: draft.hideZero,
-      platforms: draft.platforms.map((p) => ({
-        ...p,
-        id: p.id.trim(),
-        name: p.name.trim(),
-        matchers: p.matchers.filter(Boolean),
-      })),
-      notebookId: draft.notebookId,
-      sortField: draft.sortField,
-      sortOrder: draft.sortOrder,
-    })
-    emit("close")
-  } finally {
-    saving.value = false
-  }
+  if (!platformValid.value || props.saving) return
+  emit("saved", {
+    enabledDeductions: [...draft.enabledDeductions],
+    zeroByteExcludeBookmarks: [...draft.zeroByteExcludeBookmarks],
+    duplicateNames: [...draft.duplicateNames],
+    hideZero: draft.hideZero,
+    platforms: draft.platforms.map((p) => ({
+      ...p,
+      id: p.id.trim(),
+      name: p.name.trim(),
+      matchers: p.matchers.filter(Boolean),
+    })),
+    notebookId: draft.notebookId,
+    sortField: draft.sortField,
+    sortOrder: draft.sortOrder,
+  })
 }
 
 /** 取消：丢弃副本直接关闭 */

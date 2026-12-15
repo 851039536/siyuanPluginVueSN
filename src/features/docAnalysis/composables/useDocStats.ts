@@ -23,7 +23,6 @@ import {
   analyzePlatformPublish,
   analyzeUpdateTime,
   analyzeWordCount,
-  consumeAnalysisFailure,
 } from "../utils/docStatsAnalyzer"
 import { filterDuplicateGroups } from "../utils/duplicateFilter"
 import type { DocQueryConfig } from "../utils/categoryQueryConfig"
@@ -91,13 +90,25 @@ export function useDocStats(plugin: Plugin, storage: DocAnalysisStorage, deps: U
     statsLoading.value = true
     try {
       const nc = deps.buildNotebookCondition()
+      // 本次分析先写入独立草稿，令牌校验通过后再一次性提交，避免旧分析回写共享状态
+      const draftStats = makeDefaultDocStats()
+      const draftDepthStats: DepthStats = { depthDistribution: [], maxDepth: 0, avgDepth: 0 }
       Object.assign(docStats, makeDefaultDocStats())
 
       // 0B 排除书签：带被勾选书签的文档整体剔除出全部统计维度（ncWithExclude 统一口径，避免各维度 totalDocs 漂移）
       const ncWithExclude = `${nc} ${buildBookmarkExcludeClause(deps.getZeroByteExcludeBookmarks())}`.trim()
 
-      // 索引 2/3/4/8 为 analyzeUpdateTime/analyzeDepth/analyzeBookmarks/analyzeWordCount（仅副作用写 docStats，返回值忽略）
-      const [sizeRows, dupRows, , , , platformResult, qualityResult, scanResult] = await Promise.all([
+      const [
+        sizeRows,
+        dupRows,
+        timeOk,
+        depthOk,
+        bookmarksOk,
+        platformResult,
+        qualityResult,
+        scanResult,
+        wordCountOk,
+      ] = await Promise.all([
         sql(`
           SELECT
             COUNT(*) as total,
@@ -110,48 +121,55 @@ export function useDocStats(plugin: Plugin, storage: DocAnalysisStorage, deps: U
           WHERE b.type = 'd' ${ncWithExclude}
         `),
         sql(`SELECT b.content as doc_title, COUNT(*) as cnt FROM blocks b WHERE b.type = 'd' ${ncWithExclude} GROUP BY b.content HAVING COUNT(*) > 1 ORDER BY cnt DESC LIMIT 500`),
-        analyzeUpdateTime(ncWithExclude, docStats),
-        analyzeDepth(ncWithExclude, docStats, depthStats.value),
-        analyzeBookmarks(ncWithExclude, docStats),
-        analyzePlatformPublish(ncWithExclude, docStats, PLATFORM_META.value),
-        analyzeContentQuality(ncWithExclude, docStats),
-        analyzeContentScan(ncWithExclude, docStats),
-        analyzeWordCount(ncWithExclude, docStats),
+        analyzeUpdateTime(ncWithExclude, draftStats),
+        analyzeDepth(ncWithExclude, draftStats, draftDepthStats),
+        analyzeBookmarks(ncWithExclude, draftStats),
+        analyzePlatformPublish(ncWithExclude, draftStats, PLATFORM_META.value),
+        analyzeContentQuality(ncWithExclude, draftStats),
+        analyzeContentScan(ncWithExclude, draftStats),
+        analyzeWordCount(ncWithExclude, draftStats),
       ])
 
       // 已有更新的分析发起，丢弃过期结果
       if (token !== analyzeToken) return
 
+      // 汇总大小统计
+      if (sizeRows?.[0]) {
+        const r = sizeRows[0]
+        draftStats.totalDocs = r.total || 0
+        draftStats.zeroByteDocs = r.zero_count || 0
+        draftStats.smallDocs = r.small_count || 0
+        draftStats.mediumDocs = r.medium_count || 0
+        draftStats.largeDocs = r.large_count || 0
+        draftStats.xlargeDocs = r.xlarge_count || 0
+      }
+
+      // 汇总重名统计（组数/总数由 duplicateGroups 派生，见 effectiveDuplicateGroups）
+      const nextDuplicateGroups = dupRows?.length
+        ? dupRows.map((r: any) => ({ title: r.doc_title || "无标题", count: r.cnt || 0 }))
+        : []
+
+      // 后处理：无书签 = 总文档 - 有书签（bookmarkedDocs 已在 analyzeBookmarks 动态统计）
+      draftStats.noBookmarkDocs = Math.max(0, draftStats.totalDocs - draftStats.bookmarkedDocs)
+
+      const partialFailed = !timeOk || !depthOk || !bookmarksOk || !wordCountOk
+        || platformResult.failed || qualityResult.failed || scanResult.failed
+
+      // 令牌仍有效，一次性提交本地结果
+      Object.assign(docStats, draftStats)
+      depthStats.value = draftDepthStats
       platformUnpublishedCounts.value = platformResult.platformUnpublishedCounts
+      duplicateGroups.value = nextDuplicateGroups
       fullPublishDocIds = platformResult.fullPublishDocIds
       noPublishDocIds = platformResult.noPublishDocIds
       taggedDocIds = qualityResult.taggedDocIds
       incomingRefDocIds = scanResult.incomingRefDocIds
       orphanDocIds = scanResult.orphanDocIds
 
-      // 汇总大小统计
-      if (sizeRows?.[0]) {
-        const r = sizeRows[0]
-        docStats.totalDocs = r.total || 0
-        docStats.zeroByteDocs = r.zero_count || 0
-        docStats.smallDocs = r.small_count || 0
-        docStats.mediumDocs = r.medium_count || 0
-        docStats.largeDocs = r.large_count || 0
-        docStats.xlargeDocs = r.xlarge_count || 0
-      }
-
-      // 汇总重名统计（组数/总数由 duplicateGroups 派生，见 effectiveDuplicateGroups）
-      duplicateGroups.value = dupRows?.length
-        ? dupRows.map((r: any) => ({ title: r.doc_title || "无标题", count: r.cnt || 0 }))
-        : []
-
-      // 后处理：无书签 = 总文档 - 有书签（bookmarkedDocs 已在 analyzeBookmarks 动态统计）
-      docStats.noBookmarkDocs = Math.max(0, docStats.totalDocs - docStats.bookmarkedDocs)
-
       hasAnalyzed.value = true
       analyzedNotebookId = deps.filterOptions.notebookId
       // 任一子维度失败汇总为一次提示，不打断其余维度的结果
-      if (consumeAnalysisFailure()) showMessage(t("analyzePartialFailed"), 3000, "error")
+      if (partialFailed) showMessage(t("analyzePartialFailed"), 3000, "error")
     } catch (e) {
       console.error("[文档分析] 分析文档统计失败:", e)
       showMessage(t("analyzeFailed"), 3000, "error")
@@ -182,8 +200,8 @@ export function useDocStats(plugin: Plugin, storage: DocAnalysisStorage, deps: U
     return true
   }
 
-  async function queryByStatsCategory(category: string) {
-    if (statsFilter.value === category) {
+  async function queryByStatsCategory(category: string, options?: { force?: boolean }) {
+    if (statsFilter.value === category && !options?.force) {
       statsFilter.value = ""
       deps.resetQueryState()
       return

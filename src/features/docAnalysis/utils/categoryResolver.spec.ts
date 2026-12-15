@@ -51,13 +51,13 @@ describe("resolveCategoryPlan", () => {
     expect(resolveCategoryPlan("depth_x", makeContext()).config).toBeNull()
   })
 
-  it("引用 / 图片：走专用 JOIN 与排序", () => {
+  it("引用 / 图片：共用默认计数 JOIN，只追加过滤与排序", () => {
     const ref = resolveCategoryPlan("hasRef", makeContext())
-    expect(ref.config?.extraJoin).toContain("ref_count")
+    expect(ref.config?.extraWhere).toContain("r.ref_count")
     expect(ref.config?.orderBy).toBe("r.ref_count DESC")
 
     const image = resolveCategoryPlan("hasImage", makeContext())
-    expect(image.config?.extraJoin).toContain("image_count")
+    expect(image.config?.extraWhere).toContain("img.image_count")
     expect(image.config?.orderBy).toBe("img.image_count DESC")
   })
 

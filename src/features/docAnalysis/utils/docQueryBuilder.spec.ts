@@ -13,7 +13,8 @@ describe("buildDocQuerySql", () => {
     expect(sql).toContain("bm ON b.id = bm.block_id")
     expect(sql).toContain("ORDER BY b.updated DESC")
     expect(sql).toContain(`LIMIT ${DEFAULT_DOC_QUERY_LIMIT}`)
-    expect(sql).toContain("0 as ref_count, 0 as image_count,")
+    expect(sql).toContain("COALESCE(r.ref_count, 0) as ref_count")
+    expect(sql).toContain("COALESCE(img.image_count, 0) as image_count")
   })
 
   it("skipSizeJoin：不拼大小子查询，改用 NO_SIZE 投影", () => {
@@ -50,23 +51,19 @@ describe("buildDocQuerySql", () => {
     expect(sql).not.toContain("NOT IN (SELECT block_id FROM attributes")
   })
 
-  it("自定义条件：extraWhere / extraJoin / orderBy / limit 全部按传入值拼接", () => {
+  it("自定义条件：extraWhere / orderBy / limit 全部按传入值拼接", () => {
     const sql = buildDocQuerySql(
       {
         extraWhere: "AND b.content LIKE '%foo%'",
-        extraJoin: "INNER JOIN x ON b.id = x.id",
         orderBy: "word_count ASC",
         limit: 10,
-        extraSelect: "1 as ref_count, 2 as image_count,",
       },
       { notebookCondition: "AND b.box = 'nb'", excludeBookmarks: [] },
     )
     expect(sql).toContain("AND b.box = 'nb'")
     expect(sql).toContain("AND b.content LIKE '%foo%'")
-    expect(sql).toContain("INNER JOIN x ON b.id = x.id")
     expect(sql).toContain("ORDER BY word_count ASC")
     expect(sql).toContain("LIMIT 10")
-    expect(sql).toContain("1 as ref_count, 2 as image_count,")
   })
 
   it("始终限定文档块类型", () => {

@@ -58,6 +58,7 @@
 
 <script setup lang="ts">
 import type { AttrDisplayItem, DocI18n } from "../../types/index"
+import { showMessage } from "siyuan"
 import { ref, watch } from "vue"
 import Button from "@/components/Button.vue"
 import { copyToClipboard } from "@/utils/domUtils"
@@ -101,8 +102,9 @@ function yamlLinesText(value: string): string {
   return (props.i18n.yamlLines || "").replace("{count}", String(countYamlLines(value)))
 }
 
-function copyValue(value: string) {
-  void copyToClipboard(value)
+async function copyValue(value: string) {
+  const copied = await copyToClipboard(value)
+  if (!copied) showMessage(props.i18n.publishClipboardFailed, 3000, "error")
 }
 </script>
 

@@ -56,6 +56,26 @@
   background: var(--b3-theme-primary-lightest, rgba(53, 120, 226, 0.1));
 }
 
+// 当前文档来源与草稿状态
+.publish-source {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  padding: $s-1 $s-2;
+  border-bottom: 1px solid var(--b3-border-color);
+  background: var(--b3-theme-surface);
+  flex-shrink: 0;
+
+  .publish-source__title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: $t-2xs;
+    color: var(--b3-theme-on-surface-light);
+  }
+}
+
 // ============================================================
 // 流程提示（共享 Message）
 // ============================================================

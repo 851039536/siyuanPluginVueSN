@@ -9,6 +9,7 @@
       class="md-editor-input"
       :model-value="modelValue"
       :placeholder="placeholder"
+      :disabled="disabled"
       resize="none"
       :spellcheck="false"
       @update:model-value="(v) => emit('update:modelValue', v)"
@@ -23,12 +24,14 @@ import Textarea from "@/components/Textarea.vue"
 interface Props {
   modelValue: string
   placeholder?: string
+  disabled?: boolean
   /** docAnalysis 分片 i18n（编辑区提示文案） */
   i18n: DocI18n
 }
 
 withDefaults(defineProps<Props>(), {
   placeholder: "",
+  disabled: false,
 })
 
 interface Emits {

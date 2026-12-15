@@ -135,7 +135,7 @@ export async function renameDocById(
     id,
     title,
   }
-  const url = "/api/filetree/renameDoc"
+  const url = "/api/filetree/renameDocByID"
   return request(url, data)
 }
 
@@ -153,7 +153,7 @@ export async function removeDoc(notebook: NotebookId, path: string) {
  */
 export async function removeDocById(id: DocumentId) {
   const data = { id }
-  const url = "/api/filetree/removeDoc"
+  const url = "/api/filetree/removeDocByID"
   return request(url, data)
 }
 
@@ -182,7 +182,7 @@ export async function moveDocsById(
     fromIDs,
     toID,
   }
-  const url = "/api/filetree/moveDocs"
+  const url = "/api/filetree/moveDocsByID"
   return request(url, data)
 }
 

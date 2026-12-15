@@ -6,8 +6,6 @@ import { daysAgoStr } from "./sqlHelpers"
 
 /** 文档查询配置 */
 export interface DocQueryConfig {
-  extraSelect?: string
-  extraJoin?: string
   extraWhere?: string
   orderBy?: string
   limit?: number
@@ -17,7 +15,7 @@ export interface DocQueryConfig {
   excludeBookmarked?: boolean
 }
 
-/** 大小分档条件 */
+/** 内容字符量分档条件（阈值按字符数，不按文件字节数） */
 export const SIZE_CONDITIONS: Record<string, string> = {
   "0B": "AND COALESCE(sw.total_size, 0) = 0",
   "small": "AND COALESCE(sw.total_size, 0) > 0 AND COALESCE(sw.total_size, 0) < 1024",

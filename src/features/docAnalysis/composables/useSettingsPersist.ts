@@ -22,7 +22,7 @@ export interface UseSettingsPersistDeps {
   saveOptions: () => Promise<unknown>
   saveViewSettings: (settings: ViewSettings) => Promise<boolean>
   savePlatformMeta: (meta: PlatformMeta[]) => Promise<boolean>
-  analyze: () => void
+  analyze: () => Promise<unknown> | void
 }
 
 /** 平台列表是否发生变化（JSON 序列化比对，顺序敏感） */
@@ -35,7 +35,7 @@ function platformsEqual(a: PlatformMeta[], b: PlatformMeta[]): boolean {
  */
 export function useSettingsPersist(deps: UseSettingsPersistDeps) {
   /** 统一设置保存：一次性写入各持久化槽位，SQL 层配置变化时自动重新分析 */
-  async function persistSettings(draft: SettingsDraft) {
+  async function persistSettings(draft: SettingsDraft): Promise<boolean> {
     // 健康度（watch 自动持久化）；0B 排除书签在 SQL 层生效，变化需重新分析
     const excludeChanged =
       draft.zeroByteExcludeBookmarks.join("\u0000")
@@ -48,22 +48,32 @@ export function useSettingsPersist(deps: UseSettingsPersistDeps) {
     // 重名排除（watch 自动持久化）
     deps.duplicateNameFilter.value = draft.duplicateNames
 
-    // 视图偏好（隐藏零值，显式保存）
+    // 视图偏好（隐藏零值，显式保存；保存失败不关闭弹窗）
     const platformChanged = !platformsEqual(draft.platforms, deps.getPlatforms())
-    deps.viewSettings.value = { hideZero: draft.hideZero }
-    await deps.saveViewSettings(deps.viewSettings.value)
+    const nextViewSettings = { hideZero: draft.hideZero }
+    if (!(await deps.saveViewSettings(nextViewSettings))) return false
+    deps.viewSettings.value = nextViewSettings
 
     // 平台管理（显式保存 + 变更需重新分析）
-    await deps.savePlatformMeta(draft.platforms)
+    if (!(await deps.savePlatformMeta(draft.platforms))) return false
 
     // 默认笔记本/排序（显式保存）
+    const previousOptions = {
+      notebookId: deps.filterOptions.notebookId,
+      sortField: deps.filterOptions.sortField,
+      sortOrder: deps.filterOptions.sortOrder,
+    }
     deps.filterOptions.notebookId = draft.notebookId
     deps.filterOptions.sortField = draft.sortField
     deps.filterOptions.sortOrder = draft.sortOrder
-    await deps.saveOptions()
+    if (!(await deps.saveOptions())) {
+      Object.assign(deps.filterOptions, previousOptions)
+      return false
+    }
 
     // SQL 层配置（排除书签/平台）变化且已分析时自动重新分析
-    if (deps.hasAnalyzed.value && (excludeChanged || platformChanged)) deps.analyze()
+    if (deps.hasAnalyzed.value && (excludeChanged || platformChanged)) await deps.analyze()
+    return true
   }
 
   return { persistSettings }

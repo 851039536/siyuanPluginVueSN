@@ -189,7 +189,7 @@ export const FEATURE_CONFIG = [
   {
     id: "docAnalysis",
     defaultTitle: "文档分析",
-    defaultDesc: "分析文档内容大小，查找小文档",
+    defaultDesc: "分析文档内容字符量，查找内容较少的文档",
     titleI18nKey: "docAnalysis.title",
     descI18nKey: "docAnalysis.description",
   },

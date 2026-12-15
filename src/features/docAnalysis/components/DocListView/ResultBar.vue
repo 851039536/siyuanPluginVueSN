@@ -17,6 +17,15 @@
       >{{ errorMessage }}</span>
     </span>
 
+    <Tag
+      v-if="truncated"
+      class="result-bar__tag"
+      size="xsmall"
+      variant="warning"
+    >
+      {{ i18n.resultTruncated }}
+    </Tag>
+
     <!-- 统计下钻筛选标签（点击 × 清除） -->
     <Tag
       v-if="statsFilter"
@@ -75,6 +84,8 @@ interface Props {
   hasQueried: boolean
   status: QueryStatus
   count: number
+  /** 结果达到单次查询上限，计数仅为已返回部分 */
+  truncated: boolean
   errorMessage: string
   /** 统计下钻筛选 key（空串表示无） */
   statsFilter: string

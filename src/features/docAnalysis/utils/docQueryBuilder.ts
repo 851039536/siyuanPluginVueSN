@@ -7,6 +7,8 @@ import {
   BOOKMARK_SUBQUERY,
   DOC_SELECT,
   DOC_SELECT_NO_SIZE,
+  IMAGE_SUBQUERY,
+  REF_SUBQUERY,
   SIZE_WORDCOUNT_SUBQUERY,
 } from "./sqlConstants"
 
@@ -21,7 +23,7 @@ export interface DocQueryBuildContext {
   excludeBookmarks: string[]
 }
 
-/** 组装文档列表查询 SQL（大小/书签 JOIN + 排除书签 + 排序 + 上限） */
+/** 组装文档列表查询 SQL（内容字符量/引用/图片/书签 JOIN + 排除书签 + 排序 + 上限） */
 export function buildDocQuerySql(config: DocQueryConfig, ctx: DocQueryBuildContext): string {
   const sizeJoin = config.skipSizeJoin
     ? ""
@@ -29,15 +31,18 @@ export function buildDocQuerySql(config: DocQueryConfig, ctx: DocQueryBuildConte
   const bookmarkJoinType = config.bookmarkInner ? "INNER JOIN" : "LEFT JOIN"
   const bookmarkJoin = `${bookmarkJoinType} (${BOOKMARK_SUBQUERY}) bm ON b.id = bm.block_id`
   const docSelect = config.skipSizeJoin ? DOC_SELECT_NO_SIZE : DOC_SELECT
+  const refJoin = `LEFT JOIN (${REF_SUBQUERY}) r ON b.id = r.root_id`
+  const imageJoin = `LEFT JOIN (${IMAGE_SUBQUERY}) img ON b.id = img.root_id`
   const excludeClause = config.excludeBookmarked
     ? buildBookmarkExcludeClause(ctx.excludeBookmarks, "b.id")
     : ""
 
   return `
     SELECT ${docSelect},
-      ${config.extraSelect || "0 as ref_count, 0 as image_count,"}
+      COALESCE(r.ref_count, 0) as ref_count,
+      COALESCE(img.image_count, 0) as image_count,
       COALESCE(bm.bookmark, '') as bookmark
-    FROM blocks b ${sizeJoin} ${bookmarkJoin} ${config.extraJoin || ""}
+    FROM blocks b ${sizeJoin} ${bookmarkJoin} ${refJoin} ${imageJoin}
     WHERE b.type = 'd' ${ctx.notebookCondition} ${excludeClause} ${config.extraWhere || ""}
     ORDER BY ${config.orderBy || "b.updated DESC"}
     LIMIT ${config.limit || DEFAULT_DOC_QUERY_LIMIT}

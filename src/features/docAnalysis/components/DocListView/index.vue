@@ -6,6 +6,7 @@
       :has-queried="queryState.hasQueried"
       :status="queryState.status"
       :count="queryState.results.length"
+      :truncated="queryState.truncated"
       :error-message="queryState.errorMessage"
       :stats-filter="statsFilter"
       :sort-field="filterOptions.sortField"
@@ -57,7 +58,7 @@
         <DocListItem
           v-for="doc in visibleDocs"
           :key="doc.id"
-          v-memo="[doc.id, doc.title, doc.wordCount, doc.contentSize, doc.updated, doc.depth, doc.refCount, doc.imageCount, doc.bookmark, doc.notebookName, doc.hpath, doc.unpublishedPlatforms]"
+          v-memo="[doc.id, doc.title, doc.wordCount, doc.updated, doc.depth, doc.refCount, doc.imageCount, doc.bookmark, doc.notebookName, doc.hpath, doc.unpublishedPlatforms]"
           :doc="doc"
           :i18n="i18n"
           @open="$emit('open', $event)"

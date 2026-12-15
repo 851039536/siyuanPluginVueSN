@@ -50,6 +50,35 @@ export function stripFrontMatter(md: string): string {
 }
 
 /**
+ * 组合最终发布用 Markdown：正文（去 front matter）+ 可选标题 + 推广尾部
+ * 复制原文档与复制当前排版草稿共用，避免两处标题/推广规则漂移
+ */
+export function buildPublishMarkdown(content: string, title: string, config: PublishPromoteConfig): string {
+  const stripped = stripFrontMatter(content || "")
+  const titleHeading = title.trim()
+  // 正文首块已是 "# {title}" 标题时不再拼接前缀，避免标题重复
+  const titleRe = titleHeading ? new RegExp(`^#\\s+${escapeRegExp(titleHeading)}(?:\\s|$)`) : null
+  const startsWithTitle = titleRe ? titleRe.test(stripped) : false
+  const combined = startsWithTitle ? stripped : (titleHeading ? `# ${titleHeading}\n\n${stripped}` : stripped)
+  return combined.trim() ? combined + buildPromoteFooterMd(config) : combined
+}
+
+/** 把已组合好的发布文本写入剪贴板；失败时提示并返回 false */
+async function copyPublishText(text: string, i18n: Record<string, string>): Promise<boolean> {
+  try {
+    const copied = await copyToClipboard(text)
+    if (!copied) {
+      showMessage(i18n.publishClipboardFailed, 3000, "error")
+      return false
+    }
+    return true
+  } catch {
+    showMessage(i18n.publishClipboardFailed, 3000, "error")
+    return false
+  }
+}
+
+/**
  * 复制文档标题 + Markdown 内容到剪贴板（组合为 # title + 空行 + md；title 为空时仅复制正文）
  * 自动剥离思源文档属性 front matter；正文首块已是 "# {title}" 标题时不再重复拼接前缀
  * @param i18n docAnalysis 分片 i18n（提供 publishFetchFailed / publishClipboardFailed 文案）
@@ -57,29 +86,20 @@ export function stripFrontMatter(md: string): string {
 export async function copyDocForPublish(docId: string, title: string, i18n: Record<string, string>): Promise<boolean> {
   try {
     const result = await exportMdContent(docId)
-    const mdContent = result?.content || ""
-    // 剥离文档属性 front matter（title/date/lastmod 等内部属性不随正文发布出去）
-    const stripped = stripFrontMatter(mdContent)
-    const titleHeading = title.trim()
-    // 正文首块已是 "# {title}" 标题时不再拼接前缀，避免标题重复
-    const titleRe = titleHeading ? new RegExp(`^#\\s+${escapeRegExp(titleHeading)}(?:\\s|$)`) : null
-    const startsWithTitle = titleRe ? titleRe.test(stripped) : false
-    const combined = startsWithTitle ? stripped : (titleHeading ? `# ${titleHeading}\n\n${stripped}` : stripped)
-    // 内容非空且启用推广时在末尾追加公众号推广文案
-    const withPromote = combined.trim() ? combined + buildPromoteFooterMd(promoteConfig) : combined
-    // copyToClipboard 失败返回 false 不抛异常，必须显式检查
-    const copied = await copyToClipboard(withPromote)
-    if (!copied) {
-      // 提示文案："复制到剪贴板失败"
-      showMessage(i18n.publishClipboardFailed, 3000, "error")
-      return false
-    }
-    return true
+    return await copyPublishText(buildPublishMarkdown(result?.content || "", title, promoteConfig), i18n)
   } catch {
     // 提示文案："获取文档内容失败，请重试"
     showMessage(i18n.publishFetchFailed, 3000, "error")
     return false
   }
+}
+
+/**
+ * 复制当前排版草稿（含可选标题与推广尾部）到剪贴板
+ * 与 copyDocForPublish 不同，本函数不重新读取原文档，编辑区内容就是发布内容
+ */
+export async function copyDraftForPublish(md: string, title: string, i18n: Record<string, string>): Promise<boolean> {
+  return copyPublishText(buildPublishMarkdown(md, title, promoteConfig), i18n)
 }
 
 /**

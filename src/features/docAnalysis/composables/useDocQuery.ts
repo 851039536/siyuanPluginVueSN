@@ -6,7 +6,7 @@ import { sql } from "@/api"
 import { quoteSqlList } from "@/utils/sqlHelpers"
 import type { DocI18n, DocInfo, FilterOptions, QueryState } from "../types/index"
 import type { DocQueryConfig } from "../utils/categoryQueryConfig"
-import { buildDocQuerySql } from "../utils/docQueryBuilder"
+import { buildDocQuerySql, DEFAULT_DOC_QUERY_LIMIT } from "../utils/docQueryBuilder"
 import { mapRowsToDocs } from "../utils/docRows"
 import {
   collectYamlPlatformIds,
@@ -41,6 +41,7 @@ export function useDocQuery(deps: UseDocQueryDeps) {
   function setEmptyState() {
     setResults([])
     deps.queryState.hasQueried = true
+    deps.queryState.truncated = false
     deps.queryState.status = "empty"
   }
 
@@ -50,6 +51,7 @@ export function useDocQuery(deps: UseDocQueryDeps) {
     deps.queryState.hasQueried = false
     deps.queryState.status = "idle"
     deps.queryState.errorMessage = ""
+    deps.queryState.truncated = false
   }
 
   /** 查询世代 token：新查询自增，使在途旧查询结果失效，避免竞态覆盖 */
@@ -63,6 +65,7 @@ export function useDocQuery(deps: UseDocQueryDeps) {
     deps.queryState.status = "loading"
     deps.queryState.errorMessage = ""
     deps.queryState.hasQueried = true
+    deps.queryState.truncated = false
 
     try {
       const querySql = buildDocQuerySql(config, {
@@ -76,9 +79,11 @@ export function useDocQuery(deps: UseDocQueryDeps) {
 
       if (!rows || rows.length === 0) {
         setResults([])
+        deps.queryState.truncated = false
         deps.queryState.status = "empty"
         return
       }
+      deps.queryState.truncated = rows.length >= (config.limit || DEFAULT_DOC_QUERY_LIMIT)
 
       const docs = mapRowsToDocs(rows, deps.buildNotebookMap())
       const sorted = sortDocs(docs, deps.filterOptions.sortField, deps.filterOptions.sortOrder)
@@ -91,6 +96,7 @@ export function useDocQuery(deps: UseDocQueryDeps) {
       console.error("[文档分析] 查询文档列表失败:", error)
       deps.queryState.errorMessage = (error as Error).message || deps.i18n.queryFailed
       deps.queryState.status = "error"
+      deps.queryState.truncated = false
       setResults([])
     }
   }

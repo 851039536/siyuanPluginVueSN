@@ -77,6 +77,7 @@ export function useDocAnalysis(plugin: Plugin) {
     results: [],
     errorMessage: "",
     hasQueried: false,
+    truncated: false,
   })
 
   const filterOptions = reactive<FilterOptions>({ ...DEFAULT_FILTER_OPTIONS })
@@ -150,9 +151,14 @@ export function useDocAnalysis(plugin: Plugin) {
   }
 
   async function saveOptions(): Promise<boolean> {
-    try { return await storage.options.save({ ...filterOptions }) }
+    try {
+      const saved = await storage.options.save({ ...filterOptions })
+      if (!saved) showMessage(t("saveConfigFailed"), 3000, "error")
+      return saved
+    }
     catch (e) {
       console.error("[文档分析] 保存配置失败:", e)
+      showMessage(t("saveConfigFailed"), 3000, "error")
       return false
     }
   }
@@ -182,7 +188,7 @@ export function useDocAnalysis(plugin: Plugin) {
       if (filterOptions.wordCountMax > 0) conds += `AND COALESCE(sw.total_word_count, 0) <= ${filterOptions.wordCountMax} `
     }
     await runDocQuery({ extraWhere: conds, orderBy: needWcFilter ? "word_count ASC" : "b.content ASC", skipSizeJoin: !needWcFilter })
-    if (!await saveOptions()) showMessage(t("saveConfigFailed"), 3000, "error")
+    await saveOptions()
   }
 
   // ============================================================
@@ -211,8 +217,19 @@ export function useDocAnalysis(plugin: Plugin) {
   }
 
   async function savePlatformMeta(meta: PlatformMeta[]): Promise<boolean> {
-    PLATFORM_META.value = meta
-    return storage.platformMeta.save(meta)
+    try {
+      const saved = await storage.platformMeta.save(meta)
+      if (!saved) {
+        showMessage(t("saveConfigFailed"), 3000, "error")
+        return false
+      }
+      PLATFORM_META.value = meta
+      return true
+    } catch (e) {
+      console.error("[文档分析] 保存平台配置失败:", e)
+      showMessage(t("saveConfigFailed"), 3000, "error")
+      return false
+    }
   }
 
   /**

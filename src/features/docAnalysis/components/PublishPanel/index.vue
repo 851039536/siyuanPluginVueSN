@@ -78,14 +78,12 @@
     <!-- 加载/读取失败：读取失败时编辑区不保留上一份文档内容 -->
     <Message
       v-if="loading"
-      class="publish-tip"
       severity="info"
     >
       {{ props.i18n.publishLoading }}
     </Message>
     <Message
       v-else-if="loadError"
-      class="publish-tip"
       severity="error"
     >
       {{ loadError }}
@@ -94,7 +92,6 @@
     <!-- 流程提示（可关闭，点击 × 后不再显示） -->
     <Message
       v-if="showTip"
-      class="publish-tip"
       severity="info"
       closable
       :close-label="props.i18n.formatTipClose"

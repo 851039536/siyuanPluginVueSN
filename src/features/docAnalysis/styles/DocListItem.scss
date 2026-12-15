@@ -1,5 +1,4 @@
 @use "@/variables.scss" as *;
-@use "./mixins" as *;
 
 .doc-list-item {
   display: flex;
@@ -75,54 +74,13 @@
     flex-shrink: 0;
   }
 
-  .badge {
+  .doc-badge__content {
     display: inline-flex;
     align-items: center;
     gap: $s-px2;
-    font-size: $t-xs;
-    padding: $s-px2 $s-px6;
-    border-radius: $r-base;
-    background: var(--b3-theme-surface-light);
-    color: var(--b3-theme-on-surface-light);
-    white-space: nowrap;
 
     .badge-icon {
       font-size: $t-xs;
-    }
-
-    &.time-green {
-      color: var(--b3-theme-success, #{$c-success});
-      background: rgba($c-success, 0.1);
-    }
-
-    &.time-yellow {
-      color: $c-warning;
-      background: rgba($c-warning, 0.1);
-    }
-
-    &.time-red {
-      color: var(--b3-theme-error, #{$c-danger});
-      background: rgba($c-danger, 0.1);
-    }
-
-    &.depth-badge {
-      color: $c-info;
-      background: rgba(6, 182, 212, 0.1);
-    }
-
-    &.ref-badge {
-      color: $c-info;
-      background: rgba(139, 92, 246, 0.1);
-    }
-
-    &.img-badge {
-      color: $c-warning;
-      background: rgba(249, 115, 22, 0.1);
-    }
-
-    &.bookmark-badge {
-      color: $c-warning;
-      background: rgba(234, 179, 8, 0.1);
     }
   }
 
@@ -132,69 +90,6 @@
     display: flex;
     align-items: center;
     gap: $s-px2;
-  }
-
-  .attrs-btn-wrapper {
-    position: relative;
-
-    .unpublished-tooltip {
-      display: none;
-      position: absolute;
-      top: calc(100% + 4px);
-      left: 50%;
-      transform: translateX(-50%);
-      min-width: 110px;
-      padding: $s-px6 $s-px10;
-      border-radius: $r-base;
-      background: var(--b3-theme-background);
-      border: 1px solid var(--b3-border-color);
-      z-index: 100;
-      white-space: nowrap;
-
-      &::-webkit-scrollbar {
-        width: 3px;
-      }
-      &::-webkit-scrollbar-thumb {
-        background: var(--b3-scroll-color);
-        border-radius: $r-px2;
-      }
-
-      .tooltip-header {
-        font-size: $t-2xs;
-        font-weight: $fw-bold;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
-        opacity: 0.45;
-        margin-bottom: $s-px6;
-        padding-bottom: $s-1;
-        border-bottom: 1px solid var(--b3-border-color);
-      }
-
-      .tooltip-item {
-        font-size: $t-xs;
-        padding: $s-px3 0;
-        color: var(--b3-theme-on-background);
-        display: flex;
-        align-items: center;
-        gap: $s-1;
-
-        &::before {
-          content: "✕";
-          font-size: $t-2xs;
-          color: var(--b3-theme-error, #{$c-danger});
-          opacity: 0.7;
-        }
-      }
-
-      &.published-all .tooltip-header {
-        color: var(--b3-theme-success, #{$c-success});
-        opacity: 1;
-      }
-    }
-
-    &:hover .unpublished-tooltip {
-      display: block;
-    }
   }
 
   .action-btn {
@@ -232,6 +127,46 @@
       padding: $s-px2 $s-2;
       border-radius: $r-base;
       white-space: nowrap;
+    }
+  }
+}
+
+// 共享 Tooltip 的气泡 Teleport 到 body：内容样式不能依赖 .doc-list-item 祖先，
+// 这里做成顶层 scoped 选择器，插槽内容仍带父组件的 scope id。
+.unpublished-tooltip-content {
+  display: flex;
+  flex-direction: column;
+  min-width: 110px;
+
+  .tooltip-header {
+    font-size: $t-2xs;
+    font-weight: $fw-bold;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    opacity: 0.45;
+    margin-bottom: $s-px6;
+    padding-bottom: $s-1;
+    border-bottom: 1px solid var(--b3-border-color);
+  }
+
+  .tooltip-header--published {
+    color: var(--b3-theme-success, #{$c-success});
+    opacity: 1;
+  }
+
+  .tooltip-item {
+    font-size: $t-xs;
+    padding: $s-px3 0;
+    color: var(--b3-theme-on-background);
+    display: flex;
+    align-items: center;
+    gap: $s-1;
+
+    &::before {
+      content: "✕";
+      font-size: $t-2xs;
+      color: var(--b3-theme-error, #{$c-danger});
+      opacity: 0.7;
     }
   }
 }

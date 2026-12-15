@@ -69,7 +69,7 @@
     <!-- 发布面板 -->
     <div
       v-show="activeTab === 'publish'"
-      class="tab-panel publish-tab-panel"
+      class="tab-panel"
     >
       <PublishPanel
         :plugin="props.plugin"

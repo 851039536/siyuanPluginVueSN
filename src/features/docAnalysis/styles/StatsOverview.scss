@@ -1,4 +1,5 @@
 @use "@/variables.scss" as *;
+@use "./mixins" as *;
 
 .stats-overview {
   // 右侧留白由父容器 .tab-panel 统一提供（padding-right: $s-2），此处不叠加
@@ -18,9 +19,7 @@
 
 // ============ 占位状态 ============
 .stats-placeholder {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+  @include da-state-panel;
   padding: $s-8;
   color: var(--b3-theme-on-surface-light);
   font-size: $t-xs;

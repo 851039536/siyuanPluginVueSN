@@ -37,10 +37,7 @@
 
 // ============ 加载态 ============
 .attrs-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
+  @include da-state-panel;
   gap: $s-2;
   padding: $s-8;
   color: var(--b3-theme-on-surface-light);

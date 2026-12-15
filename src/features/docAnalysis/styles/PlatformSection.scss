@@ -1,9 +1,6 @@
 // 平台管理分区（仅 PlatformSection.vue 引用）
 @use "@/variables.scss" as *;
-
-.settings-section {
-  padding: $s-3 $s-4;
-}
+@use "./mixins" as *;
 
 // ============ 平台管理行 ============
 .platform-row {
@@ -76,10 +73,7 @@
 
 // 平台空状态
 .platform-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
+  @include da-state-panel;
   gap: $s-1;
   padding: $s-2;
   color: var(--b3-theme-on-surface-light);

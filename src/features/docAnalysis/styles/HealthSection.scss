@@ -2,10 +2,6 @@
 @use "@/variables.scss" as *;
 @use "./mixins" as *;
 
-.settings-section {
-  padding: $s-3 $s-4;
-}
-
 .settings-subsection {
   margin-top: $s-1;
   padding-top: $s-1;

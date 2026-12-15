@@ -1,10 +1,6 @@
 // 查询默认分区（仅 QuerySection.vue 引用）
 @use "@/variables.scss" as *;
 
-.settings-section {
-  padding: $s-3 $s-4;
-}
-
 // ============ 查询默认行 ============
 .settings-row {
   display: flex;

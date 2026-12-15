@@ -1,10 +1,6 @@
 // 名称排除分区（仅 ExcludeSection.vue 引用）
 @use "@/variables.scss" as *;
 
-.settings-section {
-  padding: $s-3 $s-4;
-}
-
 .settings-hint {
   font-size: $t-2xs;
   color: var(--b3-theme-on-surface-light);

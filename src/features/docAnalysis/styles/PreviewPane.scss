@@ -10,10 +10,7 @@
 }
 
 .preview-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
+  @include da-state-panel;
   height: 100%;
   padding: $s-10 $s-6;
   text-align: center;

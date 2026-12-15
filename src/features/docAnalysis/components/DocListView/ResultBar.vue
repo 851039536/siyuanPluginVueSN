@@ -18,20 +18,13 @@
     </span>
 
     <Tag
-      v-if="truncated"
+      v-for="warning in warnings"
+      :key="warning.key"
       class="result-bar__tag"
       size="xsmall"
       variant="warning"
     >
-      {{ i18n.resultTruncated }}
-    </Tag>
-    <Tag
-      v-if="attributesIncomplete"
-      class="result-bar__tag"
-      size="xsmall"
-      variant="warning"
-    >
-      {{ i18n.attrsIncomplete }}
+      {{ warning.text }}
     </Tag>
 
     <!-- 统计下钻筛选标签（点击 × 清除） -->
@@ -112,6 +105,19 @@ const emit = defineEmits<{
   (e: "toggleSortOrder"): void
   (e: "clearStatsFilter"): void
 }>()
+
+interface ResultWarning {
+  key: string
+  text: string
+}
+
+/** 结果完整性警告（列表截断 / 发布属性补全不完整） */
+const warnings = computed<ResultWarning[]>(() => {
+  const list: ResultWarning[] = []
+  if (props.truncated) list.push({ key: "truncated", text: props.i18n.resultTruncated })
+  if (props.attributesIncomplete) list.push({ key: "attributes", text: props.i18n.attrsIncomplete })
+  return list
+})
 
 /** 结果计数文案（{count} 占位替换） */
 const resultCountText = computed(() =>

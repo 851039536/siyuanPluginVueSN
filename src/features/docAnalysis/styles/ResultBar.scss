@@ -13,12 +13,6 @@
     font-size: $t-xs;
     color: var(--b3-theme-on-surface-light);
     white-space: nowrap;
-
-    strong {
-      color: var(--b3-theme-primary);
-      font-family: $ff-mono;
-      font-weight: $fw-semibold;
-    }
   }
 
   .result-bar__muted {

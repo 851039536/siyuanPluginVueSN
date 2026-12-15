@@ -26,63 +26,29 @@
         >{{ doc.hpath }}</span>
       </div>
     </div>
-    <div class="doc-badges">
-      <span
-        v-if="doc.updated"
-        class="badge time-badge"
-        :class="timeInfo.class"
+    <div
+      v-if="docBadges.length > 0"
+      class="doc-badges"
+    >
+      <Tag
+        v-for="badge in docBadges"
+        :key="badge.key"
+        size="small"
+        :variant="badge.variant"
       >
-        <Icon
-          icon="mdi:clock-outline"
-          class="badge-icon"
-        />
-        {{ timeInfo.label }}
-      </span>
-      <span
-        v-if="doc.depth !== undefined && doc.depth >= 3"
-        class="badge depth-badge"
-      >
-        <Icon
-          icon="mdi:sitemap-outline"
-          class="badge-icon"
-        />
-        {{ depthText }}
-      </span>
-      <span
-        v-if="(doc.refCount ?? 0) > 0"
-        class="badge ref-badge"
-      >
-        <Icon
-          icon="mdi:link-variant"
-          class="badge-icon"
-        />
-        {{ refText }}
-      </span>
-      <span
-        v-if="(doc.imageCount ?? 0) > 0"
-        class="badge img-badge"
-      >
-        <Icon
-          icon="mdi:image-outline"
-          class="badge-icon"
-        />
-        {{ doc.imageCount }}
-      </span>
-      <span
-        v-if="doc.bookmark"
-        class="badge bookmark-badge"
-      >
-        <Icon
-          icon="mdi:bookmark"
-          class="badge-icon"
-        />
-        {{ doc.bookmark }}
-      </span>
+        <span class="doc-badge__content">
+          <Icon
+            :icon="badge.icon"
+            class="badge-icon"
+          />
+          {{ badge.label }}
+        </span>
+      </Tag>
     </div>
     <div class="doc-actions">
-      <div class="attrs-btn-wrapper">
+      <span ref="attrsBtnWrapperRef">
         <Button
-          class="action-btn attrs-btn"
+          class="action-btn"
           variant="ghost"
           size="xsmall"
           dense
@@ -90,28 +56,31 @@
           :title="i18n.viewAttrs"
           @click.stop="$emit('attrs', doc.id)"
         />
-        <div
-          v-if="doc.unpublishedPlatforms"
-          class="unpublished-tooltip"
-        >
-          <div class="tooltip-header">
-            {{ i18n.unpublishedPlatforms }}
-          </div>
+      </span>
+      <Tooltip
+        :target="attrsBtnTarget"
+        placement="bottom"
+        :max-width="220"
+      >
+        <div class="unpublished-tooltip-content">
+          <template v-if="doc.unpublishedPlatforms">
+            <div class="tooltip-header">
+              {{ i18n.unpublishedPlatforms }}
+            </div>
+            <div
+              v-for="name in doc.unpublishedPlatforms"
+              :key="name"
+              class="tooltip-item"
+            >{{ name }}</div>
+          </template>
           <div
-            v-for="name in doc.unpublishedPlatforms"
-            :key="name"
-            class="tooltip-item"
-          >{{ name }}</div>
-        </div>
-        <div
-          v-else
-          class="unpublished-tooltip published-all"
-        >
-          <div class="tooltip-header">
+            v-else
+            class="tooltip-header tooltip-header--published"
+          >
             {{ i18n.allPublished }}
           </div>
         </div>
-      </div>
+      </Tooltip>
     </div>
     <div class="doc-size">
       <span
@@ -125,8 +94,10 @@
 <script setup lang="ts">
 import type { DocI18n, DocInfo } from "../../types/index"
 import { Icon } from "@iconify/vue"
-import { computed } from "vue"
+import { computed, ref } from "vue"
 import Button from "@/components/Button.vue"
+import Tag from "@/components/Tag.vue"
+import Tooltip from "@/components/Tooltip.vue"
 import {
   formatWordCount,
 } from "../../utils/format"
@@ -176,20 +147,29 @@ function parseSiyuanTime(ts: string): Date | null {
   return new Date(year, month, day, hour, min, sec)
 }
 
-/** 更新时间派生信息（样式类 + 可读标签），一次解析时间避免重复计算 */
-const timeInfo = computed<{ class: string, label: string }>(() => {
+type BadgeVariant = "default" | "success" | "warning" | "danger" | "info"
+
+interface DocBadge {
+  key: string
+  icon: string
+  label: string
+  variant: BadgeVariant
+}
+
+/** 更新时间派生信息（语义色 + 可读标签），一次解析时间避免重复计算 */
+const timeInfo = computed<{ variant: BadgeVariant, label: string }>(() => {
   const ts = props.doc.updated
-  if (!ts) return { class: "", label: "" }
+  if (!ts) return { variant: "default", label: "" }
   const date = parseSiyuanTime(ts)
-  if (!date) return { class: "", label: ts }
+  if (!date) return { variant: "default", label: ts }
   const diffMs = Date.now() - date.getTime()
   const diffSec = Math.floor(diffMs / 1000)
   const diffDays = diffMs / 86400000
 
-  let cls = ""
-  if (diffDays <= 7) cls = "time-green"
-  else if (diffDays <= 30) cls = "time-yellow"
-  else if (diffDays > 180) cls = "time-red"
+  let variant: BadgeVariant = "default"
+  if (diffDays <= 7) variant = "success"
+  else if (diffDays <= 30) variant = "warning"
+  else if (diffDays > 180) variant = "danger"
 
   let label: string
   if (diffSec < 60) label = t("justNow")
@@ -200,8 +180,41 @@ const timeInfo = computed<{ class: string, label: string }>(() => {
   else {
     label = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`
   }
-  return { class: cls, label }
+  return { variant, label }
 })
+
+/** 列表项徽章（顺序与旧模板一致）：保留显示条件，由模板统一渲染 */
+const docBadges = computed<DocBadge[]>(() => {
+  const badges: DocBadge[] = []
+  if (props.doc.updated) {
+    badges.push({
+      key: "time",
+      icon: "mdi:clock-outline",
+      label: timeInfo.value.label,
+      variant: timeInfo.value.variant,
+    })
+  }
+  if (props.doc.depth !== undefined && props.doc.depth >= 3) {
+    badges.push({ key: "depth", icon: "mdi:sitemap-outline", label: depthText.value, variant: "info" })
+  }
+  if ((props.doc.refCount ?? 0) > 0) {
+    badges.push({ key: "ref", icon: "mdi:link-variant", label: refText.value, variant: "info" })
+  }
+  if ((props.doc.imageCount ?? 0) > 0) {
+    badges.push({ key: "image", icon: "mdi:image-outline", label: String(props.doc.imageCount), variant: "warning" })
+  }
+  if (props.doc.bookmark) {
+    badges.push({ key: "bookmark", icon: "mdi:bookmark", label: props.doc.bookmark, variant: "warning" })
+  }
+  return badges
+})
+
+/** 平台提示锚点：共享 Tooltip 需要真实的按钮 DOM 作为 target */
+const attrsBtnWrapperRef = ref<HTMLElement | null>(null)
+
+function attrsBtnTarget(): HTMLElement | null {
+  return attrsBtnWrapperRef.value?.querySelector("button") ?? null
+}
 </script>
 
 <style lang="scss" scoped>

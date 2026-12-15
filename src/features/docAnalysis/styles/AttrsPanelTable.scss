@@ -121,14 +121,6 @@
     overflow-y: auto;
     border: 1px solid var(--b3-border-color, rgba(0, 0, 0, 0.06));
 
-    &::-webkit-scrollbar {
-      width: 4px;
-      height: 4px;
-    }
-
-    &::-webkit-scrollbar-thumb {
-      background: var(--b3-scroll-color);
-      border-radius: $r-sm;
-    }
+    @include da-scrollbar(var(--b3-scroll-color), null, 4px, 4px);
   }
 }

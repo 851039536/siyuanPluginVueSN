@@ -12,25 +12,12 @@
       />
 
       <Message
-        v-if="stale"
+        v-for="notice in notices"
+        :key="notice.key"
         class="stats-stale"
-        severity="warn"
+        :severity="notice.severity"
       >
-        {{ i18n.reAnalyzeRequired }}
-      </Message>
-      <Message
-        v-if="partial"
-        class="stats-stale"
-        severity="warn"
-      >
-        {{ i18n.statsIncomplete }}
-      </Message>
-      <Message
-        v-if="listFiltersActive"
-        class="stats-stale"
-        severity="info"
-      >
-        {{ i18n.statsScopeHint }}
+        {{ notice.text }}
       </Message>
 
       <!-- 大小分布条：点击区间下钻（与「大小分布」分区行点击等价） -->
@@ -135,6 +122,21 @@ function t(key: string): string {
 function fill(key: string, values: Record<string, string | number>): string {
   return formatI18n(props.i18n, key, values)
 }
+
+interface StatsNotice {
+  key: string
+  text: string
+  severity: "warn" | "info"
+}
+
+/** 统计页提示（范围过期 / 数据不完整 / 列表筛选口径说明） */
+const notices = computed<StatsNotice[]>(() => {
+  const list: StatsNotice[] = []
+  if (props.stale) list.push({ key: "stale", text: t("reAnalyzeRequired"), severity: "warn" })
+  if (props.partial) list.push({ key: "partial", text: t("statsIncomplete"), severity: "warn" })
+  if (props.listFiltersActive) list.push({ key: "scope", text: t("statsScopeHint"), severity: "info" })
+  return list
+})
 
 /** 分区汇总卡片 id 集（下钻分流用，模块级预计算避免每次点击重建） */
 const SUMMARY_IDS_BY_SECTION = new Map(

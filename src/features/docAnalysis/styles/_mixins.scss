@@ -7,9 +7,12 @@
 }
 
 // 自定义滚动条（$thumb / $track 可覆盖，适配深色编辑器与浅色预览等自定义底色场景）
-@mixin da-scrollbar($thumb: var(--b3-scroll-color), $track: null) {
+@mixin da-scrollbar($thumb: var(--b3-scroll-color), $track: null, $width: 6px, $height: null) {
   &::-webkit-scrollbar {
-    width: 6px;
+    width: $width;
+    @if $height != null {
+      height: $height;
+    }
   }
   &::-webkit-scrollbar-thumb {
     background: $thumb;
@@ -20,4 +23,12 @@
       background: $track;
     }
   }
+}
+
+// 加载 / 空态 / 占位内容的共同布局（颜色、间距、尺寸由各状态自行补充）
+@mixin da-state-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
 }

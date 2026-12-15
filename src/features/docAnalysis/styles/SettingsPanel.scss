@@ -11,4 +11,9 @@
   // 固定最小高度：切换分区时弹窗高度不剧烈跳动（内容超出由 Dialog 内容区滚动）
   min-height: 320px;
   padding-top: $s-3;
+
+  // 各设置分区共用的内边距：由父级统一维护，避免每个分区各自重复声明
+  :deep(.settings-section) {
+    padding: $s-3 $s-4;
+  }
 }

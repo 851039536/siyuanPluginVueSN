@@ -17,7 +17,6 @@ import { DEFAULT_PUBLISH_PROMOTE } from "../types/index"
 import { getDocAnalysisStorage } from "../utils/docStorage"
 import {
   buildPromoteFooterHtml,
-  buildPromoteFooterMd,
   copyDraftForPublish,
   getPromoteConfig,
   openExternalPublish,
@@ -232,14 +231,9 @@ export function usePublishEditor(deps: UsePublishEditorDeps) {
 
   async function copyMarkdown() {
     if (!mdText.value) return
-    // 末尾追加公众号推广文案（Markdown 版，启用且文案非空时）
-    const footer = buildPromoteFooterMd(getPromoteConfig())
-    const md = mdText.value.trim() ? mdText.value + footer : mdText.value
-    const copied = await copyToClipboard(md)
-    if (!copied) {
-      showMessage(deps.i18n.publishClipboardFailed, 3000, "error")
-      return
-    }
+    // 与“发布”共用草稿组合：标题 + 当前正文 + 推广文案
+    const copied = await copyDraftForPublish(mdText.value, docTitle.value, deps.i18n)
+    if (!copied) return
     showMessage(deps.i18n.copyMdSuccess, 2000, "info")
   }
 

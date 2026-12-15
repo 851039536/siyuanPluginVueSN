@@ -23,6 +23,31 @@ export function usePersistedRef<T>(slot: TypedStorage<T>, opts: Options<T>) {
   const state = ref(opts.defaultValue()) as Ref<T>
   // 首次加载完成前跳过持久化，避免加载回填（或加载失败置空）触发回写覆盖存储
   let loaded = false
+  /** 串行写队列：watch 自动回写与显式保存共享，避免并发覆盖 */
+  let writeQueue: Promise<unknown> = Promise.resolve()
+  /** 最近一次确认写入的值：显式保存后回写同值状态时不再重复保存 */
+  let lastSaved = ""
+
+  function serialize(value: T): string {
+    return JSON.stringify(value) ?? "undefined"
+  }
+
+  function enqueueSave(value: T): Promise<boolean> {
+    const task = writeQueue.then(async () => {
+      try {
+        const saved = await slot.save(value)
+        if (!saved) throw new Error("storage.save returned false")
+        lastSaved = serialize(value)
+        return true
+      } catch (e) {
+        console.error("[文档分析] 保存配置失败:", e)
+        opts.onError?.(e)
+        return false
+      }
+    })
+    writeQueue = task.then(() => undefined, () => undefined)
+    return task
+  }
 
   async function load() {
     try {
@@ -31,6 +56,7 @@ export function usePersistedRef<T>(slot: TypedStorage<T>, opts: Options<T>) {
     } catch {
       state.value = opts.defaultValue()
     }
+    lastSaved = serialize(state.value)
     // 等 watch 刷新完成后再放行持久化
     await nextTick()
     loaded = true
@@ -38,13 +64,14 @@ export function usePersistedRef<T>(slot: TypedStorage<T>, opts: Options<T>) {
 
   watch(state, async (val) => {
     if (!loaded) return
-    try {
-      await slot.save(val)
-    } catch (e) {
-      console.error("[文档分析] 保存配置失败:", e)
-      opts.onError?.(e)
-    }
+    if (serialize(val) === lastSaved) return
+    await enqueueSave(val)
   }, { deep: true })
 
-  return { state, load }
+  /** 显式保存指定快照并等待结果；设置弹窗先用它确认落盘，再写回响应式状态 */
+  function saveValue(value: T): Promise<boolean> {
+    return enqueueSave(value)
+  }
+
+  return { state, load, saveValue }
 }

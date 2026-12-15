@@ -119,10 +119,16 @@ export async function analyzeContentScan(
   notebookCondition: string,
   docStats: DocStats,
 ) {
-  const result = { incomingRefDocIds: new Set<string>(), orphanDocIds: new Set<string>(), failed: false }
+  const result = {
+    incomingRefDocIds: new Set<string>(),
+    orphanDocIds: new Set<string>(),
+    failed: false,
+    limited: false,
+  }
   try {
     // 性能护栏：超过 10000 篇文档时截断，引用/孤立统计会存在偏差
     const allDocs = await sql(`SELECT id FROM blocks WHERE type = 'd' ${notebookCondition} LIMIT 10000`)
+    result.limited = (allDocs?.length ?? 0) >= 10000
     if (!allDocs?.length) return result
     const allDocIds = new Set(allDocs.map((r: any) => String(r.id)))
 
@@ -133,6 +139,7 @@ export async function analyzeContentScan(
       AND root_id IN (SELECT id FROM blocks WHERE type = 'd' ${notebookCondition})
       LIMIT 50000
     `)
+    if ((contentRows?.length ?? 0) >= 50000) result.limited = true
 
     const refDocSet = new Set<string>()
     const imgDocSet = new Set<string>()
@@ -210,9 +217,11 @@ export async function analyzePlatformPublish(
     fullPublishDocIds: new Set<string>(),
     noPublishDocIds: new Set<string>(),
     failed: false,
+    limited: false,
   }
   try {
-    const docMap = await fetchDocPlatformSets(notebookCondition, platformMeta)
+    const { docMap, limited } = await fetchDocPlatformSets(notebookCondition, platformMeta)
+    result.limited = limited
     if (docMap.size === 0) return result
 
     // 参与完整发布判定的平台（fullCheck !== false；全部关闭时回退到全部平台）
@@ -262,9 +271,10 @@ export async function analyzePlatformPublish(
 }
 
 export async function analyzeContentQuality(notebookCondition: string, docStats: DocStats) {
-  const result = { taggedDocIds: new Set<string>(), failed: false }
+  const result = { taggedDocIds: new Set<string>(), failed: false, limited: false }
   try {
     const tagRows = await sql(`SELECT id FROM blocks WHERE type = 'd' AND tag != '' ${notebookCondition} LIMIT 50000`)
+    result.limited = (tagRows?.length ?? 0) >= 50000
     if (tagRows) for (const row of tagRows) result.taggedDocIds.add(String(row.id))
   } catch (e) {
     reportFailure("标签统计", e)

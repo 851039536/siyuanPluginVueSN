@@ -7,6 +7,7 @@
       :status="queryState.status"
       :count="queryState.results.length"
       :truncated="queryState.truncated"
+      :attributes-incomplete="queryState.attributesIncomplete"
       :error-message="queryState.errorMessage"
       :stats-filter="statsFilter"
       :sort-field="filterOptions.sortField"

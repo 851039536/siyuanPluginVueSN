@@ -23,6 +23,8 @@ export interface UseDocQueryDeps {
   buildNotebookCondition: () => string
   /** 笔记本 id → 名称 */
   buildNotebookMap: () => Map<string, string>
+  /** 当前搜索筛选条件（已含 AND 前缀，空串表示不过滤） */
+  buildSearchCondition: () => string
   /** 0B 排除书签列表 */
   getZeroByteExcludeBookmarks: () => string[]
   /** docAnalysis 分片 i18n（查询失败兜底文案） */
@@ -42,6 +44,7 @@ export function useDocQuery(deps: UseDocQueryDeps) {
     setResults([])
     deps.queryState.hasQueried = true
     deps.queryState.truncated = false
+    deps.queryState.attributesIncomplete = false
     deps.queryState.status = "empty"
   }
 
@@ -52,6 +55,7 @@ export function useDocQuery(deps: UseDocQueryDeps) {
     deps.queryState.status = "idle"
     deps.queryState.errorMessage = ""
     deps.queryState.truncated = false
+    deps.queryState.attributesIncomplete = false
   }
 
   /** 查询世代 token：新查询自增，使在途旧查询结果失效，避免竞态覆盖 */
@@ -66,9 +70,14 @@ export function useDocQuery(deps: UseDocQueryDeps) {
     deps.queryState.errorMessage = ""
     deps.queryState.hasQueried = true
     deps.queryState.truncated = false
+    deps.queryState.attributesIncomplete = false
 
     try {
-      const querySql = buildDocQuerySql(config, {
+      const searchCondition = deps.buildSearchCondition()
+      const querySql = buildDocQuerySql({
+        ...config,
+        extraWhere: [config.extraWhere, searchCondition].filter(Boolean).join(" "),
+      }, {
         notebookCondition: deps.buildNotebookCondition(),
         excludeBookmarks: deps.getZeroByteExcludeBookmarks(),
       })
@@ -80,6 +89,7 @@ export function useDocQuery(deps: UseDocQueryDeps) {
       if (!rows || rows.length === 0) {
         setResults([])
         deps.queryState.truncated = false
+        deps.queryState.attributesIncomplete = false
         deps.queryState.status = "empty"
         return
       }
@@ -97,6 +107,7 @@ export function useDocQuery(deps: UseDocQueryDeps) {
       deps.queryState.errorMessage = (error as Error).message || deps.i18n.queryFailed
       deps.queryState.status = "error"
       deps.queryState.truncated = false
+      deps.queryState.attributesIncomplete = false
       setResults([])
     }
   }
@@ -106,11 +117,15 @@ export function useDocQuery(deps: UseDocQueryDeps) {
     if (docs.length === 0) return
     try {
       const yamlRows = await sql(`SELECT block_id, name FROM attributes WHERE name LIKE '%yaml%' AND block_id IN (${quoteSqlList(docs.map((d) => d.id))}) LIMIT 10000`)
+      deps.queryState.attributesIncomplete = (yamlRows?.length ?? 0) >= 10000
       const docPublishedMap = collectYamlPlatformIds(yamlRows ?? [], PLATFORM_META.value)
       for (const doc of docs) {
         doc.unpublishedPlatforms = computeUnpublishedPlatformNames(docPublishedMap.get(doc.id) || new Set(), PLATFORM_META.value)
       }
-    } catch (e) { console.error("[文档分析] 查询文档发布属性失败:", e) }
+    } catch (e) {
+      deps.queryState.attributesIncomplete = true
+      console.error("[文档分析] 查询文档发布属性失败:", e)
+    }
   }
 
   return { runDocQuery, setResults, setEmptyState, resetQueryState }

@@ -179,7 +179,7 @@ function triggerQuery() {
   emit("query")
 }
 
-/** 标题/全文/书签输入防抖查询（输入停顿 500ms 后自动触发） */
+/** 所有筛选字段共用的防抖查询（变更停顿 500ms 后自动触发，和“查询”按钮走同一入口） */
 function handleDebouncedInput() {
   if (debounceTimer) clearTimeout(debounceTimer)
   debounceTimer = setTimeout(() => {
@@ -202,11 +202,13 @@ function setWordCount(field: "wordCountMin" | "wordCountMax", value: string | nu
   const count = Math.max(0, Number(value) || 0)
   if (field === "wordCountMin") props.options.wordCountMin = count
   else props.options.wordCountMax = count
+  handleDebouncedInput()
 }
 
 /** 笔记本过滤回写（Select 载荷归一为空串表示全部） */
 function setNotebook(value: string | number | boolean | null) {
   props.options.notebookId = normalizeSelectValue(value)
+  handleDebouncedInput()
 }
 </script>
 

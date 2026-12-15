@@ -49,14 +49,21 @@ export function collectYamlPlatformIds(
  * 查询并聚合各文档已发布平台集合（docId → Set<platformId>）。
  * 分析与平台过滤下钻共用同一套 SQL + 判定逻辑，消除两处实现的语义漂移。
  */
+export interface DocPlatformSetsResult {
+  docMap: Map<string, Set<string>>
+  /** 文档或 YAML 属性查询触及单次上限，结果可能不完整 */
+  limited: boolean
+}
+
 export async function fetchDocPlatformSets(
   notebookCondition: string,
   platformMeta: PlatformMeta[],
   limit = 10000,
-): Promise<Map<string, Set<string>>> {
+): Promise<DocPlatformSetsResult> {
   const docMap = new Map<string, Set<string>>()
   const allDocs = await sql(`${nonEmptyDocIdsSql(notebookCondition)} LIMIT ${limit}`)
-  if (!allDocs?.length) return docMap
+  let limited = (allDocs?.length ?? 0) >= limit
+  if (!allDocs?.length) return { docMap, limited }
   for (const doc of allDocs) docMap.set(String(doc.id), new Set())
 
   const yamlRows = await sql(`
@@ -65,12 +72,13 @@ export async function fetchDocPlatformSets(
     AND block_id IN (${nonEmptyDocIdsSql(notebookCondition)})
     LIMIT 50000
   `)
+  if ((yamlRows?.length ?? 0) >= 50000) limited = true
   for (const [id, pids] of collectYamlPlatformIds(yamlRows ?? [], platformMeta)) {
     const set = docMap.get(id)
     if (!set) continue
     for (const pid of pids) set.add(pid)
   }
-  return docMap
+  return { docMap, limited }
 }
 
 /** 从属性对象（getBlockAttrs 返回值）中提取已发布平台 ID 集合 */

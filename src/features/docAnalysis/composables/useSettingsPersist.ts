@@ -22,6 +22,8 @@ export interface UseSettingsPersistDeps {
   saveOptions: () => Promise<unknown>
   saveViewSettings: (settings: ViewSettings) => Promise<boolean>
   savePlatformMeta: (meta: PlatformMeta[]) => Promise<boolean>
+  saveHealthSettings: (settings: HealthSettings) => Promise<boolean>
+  saveDuplicateNameFilter: (names: string[]) => Promise<boolean>
   analyze: () => Promise<unknown> | void
 }
 
@@ -36,23 +38,22 @@ function platformsEqual(a: PlatformMeta[], b: PlatformMeta[]): boolean {
 export function useSettingsPersist(deps: UseSettingsPersistDeps) {
   /** 统一设置保存：一次性写入各持久化槽位，SQL 层配置变化时自动重新分析 */
   async function persistSettings(draft: SettingsDraft): Promise<boolean> {
-    // 健康度（watch 自动持久化）；0B 排除书签在 SQL 层生效，变化需重新分析
+    // 健康度与重名排除也属于统一设置保存的一部分：先写入存储成功，再回写响应式状态
     const excludeChanged =
       draft.zeroByteExcludeBookmarks.join("\u0000")
       !== deps.healthSettings.value.zeroByteExcludeBookmarks.join("\u0000")
-    deps.healthSettings.value = {
+    const nextHealthSettings: HealthSettings = {
       enabledDeductions: draft.enabledDeductions,
       zeroByteExcludeBookmarks: draft.zeroByteExcludeBookmarks,
     }
-
-    // 重名排除（watch 自动持久化）
-    deps.duplicateNameFilter.value = draft.duplicateNames
+    const nextDuplicateNames = [...draft.duplicateNames]
+    if (!(await deps.saveHealthSettings(nextHealthSettings))) return false
+    if (!(await deps.saveDuplicateNameFilter(nextDuplicateNames))) return false
 
     // 视图偏好（隐藏零值，显式保存；保存失败不关闭弹窗）
     const platformChanged = !platformsEqual(draft.platforms, deps.getPlatforms())
     const nextViewSettings = { hideZero: draft.hideZero }
     if (!(await deps.saveViewSettings(nextViewSettings))) return false
-    deps.viewSettings.value = nextViewSettings
 
     // 平台管理（显式保存 + 变更需重新分析）
     if (!(await deps.savePlatformMeta(draft.platforms))) return false
@@ -70,6 +71,11 @@ export function useSettingsPersist(deps: UseSettingsPersistDeps) {
       Object.assign(deps.filterOptions, previousOptions)
       return false
     }
+
+    // 显式保存均已成功，回写设置状态；watch 若再触发也会写入同一份值
+    deps.healthSettings.value = nextHealthSettings
+    deps.duplicateNameFilter.value = nextDuplicateNames
+    deps.viewSettings.value = nextViewSettings
 
     // SQL 层配置（排除书签/平台）变化且已分析时自动重新分析
     if (deps.hasAnalyzed.value && (excludeChanged || platformChanged)) await deps.analyze()

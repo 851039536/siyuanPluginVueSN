@@ -22,8 +22,9 @@ import {
   DEDUCTION_OPTIONS,
 } from "../types/index"
 import { fetchDocPlatformSets } from "../utils/platformPublish"
-import { escapeSql, quoteSql } from "@/utils/sqlHelpers"
+import { quoteSql } from "@/utils/sqlHelpers"
 import { buildIdInClause } from "../utils/sqlHelpers"
+import { buildDocSearchWhere } from "../utils/docQueryBuilder"
 import { getDocAnalysisStorage } from "../utils/docStorage"
 import { resolveI18n } from "../utils/docI18n"
 import { sortDocs } from "../utils/sortDocs"
@@ -56,7 +57,7 @@ export function useDocAnalysis(plugin: Plugin) {
     }
   }
 
-  const { state: healthSettings, load: loadHealthSettings } = usePersistedRef(storage.healthSettings, {
+  const { state: healthSettings, load: loadHealthSettings, saveValue: saveHealthSettings } = usePersistedRef(storage.healthSettings, {
     defaultValue: makeDefaultHealthSettings,
     normalize: (saved) => {
       /** 过滤已移除的扣分项 key（如旧的 "unused"），避免残留项进入运行态 */
@@ -78,6 +79,7 @@ export function useDocAnalysis(plugin: Plugin) {
     errorMessage: "",
     hasQueried: false,
     truncated: false,
+    attributesIncomplete: false,
   })
 
   const filterOptions = reactive<FilterOptions>({ ...DEFAULT_FILTER_OPTIONS })
@@ -88,6 +90,10 @@ export function useDocAnalysis(plugin: Plugin) {
 
   function buildNotebookCondition(): string {
     return filterOptions.notebookId ? `AND b.box = ${quoteSql(filterOptions.notebookId)}` : ""
+  }
+
+  function buildSearchCondition(): string {
+    return buildDocSearchWhere(filterOptions)
   }
 
   function buildNotebookMap(): Map<string, string> {
@@ -105,6 +111,7 @@ export function useDocAnalysis(plugin: Plugin) {
     filterOptions,
     buildNotebookCondition,
     buildNotebookMap,
+    buildSearchCondition,
     getZeroByteExcludeBookmarks: () => healthSettings.value.zeroByteExcludeBookmarks,
     i18n: (plugin.i18n as any)?.docAnalysis || {},
   })
@@ -179,15 +186,7 @@ export function useDocAnalysis(plugin: Plugin) {
 
   async function queryDocs() {
     const needWcFilter = filterOptions.wordCountMin > 0 || filterOptions.wordCountMax > 0
-    let conds = ""
-    if (filterOptions.titleKeyword.trim()) conds += `AND b.content LIKE '%${escapeSql(filterOptions.titleKeyword.trim())}%' `
-    if (filterOptions.contentKeyword.trim()) conds += `AND b.id IN (SELECT DISTINCT root_id FROM blocks WHERE content LIKE '%${escapeSql(filterOptions.contentKeyword.trim())}%' AND type != 'd') `
-    if (filterOptions.bookmarkName.trim()) conds += `AND b.id IN (SELECT block_id FROM attributes WHERE name='bookmark' AND value='${escapeSql(filterOptions.bookmarkName.trim())}') `
-    if (needWcFilter) {
-      if (filterOptions.wordCountMin > 0) conds += `AND COALESCE(sw.total_word_count, 0) >= ${filterOptions.wordCountMin} `
-      if (filterOptions.wordCountMax > 0) conds += `AND COALESCE(sw.total_word_count, 0) <= ${filterOptions.wordCountMax} `
-    }
-    await runDocQuery({ extraWhere: conds, orderBy: needWcFilter ? "word_count ASC" : "b.content ASC", skipSizeJoin: !needWcFilter })
+    await runDocQuery({ orderBy: needWcFilter ? "word_count ASC" : "b.content ASC" })
     await saveOptions()
   }
 
@@ -244,7 +243,7 @@ export function useDocAnalysis(plugin: Plugin) {
     const nc = buildNotebookCondition()
 
     // 复用 analyzePlatformPublish 同一套 SQL + 判定逻辑，消除两处实现的语义漂移
-    const docPlatforms = await fetchDocPlatformSets(nc, PLATFORM_META.value)
+    const { docMap: docPlatforms } = await fetchDocPlatformSets(nc, PLATFORM_META.value)
 
     const matchingIds: string[] = []
     for (const [id, platforms] of docPlatforms) {
@@ -270,7 +269,7 @@ export function useDocAnalysis(plugin: Plugin) {
 
   return {
     notebooks, queryState, filterOptions,
-    healthSettings, loadHealthSettings,
+    healthSettings, loadHealthSettings, saveHealthSettings,
     ...stats,
     loadNotebooks, loadSavedOptions, saveOptions, queryDocs,
     openDoc, updateSort, resetQueryState,

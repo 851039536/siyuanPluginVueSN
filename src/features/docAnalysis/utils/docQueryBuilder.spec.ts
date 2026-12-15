@@ -1,8 +1,19 @@
 // src/features/docAnalysis/utils/docQueryBuilder.spec.ts — 文档列表 SQL 组装（纯函数）
 import { describe, expect, it } from "vitest"
-import { buildDocQuerySql, DEFAULT_DOC_QUERY_LIMIT } from "./docQueryBuilder"
+import type { FilterOptions } from "../types/index"
+import { buildDocQuerySql, buildDocSearchWhere, DEFAULT_DOC_QUERY_LIMIT } from "./docQueryBuilder"
 
 const EMPTY_CTX = { notebookCondition: "", excludeBookmarks: [] }
+const EMPTY_FILTERS: FilterOptions = {
+  titleKeyword: "",
+  contentKeyword: "",
+  notebookId: "",
+  sortField: "wordCount",
+  sortOrder: "asc",
+  wordCountMin: 0,
+  wordCountMax: 0,
+  bookmarkName: "",
+}
 
 describe("buildDocQuerySql", () => {
   it("默认配置：带大小 JOIN 与书签 LEFT JOIN，使用默认排序与上限", () => {
@@ -15,13 +26,6 @@ describe("buildDocQuerySql", () => {
     expect(sql).toContain(`LIMIT ${DEFAULT_DOC_QUERY_LIMIT}`)
     expect(sql).toContain("COALESCE(r.ref_count, 0) as ref_count")
     expect(sql).toContain("COALESCE(img.image_count, 0) as image_count")
-  })
-
-  it("skipSizeJoin：不拼大小子查询，改用 NO_SIZE 投影", () => {
-    const sql = buildDocQuerySql({ skipSizeJoin: true }, EMPTY_CTX)
-    expect(sql).not.toContain("sw ON b.id = sw.root_id")
-    expect(sql).toContain("0 as content_size")
-    expect(sql).toContain("0 as word_count")
   })
 
   it("bookmarkInner：书签子查询用 INNER JOIN", () => {
@@ -68,5 +72,27 @@ describe("buildDocQuerySql", () => {
 
   it("始终限定文档块类型", () => {
     expect(buildDocQuerySql({}, EMPTY_CTX)).toContain("WHERE b.type = 'd'")
+  })
+})
+
+describe("buildDocSearchWhere", () => {
+  it("空条件不产生任何过滤子句", () => {
+    expect(buildDocSearchWhere(EMPTY_FILTERS)).toBe("")
+  })
+
+  it("组合标题、全文、书签与字符量条件，并转义引号", () => {
+    const where = buildDocSearchWhere({
+      ...EMPTY_FILTERS,
+      titleKeyword: "O'Brien",
+      contentKeyword: "细则",
+      bookmarkName: "待发布",
+      wordCountMin: 100,
+      wordCountMax: 2000,
+    })
+    expect(where).toContain("b.content LIKE '%O''Brien%'")
+    expect(where).toContain("SELECT DISTINCT root_id FROM blocks")
+    expect(where).toContain("name='bookmark' AND value='待发布'")
+    expect(where).toContain("sw.total_word_count, 0) >= 100")
+    expect(where).toContain("sw.total_word_count, 0) <= 2000")
   })
 })

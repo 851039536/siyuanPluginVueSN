@@ -38,7 +38,7 @@ export const DEFAULT_FILTER_OPTIONS: FilterOptions = {
   sortField: "wordCount",
   sortOrder: "asc",
   wordCountMin: 0,
-  wordCountMax: 30000,
+  wordCountMax: 0,
   bookmarkName: "",
 }
 

@@ -95,6 +95,8 @@ export interface QueryState {
   hasQueried: boolean
   /** 是否达到单次查询上限（可能未返回全部匹配文档） */
   truncated: boolean
+  /** 发布属性补全达到上限或查询失败，未发布平台提示可能不完整 */
+  attributesIncomplete: boolean
 }
 
 /** 重名文档组 */

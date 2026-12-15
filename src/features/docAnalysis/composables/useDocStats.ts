@@ -58,10 +58,16 @@ export function useDocStats(plugin: Plugin, storage: DocAnalysisStorage, deps: U
   const depthStats = ref<DepthStats>({ depthDistribution: [], maxDepth: 0, avgDepth: 0 })
   const statsLoading = ref(false)
   const hasAnalyzed = ref(false)
+  /** 统计存在因单次上限截断的维度 */
+  const statsPartial = ref(false)
   const statsFilter = ref<string>("")
   const duplicateGroups = ref<DuplicateNameGroup[]>([])
   /** 重名排除名称（加载后变更自动持久化） */
-  const { state: duplicateNameFilter, load: loadDuplicateNameFilter } = usePersistedRef(storage.duplicateNameFilter, {
+  const {
+    state: duplicateNameFilter,
+    load: loadDuplicateNameFilter,
+    saveValue: saveDuplicateNameFilter,
+  } = usePersistedRef(storage.duplicateNameFilter, {
     defaultValue: () => [],
     onError: () => showMessage(t("saveConfigFailed"), 3000, "error"),
   })
@@ -73,8 +79,12 @@ export function useDocStats(plugin: Plugin, storage: DocAnalysisStorage, deps: U
   let taggedDocIds: Set<string> = new Set()
   let fullPublishDocIds: Set<string> = new Set()
   let noPublishDocIds: Set<string> = new Set()
-  /** 上次成功分析时的笔记本过滤 ID（null 表示尚未分析），用于检测 ID 集是否过期 */
-  let analyzedNotebookId: string | null = null
+  /** 上次成功分析时的笔记本过滤 ID（null 表示尚未分析），用于检测统计是否已过期 */
+  const analyzedNotebookId = ref<string | null>(null)
+  /** 当前笔记本与上次成功分析时不符：统计数字来自旧范围，需提示重新分析 */
+  const statsStale = computed(() =>
+    hasAnalyzed.value && analyzedNotebookId.value !== deps.filterOptions.notebookId,
+  )
 
   /** 分析世代 token：新分析自增，使在途旧分析结果失效，避免竞态覆盖 */
   let analyzeToken = 0
@@ -88,6 +98,7 @@ export function useDocStats(plugin: Plugin, storage: DocAnalysisStorage, deps: U
   async function analyzeDocStats() {
     const token = ++analyzeToken
     statsLoading.value = true
+    statsPartial.value = false
     try {
       const nc = deps.buildNotebookCondition()
       // 本次分析先写入独立草稿，令牌校验通过后再一次性提交，避免旧分析回写共享状态
@@ -154,6 +165,8 @@ export function useDocStats(plugin: Plugin, storage: DocAnalysisStorage, deps: U
 
       const partialFailed = !timeOk || !depthOk || !bookmarksOk || !wordCountOk
         || platformResult.failed || qualityResult.failed || scanResult.failed
+      const partialData = (dupRows?.length ?? 0) >= 500
+        || platformResult.limited || qualityResult.limited || scanResult.limited
 
       // 令牌仍有效，一次性提交本地结果
       Object.assign(docStats, draftStats)
@@ -165,9 +178,10 @@ export function useDocStats(plugin: Plugin, storage: DocAnalysisStorage, deps: U
       taggedDocIds = qualityResult.taggedDocIds
       incomingRefDocIds = scanResult.incomingRefDocIds
       orphanDocIds = scanResult.orphanDocIds
+      statsPartial.value = partialData
 
       hasAnalyzed.value = true
-      analyzedNotebookId = deps.filterOptions.notebookId
+      analyzedNotebookId.value = deps.filterOptions.notebookId
       // 任一子维度失败汇总为一次提示，不打断其余维度的结果
       if (partialFailed) showMessage(t("analyzePartialFailed"), 3000, "error")
     } catch (e) {
@@ -191,7 +205,7 @@ export function useDocStats(plugin: Plugin, storage: DocAnalysisStorage, deps: U
 
   /** ID 集来自上次分析；笔记本过滤已变化时阻断查询并提示重新分析 */
   function requireReAnalyze(): boolean {
-    if (analyzedNotebookId === deps.filterOptions.notebookId) return false
+    if (analyzedNotebookId.value === deps.filterOptions.notebookId) return false
     deps.queryState.results = []
     deps.queryState.hasQueried = true
     // 提示文案："筛选条件已变化，请重新分析"
@@ -239,9 +253,9 @@ export function useDocStats(plugin: Plugin, storage: DocAnalysisStorage, deps: U
   )
 
   return {
-    docStats, depthStats, statsLoading, hasAnalyzed, statsFilter,
+    docStats, depthStats, statsLoading, hasAnalyzed, statsStale, statsPartial, statsFilter,
     effectiveDuplicateGroups, duplicateNameFilter, platformUnpublishedCounts,
     analyzeDocStats, queryByBookmark, queryByStatsCategory,
-    loadDuplicateNameFilter,
+    loadDuplicateNameFilter, saveDuplicateNameFilter,
   }
 }

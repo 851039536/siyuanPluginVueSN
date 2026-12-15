@@ -31,6 +31,9 @@
       <StatsOverview
         :stats="docStats"
         :has-analyzed="hasAnalyzed"
+        :stale="statsStale"
+        :partial="statsPartial"
+        :list-filters-active="hasListFilters"
         :active-filter="statsFilter"
         :depth-stats="depthStats"
         :effective-duplicate-groups="effectiveDuplicateGroups"
@@ -172,15 +175,19 @@ const {
   depthStats,
   statsLoading,
   hasAnalyzed,
+  statsStale,
+  statsPartial,
   statsFilter,
   effectiveDuplicateGroups,
   duplicateNameFilter,
   healthSettings,
   loadHealthSettings,
+  saveHealthSettings,
   loadNotebooks,
   loadSavedOptions,
   saveOptions,
   loadDuplicateNameFilter,
+  saveDuplicateNameFilter,
   queryDocs,
   analyzeDocStats,
   queryByStatsCategory,
@@ -200,6 +207,18 @@ const {
 /** 非隐藏平台（过滤栏显示用） */
 const visiblePlatforms = computed(() => PLATFORM_META.value.filter((p) => !p.hidden))
 
+/** 当前是否有只作用于列表的搜索条件；统计只按笔记本与设置口径计算 */
+const hasListFilters = computed(() => {
+  const options = filterOptions
+  return Boolean(
+    options.titleKeyword.trim()
+    || options.contentKeyword.trim()
+    || options.bookmarkName.trim()
+    || options.wordCountMin > 0
+    || options.wordCountMax > 0,
+  )
+})
+
 const settingsVisible = ref(false)
 /** 统一设置保存中：阻止重复提交，成功前保持弹窗打开 */
 const settingsSaving = ref(false)
@@ -218,6 +237,8 @@ const { persistSettings } = useSettingsPersist({
   saveOptions,
   saveViewSettings,
   savePlatformMeta,
+  saveHealthSettings,
+  saveDuplicateNameFilter,
   analyze: analyzeDocStats,
 })
 

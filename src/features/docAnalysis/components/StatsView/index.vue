@@ -11,6 +11,28 @@
         :i18n="i18n"
       />
 
+      <Message
+        v-if="stale"
+        class="stats-stale"
+        severity="warn"
+      >
+        {{ i18n.reAnalyzeRequired }}
+      </Message>
+      <Message
+        v-if="partial"
+        class="stats-stale"
+        severity="warn"
+      >
+        {{ i18n.statsIncomplete }}
+      </Message>
+      <Message
+        v-if="listFiltersActive"
+        class="stats-stale"
+        severity="info"
+      >
+        {{ i18n.statsScopeHint }}
+      </Message>
+
       <!-- 大小分布条：点击区间下钻（与「大小分布」分区行点击等价） -->
       <DistributionBar
         :segments="sizeSegments"
@@ -67,6 +89,7 @@ import {
   computed,
   ref,
 } from "vue"
+import Message from "@/components/Message.vue"
 import { useStatsOverview } from "../../composables/useStatsOverview"
 import { formatI18n, resolveI18n } from "../../utils/docI18n"
 import DistributionBar from "./DistributionBar.vue"
@@ -76,6 +99,12 @@ import StatSection from "./StatSection.vue"
 interface Props {
   stats: DocStats
   hasAnalyzed: boolean
+  /** 笔记本范围已变化，当前统计来自上次分析 */
+  stale: boolean
+  /** 统计存在因单次上限截断的维度 */
+  partial: boolean
+  /** 列表搜索筛选处于启用状态（统计不应用这些列表条件） */
+  listFiltersActive: boolean
   activeFilter: string
   depthStats: DepthStats
   effectiveDuplicateGroups: DuplicateNameGroup[]

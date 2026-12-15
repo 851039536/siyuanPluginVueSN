@@ -1,0 +1,85 @@
+// 单词阅读 - 卡片列表视图
+@use 'variables' as *;
+
+.card-list {
+  flex: 1;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  grid-auto-rows: min-content;
+  gap: $s-2;
+  align-content: start;
+  min-height: 0;
+}
+
+.flashcard-item {
+  transition: border-color $fc-transition;
+
+  // .si-card 与 .flashcard-item 是同一元素（Card 根节点），须用复合选择器
+  &.si-card {
+    border-left: 3px solid var(--b3-theme-primary);
+  }
+
+  &:hover.si-card--bordered {
+    border-color: var(--b3-theme-primary);
+  }
+
+  @include fc-reveal-actions;
+
+  .card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: $s-2;
+    width: 100%;
+  }
+
+  .card-title {
+    font-size: $t-xs;
+    font-weight: $fw-semibold;
+    color: var(--b3-theme-on-background);
+    flex: 1;
+    word-break: break-word;
+    white-space: pre-wrap;
+
+    // 已标记（边学边写隐藏）的单词弱化显示
+    &.card-title--typing-hidden {
+      color: var(--b3-theme-on-surface);
+      opacity: 0.55;
+    }
+  }
+
+  .card-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: $fc-gap-tight;
+    width: 100%;
+  }
+}
+
+.card-list .flashcard-item .card-content {
+  font-size: $t-xs;
+  line-height: $lh-normal;
+  color: var(--b3-theme-on-background);
+  opacity: 0.85;
+  word-wrap: break-word;
+  white-space: pre-wrap;
+}
+
+// 版面类规则只按视口宽度判断：粗指针平板（≥769px）仍有空间放两列
+@include mobile {
+  .card-list {
+    grid-template-columns: 1fr;
+  }
+
+  // 6 个操作按钮并排会把标题挤到约 60px 宽：独占第二行并右对齐
+  .flashcard-item .card-header {
+    flex-wrap: wrap;
+
+    .card-actions {
+      flex: 0 0 100%;
+      justify-content: flex-end;
+    }
+  }
+}

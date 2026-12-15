@@ -102,3 +102,7 @@ const openPath = async () => {
   }
 }
 </script>
+
+<style scoped lang="scss">
+@use '../styles/PanelHeader.scss';
+</style>

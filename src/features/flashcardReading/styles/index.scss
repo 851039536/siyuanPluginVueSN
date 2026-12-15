@@ -1,86 +1,5 @@
+// 单词阅读 - 主面板外壳（各子组件样式由自身 scoped 样式加载）
 @use 'variables' as *;
-@forward 'variables';
-@use 'CardDialog';
-@use 'TypingPractice';
-@use 'StatisticsView';
-
-$fc-gap-tight: 6px; // 6px 紧密间距（无匹配全局Token）
-$fc-pad-h: 10px; // 10px 水平内边距（无匹配全局Token）
-$fc-pad-nav: 14px; // 14px 导航水平内边距（无匹配全局Token）
-
-.tag {
-  display: inline-flex;
-  align-items: center;
-  padding: $s-1 $fc-pad-h;
-  border-radius: $r-sm;
-  font-size: $t-xs;
-  font-weight: $fw-medium;
-  background: var(--b3-theme-surface);
-  color: var(--b3-theme-on-surface);
-
-  &.tag-small {
-    padding: $s-px2 $s-2;
-    font-size: $t-xs;
-  }
-
-  &.tag-rounded {
-    border-radius: $r-lg;
-  }
-
-  &.tag-info {
-    background: var(--b3-theme-primary);
-    color: $c-bg;
-  }
-
-  &.tag-contrast {
-    background: var(--b3-theme-on-background);
-    color: var(--b3-theme-background);
-  }
-
-  &.tag-secondary {
-    background: var(--b3-theme-surface-lighter);
-    color: var(--b3-theme-secondary);
-  }
-}
-
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: $s-4;
-  padding: $s-10 $s-5;
-  color: var(--b3-theme-on-surface);
-  opacity: 0.6;
-
-  p {
-    font-size: $t-xs;
-  }
-}
-
-.empty-state-hint {
-  font-size: $t-xs;
-  opacity: 0.7;
-  margin-top: -$s-2;
-}
-
-.card-navigation {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: $s-3;
-  padding: $s-2 $fc-pad-nav;
-  background: var(--b3-theme-surface-lighter);
-  border-radius: $r-base;
-  border: 1px solid var(--b3-border-color);
-
-  .tag {
-    white-space: nowrap;
-    flex-shrink: 0;
-    min-width: 52px;
-    text-align: center;
-  }
-}
 
 .flashcard-reading-panel {
   display: flex;
@@ -94,88 +13,6 @@ $fc-pad-nav: 14px; // 14px 导航水平内边距（无匹配全局Token）
   // Dock 面板根容器基准字号（硬规则：防止继承思源全局默认字号）
   font-size: $t-xs;
 
-  .panel-header-wrapper {
-    flex-shrink: 0;
-  }
-
-  .panel-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-
-    .panel-title {
-      display: flex;
-      align-items: center;
-      gap: $s-2;
-      margin: 0;
-      font-size: $t-xs;
-      font-weight: $fw-semibold;
-      color: var(--b3-theme-on-background);
-    }
-
-    .header-actions {
-      display: flex;
-      gap: $s-2;
-    }
-  }
-
-  .panel-meta {
-    display: flex;
-    align-items: baseline;
-    gap: $s-2;
-    margin-top: $s-2;
-    padding: $fc-gap-tight $fc-pad-h;
-    background: var(--b3-theme-surface-lighter);
-    border: 1px solid var(--b3-border-color);
-    border-radius: $r-base;
-    font-family: $ff-mono;
-  }
-
-  .category-filter {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: $s-2;
-    flex-wrap: wrap;
-    flex-shrink: 0;
-    margin-bottom: 0;
-
-    .filter-left {
-      display: flex;
-      align-items: center;
-      gap: $s-2;
-      flex: 1;
-      min-width: 150px;
-
-      label {
-        @include fc-label;
-        font-size: $t-2xs;
-        flex-shrink: 0;
-      }
-
-      .si-select {
-        flex: 1;
-        min-width: 0;
-      }
-    }
-
-    .filter-right {
-      display: flex;
-      align-items: center;
-      gap: $s-3;
-      flex: 1;
-      min-width: 200px;
-      justify-content: flex-end;
-
-      .statistics {
-        display: flex;
-        align-items: center;
-        gap: $s-2;
-        flex-shrink: 0;
-      }
-    }
-  }
-
   .card-container {
     flex: 1;
     display: flex;
@@ -183,128 +20,6 @@ $fc-pad-nav: 14px; // 14px 导航水平内边距（无匹配全局Token）
     gap: $s-3;
     overflow: hidden;
     min-height: 0;
-  }
-
-  .card-list {
-    flex: 1;
-    overflow-y: auto;
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    grid-auto-rows: min-content;
-    gap: $s-2;
-    align-content: start;
-    min-height: 0;
-  }
-
-  .flashcard-item {
-    transition: border-color $fc-transition;
-
-    // .si-card 与 .flashcard-item 是同一元素（Card 根节点），须用复合选择器
-    &.si-card {
-      border-left: 3px solid var(--b3-theme-primary);
-    }
-
-    &:hover.si-card--bordered {
-      border-color: var(--b3-theme-primary);
-    }
-
-    .card-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: $s-2;
-      width: 100%;
-
-      .card-title {
-        font-size: $t-xs;
-        font-weight: $fw-semibold;
-        color: var(--b3-theme-on-background);
-        flex: 1;
-        word-break: break-word;
-        white-space: pre-wrap;
-
-        // 已标记（边学边写隐藏）的单词弱化显示
-        &.card-title--typing-hidden {
-          color: var(--b3-theme-on-surface);
-          opacity: 0.55;
-        }
-      }
-
-      .card-actions {
-        display: flex;
-        gap: $s-1;
-        flex-shrink: 0;
-        opacity: 0;
-        transition: opacity $fc-transition;
-      }
-    }
-
-    // Codex: 操作按钮 hover 显示
-    &:hover .card-actions,
-    .card-header:focus-within .card-actions {
-      opacity: 1;
-    }
-
-    .card-footer {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: $fc-gap-tight;
-      width: 100%;
-    }
-  }
-
-  .flashcard-item .card-content {
-    font-size: $t-xs;
-    line-height: $lh-normal;
-    color: var(--b3-theme-on-background);
-    opacity: 0.85;
-    word-wrap: break-word;
-    white-space: pre-wrap;
-  }
-
-  .flashcard-item--single {
-    // 盲打模式: 模糊标题（TypingPractice 使用）
-    .card-title--covered {
-      filter: blur(8px);
-      user-select: none;
-      cursor: default;
-    }
-
-    .card-footer--single {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: $s-3;
-
-      .card-footer__meta {
-        display: flex;
-        align-items: center;
-        gap: $s-2;
-      }
-    }
-  }
-
-  .typing-practice {
-    > .flashcard-item {
-      flex: 1;
-      max-height: 350px;
-      display: flex;
-      flex-direction: column;
-
-      // .si-card 与 .flashcard-item 同元素，复合选择器才能命中
-      &.si-card {
-        height: 100%;
-        display: flex;
-        flex-direction: column;
-      }
-
-      .si-card__body {
-        flex: 1;
-        min-height: 0;
-        overflow-y: auto;
-      }
-    }
   }
 
   // 分页容器：仅负责居中，控件本体来自共享 Paginator（禁止在 feature 内自建控件样式）
@@ -323,61 +38,12 @@ $fc-pad-nav: 14px; // 14px 导航水平内边距（无匹配全局Token）
     border-top: 1px solid var(--b3-border-color);
     background: var(--b3-theme-background);
   }
-
 }
 
-@keyframes streak-pulse {
-  0% { transform: scale(1); }
-  50% { transform: scale(1.3); }
-  100% { transform: scale(1); }
-}
-
-// 移动端（触摸）：控件视觉 32–36px + 40px 伪元素命中区
-// 密度依据见 AGENTS_STYLE.md § 移动端密度与触摸目标
+// 移动端：根内边距 16 → 12，把宽度让给卡片内容
 @include mobile {
   .flashcard-reading-panel {
-    // 根内边距 16 → 12，把宽度让给卡片内容
     padding: $s-3;
-
-    // 面板头部图标按钮：视觉 32px、命中 40px
-    .panel-header .si-button.si-button--icon-only {
-      @include si-icon-button-touch;
-    }
-
-    // CardList 每张卡 6 个操作按钮：触摸设备无 hover，改为常驻。
-    // 选择器必须带上 .card-header：基础样式是 `.card-item .card-header .card-actions`（0,4,0），
-    // 少一层会被基础规则的 opacity: 0 盖掉（上一版即因此从未生效）
-    .flashcard-item .card-header .card-actions {
-      gap: $s-2;
-      opacity: 1;
-
-      .si-button.si-button--icon-only {
-        @include si-icon-button-touch;
-      }
-    }
-
-    // 筛选区：共享 Select / Input 传的是 xsmall 档（22px），局部抬到 36px
-    .category-filter {
-      gap: $s-1;
-
-      .filter-left label { font-size: $t-xs; }
-
-      // xsmall 档字段是 10px 字号，移动端一并抬到 12px
-      .si-input--xsmall .si-input__field {
-        min-height: 36px;
-        font-size: $t-xs;
-      }
-
-      .si-select--xsmall .si-select__trigger {
-        min-height: 36px;
-        font-size: $t-xs;
-      }
-      .si-select--xsmall .si-select__option {
-        min-height: 36px;
-        padding: 0 $s-4;
-        font-size: $t-xs;
-      }
-    }
 
     // 底部视图切换：三个等宽 32px 按钮（原为 22px 的 xsmall 文本按钮）
     .view-mode-toggle {
@@ -392,39 +58,19 @@ $fc-pad-nav: 14px; // 14px 导航水平内边距（无匹配全局Token）
       }
     }
 
-    // 卡片导航（单卡视图 / 边学边写共用）：视觉 32px、命中 40px
-    .card-navigation .si-button.si-button--icon-only {
-      @include si-icon-button-touch;
-    }
-
     // 分页：Paginator 传的是 xsmall（22px），抬到 32px
     .pagination {
-      .si-button { min-height: 32px; font-size: $t-xs; }
-      .si-button.si-button--icon-only { --button-size: 32px; }
-      .si-paginator__report { font-size: $t-xs; }
-    }
+      :deep(.si-button) {
+        min-height: 32px;
+        font-size: $t-xs;
+      }
 
-    // 空态主按钮（"添加卡片"）抬到 36px
-    .empty-state .si-button {
-      min-height: 36px;
-    }
-  }
-}
+      :deep(.si-button.si-button--icon-only) {
+        --button-size: 32px;
+      }
 
-// 版面类规则只按视口宽度判断：粗指针平板（≥769px）仍有空间放两列与一行操作
-@include mobile {
-  .flashcard-reading-panel {
-    .card-list {
-      grid-template-columns: 1fr;
-    }
-
-    // 6 个操作按钮并排会把标题挤到约 60px 宽：独占第二行并右对齐
-    .flashcard-item .card-header {
-      flex-wrap: wrap;
-
-      .card-actions {
-        flex: 0 0 100%;
-        justify-content: flex-end;
+      :deep(.si-paginator__report) {
+        font-size: $t-xs;
       }
     }
   }

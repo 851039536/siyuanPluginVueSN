@@ -1,0 +1,9 @@
+// 单词阅读 - 卡片元信息
+@use 'variables' as *;
+
+.flashcard-meta {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  min-width: 0;
+}

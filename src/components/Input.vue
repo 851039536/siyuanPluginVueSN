@@ -38,6 +38,7 @@
           :cols="cols"
           :autofocus="autofocus"
           :autocomplete="autocomplete"
+          :autocapitalize="autocapitalize"
           :wrap="wrap"
           :spellcheck="spellcheck"
           :inputmode="inputmode"
@@ -63,6 +64,7 @@
           :maxlength="maxlength"
           :minlength="minlength"
           :autocomplete="autocomplete"
+          :autocapitalize="autocapitalize"
           :pattern="pattern"
           :name="name"
           :form="form"
@@ -159,6 +161,8 @@ interface Props {
   maxlength?: number
   minlength?: number
   autocomplete?: string
+  /** 移动端自动大写行为（off 用于单词/代码类输入） */
+  autocapitalize?: "off" | "characters" | "words" | "sentences"
   pattern?: string
   clearable?: boolean
   /** 无边框外观：去掉 wrapper 的边框与底色，供复合控件（如标签输入框）内嵌使用 */

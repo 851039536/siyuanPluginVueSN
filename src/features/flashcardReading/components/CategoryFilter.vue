@@ -19,13 +19,14 @@
         @update:modelValue="(val) => $emit('update:searchQuery', val as string)"
       />
       <div class="statistics">
-        <span class="tag tag-secondary">{{ t.total }}: {{ totalCards }}</span>
-        <span
+        <Tag variant="secondary">{{ t.total }}: {{ totalCards }}</Tag>
+        <Tag
           v-if="selectedCategory !== 'all' || searchQuery"
-          class="tag tag-info"
+          variant="info"
+          fill
         >
           {{ selectedCategory !== 'all' ? selectedCategory : t.filtered }}: {{ filteredCount }}
-        </span>
+        </Tag>
       </div>
     </div>
   </div>
@@ -36,6 +37,7 @@ import type { I18n } from "../types"
 import type { SelectOption } from "@/components/Select.vue"
 import Input from "@/components/Input.vue"
 import Select from "@/components/Select.vue"
+import Tag from "@/components/Tag.vue"
 import { useI18n } from "../composables/useI18n"
 
 const props = defineProps<{
@@ -54,3 +56,7 @@ defineEmits<{
 
 const t = useI18n(props.i18n)
 </script>
+
+<style scoped lang="scss">
+@use '../styles/CategoryFilter.scss';
+</style>

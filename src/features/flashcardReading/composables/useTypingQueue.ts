@@ -5,62 +5,18 @@ import {
   computed,
   ref,
 } from "vue"
-
-/** 计算每张卡片的权重（练习次数越少权重越高） */
-function computeWeights(list: Flashcard[]): number[] {
-  const maxCount = Math.max(...list.map((c) => c.practiceCount || 0), 0)
-  return list.map((c) =>
-    maxCount > 0 ? 1 + maxCount - (c.practiceCount || 0) : 1,
-  )
-}
-
+import {
+  buildWeightedQueue,
+  pickRandomIndex,
+} from "../utils"
 
 export function useTypingQueue(cards: Ref<Flashcard[]>) {
   const currentIndex = ref(0)
 
-  const buildQueue = (): Flashcard[] => {
-    const list = cards.value
-    if (list.length <= 1) return [...list]
-
-    const weights = computeWeights(list)
-    const entries = list.map((card, i) => ({
-      card,
-      weight: weights[i],
-    }))
-    let totalWeight = weights.reduce((sum, w) => sum + w, 0)
-
-    const result: Flashcard[] = []
-    let remaining = entries.length
-
-    while (remaining > 0) {
-      let rand = Math.random() * totalWeight
-      let pickedIdx = 0
-
-      for (let i = 0; i < remaining; i++) {
-        rand -= entries[i].weight
-        if (rand <= 0) {
-          pickedIdx = i
-          break
-        }
-      }
-
-      result.push(entries[pickedIdx].card)
-      totalWeight -= entries[pickedIdx].weight
-      remaining--
-
-      // 交换到末尾 + 减少长度 = O(1) 删除，替代 splice O(n)
-      if (pickedIdx < remaining) {
-        entries[pickedIdx] = entries[remaining]
-      }
-    }
-
-    return result
-  }
-
-  const queue = ref<Flashcard[]>(buildQueue())
+  const queue = ref<Flashcard[]>(buildWeightedQueue(cards.value))
 
   const rebuild = () => {
-    queue.value = buildQueue()
+    queue.value = buildWeightedQueue(cards.value)
     if (currentIndex.value >= queue.value.length) {
       currentIndex.value = 0
     }
@@ -85,14 +41,27 @@ export function useTypingQueue(cards: Ref<Flashcard[]>) {
 
   const random = () => {
     if (queue.value.length <= 1) return
-    let newIndex: number
-    do {
-      newIndex = Math.floor(Math.random() * queue.value.length)
-    } while (
-      newIndex === currentIndex.value
-      && queue.value.length > 1
+    currentIndex.value = pickRandomIndex(
+      queue.value.length,
+      currentIndex.value,
     )
-    currentIndex.value = newIndex
+  }
+
+  /**
+   * 从队列原位移除一张卡并保持当前进度（练习中标记当前词时使用）
+   * 若移除的是当前项之前的卡，索引前移；若当前项已越界，回退到末项
+   */
+  const remove = (cardId: string) => {
+    const list = queue.value
+    const index = list.findIndex((card) => card.id === cardId)
+    if (index === -1) return
+
+    list.splice(index, 1)
+    if (index < currentIndex.value) {
+      currentIndex.value--
+    } else if (currentIndex.value >= list.length) {
+      currentIndex.value = Math.max(0, list.length - 1)
+    }
   }
 
   return {
@@ -103,5 +72,6 @@ export function useTypingQueue(cards: Ref<Flashcard[]>) {
     next,
     random,
     rebuild,
+    remove,
   }
 }

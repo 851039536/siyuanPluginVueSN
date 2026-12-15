@@ -3,67 +3,28 @@
   <div class="statistics-view">
     <div class="stats-overview">
       <Card
+        v-for="item in overviewItems"
+        :key="item.label"
         variant="bordered"
         size="xsmall"
         class="stat-item"
       >
         <div class="stat-item-inner">
-          <div class="stat-icon stat-icon--primary">
+          <div
+            class="stat-icon"
+            :class="`stat-icon--${item.tone}`"
+          >
             <IconWrapper
-              name="refresh"
-              :size="18"
+              :name="item.icon"
+              :size="item.iconSize"
             />
           </div>
           <div class="stat-body">
             <div class="stat-value">
-              {{ statistics.totalPractice }}
+              {{ item.value }}
             </div>
             <div class="stat-label">
-              {{ t.totalPractice }}
-            </div>
-          </div>
-        </div>
-      </Card>
-      <Card
-        variant="bordered"
-        size="xsmall"
-        class="stat-item"
-      >
-        <div class="stat-item-inner">
-          <div class="stat-icon stat-icon--success">
-            <IconWrapper
-              name="success"
-              :size="22"
-            />
-          </div>
-          <div class="stat-body">
-            <div class="stat-value">
-              {{ statistics.practicedCards }}
-            </div>
-            <div class="stat-label">
-              {{ t.practicedCards }}
-            </div>
-          </div>
-        </div>
-      </Card>
-      <Card
-        variant="bordered"
-        size="xsmall"
-        class="stat-item"
-      >
-        <div class="stat-item-inner">
-          <div class="stat-icon stat-icon--info">
-            <IconWrapper
-              name="listBulleted"
-              :size="18"
-            />
-          </div>
-          <div class="stat-body">
-            <div class="stat-value">
-              {{ statistics.totalCards }}
-            </div>
-            <div class="stat-label">
-              {{ t.totalCards }}
+              {{ item.label }}
             </div>
           </div>
         </div>
@@ -80,12 +41,11 @@
         <span class="progress-title">{{ t.masteryProgress }}</span>
         <span class="progress-percent">{{ statistics.practicedCards }}/{{ statistics.totalCards }} ({{ masteryPercent }}%)</span>
       </div>
-      <div class="progress-bar">
-        <div
-          class="progress-fill"
-          :style="{ width: `${masteryPercent}%` }"
-        />
-      </div>
+      <ProgressBar
+        :value="masteryPercent"
+        size="xsmall"
+        :show-value="false"
+      />
     </Card>
 
     <Card
@@ -153,26 +113,25 @@
           >{{ index + 1 }}</span>
           <div class="rank-info">
             <span class="rank-title">{{ item.title }}</span>
-            <span class="category-tag">{{ item.category }}</span>
+            <Tag
+              size="xsmall"
+              variant="secondary"
+            >
+              {{ item.category }}
+            </Tag>
           </div>
           <span class="rank-count">{{ item.count }}</span>
         </div>
       </div>
     </Card>
 
-    <div
+    <FlashcardEmpty
       v-if="statistics.totalCards === 0"
-      class="empty-state"
-    >
-      <IconWrapper
-        name="statistics"
-        :size="40"
-      />
-      <p>{{ t.noPracticeData }}</p>
-      <p class="empty-state-hint">
-        {{ t.startPracticeHint }}
-      </p>
-    </div>
+      icon="statistics"
+      :icon-size="40"
+      :message="t.noPracticeData"
+      :hint="t.startPracticeHint"
+    />
   </div>
 </template>
 
@@ -181,26 +140,66 @@ import type {
   I18n,
   StatisticsData,
 } from "../types"
+import type { IconKey } from "@/components/kit/icons"
 import { computed } from "vue"
 import Card from "@/components/Card.vue"
 import IconWrapper from "@/components/IconWrapper.vue"
+import ProgressBar from "@/components/ProgressBar.vue"
+import Tag from "@/components/Tag.vue"
 import { useI18n } from "../composables/useI18n"
+import { calculatePercent } from "../utils"
+import FlashcardEmpty from "./FlashcardEmpty.vue"
+
+interface OverviewItem {
+  label: string
+  value: number
+  icon: IconKey
+  iconSize: number
+  tone: "primary" | "success" | "info"
+}
 
 const props = defineProps<{
   statistics: StatisticsData
   i18n: I18n
 }>()
 
+const t = useI18n(props.i18n)
+
+const overviewItems = computed<OverviewItem[]>(() => [
+  {
+    label: t.value.totalPractice,
+    value: props.statistics.totalPractice,
+    icon: "refresh",
+    iconSize: 18,
+    tone: "primary",
+  },
+  {
+    label: t.value.practicedCards,
+    value: props.statistics.practicedCards,
+    icon: "success",
+    iconSize: 22,
+    tone: "success",
+  },
+  {
+    label: t.value.totalCards,
+    value: props.statistics.totalCards,
+    icon: "listBulleted",
+    iconSize: 18,
+    tone: "info",
+  },
+])
+
 const masteryPercent = computed(() =>
-  props.statistics.totalCards > 0
-    ? Math.round(props.statistics.practicedCards / props.statistics.totalCards * 100)
-    : 0,
+  calculatePercent(
+    props.statistics.practicedCards,
+    props.statistics.totalCards,
+  ),
 )
 
 const categoryPercent = (count: number) =>
-  props.statistics.totalPractice > 0
-    ? Math.round(count / props.statistics.totalPractice * 100)
-    : 0
-
-const t = useI18n(props.i18n)
+  calculatePercent(count, props.statistics.totalPractice)
 </script>
+
+<style scoped lang="scss">
+@use '../styles/StatisticsView.scss';
+</style>

@@ -1,16 +1,73 @@
-// 单词阅读 - 局部变量和 mixin
+// 单词阅读 - 局部变量和 mixin（feature 样式唯一来源）
 @forward '@/variables.scss';
-// @forward 透传全局 Token（$ff-mono/$r-base/$font-size-*/$spacing-* 等）给下游
-// mixin 内部通过 @use 别名引用全局 Token（@forward 不进本地作用域）
+// @forward 只负责把全局 Token/mixin 转发给下游，本文件内引用需 @use 命名空间
 @use '@/variables.scss' as v;
 
 $fc-transition: 0.12s;
+$fc-gap-tight: 6px; // 6px 紧密间距（无匹配全局Token）
+$fc-pad-h: 10px; // 10px 水平内边距（无匹配全局Token）
+$fc-pad-nav: 14px; // 14px 导航水平内边距（无匹配全局Token）
 
-// Codex 大写标签 mixin
-@mixin fc-label {
-  font-weight: v.$fw-bold;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--b3-theme-on-surface);
-  opacity: 0.45;
+// 卡片操作区：默认隐藏，hover/focus-within 显示；触摸设备常驻（由 Button 组自己处理尺寸）
+@mixin fc-reveal-actions {
+  .card-actions {
+    opacity: 0;
+    transition: opacity $fc-transition;
+  }
+
+  &:hover .card-actions,
+  &:focus-within .card-actions {
+    opacity: 1;
+  }
+
+  @include v.mobile {
+    .card-actions {
+      opacity: 1;
+    }
+  }
+}
+
+// 单卡纵向堆叠：卡片撑满剩余高度，正文区内部滚动
+@mixin fc-card-stack {
+  flex: 1;
+  max-height: 350px;
+  display: flex;
+  flex-direction: column;
+
+  &.si-card {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+
+  :deep(.si-card__body) {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+}
+
+// 移动端把共享 Input/Select 指定档位抬到 36px（含下拉选项高度）；仅用于 scoped 样式
+@mixin fc-mobile-field($size) {
+  :deep(.si-input--#{$size} .si-input__field) {
+    min-height: 36px;
+    font-size: v.$t-xs;
+  }
+
+  :deep(.si-select--#{$size} .si-select__trigger) {
+    min-height: 36px;
+    font-size: v.$t-xs;
+  }
+
+  :deep(.si-select--#{$size} .si-select__option) {
+    min-height: 36px;
+    padding: 0 v.$s-4;
+    font-size: v.$t-xs;
+  }
+}
+
+// 正确/错误等状态表面色：浅底 + 同色边框
+@mixin fc-state-surface($color, $bg-alpha: 0.08, $border-alpha: 0.3) {
+  background: rgba($color, $bg-alpha);
+  border-color: rgba($color, $border-alpha);
 }

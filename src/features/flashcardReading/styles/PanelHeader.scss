@@ -1,0 +1,33 @@
+// 单词阅读 - 面板标题栏
+@use 'variables' as *;
+
+.panel-header-wrapper {
+  flex-shrink: 0;
+}
+
+.panel-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+
+  .panel-title {
+    display: flex;
+    align-items: center;
+    gap: $s-2;
+    margin: 0;
+    font-size: $t-xs;
+    font-weight: $fw-semibold;
+    color: var(--b3-theme-on-background);
+  }
+
+  .header-actions {
+    display: flex;
+    gap: $s-2;
+  }
+}
+
+@include mobile {
+  .panel-header .si-button.si-button--icon-only {
+    @include si-icon-button-touch;
+  }
+}

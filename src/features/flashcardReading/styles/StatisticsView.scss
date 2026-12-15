@@ -1,265 +1,231 @@
 // 单词阅读 - 统计视图样式
 @use 'variables' as *;
-// 本模块本地 `_variables.scss` 已占用 `*` 命名空间，全局 Token 以 `g.` 命名空间引用
-@use "@/variables.scss" as g;
 
-.flashcard-reading-panel {
-  .statistics-view {
+.statistics-view {
+  flex: 1;
+  overflow-y: auto;
+  padding: $s-1 $s-1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: $s-2;
+
+  .stats-overview {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: $s-1;
+
+    .stat-item-inner {
+      display: flex;
+      align-items: center;
+      gap: $s-2;
+
+      .stat-icon {
+        flex-shrink: 0;
+        &--primary { color: var(--b3-theme-primary); }
+        &--success { color: $c-success; }
+        &--info { color: $c-info; }
+      }
+
+      .stat-body {
+        flex: 1;
+        min-width: 0;
+
+        .stat-value {
+          // 字号白名单：统计数值为数据突出展示，允许超出两级字号制
+          font-size: $t-base;
+          font-weight: $fw-bold;
+          font-family: $ff-mono;
+          color: var(--b3-theme-on-background);
+          line-height: $lh-tight;
+        }
+
+        .stat-label {
+          @include si-meta-caps-label(0.45);
+          font-size: $t-2xs;
+          margin-top: $s-px2;
+        }
+      }
+    }
+  }
+
+  .progress-section {
+    .progress-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: $s-2;
+
+      .progress-title {
+        @include si-meta-caps-label(0.45);
+        font-size: $t-2xs;
+      }
+
+      .progress-percent {
+        font-size: $t-2xs;
+        font-weight: $fw-semibold;
+        font-family: $ff-mono;
+        color: var(--b3-theme-primary);
+      }
+    }
+  }
+
+  .chart-card {
+    max-height: 200px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+
+    :deep(.si-card__body) {
+      overflow-y: auto;
+      flex: 1;
+      min-height: 0;
+    }
+  }
+
+  .rank-card {
     flex: 1;
-    overflow-y: auto;
-    padding: $s-1 $s-1;
     min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: $s-2;
+    overflow: hidden;
 
-    .stats-overview {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: $s-1;
-
-      .stat-item-inner {
-        display: flex;
-        align-items: center;
-        gap: $s-2;
-
-        .stat-icon {
-          flex-shrink: 0;
-          &--primary { color: var(--b3-theme-primary); }
-          &--success { color: $c-success; }
-          &--info { color: $c-info; }
-        }
-
-        .stat-body {
-          flex: 1;
-          min-width: 0;
-
-          .stat-value {
-            // 字号白名单：统计数值为数据突出展示，允许超出两级字号制
-            font-size: $t-base;
-            font-weight: $fw-bold;
-            font-family: $ff-mono;
-            color: var(--b3-theme-on-background);
-            line-height: $lh-tight;
-          }
-
-          .stat-label {
-            @include fc-label;
-            font-size: $t-2xs;
-            margin-top: $s-px2;
-          }
-        }
-      }
-    }
-
-    .progress-section {
-      .progress-header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        margin-bottom: $s-2;
-
-        .progress-title {
-          @include fc-label;
-          font-size: $t-2xs;
-        }
-
-        .progress-percent {
-          font-size: $t-2xs;
-          font-weight: $fw-semibold;
-          font-family: $ff-mono;
-          color: var(--b3-theme-primary);
-        }
-      }
-
-      .progress-bar {
-        height: 4px;
-        background: var(--b3-theme-surface-lighter);
-        border-radius: g.$r-px2;
-        overflow: hidden;
-
-        .progress-fill {
-          height: 100%;
-          background: linear-gradient(90deg, var(--b3-theme-primary), $c-info);
-          border-radius: g.$r-px2;
-          transition: width 0.3s ease;
-        }
-      }
-    }
-
-    .chart-card {
-      max-height: 200px;
-      flex-shrink: 0;
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-
-      .si-card__body {
-        overflow-y: auto;
-        flex: 1;
-        min-height: 0;
-      }
-    }
-
-    .rank-card {
+    :deep(.si-card__body) {
+      overflow-y: auto;
       flex: 1;
       min-height: 0;
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-
-      .si-card__body {
-        overflow-y: auto;
-        flex: 1;
-        min-height: 0;
-      }
     }
+  }
 
-    .chart-card-title {
+  .chart-card-title {
+    display: flex;
+    align-items: center;
+    gap: $s-1;
+    @include si-meta-caps-label(0.6);
+  }
+
+  .bar-chart {
+    display: flex;
+    flex-direction: column;
+    gap: $s-1;
+
+    .bar-item {
       display: flex;
       align-items: center;
       gap: $s-1;
-      font-size: $t-2xs;
-      font-weight: $fw-bold;
-      letter-spacing: 0.04em;
-      color: var(--b3-theme-on-surface);
-      opacity: 0.6;
+
+      .bar-label {
+        min-width: 40px;
+        max-width: 60px;
+        @include si-meta-caps-label(0.7);
+        text-align: right;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+
+      .bar-container {
+        flex: 1;
+        height: 18px;
+        background: var(--b3-theme-surface-lighter);
+        border-radius: $r-base;
+        overflow: hidden;
+
+        .bar-fill {
+          height: 100%;
+          display: flex;
+          align-items: center;
+          justify-content: flex-end;
+          padding-right: $s-2;
+          border-radius: $r-base;
+          min-width: 24px;
+          transition: width 0.3s ease;
+
+          &--0 { background: var(--b3-theme-primary); }
+          &--1 { background: $c-info; }
+          &--2 { background: $c-success; }
+          &--3 { background: $c-accent; }
+
+          .bar-value {
+            font-size: $t-2xs;
+            font-weight: $fw-semibold;
+            font-family: $ff-mono;
+            color: $c-bg;
+          }
+        }
+      }
     }
+  }
 
-    .bar-chart {
+  .rank-list {
+    display: flex;
+    flex-direction: column;
+    gap: $s-1;
+
+    .rank-item {
       display: flex;
-      flex-direction: column;
-      gap: $s-1;
+      align-items: center;
+      gap: $s-2;
+      padding: $s-1 $s-2;
+      background: var(--b3-theme-surface-lighter);
+      border: 1px solid var(--b3-border-color);
+      border-radius: $r-base;
+      transition: border-color $fc-transition;
 
-      .bar-item {
+      &:hover {
+        border-color: var(--b3-theme-primary);
+      }
+
+      &--top {
+        background: var(--b3-theme-surface);
+        border: 1px solid var(--b3-theme-primary);
+      }
+
+      .rank-number {
+        width: 18px;
+        height: 18px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: $r-base;
+        font-size: $t-2xs;
+        font-weight: $fw-bold;
+        font-family: $ff-mono;
+        flex-shrink: 0;
+        background: var(--b3-theme-surface);
+        color: var(--b3-theme-secondary);
+
+        &--top {
+          background: var(--b3-theme-primary);
+          color: var(--b3-theme-on-primary);
+        }
+      }
+
+      .rank-info {
+        flex: 1;
+        min-width: 0;
         display: flex;
         align-items: center;
         gap: $s-1;
 
-        .bar-label {
-          min-width: 40px;
-          max-width: 60px;
-          @include fc-label;
-          font-size: $t-2xs;
-          text-align: right;
+        .rank-title {
+          font-size: $t-xs;
+          font-weight: $fw-medium;
+          color: var(--b3-theme-on-background);
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;
-          flex-shrink: 0;
-          opacity: 0.7;
-        }
-
-        .bar-container {
-          flex: 1;
-          height: 18px;
-          background: var(--b3-theme-surface-lighter);
-          border-radius: $r-base;
-          overflow: hidden;
-
-          .bar-fill {
-            height: 100%;
-            display: flex;
-            align-items: center;
-            justify-content: flex-end;
-            padding-right: $s-2;
-            border-radius: $r-base;
-            min-width: 24px;
-            transition: width 0.3s ease;
-
-            &--0 { background: var(--b3-theme-primary); }
-            &--1 { background: $c-info; }
-            &--2 { background: $c-success; }
-            &--3 { background: $c-accent; }
-
-            .bar-value {
-              font-size: $t-2xs;
-              font-weight: $fw-semibold;
-              font-family: $ff-mono;
-              color: $c-bg;
-            }
-          }
         }
       }
-    }
 
-    .rank-list {
-      display: flex;
-      flex-direction: column;
-      gap: $s-1;
-
-      .rank-item {
-        display: flex;
-        align-items: center;
-        gap: $s-2;
-        padding: $s-1 $s-2;
-        background: var(--b3-theme-surface-lighter);
-        border: 1px solid var(--b3-border-color);
-        border-radius: $r-base;
-        transition: border-color $fc-transition;
-
-        &:hover {
-          border-color: var(--b3-theme-primary);
-        }
-
-        &--top {
-          background: var(--b3-theme-surface);
-          border: 1px solid var(--b3-theme-primary);
-        }
-
-        .rank-number {
-          width: 18px;
-          height: 18px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          border-radius: $r-base;
-          font-size: $t-2xs;
-          font-weight: $fw-bold;
-          font-family: $ff-mono;
-          flex-shrink: 0;
-          background: var(--b3-theme-surface);
-          color: var(--b3-theme-secondary);
-
-          &--top {
-            background: var(--b3-theme-primary);
-            color: var(--b3-theme-on-primary);
-          }
-        }
-
-        .rank-info {
-          flex: 1;
-          min-width: 0;
-          display: flex;
-          align-items: center;
-          gap: $s-1;
-
-          .rank-title {
-            font-size: $t-xs;
-            font-weight: $fw-medium;
-            color: var(--b3-theme-on-background);
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-          }
-
-          .category-tag {
-            @include fc-label;
-            padding: 1px $s-1;
-            font-size: $t-2xs;
-            background: var(--b3-theme-surface-lighter);
-            border-radius: $r-base;
-            flex-shrink: 0;
-            opacity: 0.7;
-          }
-        }
-
-        .rank-count {
-          font-size: $t-xs;
-          font-weight: $fw-bold;
-          font-family: $ff-mono;
-          color: var(--b3-theme-primary);
-          flex-shrink: 0;
-        }
+      .rank-count {
+        font-size: $t-xs;
+        font-weight: $fw-bold;
+        font-family: $ff-mono;
+        color: var(--b3-theme-primary);
+        flex-shrink: 0;
       }
     }
   }

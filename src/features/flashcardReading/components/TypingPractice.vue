@@ -3,96 +3,76 @@
   <div class="typing-practice">
     <div class="typing-controls">
       <div class="typing-controls__options">
-        <button
-          class="typing-case-toggle"
-          :class="{ 'typing-case-toggle--active': caseInsensitive }"
+        <ToggleButton
+          :model-value="caseInsensitive"
+          size="xsmall"
+          :on-label="t.caseInsensitive"
+          :off-label="t.caseSensitive"
           :title="caseInsensitive ? t.typingTitleCaseInsensitive : t.typingTitleCaseSensitive"
-          @click="emit('update:caseInsensitive', !caseInsensitive)"
-        >
-          <span class="typing-case-toggle__label">Aa</span>
-          <span class="typing-case-toggle__text">
-            {{ caseInsensitive ? t.caseInsensitive : t.caseSensitive }}
-          </span>
-        </button>
+          @update:model-value="emit('update:caseInsensitive', $event)"
+        />
         <!-- 切换按钮提示："当前：输错立即重试" / "当前：输错稍后重试" -->
-        <button
-          class="typing-case-toggle"
-          :class="{ 'typing-case-toggle--active': instantReset }"
+        <ToggleButton
+          :model-value="instantReset"
+          size="xsmall"
+          :on-label="t.instantReset"
+          :off-label="t.delayedReset"
+          on-icon="refresh"
+          off-icon="refresh"
           :title="instantReset ? t.typingTitleInstantReset : t.typingTitleDelayedReset"
-          @click="emit('update:instantReset', !instantReset)"
-        >
-          <IconWrapper
-            name="refresh"
-            :size="14"
-            class="typing-case-toggle__icon"
-          />
-          <span class="typing-case-toggle__text">
-            {{ instantReset ? t.instantReset : t.delayedReset }}
-          </span>
-        </button>
-        <button
-          class="typing-case-toggle"
-          :class="{ 'typing-case-toggle--active': coverMode }"
+          @update:model-value="emit('update:instantReset', $event)"
+        />
+        <ToggleButton
+          :model-value="coverMode"
+          size="xsmall"
+          :on-label="t.coverMode"
+          :off-label="t.revealMode"
+          on-icon="eyeOff"
+          off-icon="eye"
           :title="coverMode ? t.typingTitleCoverMode : t.typingTitleRevealMode"
-          @click="emit('update:coverMode', !coverMode)"
-        >
-          <IconWrapper
-            :name="coverMode ? 'eyeOff' : 'eye'"
-            :size="14"
-            class="typing-case-toggle__icon"
-          />
-          <span class="typing-case-toggle__text">
-            {{ coverMode ? t.coverMode : t.revealMode }}
-          </span>
-        </button>
-        <button
-          class="typing-case-toggle"
-          :class="{ 'typing-case-toggle--active': timerEnabled }"
+          @update:model-value="emit('update:coverMode', $event)"
+        />
+        <ToggleButton
+          :model-value="timerEnabled"
+          size="xsmall"
+          :on-label="t.typingTimerOn"
+          :off-label="t.typingTimerOff"
+          on-icon="timerOutline"
+          off-icon="timerOutline"
           :title="timerEnabled ? t.typingTitleTimerOn : t.typingTitleTimerOff"
-          @click="emit('update:timerEnabled', !timerEnabled)"
-        >
-          <IconWrapper
-            name="timerOutline"
-            :size="14"
-            class="typing-case-toggle__icon"
-          />
-          <!-- 计时开关文案："计时" / "计时关" -->
-          <span class="typing-case-toggle__text">
-            {{ timerEnabled ? t.typingTimerOn : t.typingTimerOff }}
-          </span>
-        </button>
+          @update:model-value="emit('update:timerEnabled', $event)"
+        />
         <!-- 标记过滤开关："隐藏标记" / "显示标记" -->
-        <button
-          class="typing-case-toggle"
-          :class="{ 'typing-case-toggle--active': hideMarked }"
+        <ToggleButton
+          :model-value="hideMarked"
+          size="xsmall"
+          :on-label="t.typingHideMarkedOn"
+          :off-label="t.typingHideMarkedOff"
+          on-icon="eyeOff"
+          off-icon="eye"
           :title="hideMarked ? t.typingTitleHideMarkedOn : t.typingTitleHideMarkedOff"
-          @click="emit('update:hideMarked', !hideMarked)"
-        >
-          <IconWrapper
-            :name="hideMarked ? 'eyeOff' : 'eye'"
-            :size="14"
-            class="typing-case-toggle__icon"
-          />
-          <span class="typing-case-toggle__text">
-            {{ hideMarked ? t.typingHideMarkedOn : t.typingHideMarkedOff }}
-          </span>
-        </button>
+          @update:model-value="emit('update:hideMarked', $event)"
+        />
       </div>
       <div class="typing-controls__config">
         <span class="typing-session-config__label">{{ t.sessionSizeLabel }}</span>
-        <button
+        <Button
           class="typing-session-config__btn"
+          variant="secondary"
+          size="xsmall"
           @click="changeSessionSize(-5)"
         >
           −
-        </button>
+        </Button>
         <span class="typing-session-config__value">{{ sessionSize }}</span>
-        <button
+        <Button
           class="typing-session-config__btn"
+          variant="secondary"
+          size="xsmall"
           @click="changeSessionSize(5)"
         >
           +
-        </button>
+        </Button>
         <span class="typing-session-config__unit">{{ t.typingCardUnit }}</span>
       </div>
     </div>
@@ -117,39 +97,36 @@
       >
         <p class="typing-reference__content">{{ currentCard.content }}</p>
         <div class="typing-reference__footer">
-          <span class="typing-reference__meta">
-            <span class="tag tag-small tag-info">{{ currentCard.category }}</span>
-            <span class="tag tag-small tag-contrast">{{ t.practiceCount }}: {{ currentCard.practiceCount || 0 }}</span>
-          </span>
-          <!-- 标记当前词按钮："标记后边学边写不显示" / "已标记：边学边写中隐藏，点击恢复" -->
-          <Button
-            variant="ghost"
-            size="xsmall"
-            :icon="currentCard.typingHidden ? 'eye' : 'eyeOff'"
-            :iconSize="12"
-            :title="currentCard.typingHidden ? t.unmarkForTypingHide : t.markForTypingHide"
-            @click="$emit('toggleHidden', currentCard)"
+          <FlashcardMeta
+            :card="currentCard"
+            :i18n="i18n"
           />
-          <Button
-            variant="ghost"
-            size="xsmall"
-            icon="play"
-            :iconSize="12"
-            :title="t.play"
-            @click="$emit('play', currentCard)"
+          <!-- 标记当前词按钮："标记后边学边写不显示" / "已标记：边学边写中隐藏，点击恢复" -->
+          <FlashcardActions
+            :card="currentCard"
+            :i18n="i18n"
+            show-mark
+            :show-copy="false"
+            :show-edit="false"
+            :show-delete="false"
+            :icon-size="12"
+            @toggleTypingHidden="emit('toggleHidden', $event)"
+            @play="emit('play', $event)"
           />
         </div>
       </div>
 
       <div class="typing-input-wrapper">
-        <input
+        <Input
           ref="inputEl"
-          v-model="typedWord"
           class="typing-input"
+          :model-value="typedWord"
           :placeholder="typingPlaceholder"
+          size="large"
           autocomplete="off"
           autocapitalize="off"
-          spellcheck="false"
+          :spellcheck="false"
+          @update:model-value="onTypedInput"
           @keydown="handleKeydown"
           @focus="onFocus"
           @blur="onBlur"
@@ -188,35 +165,16 @@
       </div>
     </div>
 
-    <div class="card-navigation">
-      <Button
-        variant="ghost"
-        icon="chevronLeft"
-        :disabled="currentIndex === 0"
-        :title="t.previous"
-        @click="$emit('previous')"
-      />
-      <Button
-        variant="ghost"
-        icon="shuffle"
-        :title="t.randomCard"
-        @click="$emit('random')"
-      />
-      <span class="tag tag-rounded">{{ currentIndex + 1 }} / {{ totalCards }}</span>
-      <Button
-        variant="ghost"
-        icon="skipNext"
-        :title="t.skipCard"
-        @click="$emit('skip')"
-      />
-      <Button
-        variant="ghost"
-        icon="chevronRight"
-        :disabled="currentIndex === totalCards - 1"
-        :title="t.next"
-        @click="$emit('next')"
-      />
-    </div>
+    <CardNavigation
+      :current-index="currentIndex"
+      :total-cards="totalCards"
+      :i18n="i18n"
+      show-skip
+      @previous="emit('previous')"
+      @next="emit('next')"
+      @random="emit('random')"
+      @skip="emit('skip')"
+    />
 
     <div
       v-if="sessionTotal > 0"
@@ -224,7 +182,7 @@
     >
       <span>{{ sessionCorrect }} / {{ sessionTotal }}</span>
       <span class="typing-session-stats__sep">·</span>
-      <span>{{ Math.round(sessionCorrect / sessionTotal * 100) }}%</span>
+      <span>{{ correctPercent }}%</span>
       <IconWrapper
         v-if="streak >= 2"
         name="warning"
@@ -233,7 +191,7 @@
       /> x{{ streak }}
       <template v-if="timerEnabled">
         <span class="typing-session-stats__sep">·</span>
-        <span class="typing-timer"><IconWrapper name="timerOutline" :size="12" class="typing-timer__icon" /> {{ formatTime(elapsedSeconds) }}</span>
+        <span class="typing-timer"><IconWrapper name="timerOutline" :size="12" class="typing-timer__icon" /> {{ formatDuration(elapsedSeconds) }}</span>
       </template>
     </div>
 
@@ -247,10 +205,10 @@
       <div class="typing-round-summary__stats">
         <span>{{ sessionCorrect }} / {{ sessionTotal }} {{ t.summaryCorrect }}</span>
         <span class="typing-session-stats__sep">·</span>
-        <span>{{ Math.round(sessionCorrect / sessionTotal * 100) }}%</span>
+        <span>{{ correctPercent }}%</span>
         <template v-if="timerEnabled">
           <span class="typing-session-stats__sep">·</span>
-          <span><IconWrapper name="timerOutline" :size="12" class="typing-timer__icon" /> {{ formatTime(elapsedSeconds) }}</span>
+          <span><IconWrapper name="timerOutline" :size="12" class="typing-timer__icon" /> {{ formatDuration(elapsedSeconds) }}</span>
         </template>
       </div>
       <Button
@@ -278,7 +236,16 @@ import {
 } from "vue"
 import Button from "@/components/Button.vue"
 import IconWrapper from "@/components/IconWrapper.vue"
+import Input from "@/components/Input.vue"
+import ToggleButton from "@/components/ToggleButton.vue"
 import { useI18n } from "../composables/useI18n"
+import {
+  calculatePercent,
+  formatDuration,
+} from "../utils"
+import CardNavigation from "./CardNavigation.vue"
+import FlashcardActions from "./FlashcardActions.vue"
+import FlashcardMeta from "./FlashcardMeta.vue"
 
 const props = defineProps<{
   currentCard: Flashcard | null
@@ -320,7 +287,7 @@ const t = useI18n(props.i18n)
 const MIN_SESSION_SIZE = 5
 const MAX_SESSION_SIZE = 100
 
-const inputEl = ref<HTMLInputElement | null>(null)
+const inputEl = ref<InstanceType<typeof Input> | null>(null)
 const typedWord = ref("")
 const isFocused = ref(false)
 const resultState = ref<"idle" | "correct" | "incorrect">("idle")
@@ -349,12 +316,6 @@ function resetTimer() {
   elapsedSeconds.value = 0
 }
 
-function formatTime(totalSec: number): string {
-  const m = Math.floor(totalSec / 60)
-  const s = totalSec % 60
-  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`
-}
-
 function changeSessionSize(delta: number) {
   const next = Math.max(MIN_SESSION_SIZE, Math.min(MAX_SESSION_SIZE, props.sessionSize + delta))
   emit("update:sessionSize", next)
@@ -363,6 +324,10 @@ function changeSessionSize(delta: number) {
 const targetWord = computed(() => props.currentCard?.title || "")
 
 const targetChars = computed(() => targetWord.value.split(""))
+
+const correctPercent = computed(() =>
+  calculatePercent(props.sessionCorrect, props.sessionTotal),
+)
 
 /** 根据大小写敏感设置返回用于比较的字符（对越界取到的 undefined 容错） */
 function normalizeChar(ch: string | undefined): string {
@@ -376,6 +341,10 @@ const typingPlaceholder = computed(() => {
   }
   return ""
 })
+
+function onTypedInput(value: string | number | null) {
+  typedWord.value = value == null ? "" : String(value)
+}
 
 function charClass(index: number) {
   if (typedWord.value.length <= index) return ""
@@ -501,3 +470,7 @@ watch(typedWord, (val) => {
   }
 })
 </script>
+
+<style scoped lang="scss">
+@use '../styles/TypingPractice.scss';
+</style>

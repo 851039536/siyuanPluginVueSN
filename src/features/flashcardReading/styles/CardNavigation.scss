@@ -1,0 +1,32 @@
+// 单词阅读 - 卡片导航
+@use 'variables' as *;
+
+.card-navigation {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: $s-3;
+  padding: $s-2 $fc-pad-nav;
+  background: var(--b3-theme-surface-lighter);
+  border-radius: $r-base;
+  border: 1px solid var(--b3-border-color);
+  flex-shrink: 0;
+
+  .si-tag {
+    white-space: nowrap;
+    flex-shrink: 0;
+    min-width: 52px;
+    justify-content: center;
+  }
+}
+
+// 移动端：视觉 32px + 40px 命中区；32px 视觉 + 8px 间距 = 40px 中心距
+@include mobile {
+  .card-navigation {
+    gap: $s-2;
+
+    .si-button.si-button--icon-only {
+      @include si-icon-button-touch;
+    }
+  }
+}

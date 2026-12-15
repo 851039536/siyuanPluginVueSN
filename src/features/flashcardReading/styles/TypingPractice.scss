@@ -1,171 +1,95 @@
 // 单词阅读 - 打字练习样式
 @use 'variables' as *;
 
-$fc-gap-tight: 6px; // 6px 紧密间距（无匹配全局Token）
-$fc-pad-h: 10px; // 10px 水平内边距（无匹配全局Token）
-$fc-pad-nav: 14px; // 14px 水平内边距（无匹配全局Token）
+.typing-practice {
+  display: flex;
+  flex-direction: column;
+  gap: $s-4;
+  overflow: hidden;
 
-.flashcard-reading-panel {
-  .typing-practice {
+  .typing-controls {
     display: flex;
-    flex-direction: column;
-    gap: $s-4;
-    overflow: hidden;
+    justify-content: space-between;
+    align-items: center;
+    gap: $s-2;
+    flex-shrink: 0;
 
-    .typing-controls {
+    &__options {
       display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: $s-2;
-      flex-shrink: 0;
-
-      &__options {
-        display: flex;
-        gap: $s-1;
-        flex-wrap: wrap;
-      }
-
-      &__config {
-        display: flex;
-        align-items: center;
-        gap: $fc-gap-tight;
-        flex-shrink: 0;
-      }
-
-      .typing-session-config {
-        &__label {
-          @include fc-label;
-          font-size: $t-2xs;
-        }
-
-        &__btn {
-          display: inline-flex;
-          align-items: center;
-          justify-content: center;
-          width: 22px;
-          height: 22px;
-          border: 1px solid var(--b3-border-color);
-          border-radius: $r-base;
-          background: var(--b3-theme-surface-lighter);
-          color: var(--b3-theme-on-surface);
-          cursor: pointer;
-          font-size: $t-xs;
-          font-weight: $fw-semibold;
-          line-height: $lh-tight;
-          transition: border-color $fc-transition, color $fc-transition;
-
-          &:hover {
-            border-color: var(--b3-theme-primary);
-            color: var(--b3-theme-primary);
-          }
-        }
-
-        &__value {
-          font-family: $ff-mono;
-          font-size: $t-xs;
-          font-weight: $fw-bold;
-          min-width: 24px;
-          text-align: center;
-        }
-
-        &__unit {
-          @include fc-label;
-          font-size: $t-2xs;
-        }
-      }
+      gap: $s-1;
+      flex-wrap: wrap;
     }
 
-    .typing-case-toggle {
-      display: inline-flex;
+    &__config {
+      display: flex;
       align-items: center;
       gap: $fc-gap-tight;
-      padding: $s-1 $fc-pad-h;
-      border: 1px solid var(--b3-border-color);
-      border-radius: $r-base;
-      background: var(--b3-theme-surface-lighter);
-      color: var(--b3-theme-on-surface);
-      cursor: pointer;
-      font-size: $t-xs;
-      font-weight: $fw-semibold;
-      transition: border-color $fc-transition, opacity $fc-transition, background-color $fc-transition, color $fc-transition;
-      opacity: 0.65;
-
-      &:hover {
-        opacity: 1;
-        border-color: var(--b3-theme-primary);
-      }
-
-      &--active {
-        opacity: 1;
-        border-color: var(--b3-theme-primary);
-        background: rgb(from var(--b3-theme-primary, #{$c-primary}) r g b / 0.08);
-        color: var(--b3-theme-primary);
-      }
-
-      &__label {
-        font-family: $ff-mono;
-        font-weight: $fw-bold;
-      }
-
-      &__icon {
-        flex-shrink: 0;
-      }
-
-      &__text {
-        @include fc-label;
-        font-size: $t-2xs;
-        opacity: 1;
-        color: inherit;
-      }
+      flex-shrink: 0;
     }
 
-    .typing-area {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: $s-4;
-      padding: $s-2 0;
+    .typing-session-config {
+      &__label,
+      &__unit {
+        @include si-meta-caps-label(0.45);
+        font-size: $t-2xs;
+      }
+
+      &__btn {
+        min-width: 22px;
+        padding-right: 0;
+        padding-left: 0;
+      }
+
+      &__value {
+        font-family: $ff-mono;
+        font-size: $t-xs;
+        font-weight: $fw-bold;
+        min-width: 24px;
+        text-align: center;
+      }
+    }
+  }
+
+  .typing-area {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: $s-4;
+    padding: $s-2 0;
+    flex-shrink: 0;
+
+    .typing-reference {
+      width: 100%;
+      max-width: 480px;
+      text-align: center;
       flex-shrink: 0;
 
-      .typing-reference {
-        width: 100%;
-        max-width: 480px;
-        text-align: center;
-        flex-shrink: 0;
+      &__content {
+        margin: 0;
+        padding: $s-2 $s-3;
+        font-size: $t-xs;
+        line-height: $lh-normal;
+        color: var(--b3-theme-on-background);
+        background: rgb(from var(--b3-theme-primary, #{$c-primary}) r g b / 0.06);
+        border: 1px solid rgb(from var(--b3-theme-primary, #{$c-primary}) r g b / 0.15);
+        border-radius: $r-base;
+        word-break: break-word;
+        white-space: pre-wrap;
+        height: 140px;
+        overflow-y: auto;
+      }
 
-        &__content {
-          margin: 0;
-          padding: $s-2 $s-3;
-          font-size: $t-xs;
-          line-height: $lh-normal;
-          color: var(--b3-theme-on-background);
-          background: rgb(from var(--b3-theme-primary, #{$c-primary}) r g b / 0.06);
-          border: 1px solid rgb(from var(--b3-theme-primary, #{$c-primary}) r g b / 0.15);
-          border-radius: $r-base;
-          word-break: break-word;
-          white-space: pre-wrap;
-          height: 140px;
-          overflow-y: auto;
-        }
-
-        &__footer {
-          display: flex;
-          justify-content: center;
-          align-items: center;
-          gap: $s-2;
-          margin-top: $s-1;
-        }
-
-        &__meta {
-          display: flex;
-          align-items: center;
-          gap: $s-1;
-        }
+      &__footer {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        gap: $s-2;
+        margin-top: $s-1;
       }
     }
 
     .typing-hint {
-      @include fc-label;
+      @include si-meta-caps-label(0.45);
       font-size: $t-xs;
     }
 
@@ -192,14 +116,12 @@ $fc-pad-nav: 14px; // 14px 水平内边距（无匹配全局Token）
         transition: background-color $fc-transition, border-color $fc-transition, color $fc-transition;
 
         &--correct {
-          background: rgba($c-success, 0.12);
-          border-color: $c-success;
+          @include fc-state-surface($c-success, 0.12, 1);
           color: $c-success;
         }
 
         &--incorrect {
-          background: rgba($c-danger, 0.08);
-          border-color: $c-danger;
+          @include fc-state-surface($c-danger);
           color: $c-danger;
         }
       }
@@ -212,25 +134,17 @@ $fc-pad-nav: 14px; // 14px 水平内边距（无匹配全局Token）
 
     .typing-input {
       width: 100%;
-      padding: $fc-pad-h $fc-pad-nav;
-      // 字号白名单：输入区为数据突出展示，与字符格字号对齐
-      font-size: $t-lg;
-      font-family: $ff-mono;
-      text-align: center;
-      letter-spacing: $s-1;
-      border: 1px solid var(--b3-border-color);
-      border-radius: $r-base;
-      background: var(--b3-theme-background);
-      color: var(--b3-theme-on-background);
-      outline: none;
-      transition: border-color $fc-transition;
 
-      // Codex：禁用 box-shadow，聚焦仅以边框变色强调
-      &:focus {
-        border-color: var(--b3-theme-primary);
+      :deep(.si-input__field) {
+        padding: $fc-pad-h $fc-pad-nav;
+        // 字号白名单：输入区为数据突出展示，与字符格字号对齐
+        font-size: $t-lg;
+        font-family: $ff-mono;
+        letter-spacing: $s-1;
+        text-align: center;
       }
 
-      &::placeholder {
+      :deep(.si-input__field::placeholder) {
         color: var(--b3-theme-secondary);
         font-size: $t-xs;
         letter-spacing: normal;
@@ -250,14 +164,12 @@ $fc-pad-nav: 14px; // 14px 水平内边距（无匹配全局Token）
 
       &--correct {
         color: $c-success;
-        background: rgba($c-success, 0.08);
-        border-color: rgba($c-success, 0.3);
+        @include fc-state-surface($c-success);
       }
 
       &--incorrect {
         color: $c-danger;
-        background: rgba($c-danger, 0.08);
-        border-color: rgba($c-danger, 0.3);
+        @include fc-state-surface($c-danger);
       }
     }
 
@@ -272,69 +184,75 @@ $fc-pad-nav: 14px; // 14px 水平内边距（无匹配全局Token）
         margin-left: $s-2;
       }
     }
+  }
 
-    .typing-session-stats {
+  .typing-session-stats {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: $fc-gap-tight;
+    padding: $fc-gap-tight $s-3;
+    font-size: $t-xs;
+    font-weight: $fw-semibold;
+    font-family: $ff-mono;
+    color: var(--b3-theme-on-surface);
+    opacity: 0.6;
+    border-top: 1px solid var(--b3-border-color);
+    flex-shrink: 0;
+    flex-wrap: wrap;
+
+    &__sep {
+      opacity: 0.4;
+    }
+  }
+
+  .typing-timer {
+    font-family: $ff-mono;
+    font-weight: $fw-semibold;
+    color: var(--b3-theme-primary);
+
+    &__icon {
+      vertical-align: -$s-px2;
+      margin-right: $s-px2;
+    }
+  }
+
+  .typing-round-summary {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: $fc-pad-h;
+    padding: $s-4;
+    border: 1px solid var(--b3-border-color);
+    border-radius: $r-base;
+    background: var(--b3-theme-surface-lighter);
+
+    &__title {
+      font-size: $t-xs;
+      font-weight: $fw-bold;
+      color: var(--b3-theme-primary);
+    }
+
+    &__stats {
       display: flex;
       align-items: center;
-      justify-content: center;
-      gap: $fc-gap-tight;
-      padding: $fc-gap-tight $s-3;
+      gap: $s-2;
       font-size: $t-xs;
-      font-weight: $fw-semibold;
       font-family: $ff-mono;
       color: var(--b3-theme-on-surface);
-      opacity: 0.6;
-      border-top: 1px solid var(--b3-border-color);
-      flex-shrink: 0;
-      flex-wrap: wrap;
-
-      &__sep {
-        opacity: 0.4;
-      }
-    }
-
-    .typing-timer {
-      font-family: $ff-mono;
-      font-weight: $fw-semibold;
-      color: var(--b3-theme-primary);
-
-      &__icon {
-        vertical-align: -$s-px2;
-        margin-right: $s-px2;
-      }
-    }
-
-    .typing-round-summary {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: $fc-pad-h;
-      padding: $s-4;
-      border: 1px solid var(--b3-border-color);
-      border-radius: $r-base;
-      background: var(--b3-theme-surface-lighter);
-
-      &__title {
-        font-size: $t-xs;
-        font-weight: $fw-bold;
-        color: var(--b3-theme-primary);
-      }
-
-      &__stats {
-        display: flex;
-        align-items: center;
-        gap: $s-2;
-        font-size: $t-xs;
-        font-family: $ff-mono;
-        color: var(--b3-theme-on-surface);
-      }
     }
   }
 }
 
+@keyframes streak-pulse {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.3); }
+  100% { transform: scale(1); }
+}
+
 // 移动端：控件视觉 32px + 40px 命中区；纵向留白收紧，小屏改为面板内滚动
 @include mobile {
-  .flashcard-reading-panel .typing-practice {
+  .typing-practice {
     flex: 1;
     min-height: 0;
     gap: $s-3;
@@ -351,14 +269,13 @@ $fc-pad-nav: 14px; // 14px 水平内边距（无匹配全局Token）
       }
     }
 
-    .typing-case-toggle {
+    .typing-controls__options :deep(.si-button) {
       min-height: 32px;
-      padding: 0 $fc-pad-h;
+      font-size: $t-xs;
       @include touch-area-y;
     }
 
     // 开关/会话配置的 10px 辅助文字在手机上难读，抬到 12px
-    .typing-case-toggle__text,
     .typing-session-config__label,
     .typing-session-config__unit {
       font-size: $t-xs;
@@ -366,6 +283,7 @@ $fc-pad-nav: 14px; // 14px 水平内边距（无匹配全局Token）
 
     .typing-session-config__btn {
       width: 32px;
+      min-width: 32px;
       height: 32px;
       @include touch-area-y;
     }
@@ -379,11 +297,7 @@ $fc-pad-nav: 14px; // 14px 水平内边距（无匹配全局Token）
       height: 96px;
     }
 
-    .typing-reference__footer .si-button.si-button--icon-only {
-      @include si-icon-button-touch;
-    }
-
-    .typing-input {
+    .typing-input :deep(.si-input__field) {
       padding: $s-2 $s-3;
     }
 

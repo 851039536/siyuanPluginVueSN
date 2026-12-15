@@ -76,7 +76,12 @@ export class FlashcardReading {
 
   public async init() {
     this.addDock()
-    await this.storage.init()
+    try {
+      await this.storage.init()
+    } catch (error) {
+      // 初始化失败不阻塞 Dock 注册；面板内手动刷新/重试仍会给出错误提示
+      console.error("[FlashcardReading] init storage failed:", error)
+    }
 
     if (!dialogPlugin) dialogPlugin = this.plugin
     if (!dialogI18n) dialogI18n = this.plugin.i18n?.flashcardReading || {}

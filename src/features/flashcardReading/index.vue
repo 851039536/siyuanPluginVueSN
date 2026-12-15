@@ -29,10 +29,10 @@
         :i18n="i18n"
         @toggleTypingHidden="toggleTypingHidden"
         @play="playWord"
-        @copyTitle="(c: Flashcard) => handleCopy(c.title, t.copiedTitle)"
-        @copyContent="(c: Flashcard) => handleCopy(c.content, t.copiedContent)"
+        @copyTitle="onCopyTitle"
+        @copyContent="onCopyContent"
         @edit="editCard"
-        @delete="deleteCard"
+        @delete="requestDelete"
       />
 
       <StatisticsView
@@ -75,16 +75,11 @@
       />
 
       <!-- 空态：筛选后无卡片可练习（文案："暂无卡片"） -->
-      <div
+      <FlashcardEmpty
         v-else-if="viewMode === 'typing'"
-        class="empty-state"
-      >
-        <IconWrapper
-          name="file"
-          :size="48"
-        />
-        <p>{{ t.noCards }}</p>
-      </div>
+        icon="file"
+        :message="t.noCards"
+      />
 
       <div
         v-if="viewMode === 'list' && filteredCards.length > CARD_CONFIG.PAGE_SIZE"
@@ -102,23 +97,13 @@
     </div>
 
     <!-- 空态：无任何卡片（文案："暂无卡片" + "添加卡片"按钮） -->
-    <div
+    <FlashcardEmpty
       v-else
-      class="empty-state"
-    >
-      <IconWrapper
-        name="file"
-        :size="48"
-      />
-      <p>{{ t.noCards }}</p>
-      <Button
-        variant="primary"
-        icon="add"
-        @click="openCreateDialog"
-      >
-        {{ t.addCard }}
-      </Button>
-    </div>
+      icon="file"
+      :message="t.noCards"
+      :action-label="t.addCard"
+      @action="openCreateDialog"
+    />
 
     <!-- 底部视图切换栏（文案："列表" / "统计" / "边学边写"） -->
     <div
@@ -126,25 +111,13 @@
       class="view-mode-toggle"
     >
       <Button
-        :variant="viewMode === 'list' ? 'primary' : 'secondary'"
+        v-for="mode in viewModes"
+        :key="mode.value"
+        :variant="viewMode === mode.value ? 'primary' : 'secondary'"
         size="xsmall"
-        @click="viewMode = 'list'"
+        @click="selectViewMode(mode.value)"
       >
-        {{ t.listView }}
-      </Button>
-      <Button
-        :variant="viewMode === 'statistics' ? 'primary' : 'secondary'"
-        size="xsmall"
-        @click="viewMode = 'statistics'"
-      >
-        {{ t.statisticsView }}
-      </Button>
-      <Button
-        :variant="viewMode === 'typing' ? 'primary' : 'secondary'"
-        size="xsmall"
-        @click="switchMode('typing')"
-      >
-        {{ t.typingView }}
+        {{ mode.label }}
       </Button>
     </div>
 
@@ -157,6 +130,16 @@
       @close="closeDialog"
       @saved="onCardSaved"
     />
+
+    <ConfirmDialog
+      v-model:visible="deleteConfirmVisible"
+      :header="t.deleteCard"
+      :message="t.confirmDelete"
+      :accept-label="t.deleteCard"
+      :reject-label="t.cancel"
+      accept-severity="danger"
+      @confirm="confirmDelete"
+    />
   </div>
 </template>
 
@@ -165,11 +148,8 @@ import type { Plugin } from "siyuan"
 import type {
   Flashcard,
   I18n,
-  StatisticsData,
   ViewMode,
 } from "./types"
-
-import type { SelectOption } from "@/components/Select.vue"
 import { showMessage, getFrontend } from "siyuan"
 import {
   computed,
@@ -178,24 +158,29 @@ import {
   watch,
 } from "vue"
 import Button from "@/components/Button.vue"
-import IconWrapper from "@/components/IconWrapper.vue"
+import ConfirmDialog from "@/components/ConfirmDialog.vue"
 import Paginator from "@/components/Paginator.vue"
 import { emitCustomEvent } from "@/utils/eventBus"
 import CardDialog from "./components/CardDialog.vue"
 import CardList from "./components/CardList.vue"
 import CategoryFilter from "./components/CategoryFilter.vue"
+import FlashcardEmpty from "./components/FlashcardEmpty.vue"
 import PanelHeader from "./components/PanelHeader.vue"
 import StatisticsView from "./components/StatisticsView.vue"
 import TypingPractice from "./components/TypingPractice.vue"
 import { useFlashcardOperations } from "./composables/useFlashcardOperations"
-import {
-  CARD_CONFIG,
-  useFlashcardStorage,
-} from "./composables/useFlashcardStorage"
+import { useFlashcardStorage } from "./composables/useFlashcardStorage"
 import { useI18n } from "./composables/useI18n"
 import { usePlayWord } from "./composables/usePlayWord"
 import { useTypingQueue } from "./composables/useTypingQueue"
-import { copyAndNotify, syncIncrementPractice } from "./utils"
+import { CARD_CONFIG } from "./types"
+import {
+  buildCategoryOptions,
+  computeStatistics,
+  copyAndNotify,
+  filterCards,
+  syncIncrementPractice,
+} from "./utils"
 
 interface Props {
   i18n: I18n
@@ -241,12 +226,11 @@ const {
   closeDialog,
   editCard,
   deleteCard,
-} = useFlashcardOperations(storage, reload, t)
+} = useFlashcardOperations(storage, t)
 
-// 保存成功：关闭弹窗并刷新列表（存储写入由 CardDialog 内部完成）
-const onCardSaved = async () => {
+// 保存成功：关闭弹窗，共享状态由 flashcardDataChanged 广播统一刷新
+const onCardSaved = () => {
   closeDialog()
-  await reload()
 }
 
 const selectedCategory = ref<string>("all")
@@ -262,44 +246,32 @@ const sessionTotal = ref(0)
 const sessionCorrect = ref(0)
 const currentPage = ref(1)
 
-const normalizedSearchQuery = computed(() =>
-  searchQuery.value.toLowerCase().trim(),
+const categoryOptions = computed(() =>
+  buildCategoryOptions(categories.value, t.value.allCategories),
 )
 
-const categoryOptions = computed<SelectOption[]>(() => [
+const viewModes = computed<Array<{ value: ViewMode, label: string }>>(() => [
   {
-    value: "all",
-    label: t.value.allCategories,
+    value: "list",
+    label: t.value.listView,
   },
-  ...categories.value.map((cat) => ({
-    value: cat,
-    label: cat,
-  })),
+  {
+    value: "statistics",
+    label: t.value.statisticsView,
+  },
+  {
+    value: "typing",
+    label: t.value.typingView,
+  },
 ])
 
 const roundComplete = computed(
   () => sessionTotal.value > 0 && sessionTotal.value >= sessionSize.value,
 )
 
-const filteredCards = computed(() => {
-  let result = cards.value
-  const category = selectedCategory.value
-  const query = normalizedSearchQuery.value
-
-  if (category !== "all") {
-    result = result.filter((card) => card.category === category)
-  }
-
-  if (query) {
-    result = result.filter(
-      (card) =>
-        card.title.toLowerCase().includes(query)
-        || card.content.toLowerCase().includes(query),
-    )
-  }
-
-  return result
-})
+const filteredCards = computed(() =>
+  filterCards(cards.value, selectedCategory.value, searchQuery.value),
+)
 
 // 边学边写专用列表：总开关开启时剔除已标记（typingHidden）的单词，列表/统计视图不受影响
 const typingCards = computed(() => {
@@ -321,54 +293,16 @@ const paginatedCards = computed(() => {
   return filteredCards.value.slice(start, end)
 })
 
-const statisticsData = computed<StatisticsData>(() => {
-  const cardList = cards.value
-  const categoryStats = new Map<string, number>()
-  const cardStats: Array<{ title: string, category: string, count: number }> =
-    []
-  let totalPractice = 0
-  let practicedCards = 0
+const statisticsData = computed(() => computeStatistics(cards.value))
 
-  for (const card of cardList) {
-    const count = card.practiceCount || 0
-    totalPractice += count
-    if (count > 0) practicedCards++
-
-    categoryStats.set(
-      card.category,
-      (categoryStats.get(card.category) || 0) + count,
-    )
-
-    if (count > 0) {
-      cardStats.push({
-        title: card.title,
-        category: card.category,
-        count,
-      })
-    }
-  }
-
-  cardStats.sort((a, b) => b.count - a.count)
-  const categoryArray = Array.from(categoryStats.entries())
-    .map(([category, count]) => ({
-      category,
-      count,
-    }))
-    .sort((a, b) => b.count - a.count)
-
-  return {
-    totalPractice,
-    practicedCards,
-    totalCards: cardList.length,
-    categoryStats: categoryArray,
-    cardStats: cardStats.slice(0, 20),
-  }
-})
-
-const switchMode = (mode: "typing") => {
-  viewMode.value = mode
+const resetTypingQueue = () => {
   typingQueue.rebuild()
   typingQueue.currentIndex.value = 0
+}
+
+const selectViewMode = (mode: ViewMode) => {
+  viewMode.value = mode
+  if (mode === "typing") resetTypingQueue()
 }
 
 const navigateAndPlay = (action: "previous" | "next" | "random") => {
@@ -378,6 +312,14 @@ const navigateAndPlay = (action: "previous" | "next" | "random") => {
 
 const handleCopy = async (text: string, message: string) => {
   await copyAndNotify(text, message, t.value.copyFailed)
+}
+
+const onCopyTitle = (card: Flashcard) => {
+  void handleCopy(card.title, t.value.copiedTitle)
+}
+
+const onCopyContent = (card: Flashcard) => {
+  void handleCopy(card.content, t.value.copiedContent)
 }
 
 const onTypingCorrect = async (card: Flashcard | null) => {
@@ -394,8 +336,7 @@ const onTypingCorrect = async (card: Flashcard | null) => {
 const restartRound = () => {
   sessionTotal.value = 0
   sessionCorrect.value = 0
-  typingQueue.rebuild()
-  typingQueue.currentIndex.value = 0
+  resetTypingQueue()
 }
 
 const onTimerToggle = (val: boolean) => {
@@ -406,21 +347,7 @@ const onTimerToggle = (val: boolean) => {
 const onHideMarkedToggle = (val: boolean) => {
   hideMarked.value = val
   saveTypingSettings()
-  typingQueue.rebuild()
-  typingQueue.currentIndex.value = 0
-}
-
-// 边学边写中标记当前词：从队列原位剔除并保持进度，不打断练习节奏
-const removeFromTypingQueue = (cardId: string) => {
-  const queue = typingQueue.queue.value
-  const idx = queue.findIndex((c) => c.id === cardId)
-  if (idx === -1) return
-  queue.splice(idx, 1)
-  if (idx < typingQueue.currentIndex.value) {
-    typingQueue.currentIndex.value--
-  } else if (typingQueue.currentIndex.value >= queue.length) {
-    typingQueue.currentIndex.value = Math.max(0, queue.length - 1)
-  }
+  resetTypingQueue()
 }
 
 const toggleTypingHidden = async (card: Flashcard) => {
@@ -429,9 +356,8 @@ const toggleTypingHidden = async (card: Flashcard) => {
     await storage.updateCard(card.id, { typingHidden: next })
     // 广播数据变更，保证 Dock/弹窗多入口同步
     emitCustomEvent("flashcardDataChanged")
-    await reload()
     if (viewMode.value === "typing" && hideMarked.value && next) {
-      removeFromTypingQueue(card.id)
+      typingQueue.remove(card.id)
     } else {
       // 词留在队列时（非练习视图 / 总开关关闭），同步队列内旧对象的标记字段以即时刷新图标
       const queued = typingQueue.queue.value.find((c) => c.id === card.id)
@@ -448,11 +374,31 @@ const onSessionSizeChange = (val: number) => {
 }
 
 const saveTypingSettings = () => {
-  storage.saveTypingSettings({
+  void storage.saveTypingSettings({
     sessionSize: sessionSize.value,
     timerEnabled: timerEnabled.value,
     hideMarked: hideMarked.value,
+  }).then((ok) => {
+    if (!ok) showMessage(t.value.saveFailed, 3000, "error")
   })
+}
+
+const deleteTarget = ref<Flashcard | null>(null)
+const deleteConfirmVisible = computed({
+  get: () => deleteTarget.value !== null,
+  set: (visible: boolean) => {
+    if (!visible) deleteTarget.value = null
+  },
+})
+
+const requestDelete = (card: Flashcard) => {
+  deleteTarget.value = card
+}
+
+const confirmDelete = async () => {
+  const card = deleteTarget.value
+  deleteTarget.value = null
+  if (card) await deleteCard(card)
 }
 
 // 初始化时加载持久化设置
@@ -465,11 +411,10 @@ onMounted(async () => {
 
 watch([searchQuery, selectedCategory], () => {
   currentPage.value = 1
-  typingQueue.rebuild()
-  typingQueue.currentIndex.value = 0
+  resetTypingQueue()
 })
 </script>
 
-<style lang="scss">
+<style scoped lang="scss">
 @use './styles/index.scss';
 </style>

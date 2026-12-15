@@ -1,0 +1,20 @@
+// 单词阅读 - 卡片操作按钮组
+@use 'variables' as *;
+
+.card-actions {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  flex-shrink: 0;
+}
+
+@include mobile {
+  .card-actions {
+    gap: $s-2;
+
+    // 触摸设备无 hover，操作按钮常驻；视觉 32px + 40px 命中区
+    .si-button.si-button--icon-only {
+      @include si-icon-button-touch;
+    }
+  }
+}

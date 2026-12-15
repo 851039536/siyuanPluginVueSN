@@ -11,6 +11,7 @@ import {
   createApp,
   h,
 } from "vue"
+import zhCN from "@/i18n/zh_CN/flashcardReading.json"
 import { DEFAULT_I18N } from "../composables/useI18n"
 import FlashcardReadingPanel from "../index.vue"
 
@@ -59,102 +60,10 @@ export const CARD_CONFIG = {
 }
 
 /**
- * 国际化文本类型
+ * 国际化文本类型：键集合来自中文分片，避免与 JSON 分片双维护
  */
-export interface I18n {
-  panelTitle?: string
-  category?: string
-  allCategories?: string
-  searchPlaceholder?: string
-  total?: string
-  filtered?: string
-  listView?: string
-  statisticsView?: string
-  play?: string
-  copyTitle?: string
-  copyContent?: string
-  copiedTitle?: string
-  copiedContent?: string
-  copied?: string
-  copyFailed?: string
-  openFileFailed?: string
-  editCard?: string
-  deleteCard?: string
-  addCard?: string
-  refresh?: string
-  previous?: string
-  next?: string
-  randomCard?: string
-  practiceCount?: string
-  noCards?: string
-  noPracticeData?: string
-  startPracticeHint?: string
-  title?: string
-  content?: string
-  selectCategory?: string
-  customCategory?: string
-  customCategoryPlaceholder?: string
-  cancel?: string
-  save?: string
-  close?: string
-  titlePlaceholder?: string
-  contentPlaceholder?: string
-  titleEmpty?: string
-  titleDuplicate?: string
-  loadFailed?: string
-  updateSuccess?: string
-  createSuccess?: string
-  saveFailed?: string
-  deleteSuccess?: string
-  deleteFailed?: string
-  confirmDelete?: string
-  playFailed?: string
-  categoryStats?: string
-  topCards?: string
-  totalPractice?: string
-  practicedCards?: string
-  totalCards?: string
-  masteryProgress?: string
-  typingView?: string
-  typeTheWord?: string
-  clickToStartTyping?: string
-  correct?: string
-  skipCard?: string
-  caseInsensitive?: string
-  caseSensitive?: string
-  instantReset?: string
-  delayedReset?: string
-  coverMode?: string
-  revealMode?: string
-  sessionCorrect?: string
-  timerLabel?: string
-  sessionSizeLabel?: string
-  roundComplete?: string
-  /** 打字练习标题提示 */
-  typingTitleCaseInsensitive?: string
-  typingTitleCaseSensitive?: string
-  typingTitleInstantReset?: string
-  typingTitleDelayedReset?: string
-  typingTitleCoverMode?: string
-  typingTitleRevealMode?: string
-  typingTitleTimerOn?: string
-  typingTitleTimerOff?: string
-  typingTimerOn?: string
-  typingTimerOff?: string
-  typingCardUnit?: string
-  retryTyping?: string
-  summaryCorrect?: string
-  startNextRound?: string
-  /** 边学边写标记过滤 */
-  typingHideMarkedOn?: string
-  typingHideMarkedOff?: string
-  typingTitleHideMarkedOn?: string
-  typingTitleHideMarkedOff?: string
-  markForTypingHide?: string
-  unmarkForTypingHide?: string
-  /** 在独立窗口打开 */
-  openInWindow?: string
-}
+export type FlashcardI18nKey = keyof typeof zhCN.flashcardReading
+export type I18n = Partial<Record<FlashcardI18nKey, string>>
 
 // ========================================
 // 独立窗口承载（addTab + openTab + openWindow 双形态）
@@ -227,6 +136,7 @@ export class FlashcardTabManager {
     return {
       plugin: this.plugin,
       mode: "tab",
+      i18n: (this.plugin.i18n?.flashcardReading as I18n) || {},
     }
   }
 
@@ -281,4 +191,3 @@ export class FlashcardTabManager {
     this.unmountPanel()
   }
 }
-

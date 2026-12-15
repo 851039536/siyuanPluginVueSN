@@ -8,9 +8,6 @@ import {
 } from "vue"
 import { FlashcardStorage } from "../types/storage"
 
-// CARD_CONFIG 已迁移至 types 层（共享常量分层规则），此处 re-export 兼容既有导入
-export { CARD_CONFIG } from "../types"
-
 // 模块级共享状态：storage 单例 + 响应式卡片/类别，多组件共享避免重复 IO 与数据不同步
 let sharedStorage: FlashcardStorage | null = null
 const cards = ref<Flashcard[]>([])
@@ -22,22 +19,36 @@ let dataChangeHandler: (() => void) | null = null
 
 // 进行中的加载请求：并发调用（事件广播 + 显式 reload 等）复用同一 Promise，避免重复 IO
 let loadInFlight: Promise<void> | null = null
+// 加载期间又收到刷新请求：本轮结束后补跑一轮，避免新状态被旧请求吞掉
+let reloadRequested = false
+// 卸载时递增；旧加载在卸载后返回时不再写共享状态
+let loadGeneration = 0
 
 const loadCards = async (): Promise<void> => {
   if (!sharedStorage) return
-  if (loadInFlight) return loadInFlight
+  if (loadInFlight) {
+    reloadRequested = true
+    return loadInFlight
+  }
   const storage = sharedStorage
-  loadInFlight = (async () => {
+  const generation = loadGeneration
+  const run = (async () => {
     try {
-      cards.value = await storage.getAllCards()
-      categories.value = await storage.getCategories()
-    } catch (error) {
-      console.error("Failed to load cards:", error)
+      do {
+        reloadRequested = false
+        const loadedCards = await storage.getAllCards()
+        if (generation !== loadGeneration) return
+        cards.value = loadedCards
+        categories.value = Array.from(
+          new Set(loadedCards.map((card) => card.category)),
+        ).sort()
+      } while (reloadRequested && generation === loadGeneration)
     } finally {
-      loadInFlight = null
+      if (generation === loadGeneration) loadInFlight = null
     }
   })()
-  return loadInFlight
+  loadInFlight = run
+  return run
 }
 
 /** 获取（或创建）模块级共享 storage 实例，供 FlashcardReading 类与组件复用 */
@@ -55,6 +66,9 @@ export function resetFlashcardStorage() {
     dataChangeHandler = null
   }
   listenerCount = 0
+  loadGeneration++
+  loadInFlight = null
+  reloadRequested = false
   sharedStorage = null
   cards.value = []
   categories.value = []
@@ -64,10 +78,16 @@ export function useFlashcardStorage(plugin: Plugin) {
   const storage = getSharedFlashcardStorage(plugin)
 
   onMounted(() => {
-    loadCards()
+    void loadCards().catch((error) => {
+      console.error("Failed to load cards:", error)
+    })
     listenerCount++
     if (!dataChangeHandler) {
-      dataChangeHandler = () => loadCards()
+      dataChangeHandler = () => {
+        void loadCards().catch((error) => {
+          console.error("Failed to load cards:", error)
+        })
+      }
       window.addEventListener("flashcardDataChanged", dataChangeHandler)
     }
   })

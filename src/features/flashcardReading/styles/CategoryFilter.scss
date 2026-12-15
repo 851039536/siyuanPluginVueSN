@@ -1,0 +1,59 @@
+// 单词阅读 - 分类筛选与搜索
+@use 'variables' as *;
+
+.category-filter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $s-2;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+
+  .filter-left {
+    display: flex;
+    align-items: center;
+    gap: $s-2;
+    flex: 1;
+    min-width: 150px;
+
+    label {
+      @include si-meta-caps-label(0.45);
+      font-size: $t-2xs;
+      flex-shrink: 0;
+    }
+
+    :deep(.si-select) {
+      flex: 1;
+      min-width: 0;
+    }
+  }
+
+  .filter-right {
+    display: flex;
+    align-items: center;
+    gap: $s-3;
+    flex: 1;
+    min-width: 200px;
+    justify-content: flex-end;
+
+    .statistics {
+      display: flex;
+      align-items: center;
+      gap: $s-2;
+      flex-shrink: 0;
+    }
+  }
+}
+
+// 移动端：筛选控件抬到 36px，标签字号抬到 12px
+@include mobile {
+  .category-filter {
+    gap: $s-1;
+
+    .filter-left label {
+      font-size: $t-xs;
+    }
+
+    @include fc-mobile-field(xsmall);
+  }
+}

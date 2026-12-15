@@ -46,7 +46,11 @@ export function usePlayWord(
 
       utterance.onend = async () => {
         if (!alive) return
-        await syncIncrementPractice(storage, cards, card.id)
+        try {
+          await syncIncrementPractice(storage, cards, card.id)
+        } catch (error) {
+          console.error("Failed to increment practice count:", error)
+        }
       }
 
       speechSynthesis.speak(utterance)

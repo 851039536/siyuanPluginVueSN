@@ -1,4 +1,4 @@
-// 单词阅读功能 - 单卡视图组件样式（被 index.vue 和 FlashcardDialog 共用）
+// 单词阅读功能 - 单卡视图组件样式
 @use 'variables' as *;
 
 .single-card-view {
@@ -11,71 +11,57 @@
   padding: $s-2 0;
 
   > .flashcard-item {
-    flex: 1;
-    max-height: 350px;
-    display: flex;
-    flex-direction: column;
+    @include fc-card-stack;
 
-    // .si-card 与 .flashcard-item 同元素（Card 根节点），复合选择器才能命中
-    &.si-card {
-      height: 100%;
+    .card-header {
       display: flex;
-      flex-direction: column;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: $s-2;
+      width: 100%;
     }
 
-    :deep(.si-card__body) {
-      flex: 1;
-      min-height: 0;
-      overflow-y: auto;
+    .card-content {
+      font-size: $t-xs;
+      line-height: $lh-normal;
+      color: var(--b3-theme-on-background);
+      opacity: 0.85;
+      word-wrap: break-word;
+      white-space: pre-wrap;
     }
   }
 }
 
 .flashcard-item--single {
+  @include fc-reveal-actions;
+
   .card-title--single {
     // 字号白名单：单卡单词为数据突出展示，允许超出两级字号制
     font-size: $t-lg;
     font-weight: $fw-bold;
+    color: var(--b3-theme-on-background);
+    flex: 1;
+    word-break: break-word;
+    white-space: pre-wrap;
   }
 
-  .card-actions {
-    opacity: 0;
-    transition: opacity $fc-transition;
-  }
-
-  &:hover .card-actions {
-    opacity: 1;
+  .card-footer--single {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: $s-3;
+    width: 100%;
   }
 }
 
-// 移动端：触摸设备无 hover，操作按钮常驻；视觉 32px + 40px 伪元素命中区
+// 移动端：留白收紧，单卡主操作（播放）保持 36px 高度
 @include mobile {
   .single-card-view {
     gap: $s-2;
 
     .flashcard-item--single {
-      .card-actions {
-        gap: $s-2;
-        opacity: 1;
-
-        // Button 根节点会带上本组件的 scope 属性，普通后代选择器即可命中，无需 :deep
-        .si-button.si-button--icon-only {
-          @include si-icon-button-touch;
-        }
-      }
-
-      // 单卡主操作（播放）保持 36px 高度
       .card-footer--single .si-button {
         min-height: 36px;
-      }
-    }
-
-    .card-navigation {
-      // 与 40px 命中区配合：32px 视觉 + 8px 间距 = 40px 中心距，相邻命中区刚好相接
-      gap: $s-2;
-
-      .si-button.si-button--icon-only {
-        @include si-icon-button-touch;
       }
     }
   }

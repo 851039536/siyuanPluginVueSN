@@ -1,74 +1,64 @@
 <!-- 单词阅读功能 - 卡片创建/编辑弹窗（自包含：内部持有表单状态并直接调用 storage 持久化） -->
 <template>
-  <div
-    v-if="visible"
-    class="dialog-overlay"
-    @click.self="$emit('close')"
+  <Dialog
+    :visible="visible"
+    :header="editingCard ? t.editCard : t.addCard"
+    :close-label="t.close"
+    size="medium"
+    dismissable-mask
+    @update:visible="onVisibleChange"
   >
-    <div
-      class="dialog"
-      @click.stop
-    >
-      <!-- 弹窗标题："编辑" / "添加卡片" -->
-      <div class="dialog-header">
-        <h4>{{ editingCard ? t.editCard : t.addCard }}</h4>
-        <Button
-          variant="ghost"
-          size="xsmall"
-          icon="close"
-          @click="$emit('close')"
-        />
-      </div>
-      <!-- 表单区：标题 / 内容 / 类别 -->
-      <div class="dialog-body">
-        <!-- 标题输入（占位："标题（不可重复）"） -->
-        <Input
-          v-model="formData.title"
-          :label="t.title"
-          :placeholder="t.titlePlaceholder"
-          :error="formErrors.title"
-          size="small"
-          required
-          @input="handleTitleInput"
-          @blur="validateTitle"
-        />
-        <!-- 内容输入（占位："内容"） -->
-        <Input
-          v-model="formData.content"
-          type="textarea"
-          :label="t.content"
-          :placeholder="t.contentPlaceholder"
-          :maxlength="1000"
-          :showCount="true"
-          :rows="8"
-          size="small"
-        />
-        <div class="form-group">
-          <!-- 类别标签："类别" -->
-          <label>{{ t.category }}</label>
-          <div class="category-input-group">
-            <Select
-              v-model="formData.category"
-              :options="categoryOptions"
-              size="small"
-              @change="handleCategorySelect"
-            />
-            <!-- 自定义类别输入（占位："输入自定义类别"） -->
-            <Input
-              v-if="formData.category === '__custom__'"
-              v-model="customCategory"
-              :placeholder="t.customCategoryPlaceholder"
-              class="custom-category-input"
-              size="small"
-            />
-          </div>
+    <!-- 表单区：标题 / 内容 / 类别 -->
+    <div class="card-dialog__body">
+      <!-- 标题输入（占位："标题（不可重复）"） -->
+      <Input
+        v-model="formData.title"
+        :label="t.title"
+        :placeholder="t.titlePlaceholder"
+        :error="formErrors.title"
+        size="small"
+        required
+        @input="handleTitleInput"
+        @blur="validateTitle"
+      />
+      <!-- 内容输入（占位："内容"） -->
+      <Textarea
+        v-model="formData.content"
+        :label="t.content"
+        :placeholder="t.contentPlaceholder"
+        :maxlength="1000"
+        :show-count="true"
+        :rows="8"
+        size="small"
+      />
+      <FormField
+        :label="t.category"
+        size="small"
+      >
+        <div class="category-input-group">
+          <Select
+            v-model="formData.category"
+            :options="categoryOptions"
+            size="small"
+            @change="handleCategorySelect"
+          />
+          <!-- 自定义类别输入（占位："输入自定义类别"） -->
+          <Input
+            v-if="formData.category === '__custom__'"
+            v-model="customCategory"
+            :placeholder="t.customCategoryPlaceholder"
+            class="custom-category-input"
+            size="small"
+          />
         </div>
-      </div>
-      <!-- 底部操作栏："取消" / "保存" -->
-      <div class="dialog-footer">
+      </FormField>
+    </div>
+    <!-- 底部操作栏："取消" / "保存" -->
+    <template #footer>
+      <div class="card-dialog__footer">
         <Button
           variant="secondary"
-          @click="$emit('close')"
+          @click="emit('close')"
         >
           {{ t.cancel }}
         </Button>
@@ -80,8 +70,8 @@
           {{ t.save }}
         </Button>
       </div>
-    </div>
-  </div>
+    </template>
+  </Dialog>
 </template>
 
 <script setup lang="ts">
@@ -100,13 +90,17 @@ import {
   watch,
 } from "vue"
 import Button from "@/components/Button.vue"
+import Dialog from "@/components/Dialog.vue"
+import FormField from "@/components/FormField.vue"
 import Input from "@/components/Input.vue"
 import Select from "@/components/Select.vue"
+import Textarea from "@/components/Textarea.vue"
 import { emitCustomEvent } from "@/utils/eventBus"
 import { getErrorMessage } from "@/utils/stringUtils"
 import { useFlashcardStorage } from "../composables/useFlashcardStorage"
 import { useI18n } from "../composables/useI18n"
 import { CARD_CONFIG } from "../types"
+import { ERR_TITLE_EXISTS } from "../types/storage"
 
 const props = defineProps<{
   visible: boolean
@@ -170,6 +164,11 @@ const isFormValid = computed(() => {
   )
 })
 
+/** 共享 Dialog 的统一关闭请求（关闭按钮 / Esc / 遮罩） */
+const onVisibleChange = (visible: boolean) => {
+  if (!visible) emit("close")
+}
+
 // 弹窗打开时初始化表单：编辑模式回填卡片数据，新建模式清空
 watch(
   () => props.visible,
@@ -213,15 +212,19 @@ const validateTitle = async () => {
     return
   }
 
-  const isUnique = await storage.isTitleUnique(
-    formData.value.title,
-    props.editingCard?.id,
-  )
+  try {
+    const isUnique = await storage.isTitleUnique(
+      formData.value.title,
+      props.editingCard?.id,
+    )
 
-  if (!isUnique) {
-    formErrors.value.title = t.value.titleDuplicate
-  } else {
-    delete formErrors.value.title
+    if (!isUnique) {
+      formErrors.value.title = t.value.titleDuplicate
+    } else {
+      delete formErrors.value.title
+    }
+  } catch {
+    showMessage(t.value.loadFailed, 3000, "error")
   }
 }
 
@@ -266,11 +269,16 @@ const save = async () => {
     emitCustomEvent("flashcardDataChanged")
     emit("saved")
   } catch (error: unknown) {
+    const message = getErrorMessage(error)
     showMessage(
-      getErrorMessage(error) || t.value.saveFailed,
+      message === ERR_TITLE_EXISTS ? t.value.titleDuplicate : t.value.saveFailed,
       3000,
       "error",
     )
   }
 }
 </script>
+
+<style scoped lang="scss">
+@use '../styles/CardDialog.scss';
+</style>

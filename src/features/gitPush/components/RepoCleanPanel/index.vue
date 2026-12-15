@@ -20,15 +20,17 @@
           :tab="activeTab"
           :projects="projects"
           :project-id="projectId"
+          :busy="panelBusy"
           :scanning="scanning"
           :scanned="hasRun"
           :result="result"
           :batch-running="batchRunning"
           :batch-progress="batchProgress"
           :pruning="pruning"
-          :reclaiming="reclaiming"
           :auto-prune-remote="autoPruneRemote"
           :secret-scanning="secretScanning"
+          :secret-batch-running="secretBatchRunning"
+          :secret-batch-progress="secretBatchProgress"
           :secret-progress="secretProgress"
           :secret-scanned-at="secretResult?.scannedAt ?? ''"
           @update-project="updateProject"
@@ -46,7 +48,7 @@
           :aria-label="i18n.repoCleanTabSwitchLabel"
         />
 
-        <!-- 单项目体检真实流水线：三条 git 命令依次推进；无大文件时锚定阶段标跳过。
+        <!-- 单项目体检真实流水线：体积→对象→路径→锚定→时间线依次推进；空仓库时后两段标跳过。
              放在吸附区里紧凑展示，运行中不挤占结果区。 -->
         <OpPipeline
           v-if="activeTab === 'blobs' && pipelineLanes.length"
@@ -65,12 +67,11 @@
         <RepoCleanScanBar
           :i18n="i18n"
           :threshold-mb="thresholdMb"
+          :busy="panelBusy"
           :scanning="scanning"
           :scanned="hasRun"
           :batch-running="batchRunning"
           :batch-mode="batchMode"
-          :pruning="pruning"
-          :reclaiming="reclaiming"
           @update-threshold="updateThreshold"
           @run-scan="runScan"
           @run-all="runAllProjects"
@@ -87,7 +88,7 @@
           :summary="batchSummary"
           :cached-at="batchCachedAt"
           :threshold-mb="thresholdMb"
-          :busy="blobBusy"
+          :busy="panelBusy"
           @open-project="openProjectFromBatch"
           @run-deep="runDeepProjects"
           @cancel="cancelBatch"
@@ -114,7 +115,7 @@
             :share-pct="unreachableStats.sharePct"
             :reclaiming="reclaiming"
             :reclaim-error="reclaimError"
-            :busy="blobBusy"
+            :busy="panelBusy"
             @reclaim="reclaimOrphanObjects"
           />
 
@@ -126,7 +127,7 @@
             :pack-size="result.packSize"
             :remote-stale="result.remoteStale ?? []"
             :remote-stale-count="result.remoteStaleCount ?? 0"
-            :busy="blobBusy"
+            :busy="panelBusy"
             :pruning="pruning"
             :prune-error="pruneError"
             @delete-blob="onDeleteBlob"
@@ -151,7 +152,7 @@
         :summary="secretBatchSummary"
         :stale="secretBatchStale"
         :scope="secretBatchScope"
-        :busy="anyBusy"
+        :busy="panelBusy"
         @run="runSecretBatch"
         @cancel="cancelSecretBatch"
         @open-project="openProjectFromSecretBatch"
@@ -167,7 +168,7 @@
         :progress="secretProgress"
         :result="secretResult"
         :error="secretError"
-        :busy="anyBusy"
+        :busy="panelBusy"
         :stale-after-clean="secretStaleAfterClean"
         :ignored-count="secretIgnoredCount"
         :auto-prune="autoPruneRemote"
@@ -187,6 +188,7 @@
     <!-- BFG 清理向导弹窗（自包含：前置检查 + 执行 + 结果 + 强推入口） -->
     <CleanWizardDialog
       v-if="showWizard && currentProject"
+      :key="currentProject.id"
       :i18n="i18n"
       :manager="manager"
       :project="currentProject"
@@ -199,6 +201,7 @@
     <!-- 敏感信息「查看该提交 diff」：复用提交内文件 diff 弹窗 -->
     <CommitFileDiffDialog
       v-if="diffFile && currentProject"
+      :key="`${currentProject.id}\0${diffHash}\0${diffFile.path}`"
       :i18n="i18n"
       :project="currentProject"
       :hash="diffHash"
@@ -246,6 +249,7 @@ import RepoCleanOrphanNote from "./RepoCleanOrphanNote.vue"
 import RepoCleanScanBar from "./RepoCleanScanBar.vue"
 import RepoCleanSummary from "./RepoCleanSummary.vue"
 import { getErrorMessage } from "@/utils/stringUtils"
+import { showMessage } from "siyuan"
 
 const props = defineProps<{
   i18n: Record<string, any>
@@ -270,6 +274,8 @@ const pipelineLanes = computed(() =>
 
 /** 单项目扫描结果（视图本地持有；切视图卸载即丢弃） */
 const result = ref<RepoScanResult | null>(null)
+/** 当前结果来自哪条本机路径（空串 = 无结果）：路径变了旧结果口径就不成立 */
+const resultPath = ref("")
 const scanning = ref(false)
 /** 扫描失败原因（非空时展示错误条，替代原 alert —— Electron 下原生 alert 会阻塞渲染进程） */
 const scanError = ref("")
@@ -374,6 +380,7 @@ const {
   summary: secretBatchSummary,
   runAll: runSecretBatchAll,
   cancel: cancelSecretBatch,
+  whenIdle: waitForSecretBatchIdle,
 } = useRepoSecretScanBatch(props.manager, computed(() => props.projects))
 
 /** 全部项目扫描的范围（子组件是受控 v-model，需要显式写回 ref） */
@@ -389,20 +396,22 @@ const diffHash = ref("")
 async function openSecretCommitDiff(finding: SecretFinding) {
   const project = currentProject.value
   if (!project) return
+  // 先清掉上一次的 diff 状态：拉取失败时不能把旧提交的内容留在弹窗里（项目可能已经换了）
+  closeDiff()
   try {
     const files = await props.manager.getCommitFiles(resolveValidPath(project), finding.commit)
     if (files.length === 0) {
-      secretError.value = props.i18n.repoCleanSecretDiffEmpty
+      showMessage(props.i18n.repoCleanSecretDiffEmpty, 4000, "info")
       return
     }
     diffFiles.value = files
     diffHash.value = finding.commit
     diffFile.value = files.find((file) => file.path === finding.path || file.oldPath === finding.path) ?? files[0]
   } catch (e: unknown) {
-    secretError.value = getErrorMessage(e) || String(e)
+    // 这是「查看 diff」的取数失败，不是扫描失败：不能写进扫描错误槽（扫描结果仍然有效）
+    showMessage(getErrorMessage(e) || String(e), 6000, "error")
   }
 }
-
 
 /** 仓库清理的两个体检类型：大文件 / 敏感信息 */
 type RepoCleanTab = "blobs" | "secrets"
@@ -411,6 +420,12 @@ type RepoCleanTab = "blobs" | "secrets"
 const currentProject = computed(() =>
   props.projects.find((p) => p.id === projectId.value) || null,
 )
+
+/** 当前项目在本机的实际路径（主路径不可用时回退 localPaths；空串 = 无项目） */
+const currentRepoPath = computed(() => {
+  const project = currentProject.value
+  return project ? resolveValidPath(project) : ""
+})
 
 /** 初始化：恢复持久化偏好（进视图一次；项目按「上下文 > 偏好 > 首个」解析） */
 let prefsLoaded = false
@@ -429,16 +444,21 @@ watch(
   () => props.projects.map((p) => p.id).join("\n"),
   () => {
     if (props.projects.some((p) => p.id === projectId.value)) return
-    cancelScan()
-    cancelPrune()
-    cancelReclaim()
-    resetSecretScan()
-    secretStaleAfterClean.value = false
+    resetViewState()
+    cancelBatch()
+    cancelSecretBatch()
     projectId.value = resolveRepoCleanProjectId(props.projects, "", props.contextProjectId ?? "")
-    result.value = null
-    scanError.value = ""
   },
 )
+
+// 同一项目被改了路径（编辑弹窗改主路径 / 本机换了可用备选路径）：已有结果来自另一条路径，
+// 打包体积、大文件清单、向导预填都不可复用，直接作废并重选。用 sync 保证「先失效、后写入」：
+// 切换项目的调用方（下钻）在赋值后立刻写入新结果，不能等微任务再把它清掉。
+watch(currentRepoPath, (next, prev) => {
+  if (!prev || !next || prev === next) return
+  if (!result.value && !resultPath.value && !scanning.value && !scanError.value) return
+  resetViewState()
+}, { flush: "sync" })
 
 /** 持久化偏好（切换项目/阈值/自动复核勾选时） */
 async function persistPrefs() {
@@ -459,6 +479,36 @@ function cancelScan() {
   scanController?.abort()
   scanController = null
   scanning.value = false
+}
+
+/** 关闭「查看提交 diff」弹窗并清掉其取数状态（切项目后旧提交/diff 不再有效） */
+function closeDiff() {
+  diffFile.value = null
+  diffFiles.value = []
+  diffHash.value = ""
+}
+
+/**
+ * 单项目范围的统一复位：作废在飞任务、关闭依赖「当前项目」的弹窗、清掉结果与错误。
+ *
+ * 切换项目 / 当前项目路径变化 / 删除项目 / 视图卸载都走这里，避免同一段清理逻辑抄四份
+ * （漏一处就会出现「换了项目但向导还开着、错误条还挂着」）。
+ * 刻意不取消「全部项目」两类批量：它们是跨项目排行，切项目时继续跑是有意义的，
+ * 由调用方按需再 `cancelBatch` / `cancelSecretBatch`。
+ */
+function resetViewState() {
+  cancelScan()
+  cancelPrune()
+  cancelReclaim()
+  resetSecretScan()
+  secretStaleAfterClean.value = false
+  drillToken++
+  showWizard.value = false
+  wizardPreset.value = null
+  closeDiff()
+  result.value = null
+  resultPath.value = ""
+  scanError.value = ""
 }
 
 /** 远端引用复核（fetch --prune）：大文件体检与单项目敏感扫描共用 */
@@ -484,8 +534,14 @@ const {
  * 新增并发状态只改这里。
  */
 const blobBusy = computed(() => scanning.value || batchRunning.value || pruning.value || reclaiming.value)
-/** 敏感信息扫描同一把本地 git 池：在 blobBusy 基础上再叠加自身两路扫描 */
-const anyBusy = computed(() => blobBusy.value || secretScanning.value || secretBatchRunning.value)
+/** 敏感信息的两路扫描（单项目 / 全部项目） */
+const secretBusy = computed(() => secretScanning.value || secretBatchRunning.value)
+/**
+ * 面板级互斥：两类扫描共用同一把本地 git 池，**双向**都要挡。
+ * 原先只有敏感扫描挡大文件（anyBusy），反方向漏了——大文件体检/复核/回收/向导可以在
+ * 敏感扫描进行中启动，甚至在历史扫描读 refs 时打开 BFG 重写。新增并发状态只改这里。
+ */
+const panelBusy = computed(() => blobBusy.value || secretBusy.value)
 
 /**
  * 执行回收：成功即重扫（打包体积与对象构成都变了，不重扫会继续显示回收前的数字）。
@@ -493,22 +549,15 @@ const anyBusy = computed(() => blobBusy.value || secretScanning.value || secretB
  */
 function reclaimOrphanObjects() {
   const project = currentProject.value
-  if (!project || blobBusy.value) return
+  if (!project || panelBusy.value) return
   void runReclaim(resolveValidPath(project), () => runScan({ skipAutoPrune: true }))
 }
 
 function updateProject(id: string) {
   if (id === projectId.value) return
   // 用户手动换项目：作废还在等待批量收敛的下钻，避免它稍后把项目改回去
-  drillToken++
-  cancelScan()
-  cancelPrune()
-  cancelReclaim()
-  resetSecretScan()
-  secretStaleAfterClean.value = false
+  resetViewState()
   projectId.value = id
-  result.value = null
-  scanError.value = ""
   // 回写给根组件：本视图选中的项目即跨视图「当前项目」
   emit("update:projectId", id)
   void persistPrefs()
@@ -527,6 +576,7 @@ function updateThreshold(mb: number) {
   thresholdMb.value = mb
   // 阈值变了：旧结果的「超阈值数量/累计体积」口径已不成立，回到未扫描，避免用户按旧口径判断
   result.value = null
+  resultPath.value = ""
   scanError.value = ""
   void persistPrefs()
 }
@@ -542,6 +592,8 @@ function openProjectFolder() {
  * 打开清理向导（工具栏入口）：不传预设，向导默认「推荐计划」= 按当前阈值清理历史大文件。
  */
 function openWizard() {
+  // 扫描/批量/复核/回收期间禁止开清理向导：计划会基于上一轮数据，且 BFG 会与正在读 refs 的任务抢仓库
+  if (panelBusy.value) return
   wizardPreset.value = null
   showWizard.value = true
 }
@@ -553,6 +605,7 @@ function openWizard() {
  * 且同时关闭阈值清理，避免「只想删这一个」却顺带清掉其它大文件。
  */
 function onDeleteBlob(blob: RepoBlobItem) {
+  if (panelBusy.value) return
   const fileName = blobDeleteGlob(blob.path)
   if (!fileName) return
   wizardPreset.value = {
@@ -571,6 +624,7 @@ function onDeleteBlob(blob: RepoBlobItem) {
  * 目录规则会按名称删除任意层级的同名目录（含列表外的小文件），向导里负责讲清风险。
  */
 function onDeleteBlobs(blobs: RepoBlobItem[], rules?: BlobRuleSelection) {
+  if (panelBusy.value) return
   // 与行内删除共用同一份 glob 判定（元字符/全角逗号/去重/上限都在 utils 里）
   const { globs } = blobDeleteGlobs(blobs.map((blob) => blob.path))
   const folderGlobs = rules?.folderGlobs ?? []
@@ -616,13 +670,9 @@ async function openProjectFromBatch(id: string) {
   const row = batchRows.value.find((item) => item.projectId === id)
   const project = props.projects.find((p) => p.id === id)
   if (!row || !project) return
-  const token = ++drillToken
   const wasBatchRunning = batchRunning.value
-  cancelScan()
-  cancelPrune()
-  cancelReclaim()
-  resetSecretScan()
-  secretStaleAfterClean.value = false
+  resetViewState()
+  const token = ++drillToken
   if (wasBatchRunning) {
     cancelBatch()
     await waitForBatchIdle()
@@ -638,6 +688,7 @@ async function openProjectFromBatch(id: string) {
   const sameThreshold = row.summary?.thresholdMb === thresholdMb.value
   if (row.result && !batchStale.value && samePath && sameThreshold) {
     result.value = row.result
+    resultPath.value = row.path
     scanError.value = ""
     scrollToDetail()
     return
@@ -650,8 +701,8 @@ async function openProjectFromBatch(id: string) {
 
 /** 执行单项目体检（纯 git 只读，无需写锁；不含联网前奏） */
 function startScan(project: GitProject, repoPath: string) {
-  // 前奏（fetch/prune）在调用前已复位 pruning，故 blobBusy 带上它也不影响正常链路
-  if (blobBusy.value) return
+  // 前奏（fetch/prune）在调用前已复位 pruning，故 panelBusy 带上它也不影响正常链路
+  if (panelBusy.value) return
   const token = ++scanToken
   const controller = new AbortController()
   scanController = controller
@@ -676,6 +727,7 @@ function startScan(project: GitProject, repoPath: string) {
           return
         }
         result.value = scanned
+        resultPath.value = repoPath
         // 排行已存在时同步这一行，避免「单项目刚扫完、排行还是旧数」
         if (batchHasResult.value) recordBatchResult(project, scanned)
       } catch (e: unknown) {
@@ -702,7 +754,7 @@ function startScan(project: GitProject, repoPath: string) {
  */
 function runScan(opts: { skipAutoPrune?: boolean } = {}) {
   const project = currentProject.value
-  if (!project || blobBusy.value) return
+  if (!project || panelBusy.value) return
   // 多设备兼容：优先用本机实际存在的路径（主路径 → localPaths），否则公司电脑路径在本机会 spawn ENOENT
   const repoPath = resolveValidPath(project)
   // 路径不可用（项目被移动/删除）时直接进扫描：联网前奏在空路径上会直接 return，
@@ -746,7 +798,7 @@ function withAutoPrune(repoPath: string, action: () => void, options: { silentSu
  */
 function runPruneRemotes() {
   const project = currentProject.value
-  if (!project || blobBusy.value) return
+  if (!project || panelBusy.value) return
   const repoPath = resolveValidPath(project)
   // 空路径先走扫描让错误可见（withAutoPrune 负责这条分支）
   withAutoPrune(repoPath, () => {
@@ -763,7 +815,7 @@ function runPruneRemotes() {
  */
 function refreshRemotes() {
   const project = currentProject.value
-  if (!project || blobBusy.value) return
+  if (!project || panelBusy.value) return
   const repoPath = resolveValidPath(project)
   // 这里不复用 withAutoPrune：空路径要「无论是否体检过都扫一次」以让错误可见，
   // 有效路径则在未体检时只弹提示、不触发全量体检（两条分支语义不同）
@@ -782,23 +834,29 @@ function refreshRemotes() {
  * 大文件明细由点行后的单项目详细体检产出，不在这里枚举对象。
  */
 function runAllProjects() {
-  if (blobBusy.value) return
+  if (panelBusy.value) return
   void runBatchAll("quick")
 }
 
 /** 全部项目深度体检：保留原有完整对象扫描，用于一次列出所有项目的超阈值大文件 */
 function runDeepProjects() {
-  if (blobBusy.value) return
+  if (panelBusy.value) return
   void runBatchAll("deep")
 }
 
 /** 直接执行单项目敏感扫描（不含联网前奏） */
 function startSecretScan(scope: SecretScanScope) {
-  if (anyBusy.value) return
+  if (panelBusy.value) return
   const project = currentProject.value
   if (!project) return
+  const repoPath = resolveValidPath(project)
+  // 路径不可用时给出可见错误：composable 对空路径会静默 return，表现就是「点了扫描没反应」
+  if (!repoPath) {
+    secretError.value = String(props.i18n.errNoValidPath ?? "")
+    return
+  }
   secretStaleAfterClean.value = false
-  void runSecretScanTask(resolveValidPath(project), scope)
+  void runSecretScanTask(repoPath, scope)
 }
 
 /**
@@ -807,7 +865,7 @@ function startSecretScan(scope: SecretScanScope) {
  */
 function runSecretScan(scope: SecretScanScope) {
   const project = currentProject.value
-  if (!project || anyBusy.value) return
+  if (!project || panelBusy.value) return
   const repoPath = resolveValidPath(project)
   // 空路径直接扫：让「路径不可用」由扫描器报出来，而不是被 fetch 前奏静默吞掉
   if (!autoPruneRemote.value) {
@@ -820,7 +878,7 @@ function runSecretScan(scope: SecretScanScope) {
 /** 手动「校验远程并重扫」：仅在自动校验关闭时由敏感区块触发 */
 function runSecretPrune(scope: SecretScanScope) {
   const project = currentProject.value
-  if (!project || anyBusy.value) return
+  if (!project || panelBusy.value) return
   const repoPath = resolveValidPath(project)
   // 空路径直接扫（startSecretScan 会把「路径不可用」报出来）
   withAutoPrune(repoPath, () => startSecretScan(scope))
@@ -828,12 +886,14 @@ function runSecretPrune(scope: SecretScanScope) {
 
 /** 启动全部项目扫描（与单项目扫描/大文件体检互斥） */
 function runSecretBatch(scope: SecretScanScope) {
-  if (anyBusy.value) return
+  if (panelBusy.value) return
   void runSecretBatchAll(scope)
 }
 
 /** 把命中项组装成 BFG 向导预设（只带脱敏摘要与执行规则，原文不渲染） */
 function addSecretFindings(findings: SecretFinding[]) {
+  // 与行内删除同一约束：扫描/复核/回收期间不能用上一轮结果构建清理计划
+  if (panelBusy.value) return
   const cleanable = findings.filter((finding) => canCleanFinding(finding))
   if (cleanable.length === 0) return
   const { replaceRules, deleteFileGlobs } = buildSecretCleanup(cleanable)
@@ -868,12 +928,26 @@ function onAddSelectedSecrets(findings: SecretFinding[]) {
   addSecretFindings(findings)
 }
 
-/** 从全部项目排行下钻：切到该项目并按同一范围跑一次单项目扫描 */
-function openProjectFromSecretBatch(id: string) {
+/**
+ * 从全部项目敏感排行下钻：切到该项目并按同一范围跑一次单项目扫描。
+ *
+ * 批量扫描在跑时必须先取消并等它真正停下：否则 `runSecretScan` 会被 `panelBusy` 挡下，
+ * 表现就是「点了查看却没有反应」。与大文件排行下钻保持同一套流程。
+ */
+async function openProjectFromSecretBatch(id: string) {
   const project = props.projects.find((item) => item.id === id)
-  if (!project || secretBatchRunning.value) return
-  resetSecretScan()
-  secretStaleAfterClean.value = false
+  if (!project) return
+  const wasBatchRunning = secretBatchRunning.value
+  // 单项目敏感扫描在跑时不能并发下钻（它会占用同一把扫描状态）
+  if (!wasBatchRunning && secretScanning.value) return
+  resetViewState()
+  const token = ++drillToken
+  if (wasBatchRunning) {
+    cancelSecretBatch()
+    await waitForSecretBatchIdle()
+  }
+  // 等待期间可能已卸载 / 又点了别的行
+  if (disposed || token !== drillToken) return
   projectId.value = project.id
   emit("update:projectId", project.id)
   void persistPrefs()
@@ -883,11 +957,8 @@ function openProjectFromSecretBatch(id: string) {
 // 视图卸载（切走）时取消在飞扫描：否则 4 条 120s 超时的 git 命令还会继续跑，结果却已无处安放
 onBeforeUnmount(() => {
   disposed = true
-  cancelScan()
-  cancelPrune()
-  cancelReclaim()
+  resetViewState()
   cancelBatch()
-  resetSecretScan()
   cancelSecretBatch()
 })
 </script>

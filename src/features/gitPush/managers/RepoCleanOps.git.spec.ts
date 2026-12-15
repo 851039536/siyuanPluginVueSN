@@ -160,6 +160,20 @@ describe("RepoCleanOps.scan（流式）", () => {
     expect(result.oversizedCount).toBe(0)
   })
 
+  it("阶段上报与真实命令一致：空仓库不报时间线阶段，非空仓库才报", async () => {
+    const empty = newRepo("stages-empty")
+    const emptyStages: string[] = []
+    await ops().scan(empty, 1, { onStage: (stage) => emptyStages.push(stage) })
+    // 没有可展示的 blob 时 git log --raw 根本没跑，阶段不能显示成「已完成」
+    expect(emptyStages).not.toContain("repoTimeScan")
+
+    const repo = newRepo("stages-normal")
+    commitFile(repo, "a.txt", "hello")
+    const stages: string[] = []
+    await ops().scan(repo, 1, { onStage: (stage) => stages.push(stage) })
+    expect(stages).toContain("repoTimeScan")
+  })
+
   it("取消信号：扫描 reject 且不返回半成品", async () => {
     const repo = newRepo("cancel")
     writeFileSync(join(repo, "a.bin"), "x".repeat(1024))
@@ -442,6 +456,42 @@ describe("RepoCleanOps.cleanRepo 回写事务", () => {
     expect(await backupCountOf(repo)).toBe(0)
     // 不备份不影响重写本身：回写仍正常完成
     expect(git(repo, ["rev-parse", "HEAD"]).trim()).toBe(headBefore)
+    expect(git(repo, ["for-each-ref", "--format=%(refname)", "refs/bfg-clean"]).trim()).toBe("")
+  }, 180_000)
+
+  it("回写成功后的收尾失败降级为 postCleanWarnings：整轮仍 resolve，临时引用不残留", async () => {
+    const repo = newRepo("clean-post-fail")
+    writeFileSync(join(repo, "a.txt"), "hello")
+    git(repo, ["add", "-A"])
+    git(repo, ["commit", "-q", "-m", "one"])
+
+    const cleaner = ops()
+    // 只让「原仓库本地瘦身」失败：mirror 内的 aggressive gc（步骤 4）必须照常执行
+    const patched = cleaner as unknown as {
+      expireAndGc: (target: string, onOutput: unknown, aggressive: boolean) => Promise<void>
+      readPackSize: (target: string) => Promise<number>
+    }
+    const originalExpire = patched.expireAndGc.bind(cleaner)
+    patched.expireAndGc = async (target, onOutput, aggressive) => {
+      if (!aggressive) throw new Error("simulated gc failure")
+      return originalExpire(target, onOutput, aggressive)
+    }
+    const originalSize = patched.readPackSize.bind(cleaner)
+    let sizeCalls = 0
+    patched.readPackSize = async () => {
+      // 清理前的体积测量必须成功（否则一进 try 就抛，测不到「回写之后」的降级路径）
+      if (++sizeCalls === 1) return originalSize(repo)
+      throw new Error("simulated size failure")
+    }
+
+    const result = await cleaner.cleanRepo(repo, PLAN)
+
+    // 历史已重写：不能把收尾失败报成整轮失败；两项失败都要带回结果页
+    expect(result.postCleanWarnings?.join("\n")).toContain("本地压缩")
+    expect(result.postCleanWarnings?.join("\n")).toContain("体积复测")
+    // 体积复测失败退化为清理前体积，而不是 0
+    expect(result.sizeAfter).toBe(result.sizeBefore)
+    // 临时命名空间仍由 finally 兜底清空
     expect(git(repo, ["for-each-ref", "--format=%(refname)", "refs/bfg-clean"]).trim()).toBe("")
   }, 180_000)
 

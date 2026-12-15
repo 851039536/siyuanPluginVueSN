@@ -112,7 +112,7 @@ export const REPORT_STAGE_PLAN: readonly PipelineStageKey[] = [
   "prepare", "reportScan", "reportAggregate",
 ]
 
-/** 仓库体检：三条 git 命令 + 锚定引用（无大文件时锚定阶段由 reducer 标 skipped） */
+/** 仓库体检：体积汇总 → 对象候选 → 可达路径 → 锚定来源 → 时间线（空仓库时锚定/时间线由 reducer 标 skipped） */
 export const REPO_SCAN_STAGE_PLAN: readonly PipelineStageKey[] = [
   "prepare", "repoPackScan", "repoObjectScan", "repoPathScan", "repoAnchorScan", "repoTimeScan",
 ]

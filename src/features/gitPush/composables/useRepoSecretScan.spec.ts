@@ -39,7 +39,7 @@ function result(findings: SecretFinding[]): SecretScanResult {
 }
 
 describe("useRepoSecretScan", () => {
-  it("run 写入结果与进度，ignore/unignore 只影响可见列表", async () => {
+  it("run 写入结果与进度，ignore/unignoreAll 只影响可见列表", async () => {
     const scanned = result([finding({ id: "f1" }), finding({ id: "f2", path: "b.txt" })])
     const manager = {
       scanRepoSecrets: vi.fn(async (_path: string, _opts: unknown, callbacks: { onProgress?: (p: SecretScanProgress) => void }) => {
@@ -59,11 +59,11 @@ describe("useRepoSecretScan", () => {
     expect(state.findings.value.map((item) => item.id)).toEqual(["f2"])
     expect(state.ignoredCount.value).toBe(1)
 
-    state.unignore("f1")
+    state.unignoreAll()
     expect(state.findings.value.map((item) => item.id)).toEqual(["f1", "f2"])
   })
 
-  it("失败写入 error；未扫描时 hasRun=false", async () => {
+  it("失败写入 error，不写结果", async () => {
     const manager = {
       scanRepoSecrets: vi.fn(async () => {
         throw new Error("不是 Git 仓库")
@@ -71,10 +71,9 @@ describe("useRepoSecretScan", () => {
     } as unknown as GitPushManager
 
     const state = useRepoSecretScan(manager)
-    expect(state.hasRun.value).toBe(false)
     await state.run("/bad", "all")
     expect(state.error.value).toBe("不是 Git 仓库")
-    expect(state.hasRun.value).toBe(true)
+    expect(state.result.value).toBeNull()
     expect(state.scanning.value).toBe(false)
   })
 
@@ -109,7 +108,7 @@ describe("useRepoSecretScan", () => {
     expect(state.findings.value).toEqual([])
     expect(state.ignoredCount.value).toBe(0)
     expect(state.error.value).toBe("")
-    expect(state.hasRun.value).toBe(false)
+    expect(state.result.value).toBeNull()
   })
 
   it("旧一轮的迟到结果不会覆盖新一轮（token 作废）", async () => {

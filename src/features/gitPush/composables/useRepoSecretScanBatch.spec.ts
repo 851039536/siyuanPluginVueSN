@@ -94,9 +94,9 @@ describe("useRepoSecretScanBatch", () => {
     expect(state.summary.value.affected).toBe(1)
   })
 
-  it("cancel 中止在飞项目并把剩余项标 canceled", async () => {
+  it("cancel 中止在飞项目、剩余项标 canceled，且不把半轮结果写进缓存", async () => {
     const deferred: { resolve?: (value: SecretScanResult) => void } = {}
-    const { manager } = fakeManager((path) => {
+    const { manager, saved } = fakeManager((path) => {
       if (path.endsWith("/a")) return new Promise((resolve) => { deferred.resolve = resolve })
       return Promise.resolve(result([]))
     })
@@ -108,5 +108,28 @@ describe("useRepoSecretScanBatch", () => {
     await running
     expect(state.running.value).toBe(false)
     expect(state.rows.value.some((row) => row.status === "canceled")).toBe(true)
+    // 半轮结果不能刷新缓存：否则下一会话会把「1/2 个项目」当成上次完整体检
+    expect(saved).toHaveLength(0)
+    expect(state.scannedAt.value).toBe("")
+  })
+
+  it("whenIdle：取消在飞轮次后等待收敛，下钻可安全启动单项目扫描", async () => {
+    const { manager } = fakeManager((path) => {
+      if (path.endsWith("/a")) {
+        return new Promise<SecretScanResult>((_resolve, reject) => {
+          // 取消时立即收敛，模拟 real manager 的 abort 语义
+          setTimeout(() => reject(new Error("操作已取消")), 0)
+        })
+      }
+      return Promise.resolve(result([]))
+    })
+    const state = useRepoSecretScanBatch(manager, ref([project("a"), project("b")]))
+    const task = state.runAll("all")
+    await Promise.resolve()
+    expect(state.running.value).toBe(true)
+    state.cancel()
+    await state.whenIdle()
+    expect(state.running.value).toBe(false)
+    await task
   })
 })

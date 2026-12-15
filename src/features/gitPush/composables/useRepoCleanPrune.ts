@@ -42,9 +42,9 @@ export function useRepoCleanPrune(manager: GitPushManager, i18n: Record<string, 
     const coverage = await manager.getBfgRemoteCoverage(repoPath).catch(() => null)
     // 读覆盖度期间可能已切项目/卸载：提示属于旧项目，不能再弹
     if (!task.isCurrent(token)) return
-    // 读不到覆盖度时仍要给出「刷新成功」的反馈，不能把「查不了」当成「已是最新」
+    // 读不到覆盖度时不能谎报「已同步」：只说明刷新本身成功了，与本地是否一致仍未知
     if (!coverage) {
-      showMessage(i18n.repoCleanPruneDone, 3000, "info")
+      showMessage(i18n.repoCleanRefreshUnverified, 4000, "info")
       return
     }
     if (coverage.refs.length === 0) {

@@ -8,17 +8,17 @@
       <span
         v-if="running"
         class="grcp-batch-progress"
-      >{{ fmt(i18n.repoCleanBatchProgress, progress.done, progress.total) }}</span>
+      >{{ fmtTemplate(i18n.repoCleanBatchProgress, progress.done, progress.total) }}</span>
       <span
         v-else-if="summary.total > 0"
         class="grcp-batch-summary"
-      >{{ fmt(i18n.repoCleanBatchSummary, summary.total, formatBytes(summary.gitBytes, 1)) }}</span>
+      >{{ fmtTemplate(i18n.repoCleanBatchSummary, summary.total, formatBytes(summary.gitBytes, 1)) }}</span>
       <!-- 缓存/上一轮的完成时间：快筛数据可能跨会话复用，用户需要知道它有多旧 -->
       <span
         v-if="!running && cachedAt"
         class="grcp-batch-summary"
         :title="cachedAt"
-      >· {{ fmt(i18n.repoCleanLastScan, relativeTime(cachedAt, i18n)) }}</span>
+      >· {{ fmtTemplate(i18n.repoCleanLastScan, relativeTime(cachedAt, i18n)) }}</span>
       <div class="gp-grow" />
       <!-- 深度体检是低频的重操作：收进排行卡头，避免工具栏同时排两个 magnify 按钮 -->
       <Button
@@ -44,7 +44,7 @@
     <p
       v-if="stale"
       class="grcp-batch-stale"
-    >{{ fmt(i18n.repoCleanBatchStale, thresholdMb) }}</p>
+    >{{ fmtTemplate(i18n.repoCleanBatchStale, thresholdMb) }}</p>
 
     <ul class="grcp-batch-list grcp-batch-list--scroll">
       <li
@@ -210,11 +210,6 @@ const STATUS_KEY: Record<RepoBatchScanStatus, string> = {
   canceled: "repoCleanBatchStatusCanceled",
 }
 
-/** i18n 模板填充（{0}/{1} 占位） */
-function fmt(template: string, ...args: (string | number)[]): string {
-  return fmtTemplate(template, ...args)
-}
-
 function statusText(row: RepoBatchScanRow): string {
   // 同为 ok：只有 footprint（快筛）与带 summary（详细体检）是两种完成度，不能都叫「已体检」
   if (row.status === "ok" && !row.summary) {
@@ -236,14 +231,14 @@ function objectCountOf(row: RepoBatchScanRow): number {
 /** 「仓库占用」悬停：把总占用拆成打包 + 松散，避免与只含 pack 的「打包体积」混淆 */
 function footprintTitle(row: RepoBatchScanRow): string {
   if (!row.footprint) return ""
-  const base = fmt(
+  const base = fmtTemplate(
     String(props.i18n.repoCleanBatchFootprintTip ?? ""),
     formatBytes(row.footprint.packSize, 1),
     formatBytes(row.footprint.looseSize, 1),
   )
   const shared = row.commonDir ? sharedCountByDir.value.get(row.commonDir) ?? 0 : 0
   if (shared <= 1) return base
-  return `${base}\n${fmt(String(props.i18n.repoCleanBatchSharedStoreTip ?? ""), shared - 1)}`
+  return `${base}\n${fmtTemplate(String(props.i18n.repoCleanBatchSharedStoreTip ?? ""), shared - 1)}`
 }
 
 /** 状态悬停说明：只给「无可达对象」这个术语补一句，其余状态文案自明 */

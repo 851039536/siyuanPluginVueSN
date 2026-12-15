@@ -10,6 +10,7 @@ vi.mock("siyuan", () => ({ showMessage: vi.fn() }))
 const I18N = {
   repoCleanPruneFailed: "同步失败：{0}",
   repoCleanPruneDone: "已同步",
+  repoCleanRefreshUnverified: "已刷新，但无法确认远端状态",
   repoCleanRefreshRemoteAhead: "本地落后 {0} 个分支：{1}",
   repoCleanRefreshRemoteNoTracking: "没有远程跟踪分支",
 }
@@ -143,13 +144,13 @@ describe("useRepoCleanPrune", () => {
     expect(showMessage).toHaveBeenCalledWith("没有远程跟踪分支", 4000, "info")
   })
 
-  it("手动刷新但覆盖度读取失败：退回「已同步」，不谎报已是最新", async () => {
+  it("手动刷新但覆盖度读取失败：退回「已刷新、无法确认」，不谎报已同步", async () => {
     const refresh = vi.fn(async () => ({ fetchErrors: [] }))
     const coverageOf = vi.fn(async () => { throw new Error("git failed") })
     const state = useRepoCleanPrune(managerWith(refresh, coverageOf), I18N)
 
     await state.run("/repo", vi.fn(), { silentSuccess: false })
 
-    expect(showMessage).toHaveBeenCalledWith("已同步", 3000, "info")
+    expect(showMessage).toHaveBeenCalledWith("已刷新，但无法确认远端状态", 4000, "info")
   })
 })

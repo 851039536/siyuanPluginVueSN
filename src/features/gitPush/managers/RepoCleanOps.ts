@@ -10,7 +10,7 @@ import { getNodeFsPathOs } from "@/utils/nodeModules"
 import { createBlobTimeParser } from "../utils/blobTimes"
 import { BlobCandidates, parseBatchCheckLine, parseCountObjects, parseLsTreeLine, parseRevListObjectLine } from "../utils/repoScanParse"
 import type { RepoCleanStep } from "../utils/repoClean"
-import { BFG_MIN_JAVA_MAJOR } from "../utils/repoClean"
+import { BFG_MIN_JAVA_MAJOR, blobNameMatcher } from "../utils/repoClean"
 import { buildBfgArgs } from "../utils/bfgPlan"
 
 /** 体检扫描超时（大仓库对象遍历耗时较长） */
@@ -26,20 +26,6 @@ const MAX_ANCESTRY_CHECKS = 50
 
 /** 体检扫描的真实命令阶段（供操作流水线展示；无大文件时 anchor 不会触发） */
 export type RepoScanStage = "repoPackScan" | "repoObjectScan" | "repoPathScan" | "repoAnchorScan" | "repoTimeScan"
-
-/**
- * 把清理计划里的 glob 转成正则（只做文件名/目录名匹配）。
- *
- * BFG 的 `--delete-files` / `--delete-folders` 匹配的是**名字**而不是完整路径，且**区分大小写**
- * （1.15 实测：小写 `library` 删不掉 `Library`）。这里刻意保留 `i` 标志：本函数只用于清理后
- * 「目标是否仍被 HEAD 引用」的复查，宁可多报残留让用户确认，也不要把实际仍在的文件漏报成干净。
- *
- * 有意只支持 `*` 与 `?`：`parseGlobs` 已按逗号拆过值，`{a,b}` 这类花括号语法进不来。
- */
-function globToRegExp(glob: string): RegExp {
-  const escaped = glob.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")
-  return new RegExp(`^${escaped}$`, "i")
-}
 
 /** 取消（而非超时/失败）造成的拒绝：体检的附加事实可以降级，但取消必须一路上抛 */
 function isCanceled(error: unknown): boolean {
@@ -111,9 +97,13 @@ export class RepoCleanOps {
 
     // 附加事实：Top N 的变更时间线与「是否仍在 HEAD」标记。
     // 附加信息允许缺失（超大仓库 git log --raw 可能超时），失败只降级不阻断体检；取消除外。
-    onStage?.("repoTimeScan")
+    // 没有任何可达 blob（空仓库）时不起这条命令，阶段保持 pending 由流水线标「跳过」，
+    // 不能先上报再空跑——那会把没执行的阶段展示成「已完成」。
     const topBlobs = reachable.blobs.slice(0, topN)
-    await this.attachBlobFacts(projectPath, topBlobs, signal)
+    if (topBlobs.length > 0) {
+      onStage?.("repoTimeScan")
+      await this.attachBlobFacts(projectPath, topBlobs, signal)
+    }
 
     // 远端残留清单：把「远程引用」从一句模糊结论变成可执行的具体分支名单。
     // 只在确实存在 remote 锚定时才跑（要逐条 merge-base），普通干净仓库不付这个成本。
@@ -146,8 +136,7 @@ export class RepoCleanOps {
     signal?: AbortSignal,
   ): Promise<{ packSize: number, objectCount: number }> {
     const raw = await this.executor.execGit(projectPath, ["count-objects", "-v"], signal, SCAN_TIMEOUT_MS)
-    const { packSize, objectCount } = parseCountObjects(raw)
-    return { packSize, objectCount }
+    return parseCountObjects(raw)
   }
 
   /**
@@ -504,8 +493,8 @@ export class RepoCleanOps {
    */
   async findPlanResidueInHead(projectPath: string, plan: BfgCleanPlan, limit = 20): Promise<BfgHeadResidue | null> {
     const minBytes = plan.stripBiggerThanMb * 1024 * 1024
-    const fileMatchers = plan.deleteFileGlobs.map(globToRegExp)
-    const folderMatchers = plan.deleteFolderGlobs.map(globToRegExp)
+    const fileMatchers = plan.deleteFileGlobs.map(blobNameMatcher)
+    const folderMatchers = plan.deleteFolderGlobs.map(blobNameMatcher)
     if (minBytes <= 0 && fileMatchers.length === 0 && folderMatchers.length === 0) return null
 
     const sample: string[] = []
@@ -536,12 +525,16 @@ export class RepoCleanOps {
   }
 
   /**
-   * BFG 清理工作流（全程只读原仓库工作区，回写阶段才动引用）：
+   * BFG 清理工作流（前四步只读原仓库；回写阶段才动引用，并用 reset --hard 对齐工作区）：
    * backup(bundle 全量备份，可用 `skipBackup` 跳过) → mirror(clone --mirror) → bfg(重写)
    * → gc(镜像压缩) → sync(CAS 回写引用 + 本地 gc)
    *
    * 回写用**单个 `update-ref --stdin` 事务**：任一引用的旧值对不上就整批回滚，
    * 不会出现「部分分支已重写、标签没重写」的混合状态（原实现逐引用更新，失败即半途）。
+   *
+   * 失败语义分两段：回写**之前**任一步失败都 reject（引用完全未动，重跑安全）；
+   * 回写**之后**的收尾（重置工作区/清理临时引用/本地 gc/体积复测）失败只记入
+   * `postCleanWarnings` 并照常返回——历史已经改写，把整轮报成失败会诱导用户重复清理。
    *
    * @param signal 中止信号：BFG 进程会被 kill、后续 git 命令不再发起；引用要么未改、要么已按事务改完
    * @param options.skipBackup 跳过 bundle 全量备份（向导里取消勾选「清理前自动备份」）。
@@ -660,19 +653,41 @@ export class RepoCleanOps {
       )
       await this.writeBackRefs(projectPath, signal)
 
+      // 回写之后引用已事务性生效：以下收尾步骤**一律不抛**，失败降级为 postCleanWarnings。
+      // 原因：这里任一失败都意味着「历史已重写、只是收尾没做完」，把它报成整轮失败会诱导用户
+      // 重复清理，父面板也不会重扫，界面继续显示清理前的旧数字（比不清理更难排查）。
+      // 也刻意不再传 signal：回写完成后必须把 index/worktree 与新引用对齐，取消不能停在半路；
+      // 本地 gc 本来就不受取消约束（见下方注释）。
+      const postCleanWarnings: string[] = []
+      const runPostCleanStep = async (label: string, step: () => Promise<void>): Promise<void> => {
+        try {
+          await step()
+        } catch (error: unknown) {
+          postCleanWarnings.push(`${label}：${error instanceof Error ? error.message : String(error)}`)
+        }
+      }
+
       // 当前分支 reset 同步 index/worktree（HEAD 受 BFG 保护，内容理论不变；防操作期间有残留差异）
-      await this.executor.execGit(projectPath, ["reset", "--hard"], signal, CLEAN_TIMEOUT_MS)
+      await runPostCleanStep("重置工作区", async () => {
+        await this.executor.execGit(projectPath, ["reset", "--hard"], undefined, CLEAN_TIMEOUT_MS)
+      })
 
       // 删除临时命名空间引用（失败路径由 finally 兜底）
-      await this.removeTempRefs(projectPath, signal)
+      await runPostCleanStep("清理临时引用", () => this.removeTempRefs(projectPath))
 
       // 原仓库本地瘦身（不带 --aggressive 提速；远端强推后仍需 fetch --prune 才完全瘦身）。
       // 这一步发生在回写成功之后，取消视图不应把已完成的清理判成失败，故不传 signal。
-      await this.expireAndGc(projectPath, callbacks.onOutput, false)
+      await runPostCleanStep("本地压缩", () => this.expireAndGc(projectPath, callbacks.onOutput, false))
       stepEnd("sync")
 
-      // ── 前后体积对比 ──
-      const sizeAfter = await this.readPackSize(projectPath)
+      // ── 前后体积对比（复测失败退化为清理前体积，不能因此让整轮失败）──
+      let sizeAfter: number
+      try {
+        sizeAfter = await this.readPackSize(projectPath)
+      } catch (error: unknown) {
+        sizeAfter = sizeBefore
+        postCleanWarnings.push(`体积复测：${error instanceof Error ? error.message : String(error)}`)
+      }
 
       return {
         sizeBefore,
@@ -682,6 +697,7 @@ export class RepoCleanOps {
         warnings: bfgWarnings,
         // BFG 在「没有任何提交需要改写」时仍以 0 退出：显式带回，避免空计划/错 glob 被展示成清理成功
         noop: bfg.noop,
+        ...(postCleanWarnings.length > 0 ? { postCleanWarnings } : {}),
       }
     } finally {
       // 回写失败/取消时也要清掉临时命名空间引用与 mirror 临时目录

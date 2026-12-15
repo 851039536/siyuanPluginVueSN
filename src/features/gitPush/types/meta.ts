@@ -1052,6 +1052,14 @@ export interface BfgCleanResult {
    * 显示成清理成功。true = 历史与体积实际未变化。
    */
   noop: boolean
+  /**
+   * 引用已事务性回写成功之后的收尾失败（重置工作区 / 清理临时引用 / 本地 gc / 复测体积）。
+   *
+   * 这些步骤失败时不能把整轮 reject：历史已经改写，报成「清理失败」会诱导用户重复清理，
+   * 而父面板也不会重扫，界面继续显示旧数字。故降级为告警带回结果页，由用户手动补齐。
+   * 缺省 = 全部收尾步骤成功。
+   */
+  postCleanWarnings?: string[]
 }
 
 // ── 敏感信息扫描（SecretScanOps 产出 / RepoCleanPanel 消费）──

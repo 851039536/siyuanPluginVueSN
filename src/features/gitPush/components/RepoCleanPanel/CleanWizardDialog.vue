@@ -54,11 +54,11 @@
                   <span
                     v-if="presetPaths.length > 1"
                     class="grcp-backup-path"
-                  >{{ fmt(i18n.bfgPresetDeleteHintMulti, presetGlobCount, presetPathsSample) }}</span>
+                  >{{ fmtTemplate(i18n.bfgPresetDeleteHintMulti, presetGlobCount, presetPathsSample) }}</span>
                   <span
                     v-else
                     class="grcp-backup-path"
-                  >{{ fmt(i18n.bfgPresetDeleteHint, presetFileName, presetPaths[0]) }}</span>
+                  >{{ fmtTemplate(i18n.bfgPresetDeleteHint, presetFileName, presetPaths[0]) }}</span>
                 </div>
                 <div
                   v-if="preset?.fromInHead"
@@ -82,7 +82,7 @@
                     icon="mdi:folder-remove-outline"
                     height="12"
                   />
-                  <span class="grcp-backup-path">{{ fmt(i18n.bfgPresetFolderHint, presetFolderGlobs.join("、")) }}</span>
+                  <span class="grcp-backup-path">{{ fmtTemplate(i18n.bfgPresetFolderHint, presetFolderGlobs.join("、")) }}</span>
                 </div>
                 <div class="grcp-wizard-warning">
                   <Icon
@@ -104,7 +104,7 @@
                     icon="mdi:shield-key"
                     height="12"
                   />
-                  <span>{{ fmt(i18n.bfgSecretRulesSummary, secretSummary.total, secretSummary.replaceCount, secretSummary.deleteCount) }}</span>
+                  <span>{{ fmtTemplate(i18n.bfgSecretRulesSummary, secretSummary.total, secretSummary.replaceCount, secretSummary.deleteCount) }}</span>
                 </div>
                 <div class="grcp-wizard-note">
                   <Icon
@@ -131,7 +131,7 @@
                     icon="mdi:alert-circle-outline"
                     height="12"
                   />
-                  <span>{{ fmt(i18n.bfgSecretWarnInHead, secretSummary.inHeadCount) }}</span>
+                  <span>{{ fmtTemplate(i18n.bfgSecretWarnInHead, secretSummary.inHeadCount) }}</span>
                 </div>
                 <div
                   v-if="secretSummary.deleteCount > 0"
@@ -168,7 +168,7 @@
                 <p
                   v-if="scanResult"
                   class="grcp-wizard-recommend-hint"
-                >{{ fmt(i18n.bfgRecommendHint, thresholdMb, scanResult.oversizedCount, formatBytes(scanResult.oversizedBytes, 1)) }}</p>
+                >{{ fmtTemplate(i18n.bfgRecommendHint, thresholdMb, scanResult.oversizedCount, formatBytes(scanResult.oversizedBytes, 1)) }}</p>
               </div>
 
               <!-- 高级规则：默认折叠，展开后才显示手写 glob / 文本替换 -->
@@ -341,16 +341,15 @@
                 <Icon icon="mdi:alert-circle-outline" height="12" />
                 <span>{{ i18n.bfgNoBackupWarn }}</span>
               </div>
-
               <!-- 本地落后远端：清理后强推会覆盖远端独有提交 → remote 检查项为 fail，阻断开始清理 -->
               <div
                 v-if="freshness.ahead.length > 0"
                 class="grcp-wizard-warning grcp-wizard-warning--danger"
-                :title="freshness.ahead.map(refLabel).join('\n')"
+                :title="freshness.ahead.map(repoRemoteRefLabel).join('\n')"
               >
                 <Icon icon="mdi:alert-circle-outline" height="12" />
                 <div class="grcp-remote-stale">
-                  <span class="grcp-backup-path">{{ fmt(i18n.bfgCheckRemoteAheadDetail, freshness.ahead.map(refLabel).join("、")) }}</span>
+                  <span class="grcp-backup-path">{{ fmtTemplate(i18n.bfgCheckRemoteAheadDetail, freshness.ahead.map(repoRemoteRefLabel).join("、")) }}</span>
                   <span class="grcp-backup-path">{{ i18n.bfgCheckRemoteAheadHint }}</span>
                 </div>
               </div>
@@ -358,11 +357,11 @@
               <div
                 v-if="freshness.diverged.length > 0"
                 class="grcp-wizard-warning"
-                :title="freshness.diverged.map(refLabel).join('\n')"
+                :title="freshness.diverged.map(repoRemoteRefLabel).join('\n')"
               >
                 <Icon icon="mdi:alert-circle-outline" height="12" />
                 <div class="grcp-remote-stale">
-                  <span class="grcp-backup-path">{{ fmt(i18n.bfgCheckRemoteDivergedDetail, freshness.diverged.map(refLabel).join("、")) }}</span>
+                  <span class="grcp-backup-path">{{ fmtTemplate(i18n.bfgCheckRemoteDivergedDetail, freshness.diverged.map(repoRemoteRefLabel).join("、")) }}</span>
                   <span class="grcp-remote-hint">{{ i18n.bfgCheckRemoteDivergedHint }}</span>
                 </div>
               </div>
@@ -373,7 +372,7 @@
                 :title="configuredFetchErrors.map((e) => `${e.remote}: ${e.error}`).join('\n')"
               >
                 <Icon icon="mdi:cloud-off-outline" height="12" />
-                <span class="grcp-backup-path">{{ fmt(i18n.bfgCheckRemoteFetchDetail, configuredFetchErrors.map((e) => `${e.remote}: ${e.error}`).join("；")) }}</span>
+                <span class="grcp-backup-path">{{ fmtTemplate(i18n.bfgCheckRemoteFetchDetail, configuredFetchErrors.map((e) => `${e.remote}: ${e.error}`).join("；")) }}</span>
               </div>
               <div
                 v-else-if="hasConfiguredRemotes && remoteCheck.state === 'ok' && !checkCoverage"
@@ -472,7 +471,7 @@
                 icon="mdi:shield-key"
                 height="12"
               />
-              <span>{{ fmt(i18n.bfgSecretResultHint, secretSummary.total) }}</span>
+              <span>{{ fmtTemplate(i18n.bfgSecretResultHint, secretSummary.total) }}</span>
             </div>
 
             <!-- 远端仍与本地不一致：BFG 只重写本地分支，强推当前分支覆盖不到其余分支 -->
@@ -482,15 +481,15 @@
             >
               <Icon icon="mdi:alert-circle-outline" height="12" />
               <div class="grcp-remote-stale">
-                <span>{{ fmt(i18n.bfgRemoteStaleList, staleRefs.length) }}</span>
+                <span>{{ fmtTemplate(i18n.bfgRemoteStaleList, staleRefs.length) }}</span>
                 <span
                   class="grcp-backup-path"
-                  :title="staleRefs.map(refLabel).join('\n')"
-                >{{ staleRefs.map(refLabel).join("、") }}</span>
+                  :title="staleRefs.map(repoRemoteRefLabel).join('\n')"
+                >{{ staleRefs.map(repoRemoteRefLabel).join("、") }}</span>
                 <span
                   v-if="remoteOnlyRefs.length > 0"
                   class="grcp-remote-hint"
-                >{{ fmt(i18n.bfgRemoteOnlyHint, remoteOnlyRefs.length, remoteOnlyCommands) }}</span>
+                >{{ fmtTemplate(i18n.bfgRemoteOnlyHint, remoteOnlyRefs.length, remoteOnlyCommands) }}</span>
                 <Button
                   v-if="staleLocalBranches.length > 0"
                   variant="ghost"
@@ -500,7 +499,7 @@
                   :loading="forcePushing || finalizing"
                   :disabled="forcePushing || finalizing"
                   @click="forcePushBranches"
-                >{{ fmt(i18n.bfgPushBranches, staleLocalBranches.length) }}</Button>
+                >{{ fmtTemplate(i18n.bfgPushBranches, staleLocalBranches.length) }}</Button>
               </div>
             </div>
             <div
@@ -528,6 +527,7 @@
                 @click="openBackupLocation"
               >{{ i18n.bfgOpenBackupDir }}</Button>
             </div>
+
             <!-- 本次刻意没备份：不能只留一条空路径，必须明确说清「旧历史无法本地恢复」 -->
             <div
               v-else-if="resultData"
@@ -536,7 +536,6 @@
               <Icon icon="mdi:alert-circle-outline" height="12" />
               <span>{{ i18n.bfgNoBackupResult }}</span>
             </div>
-
             <!-- HEAD 保护复查：BFG 默认保护最新提交，目标文件若还在 HEAD 里就压根没被清 -->
             <div
               v-if="headResidue?.unavailable"
@@ -551,7 +550,7 @@
               :title="headResidue.sample.join('\n')"
             >
               <Icon icon="mdi:alert-circle-outline" height="12" />
-              <span>{{ fmt(i18n.bfgHeadResidueWarn, headResidue.count) }}</span>
+              <span>{{ fmtTemplate(i18n.bfgHeadResidueWarn, headResidue.count) }}</span>
             </div>
 
             <!-- BFG 未改写任何提交：退出码 0，但历史/体积没变（规则没命中或目录名大小写不符） -->
@@ -570,7 +569,17 @@
               :title="resultData.warnings.sample.join('\n')"
             >
               <Icon icon="mdi:alert-circle-outline" height="12" />
-              <span>{{ fmt(i18n.bfgOutputWarn, resultData.warnings.count) }}</span>
+              <span>{{ fmtTemplate(i18n.bfgOutputWarn, resultData.warnings.count) }}</span>
+            </div>
+
+            <!-- 引用已回写成功、但收尾没做完：不能显示成「清理失败」，也不能让用户重复清理 -->
+            <div
+              v-if="resultData?.postCleanWarnings?.length"
+              class="grcp-wizard-warning grcp-wizard-warning--danger"
+              :title="resultData.postCleanWarnings.join('\n')"
+            >
+              <Icon icon="mdi:alert-circle-outline" height="12" />
+              <span>{{ fmtTemplate(i18n.bfgPostCleanPartial, resultData.postCleanWarnings.join("；")) }}</span>
             </div>
 
             <!-- 收尾 fetch 失败：进入结果页而不是只闪一下页脚（否则重扫才发现远端还是旧的） -->
@@ -580,7 +589,7 @@
               :title="fetchErrors.map((e) => `${e.remote}: ${e.error}`).join('\n')"
             >
               <Icon icon="mdi:alert-circle-outline" height="12" />
-              <span>{{ fmt(i18n.bfgFinalizeFetchFailed, fetchErrors.map((e) => e.remote).join(", ")) }}</span>
+              <span>{{ fmtTemplate(i18n.bfgFinalizeFetchFailed, fetchErrors.map((e) => e.remote).join(", ")) }}</span>
             </div>
 
             <!-- 强推逐平台结果（替换原先「结果见上方提示」这句指向不存在内容的话） -->
@@ -730,14 +739,12 @@
 
 <script setup lang="ts">
 // gitPush BFG 历史清理向导弹窗（策略表单 → 前置检查 → 执行 → 结果，自包含调 manager）
-import type { GitProject, BfgCleanPlan, BfgCleanResult, BfgPreflight, BfgRemoteCoverage, BfgHeadResidue, BfgFetchError, RepoRemoteRef, RepoCleanWizardPreset, RepoScanResult } from "../../types"
+import type { GitProject, BfgCleanPlan, BfgCleanResult, RepoCleanWizardPreset, RepoScanResult } from "../../types"
 import type { GitPushManager } from "../../GitPushManager"
-import type { AllPlatformResult } from "../../managers/RemoteOps"
 import type { StatCardItem } from "../common/StatCardGrid.vue"
 import { Icon } from "@iconify/vue"
 import { computed, onBeforeUnmount, ref } from "vue"
 import { getErrorMessage } from "@/utils/stringUtils"
-import { getNodeFsPathOs } from "@/utils/nodeModules"
 import CloneLogPanel from "../common/CloneLogPanel.vue"
 import Button from "@/components/Button.vue"
 import Checkbox from "@/components/Checkbox.vue"
@@ -747,15 +754,14 @@ import Loader from "@/components/Loader.vue"
 import Select from "@/components/Select.vue"
 import StatCardGrid from "../common/StatCardGrid.vue"
 import { formatBytes } from "@/utils/format"
-import { PLATFORM_META } from "../../types"
+import { checkIcon, useBfgCleanChecks } from "../../composables/useBfgCleanChecks"
+import { useBfgCleanResult } from "../../composables/useBfgCleanResult"
 import { useCloneLog } from "../../composables/useCloneLog"
 import { useDialogClose } from "../../composables/useDialogClose"
 import { useGenericConfirm } from "../../composables/useGenericConfirm"
 import { fmtTemplate } from "../../utils/i18nFormat"
-import { remoteFreshness, thresholdOptionsOf } from "../../utils/repoClean"
-import { BFG_MIN_JAVA_MAJOR, cleanStepsOf } from "../../utils/repoClean"
+import { cleanStepsOf, repoRemoteRefLabel, splitGlobList, thresholdOptionsOf } from "../../utils/repoClean"
 import { resolveValidPath } from "../../utils/project"
-import { openLocalPath, revealLocalPath } from "../../utils"
 
 /** 清理阶段标识 */
 type Phase = "plan" | "check" | "running" | "result"
@@ -798,6 +804,16 @@ const deleteFolders = ref((props.preset?.deleteFolderGlobs ?? []).join(", "))
 const replaceText = ref("")
 /** 高级规则折叠：文件/目录规则已预填时默认展开，让用户看到将要执行的规则 */
 const showAdvanced = ref(!!(props.preset?.deleteFileGlobs?.length || props.preset?.deleteFolderGlobs?.length))
+/**
+ * 清理前是否创建 bundle 全量备份：默认开（安全默认），可在策略页取消。
+ *
+ * 刻意不持久化：cleanRepo 回写成功后会就地 `reflog expire --now` + `gc --prune=now`，
+ * 跳过备份等于放弃唯一的本地恢复点；把「关」记住并带到下一次会话等于替用户做了一个不可逆决定。
+ * 与同页的 `refreshBeforeCheck` 保持同一口径（会话级），也不去和父面板共写 git-push-repoclean-prefs。
+ */
+const autoBackup = ref(true)
+/** 本次清理实际执行的步骤（取消备份时摘掉「备份」步，步骤条序号与 onStep 回传同源） */
+const steps = computed(() => cleanStepsOf(!autoBackup.value))
 
 /** 行内删除来源文件名（仅用于提示文案；BFG 仍按文件名匹配） */
 const presetFileName = computed(() => {
@@ -837,401 +853,102 @@ const stripOptions = computed(() => [
   ...thresholdOptionsOf(stripMb.value).map((mb) => ({ value: mb, label: `≥ ${mb} MB` })),
 ])
 
-/** 拆分逗号分隔 glob（去空 + 去重） */
-function parseGlobs(s: string): string[] {
-  return [...new Set(s.split(/[,，]/).map((g) => g.trim()).filter(Boolean))]
-}
-
 /** 是否配置了至少一项策略（含敏感信息扫描带入的规则：此时阈值可能为 0） */
 const hasAnyStrategy = computed(() =>
-  stripMb.value > 0 || parseGlobs(deleteFiles.value).length > 0
-  || parseGlobs(deleteFolders.value).length > 0 || replaceText.value.trim().length > 0
+  stripMb.value > 0 || splitGlobList(deleteFiles.value).length > 0
+  || splitGlobList(deleteFolders.value).length > 0 || replaceText.value.trim().length > 0
   || presetSecretRules.value.length > 0,
 )
 
-// ── 前置检查状态（与 cleanRepo 执行前的判定同源：都走 manager.preflightBfg）──
-const preflight = ref<BfgPreflight | null>(null)
-const jarDownloading = ref(false)
-const jarProgress = ref(0)
-/** 检查阶段的 fetch/探测是否在跑：模板据此显示 loading，而不是先闪一排红叉 */
-const checking = ref(false)
-/**
- * 清理前的远端刷新是否可选：默认关（不联网）。
- * 开启后检查阶段先 fetch --prune 再判定；关闭时直接按本地已有的远程引用校验。
- */
-const refreshBeforeCheck = ref(false)
-/**
- * 清理前是否创建 bundle 全量备份：默认开（安全默认），可在策略页取消。
- *
- * 刻意不持久化：cleanRepo 回写成功后会就地 `reflog expire --now` + `gc --prune=now`，
- * 跳过备份等于放弃唯一的本地恢复点；把「关」记住并带到下一次会话等于替用户做了一个不可逆决定。
- * 与同页的 `refreshBeforeCheck` 保持同一口径（会话级），也不去和父面板共写 git-push-repoclean-prefs。
- */
-const autoBackup = ref(true)
-/** 本次清理实际执行的步骤（取消备份时摘掉「备份」步，步骤条序号与 onStep 回传同源） */
-const steps = computed(() => cleanStepsOf(!autoBackup.value))
-/** 远端刷新状态（无配置远程时直接 ok：本次不联网；skipped = 用户没要求刷新） */
-const remoteCheck = ref<{ state: "idle" | "loading" | "ok" | "skipped" | "failed", errors: BfgFetchError[] }>({
-  state: "idle",
-  errors: [],
-})
-/** 检查阶段读到的远端覆盖度（与结果页的 remoteCoverage 分开：两者取数时机不同） */
-const checkCoverage = ref<BfgRemoteCoverage | null>(null)
-
-/** 已配置的平台远程名（只对它们负责；仓库里可能还有 origin 等本应用不管的远程） */
-const configuredRemoteNames = computed(() => new Set(
-  [props.project.githubRemote, props.project.giteeRemote, props.project.giteaRemote, props.project.cnbRemote]
-    .filter((name): name is string => !!name),
-))
-const hasConfiguredRemotes = computed(() => configuredRemoteNames.value.size > 0)
-
-/** 只保留「本应用会强推的远程」的刷新失败：未配置远程的失败与本流程无关 */
-const configuredFetchErrors = computed(() =>
-  remoteCheck.value.errors.filter((e) => e.remote === "-" || configuredRemoteNames.value.has(e.remote)),
-)
-
-/** 清理前的远端新鲜度：ahead 阻断、diverged 告警（只关心会被强推的远程） */
-const freshness = computed(() => remoteFreshness(checkCoverage.value, configuredRemoteNames.value))
-
-/** Java 版本低于 BFG 要求（只在确认版本过低时为真；解析失败不拦） */
-const javaTooOld = computed(() => {
-  const pre = preflight.value
-  return !!pre?.javaOk && pre.javaMajor > 0 && pre.javaMajor < BFG_MIN_JAVA_MAJOR
-})
-
-/** Java 检查行文案：版本过低时当场给出可操作提示，而不是等执行时才失败 */
-function javaCheckLabel(pre: BfgPreflight | null): string {
-  if (!pre?.javaOk) return String(props.i18n.bfgCheckJava)
-  if (pre.javaMajor > 0 && pre.javaMajor < BFG_MIN_JAVA_MAJOR) {
-    return fmt(String(props.i18n.bfgCheckJavaTooOld ?? ""), pre.javaVersion, BFG_MIN_JAVA_MAJOR)
-  }
-  return `${props.i18n.bfgCheckJava} (${pre.javaVersion})`
-}
-
-/** 检查项状态：loading 也阻断开始（检查没跑完就点「开始清理」等于绕过闸门） */
-type CheckStatus = "ok" | "warn" | "fail" | "loading"
-interface CheckItem {
-  key: string
-  status: CheckStatus
-  label: string
-  /** 悬停补充（长分支名 / 逐远程错误） */
-  title?: string
-}
-
-/** 检查项状态 → 图标（loading 用云同步图标，避免转圈依赖动画） */
-function checkIcon(status: CheckStatus): string {
-  if (status === "ok") return "mdi:check-circle-outline"
-  if (status === "fail") return "mdi:close-circle-outline"
-  if (status === "warn") return "mdi:alert-circle-outline"
-  return "mdi:cloud-sync-outline"
-}
-
-/**
- * 远端新鲜度检查项：ahead 是唯一会阻断「开始清理」的状态。
- * 刷新是可选前置：没刷新时只给「按本地已有引用校验」的告警，不阻断；
- * 刷新失败/覆盖度读不到同样只告警——离线时清理本身仍可执行，强推还有 --force-with-lease 兜底。
- */
-const remoteCheckItem = computed<CheckItem>(() => {
-  if (!hasConfiguredRemotes.value) {
-    return { key: "remote", status: "ok", label: props.i18n.bfgCheckRemoteNoRemote }
-  }
-  if (checking.value || remoteCheck.value.state === "loading") {
-    return { key: "remote", status: "loading", label: props.i18n.bfgCheckRemoteLoading }
-  }
-  const { ahead, diverged } = freshness.value
-  if (ahead.length > 0) {
-    return {
-      key: "remote",
-      status: "fail",
-      label: fmt(props.i18n.bfgCheckRemoteAhead, ahead.length),
-      title: ahead.map(refLabel).join("\n"),
-    }
-  }
-  // 用户没要求刷新（默认）：结论基于本地已有的远程引用，只提示不阻断
-  if (remoteCheck.value.state === "skipped") {
-    return {
-      key: "remote",
-      status: "warn",
-      label: props.i18n.bfgCheckRemoteSkipped,
-      title: props.i18n.bfgRefreshBeforeCheckTip,
-    }
-  }
-  if (configuredFetchErrors.value.length > 0) {
-    return { key: "remote", status: "warn", label: props.i18n.bfgCheckRemoteFetchFailed }
-  }
-  if (!checkCoverage.value) {
-    return { key: "remote", status: "warn", label: props.i18n.bfgCheckRemoteUnavailable }
-  }
-  if (diverged.length > 0) {
-    return {
-      key: "remote",
-      status: "warn",
-      label: fmt(props.i18n.bfgCheckRemoteDiverged, diverged.length),
-      title: diverged.map(refLabel).join("\n"),
-    }
-  }
-  return { key: "remote", status: "ok", label: props.i18n.bfgCheckRemoteOk }
-})
-
-/** 检查清单条目（key 对齐 i18n 键 bfgCheckWorkspace 等） */
-const checkItems = computed<CheckItem[]>(() => {
-  const pre = preflight.value
-  if (!pre) return []
-  return [
-    { key: "workspace", status: pre.dirty ? "fail" : "ok", label: props.i18n.bfgCheckWorkspace },
-    { key: "rebase", status: pre.rebaseStuck ? "fail" : "ok", label: props.i18n.bfgCheckRebase },
-    { key: "detached", status: pre.detached ? "fail" : "ok", label: props.i18n.bfgCheckDetached },
-    { key: "shallow", status: pre.shallow ? "fail" : "ok", label: props.i18n.bfgCheckShallow },
-    remoteCheckItem.value,
-    { key: "java", status: pre.javaOk && !javaTooOld.value ? "ok" : "fail", label: javaCheckLabel(pre) },
-    { key: "jar", status: pre.jarOk ? "ok" : "fail", label: props.i18n.bfgCheckJar },
-  ]
-})
-
-/** 检查项是否全部通过：warn 放行（远端无法确认/已分叉），fail 与 loading 阻断 */
-const allChecksOk = computed(() =>
-  !checking.value
-  && !!preflight.value
-  && checkItems.value.every((c) => c.status === "ok" || c.status === "warn"))
-
-// ── 执行状态 ──
+// ── 执行/结果状态（逻辑下沉到 useBfgCleanChecks / useBfgCleanResult，本组件只管阶段与模板）──
+/** 实时日志（执行/收尾共用同一面板） */
 const log = useCloneLog()
-const stepIndex = ref(0)
-/** 清理结果 */
-const resultData = ref<BfgCleanResult | null>(null)
-/** 强推状态 */
-const forcePushing = ref(false)
-/** 收尾状态（强推后自动 fetch --prune + gc） */
-const finalizing = ref(false)
-/** 强推/下载错误提示 */
+/** 页脚提示槽：错误、强推/收尾结果都写这里 */
 const actionError = ref("")
+/** 清理结果（执行阶段写入、结果页读；收尾后回填 sizeAfter） */
+const resultData = ref<BfgCleanResult | null>(null)
 /** 本轮是否真的完成过本地重写（决定关闭后父面板是否重扫、以及关闭语义） */
 const bfgCompleted = ref(false)
-/**
- * 当前分支是否已在全部已配置远程强推成功。
- * 注意它只代表「当前分支」，不代表远端所有分支都干净——后者由 remoteCoverage 判定。
- */
-const pushAttemptedOk = ref(false)
-/** 收尾阶段 fetch 失败（进入结果页，而不是只闪一下页脚文案） */
-const fetchErrors = ref<BfgFetchError[]>([])
-/** 远端覆盖情况（clean 完成时先取一次，强推/收尾后重新取） */
-const remoteCoverage = ref<BfgRemoteCoverage | null>(null)
+/** 步骤条当前下标（步骤列表由共享 cleanStepsOf 推导，随「是否备份」变化） */
+const stepIndex = ref(0)
 /** 正在执行的清理控制器：取消按钮与组件卸载时 abort（kill bfg / 后续 git 不再发起） */
 let cleanController: AbortController | null = null
-/** 项目是否配置了任何远程（纯本地仓库不该出现「未推送」的警告与二次确认） */
-const hasAnyRemote = computed(() =>
-  !!(props.project.githubRemote || props.project.giteeRemote || props.project.giteaRemote || props.project.cnbRemote),
-)
-/** 逐平台强推结果行（当前分支强推与其余分支强推共用同一形状） */
-interface BfgPushRow {
-  key: string
-  label: string
-  ok: boolean
-  skipped: boolean
-  canceled: boolean
-  /** --force-with-lease 拒绝：远端在清理期间又出现了本地未包含的提交 */
-  leaseRejected: boolean
-  reason: string
-}
 
-/** 强推逐平台结果（替换原先「结果见上方提示」的空白指向） */
-const pushResults = ref<BfgPushRow[]>([])
-/** 目标文件是否仍在 HEAD（BFG 默认保护最新提交） */
-const headResidue = ref<BfgHeadResidue | null>(null)
-
-/** 仍与本地不一致的远端分支（diverged / remote-only；只看已配置远程） */
-const staleRefs = computed(() =>
-  (remoteCoverage.value?.stale ?? []).filter((ref) => configuredRemoteNames.value.has(ref.remote)),
-)
-/** 仅远端存在的分支：BFG 无法重写，只能删除或 fetch 成本地分支后重清 */
-const remoteOnlyRefs = computed(() => staleRefs.value.filter((ref) => ref.state === "remote-only"))
-/** 本地有同名分支、但远端仍是旧历史的分支名（去重；排除当前分支——它由「强推远端」负责） */
-const staleLocalBranches = computed(() => {
-  const names = new Set<string>()
-  const current = remoteCoverage.value?.currentBranch ?? ""
-  for (const ref of staleRefs.value) {
-    if (ref.state === "diverged" && ref.branch !== current) names.add(ref.branch)
-  }
-  return [...names]
-})
-/**
- * 远端是否真的干净：没有任何 stale 引用 + 收尾 fetch 全部成功。
- * 以 refs 实测为准，而不是「本轮点没点过强推」——没有历史变化时远端本来就已经同步。
- */
-const remoteFullySynced = computed(() =>
-  hasAnyRemote.value
-  && !!remoteCoverage.value
-  && staleRefs.value.length === 0
-  && fetchErrors.value.length === 0,
-)
-
-/** 远端状态文案（未配置 / 收尾失败 / 已同步 / 当前分支已推但有残留 / 未推送） */
-const remoteStateText = computed(() => {
-  if (!hasAnyRemote.value) return props.i18n.bfgRemoteStateNoRemote
-  if (remoteFullySynced.value) return props.i18n.bfgRemoteSynced
-  // 没有残留分支、但收尾 fetch 失败：无法确认远端状态，不能说「同步」也不能说「未推送」
-  if (staleRefs.value.length === 0) return props.i18n.bfgRemoteFetchFailed
-  if (pushAttemptedOk.value) return fmt(props.i18n.bfgRemotePartial, staleRefs.value.length)
-  return props.i18n.bfgRemoteStatePending
-})
-
-/** 远端引用展示名（`github/1.0.0.0`） */
-function refLabel(ref: RepoRemoteRef): string {
-  return `${ref.remote}/${ref.branch}`
-}
-
-/** 仅远端分支的处理命令（复制到终端；最多列 3 条，避免长列表挤爆弹窗） */
-const remoteOnlyCommands = computed(() =>
-  remoteOnlyRefs.value
-    .slice(0, 3)
-    .map((ref) => `git push ${ref.remote} --delete ${ref.branch}`)
-    .join("；"),
-)
-
-/** 通用确认弹窗（未强推就点「完成」时二次确认） */
+/** 通用确认弹窗（强推其余分支 / 未强推就点「完成」） */
 const { genericConfirm, showConfirm, doGenericConfirm, cancelGenericConfirm } = useGenericConfirm()
 
-/** i18n 模板填充（{0}/{1} 占位） */
-function fmt(template: string, ...args: (string | number)[]): string {
-  return fmtTemplate(template, ...args)
-}
+/** 项目以 computed 传入两个 composable：父面板换项目时弹窗会被重建，但仍避免闭包拿到旧对象 */
+const projectRef = computed(() => props.project)
 
-/** 清理前后体积对比卡（共享 StatCardGrid；清理后变小则标绿以突出收益） */
-const resultCards = computed<StatCardItem[]>(() => {
-  const before = resultData.value?.sizeBefore ?? 0
-  const after = resultData.value?.sizeAfter ?? 0
-  const shrunk = after < before
-  return [
-    { key: "before", value: formatBytes(before, 1), label: props.i18n.bfgResultBefore },
-    {
-      key: "after",
-      value: formatBytes(after, 1),
-      label: props.i18n.bfgResultAfter,
-      valueCls: shrunk ? "gp-statgrid-value--add" : undefined,
-      // 缩减量直接可见，免去用户心算差值
-      sub: shrunk ? `−${formatBytes(before - after, 1)}` : "",
-    },
-  ]
+const checks = useBfgCleanChecks({
+  manager: props.manager,
+  i18n: props.i18n,
+  repoPath,
+  project: projectRef,
+  actionError,
 })
+const {
+  preflight,
+  jarDownloading,
+  jarProgress,
+  checking,
+  refreshBeforeCheck,
+  remoteCheck,
+  checkCoverage,
+  hasConfiguredRemotes,
+  configuredFetchErrors,
+  freshness,
+  checkItems,
+  allChecksOk,
+  run: runChecksTask,
+  skipRefresh,
+  downloadJar,
+} = checks
 
-/** 底部提示文案（结果阶段显示耗时，错误阶段显示错误） */
-const footerHint = computed(() => {
-  if (actionError.value) return actionError.value
-  if (phase.value === "result" && resultData.value) {
-    const total = Object.values(resultData.value.durations).reduce((a, b) => a + b, 0)
-    return `${props.i18n.bfgDuration}: ${(total / 1000).toFixed(1)}s`
-  }
-  // 底栏提示跟随备份勾选：取消后不能还写着「已自动创建全量备份」
-  return autoBackup.value ? props.i18n.bfgHintBackup : props.i18n.bfgNoBackupWarn
+const {
+  forcePushing,
+  finalizing,
+  fetchErrors,
+  remoteCoverage,
+  headResidue,
+  pushResults,
+  pushAttemptedOk,
+  hasAnyRemote,
+  staleRefs,
+  remoteOnlyRefs,
+  staleLocalBranches,
+  remoteFullySynced,
+  remoteStateText,
+  remoteOnlyCommands,
+  refreshPostCleanFacts,
+  forcePush,
+  forcePushBranches,
+  openBackupLocation,
+  pushStatusText,
+} = useBfgCleanResult({
+  manager: props.manager,
+  i18n: props.i18n,
+  project: projectRef,
+  repoPath,
+  resultData,
+  actionError,
+  log,
+  showConfirm,
 })
-
-// Esc / 遮罩点击关闭统一走 useDialogClose（父层 v-if 控制挂载，挂载即可见；
-// 清理执行中由 running 守卫忽略关闭；二次确认弹窗打开时同样不再响应，否则 Esc 会绕过确认
-// 直接把向导关掉——ConfirmDialog 自己也监听 Esc，两层同时响应会一次关两个）
-const dialogBusy = computed(() => running.value || genericConfirm.value.visible)
-const { onMaskClick } = useDialogClose({
-  onClose: () => emit("close", bfgCompleted.value),
-  busy: dialogBusy,
-})
-
-/** 检查阶段在飞请求的取消句柄与代号：重进检查/关闭弹窗时作废旧结果 */
-let checkController: AbortController | null = null
-let checkToken = 0
 
 /**
- * 进入检查阶段：可选地先刷新远端（勾了「清理前刷新远程」或点检查页「刷新远程」时才联网），
- * 再读取远端覆盖度与本地前置检查。
- *
- * 刷新是可选项而不是前置条件：默认不联网，直接按本地已有的远程引用判定，网络差/离线时
- * 也能立刻开始清理。需要联网复核时由用户在策略页勾选，或在检查页点「刷新远程」。
- *
- * 刷新后必须立刻按覆盖度判定：强推固定用 `--force-with-lease`，刷新会让它的期望值等于远端
- * 当前值；本地若落后，清理后的强推就会覆盖远端独有提交。不刷新时 lease 仍以旧引用为期望值，
- * 远端有新提交推送会被拒绝（不会被覆盖），代价只是「本地落后」只能按上次 fetch 的引用判断。
- * 刷新失败不阻断：远端状态未知时以 lease 兜底，而清理本身仍是纯本地操作。
- *
- * @param options.refresh 本次强制刷新（检查页的「刷新远程」按钮），忽略策略页勾选状态
+ * 进入检查阶段（阶段切换留在组件里，检查判定逻辑在 composable）。
+ * @param options.refresh 本次强制刷新远程（检查页的「刷新远程」按钮），忽略策略页勾选状态
  */
-async function runChecks(options: { refresh?: boolean } = {}) {
-  const my = ++checkToken
-  checkController?.abort()
-  const controller = new AbortController()
-  checkController = controller
+async function runChecks(options: { refresh?: boolean } = {}): Promise<void> {
   phase.value = "check"
-  checking.value = true
-  preflight.value = null
-  checkCoverage.value = null
-  actionError.value = ""
-  const willRefresh = hasConfiguredRemotes.value && (!!options.refresh || refreshBeforeCheck.value)
-  remoteCheck.value = {
-    state: !hasConfiguredRemotes.value ? "ok" : willRefresh ? "loading" : "skipped",
-    errors: [],
-  }
-
-  try {
-    if (willRefresh) {
-      let errors: BfgFetchError[] = []
-      try {
-        const res = await props.manager.refreshRemoteTrackingRefs(repoPath.value, controller.signal)
-        errors = res.fetchErrors
-      } catch (e) {
-        // 取消优先：关闭弹窗/重进检查时不能再把结果写回旧界面
-        if (controller.signal.aborted || my !== checkToken) return
-        // 致命失败（路径不可用等）按「该项目刷新失败」处理，而不是让检查页整个打不开
-        errors = [{ remote: "-", error: getErrorMessage(e) || String(e) }]
-      }
-      if (my !== checkToken) return
-      remoteCheck.value = { state: errors.length > 0 ? "failed" : "ok", errors }
-    }
-
-    // 覆盖度与本地前置检查互不依赖：并行取；覆盖度失败只少一行远端结论，不影响其它检查项
-    const [coverage, pre] = await Promise.all([
-      hasConfiguredRemotes.value
-        ? props.manager.getBfgRemoteCoverage(repoPath.value).catch(() => null)
-        : Promise.resolve(null),
-      props.manager.preflightBfg(repoPath.value).catch((e: unknown) => {
-        if (my === checkToken) actionError.value = getErrorMessage(e) || String(e)
-        return null
-      }),
-    ])
-    if (my !== checkToken) return
-    checkCoverage.value = coverage
-    if (pre) preflight.value = pre
-  } finally {
-    if (my === checkToken) checking.value = false
-  }
-}
-
-/**
- * 跳过在飞的远程刷新：关掉本次刷新，并按本地已有引用重跑检查。
- * 刷新只是可选前置，网络卡住时不该逼用户等一个必然失败的 fetch 超时。
- */
-function skipRefresh() {
-  refreshBeforeCheck.value = false
-  void runChecks()
+  await runChecksTask(options)
 }
 
 /** 返回策略页：作废在飞的检查请求，避免回到表单后检查结果又写回来 */
-function backToPlan() {
-  checkToken++
-  checkController?.abort()
-  checkController = null
-  checking.value = false
+function backToPlan(): void {
+  checks.cancel()
   phase.value = "plan"
-}
-
-/** 下载 bfg.jar（进度回显） */
-async function downloadJar() {
-  jarDownloading.value = true
-  jarProgress.value = 0
-  try {
-    await props.manager.downloadBfgJar((pct) => { jarProgress.value = pct })
-    preflight.value = await props.manager.preflightBfg(repoPath.value)
-  } catch (e) {
-    actionError.value = getErrorMessage(e)
-  } finally {
-    jarDownloading.value = false
-  }
 }
 
 /** 组装清理计划并开始五步执行 */
@@ -1240,8 +957,8 @@ function startClean() {
   if (phase.value !== "check" || running.value || !allChecksOk.value) return
   const plan: BfgCleanPlan = {
     stripBiggerThanMb: stripMb.value,
-    deleteFileGlobs: parseGlobs(deleteFiles.value),
-    deleteFolderGlobs: parseGlobs(deleteFolders.value),
+    deleteFileGlobs: splitGlobList(deleteFiles.value),
+    deleteFolderGlobs: splitGlobList(deleteFolders.value),
     // 敏感信息规则由扫描器生成（含明文），放在最前；手动规则追加在后
     replaceRules: [
       ...presetSecretRules.value,
@@ -1294,168 +1011,43 @@ function cancelClean(): void {
   cleanController?.abort()
 }
 
-/**
- * 结果页附加事实：远端覆盖 + HEAD 保护复查。
- * 失败只降级（对应提示不显示），不影响清理结果本身。
- */
-async function refreshPostCleanFacts(plan: BfgCleanPlan): Promise<void> {
-  try {
-    const [coverage, residue] = await Promise.all([
-      props.manager.getBfgRemoteCoverage(repoPath.value),
-      props.manager.getBfgHeadResidue(repoPath.value, plan),
-    ])
-    remoteCoverage.value = coverage
-    headResidue.value = residue
-  } catch {
-    /* 附加事实取不到就少两行提示，不打断结果页 */
+/** 底部提示文案（结果阶段显示耗时，错误阶段显示错误） */
+const footerHint = computed(() => {
+  if (actionError.value) return actionError.value
+  if (phase.value === "result" && resultData.value) {
+    const total = Object.values(resultData.value.durations).reduce((a, b) => a + b, 0)
+    return `${props.i18n.bfgDuration}: ${(total / 1000).toFixed(1)}s`
   }
-}
+  // 底栏提示跟随备份勾选：取消后不能还写着「已自动创建全量备份」
+  return autoBackup.value ? props.i18n.bfgHintBackup : props.i18n.bfgNoBackupWarn
+})
 
-/** 只重取远端覆盖（强推/收尾后调用）；失败保留上一次结果，绝不把「查不到」当成「已同步」 */
-async function refreshCoverage(): Promise<void> {
-  const coverage = await props.manager.getBfgRemoteCoverage(repoPath.value).catch(() => null)
-  if (coverage) remoteCoverage.value = coverage
-}
+/** 清理前后体积对比卡（共享 StatCardGrid；清理后变小则标绿以突出收益） */
+const resultCards = computed<StatCardItem[]>(() => {
+  const before = resultData.value?.sizeBefore ?? 0
+  const after = resultData.value?.sizeAfter ?? 0
+  const shrunk = after < before
+  return [
+    { key: "before", value: formatBytes(before, 1), label: props.i18n.bfgResultBefore },
+    {
+      key: "after",
+      value: formatBytes(after, 1),
+      label: props.i18n.bfgResultAfter,
+      valueCls: shrunk ? "gp-statgrid-value--add" : undefined,
+      // 缩减量直接可见，免去用户心算差值
+      sub: shrunk ? `−${formatBytes(before - after, 1)}` : "",
+    },
+  ]
+})
 
-/**
- * `--force-with-lease` 拒绝的特征：远端在清理期间又出现了新提交（远端跟踪引用与远端实际值不符）。
- * 刻意不收 `[rejected]` / `non-fast-forward`：分支保护等拒绝也带这些字样，误判会把真正原因
- * 掩盖成「远端有新提交」。
- */
-const LEASE_REJECT_RE = /stale info|fetch first|cannot lock ref/i
-
-/**
- * 从 stderr 里挑第一条可读原因。
- * git push 的首行常是 `To <url>`，直接取首行会把「为什么失败」显示成远端地址。
- */
-function firstErrorLine(stderr: string): string {
-  const lines = stderr.split("\n").map((line) => line.trim()).filter(Boolean)
-  const hit = lines.find((line) => /error|fatal|rejected|denied|failed/i.test(line))
-  return (hit ?? lines[0] ?? "").slice(0, 120)
-}
-
-/** 把 AllPlatformResult 投影成逐平台行（当前分支与其余分支强推共用） */
-function toPushRows(res: AllPlatformResult): BfgPushRow[] {
-  return PLATFORM_META
-    .map((pm) => ({ pm, result: res[pm.key] }))
-    .filter((row) => !!row.result)
-    .map(({ pm, result }) => ({
-      key: pm.key,
-      label: pm.label,
-      ok: result.ok,
-      skipped: !!result.skipped,
-      canceled: !!result.canceled,
-      leaseRejected: !result.ok && LEASE_REJECT_RE.test(result.stderr || ""),
-      reason: firstErrorLine(result.stderr || ""),
-    }))
-}
-
-/** 应用一次强推结果：逐平台行 + 当前分支是否已成功 + 提示文案 */
-function applyPushResult(res: AllPlatformResult, updateCurrentBranch = true): { message: string, leaseRejected: boolean } {
-  const rows = toPushRows(res)
-  pushResults.value = rows
-  const attempted = rows.filter((row) => !row.skipped)
-  // 只代表「当前分支在全部已配置远程推送成功」；远端其它分支是否干净由 remoteCoverage 判定。
-  // 强推其余分支的批次不改写它：那些结果与「当前分支推没推」无关。
-  if (updateCurrentBranch) {
-    pushAttemptedOk.value = attempted.length > 0 && attempted.every((row) => row.ok)
-  }
-  const failed = rows.filter((row) => !row.ok && !row.skipped)
-  return {
-    message: failed.length > 0
-      ? `${props.i18n.bfgForcePushDone}（${failed.length} ${props.i18n.bfgForcePushFailedCount}）`
-      : props.i18n.bfgForcePushDone,
-    leaseRejected: rows.some((row) => row.leaseRejected),
-  }
-}
-
-/** 强推当前分支（复用现有 forcePushToAll；成功后自动收尾 fetch --prune + gc 清除本地残留） */
-async function forcePush() {
-  if (forcePushing.value || finalizing.value) return
-  forcePushing.value = true
-  actionError.value = ""
-  try {
-    const res = await props.manager.forcePushToAll(props.project.id)
-    const { message, leaseRejected } = applyPushResult(res)
-    // lease 拒绝是「远端未被覆盖」的正面结果，必须讲清楚，否则用户以为清理失败
-    await runFinalize(leaseRejected ? `${message}；${props.i18n.bfgForcePushLeaseRejected}` : message)
-  } catch (e) {
-    actionError.value = getErrorMessage(e)
-  } finally {
-    forcePushing.value = false
-  }
-}
-
-/** 强推其余被 BFG 重写的本地分支（二次确认，避免误覆盖远端其它分支） */
-function forcePushBranches(): void {
-  const branches = staleLocalBranches.value
-  if (branches.length === 0 || forcePushing.value || finalizing.value) return
-  showConfirm(
-    props.i18n.bfgPushBranchesTitle,
-    fmt(
-      props.i18n.bfgPushBranchesConfirm,
-      branches.length,
-      branches.slice(0, 8).join("、"),
-    ),
-    () => { void doForcePushBranches() },
-    props.i18n.bfgPushBranches,
-  )
-}
-
-async function doForcePushBranches(): Promise<void> {
-  forcePushing.value = true
-  actionError.value = ""
-  try {
-    const res = await props.manager.forcePushBranchesToAll(props.project.id, staleLocalBranches.value)
-    const { message, leaseRejected } = applyPushResult(res, false)
-    await runFinalize(`${leaseRejected ? `${props.i18n.bfgForcePushLeaseRejected}；` : ""}${message}；${props.i18n.bfgPushBranchesDone}`)
-  } catch (e) {
-    actionError.value = getErrorMessage(e)
-  } finally {
-    forcePushing.value = false
-  }
-}
-
-/** 收尾：fetch --prune 全部远程 + reflog 过期 + gc（同步远程跟踪引用并物理清除本地残留） */
-async function runFinalize(prefixMsg?: string) {
-  finalizing.value = true
-  try {
-    log.append(`\n${props.i18n.bfgFinalizing}\n`)
-    const result = await props.manager.finalizeBfgClean(repoPath.value, (chunk) => log.append(chunk))
-    fetchErrors.value = result.fetchErrors
-    // 收尾后再取覆盖度与体积：此前 refs/remotes 仍指旧历史，结论会失真
-    await refreshCoverage()
-    const freshSize = await props.manager.measureRepoSize(repoPath.value).catch(() => null)
-    if (freshSize !== null && resultData.value) {
-      resultData.value = { ...resultData.value, sizeAfter: freshSize }
-    }
-    const suffix = result.fetchErrors.length > 0
-      ? fmt(props.i18n.bfgFinalizeFetchFailed, result.fetchErrors.map((e) => e.remote).join(", "))
-      : props.i18n.bfgFinalizeDone
-    actionError.value = prefixMsg ? `${prefixMsg}；${suffix}` : suffix
-  } catch (e) {
-    actionError.value = getErrorMessage(e)
-  } finally {
-    finalizing.value = false
-  }
-}
-
-/** 逐平台状态文案 */
-function pushStatusText(row: BfgPushRow): string {
-  if (row.skipped) return props.i18n.bfgPushPlatformSkipped
-  if (row.ok) return props.i18n.bfgPushPlatformOk
-  if (row.canceled) return fmtTemplate(props.i18n.bfgPushPlatformFailed, props.i18n.canceled)
-  return fmtTemplate(props.i18n.bfgPushPlatformFailed, row.reason || "—")
-}
-
-/** 打开备份所在文件夹（bundle 在应用数据目录，不在 .git 内；优先选中文件，无 shell 能力时退化为打开目录） */
-function openBackupLocation(): void {
-  const backupPath = resultData.value?.backupPath
-  if (!backupPath) return
-  if (revealLocalPath(backupPath)) return
-  const dir = getNodeFsPathOs()?.path.dirname(backupPath) ?? ""
-  if (dir) void openLocalPath(dir)
-}
+// Esc / 遮罩点击关闭统一走 useDialogClose（父层 v-if 控制挂载，挂载即可见；
+// 清理执行中由 running 守卫忽略关闭；二次确认弹窗打开时同样不再响应，否则 Esc 会绕过确认
+// 直接把向导关掉——ConfirmDialog 自己也监听 Esc，两层同时响应会一次关两个）
+const dialogBusy = computed(() => running.value || genericConfirm.value.visible)
+const { onMaskClick } = useDialogClose({
+  onClose: () => emit("close", bfgCompleted.value),
+  busy: dialogBusy,
+})
 
 /**
  * 「完成」：远端仍有未覆盖分支（或还没强推）时二次确认。
@@ -1469,7 +1061,7 @@ function onDoneClick(): void {
   // 只有「当前分支已推、但仍有其它分支残留」才用「只强推了当前分支」这条文案；
   // 完全没推时用通用文案，避免答非所问。
   const message = pushAttemptedOk.value && staleRefs.value.length > 0
-    ? fmt(props.i18n.bfgConfirmFinishStale, staleRefs.value.length)
+    ? fmtTemplate(props.i18n.bfgConfirmFinishStale, staleRefs.value.length)
     : props.i18n.bfgConfirmFinishMessage
   showConfirm(
     props.i18n.bfgConfirmFinishTitle,
@@ -1479,10 +1071,9 @@ function onDoneClick(): void {
   )
 }
 
-// 卸载（关闭窗口/切换视图）时中止清理与检查：否则 java 会继续写 %TEMP%、fetch 还在跑网络，
-// Promise 也无人收尾
+// 卸载（关闭窗口/切换视图）时中止清理：否则 java 会继续写 %TEMP%、fetch 还在跑网络，
+// Promise 也无人收尾。检查阶段的 abort 由 useBfgCleanChecks 自己的卸载钩子负责。
 onBeforeUnmount(() => {
-  checkController?.abort()
   cleanController?.abort()
 })
 </script>

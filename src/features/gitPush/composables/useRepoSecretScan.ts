@@ -34,9 +34,6 @@ export function useRepoSecretScan(manager: GitPushManager) {
     return all.filter((finding) => ignored.value.has(finding.id)).length
   })
 
-  /** 是否已跑过一轮（成功或失败都算） */
-  const hasRun = computed(() => !!result.value || !!error.value)
-
   /** 运行扫描；同一时间只允许一轮 */
   async function run(projectPath: string, scope: SecretScanScope): Promise<void> {
     if (scanning.value || !projectPath) return
@@ -97,13 +94,6 @@ export function useRepoSecretScan(manager: GitPushManager) {
     ignored.value = next
   }
 
-  /** 取消忽略 */
-  function unignore(id: string): void {
-    const next = new Set(ignored.value)
-    next.delete(id)
-    ignored.value = next
-  }
-
   /** 取消全部忽略（结果列表底部的「已忽略 N 项」入口） */
   function unignoreAll(): void {
     ignored.value = new Set()
@@ -119,12 +109,10 @@ export function useRepoSecretScan(manager: GitPushManager) {
     progress,
     findings,
     ignoredCount,
-    hasRun,
     run,
     cancel,
     reset,
     ignore,
-    unignore,
     unignoreAll,
   }
 }

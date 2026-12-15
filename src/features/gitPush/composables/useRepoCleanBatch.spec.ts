@@ -1,6 +1,9 @@
 // 全部项目体检编排回归：快筛/深度两种模式、排序 / 失败隔离 / 并发上限 / 取消 / 缓存与项目过滤
 import type { GitProject } from "../types/storage"
 import type { GitPushManager, RepoBatchScanCache, RepoFootprint, RepoScanResult } from "../types"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import {
   afterEach,
   beforeEach,
@@ -436,6 +439,37 @@ describe("useRepoCleanBatch", () => {
       expect(row.footprint?.gitBytes).toBe(100)
     } finally {
       scope.stop()
+    }
+  })
+
+  it("多设备路径：行记录本机实际扫描路径，明细复用与 recordResult 用同一口径", async () => {
+    const altRoot = mkdtempSync(join(tmpdir(), "gp-batch-alt-"))
+    // 主路径不存在、备选路径存在：resolveValidPath 必须选后者
+    const projectWithLocal: GitProject = {
+      ...project("a"),
+      path: join(altRoot, "missing-primary"),
+      localPaths: [altRoot],
+    }
+    const { manager, calls, footprintCalls } = makeManager(async () => scanResult(1, 100))
+    const { batch, scope } = run(manager, [projectWithLocal])
+    try {
+      await batch.runAll("quick")
+      expect(footprintCalls[0]?.path).toBe(altRoot)
+      // 行内存实际扫描路径：下钻时 row.path === resolveValidPath(project) 才可能复用明细
+      expect(batch.rows.value[0]?.path).toBe(altRoot)
+
+      await batch.runAll("deep")
+      expect(calls[calls.length - 1]?.path).toBe(altRoot)
+      expect(batch.rows.value[0]?.path).toBe(altRoot)
+      // 同一（备选）路径沿用上一轮快筛占用
+      expect(batch.rows.value[0]?.footprint?.gitBytes).toBe(100)
+
+      batch.recordResult(projectWithLocal, scanResult(2, 200))
+      expect(batch.rows.value[0]?.path).toBe(altRoot)
+      expect(batch.rows.value[0]?.footprint?.gitBytes).toBe(100)
+    } finally {
+      scope.stop()
+      rmSync(altRoot, { recursive: true, force: true })
     }
   })
 })

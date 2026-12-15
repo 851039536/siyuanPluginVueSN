@@ -19,6 +19,7 @@
           size="xsmall"
           :model-value="allSelected"
           :indeterminate="someSelected && !allSelected"
+          :disabled="busy"
           :label="i18n.repoCleanSelectAll"
           :title="i18n.repoCleanSelectAll"
           @update:model-value="toggleSelectAll"
@@ -28,7 +29,7 @@
           size="xsmall"
           dense
           icon="deleteOutline"
-          :disabled="selectedCount === 0 && folderGlobs.length === 0"
+          :disabled="busy || (selectedCount === 0 && folderGlobs.length === 0)"
           :title="i18n.repoCleanDeleteSelected"
           @click="emitDeleteSelected"
         >
@@ -61,7 +62,7 @@
         class="grcp-rule-chip"
         :class="{ 'is-active': ruleHashes.has(rule.id) }"
         :aria-pressed="ruleHashes.has(rule.id)"
-        :disabled="ruleDisabled(rule.id)"
+        :disabled="busy || ruleDisabled(rule.id)"
         :title="ruleDisabled(rule.id) ? i18n.repoCleanRuleEmptyTip : ''"
         @click="toggleRule(rule.id)"
       >
@@ -91,7 +92,7 @@
         class="grcp-rule-chip grcp-rule-chip--risky"
         :class="{ 'is-active': ruleHashes.has(rule.id) }"
         :aria-pressed="ruleHashes.has(rule.id)"
-        :disabled="ruleDisabled(rule.id)"
+        :disabled="busy || ruleDisabled(rule.id)"
         :title="ruleDisabled(rule.id) ? i18n.repoCleanRuleEmptyTip : ''"
         @click="toggleRule(rule.id)"
       >
@@ -124,7 +125,7 @@
     >
       <p
         class="grcp-remote-stale-note"
-        :title="remoteStale.map(remoteRefLabel).join('\n')"
+        :title="remoteStale.map(repoRemoteRefLabel).join('\n')"
       >{{ remoteStaleText }}</p>
       <Button
         variant="ghost"
@@ -171,7 +172,7 @@
               binary
               size="xsmall"
               :model-value="selectedHashes.has(row.hash)"
-              :disabled="!rowSelectable(row) || coveredHashes.has(row.hash)"
+              :disabled="busy || !rowSelectable(row) || coveredHashes.has(row.hash)"
               :aria-label="i18n.repoCleanSelectRow"
               :title="coveredHashes.has(row.hash) ? i18n.repoCleanRuleCoveredTip : rowSelectTitle(row)"
               @update:model-value="toggleSelect(row.hash)"
@@ -223,7 +224,7 @@
               size="xsmall"
               dense
               icon="deleteOutline"
-              :disabled="!rowSelectable(row)"
+              :disabled="busy || !rowSelectable(row)"
               :aria-label="i18n.repoCleanDeleteFromHistory"
               @click="emit('deleteBlob', row)"
             />
@@ -262,7 +263,7 @@ import { formatDate, formatDateTime } from "../../utils"
 import { fmtTemplate } from "../../utils/i18nFormat"
 import { ARTIFACT_RULES, artifactFolderGlobs, matchArtifactRules } from "../../utils/artifactRules"
 import type { BlobRuleSelection } from "../../utils/artifactRules"
-import { blobDeleteGlob, blobDeleteGlobReason } from "../../utils/repoClean"
+import { blobDeleteGlob, blobDeleteGlobReason, repoRemoteRefLabel } from "../../utils/repoClean"
 import { usePagedList } from "../../composables/usePagedList"
 
 /** 大文件行视图：预计算量级条形宽度与占打包体积比 */
@@ -306,14 +307,9 @@ const emit = defineEmits<{
   prune: []
 }>()
 
-/** 远端引用展示名（`github/1.0.0.0`） */
-function remoteRefLabel(ref: RepoRemoteRef): string {
-  return `${ref.remote}/${ref.branch}`
-}
-
 /** 远端残留提示：列出具体分支名；超过 20 条时补「等 N 个」 */
 const remoteStaleText = computed(() => {
-  const names = props.remoteStale.map(remoteRefLabel).join("、")
+  const names = props.remoteStale.map(repoRemoteRefLabel).join("、")
   const total = Math.max(props.remoteStaleCount, props.remoteStale.length)
   const suffix = total > props.remoteStale.length ? ` 等 ${total} 个` : ""
   return fmtTemplate(String(props.i18n.repoCleanRemoteStale ?? ""), total, `${names}${suffix}`)
@@ -372,6 +368,8 @@ function rowSelectable(row: RepoBlobItem): boolean {
 
 /** 行复选框悬停说明（不可选时讲清原因，可选时给出操作名） */
 function rowSelectTitle(row: RepoBlobItem): string {
+  // 扫描/复核/回收期间一律禁用：此时列表可能来自上一轮，不能拿它构建清理计划
+  if (props.busy) return String(props.i18n.repoCleanScanning ?? "")
   if (row.inHead) return String(props.i18n.repoCleanDeleteInHeadTip ?? "")
   const reason = blobDeleteGlobReason(row.path)
   if (reason === "glob-meta") return String(props.i18n.repoCleanSelectGlobMeta ?? "")
@@ -381,6 +379,7 @@ function rowSelectTitle(row: RepoBlobItem): string {
 
 /** 行内删除按钮悬停：不可删时必须说明原因（原实现只在 HEAD 时给提示，非法文件名点了静默无反应） */
 function deleteTitle(row: RepoBlobItem): string {
+  if (props.busy) return String(props.i18n.repoCleanScanning ?? "")
   if (row.inHead) return String(props.i18n.repoCleanDeleteInHeadTip ?? "")
   const reason = blobDeleteGlobReason(row.path)
   if (reason === "glob-meta") return String(props.i18n.repoCleanSelectGlobMeta ?? "")

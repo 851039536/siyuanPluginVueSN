@@ -6,13 +6,33 @@ import type {
   SecretFinding,
   SecretFindingAction,
   SecretFindingLocation,
+  SecretScanScope,
   SecretSeverity,
 } from "../types/meta"
 import { buildDeleteGlob, buildReplaceRule, downgradeSeverity, isLikelyFixturePath, secretFingerprint } from "./secretRules"
 import type { SecretMatch } from "./secretRules"
+import { fmtTemplate } from "./i18nFormat"
 
 /** 「最近 N 个提交」快速范围（界面选项与 manager 默认值共用） */
 export const SECRET_SCAN_RECENT_COMMITS = 2000
+
+/**
+ * 扫描范围下拉选项（单项目区块与全部项目排行共用）。
+ *
+ * 两处各写一份时，改动「最近 N 个提交」的文案会出现一处带数字、一处不带的漂移；
+ * 文案真源仍是 zh_CN.json（`repoCleanSecretScope*`），这里只做键到 label 的组装。
+ */
+export function secretScopeOptions(
+  i18n: Record<string, unknown>,
+): Array<{ value: SecretScanScope, label: string }> {
+  return [
+    { value: "all", label: String(i18n.repoCleanSecretScopeAll ?? "") },
+    {
+      value: "recent",
+      label: fmtTemplate(String(i18n.repoCleanSecretScopeRecent ?? ""), SECRET_SCAN_RECENT_COMMITS),
+    },
+  ]
+}
 /** 单轮最多保留的命中条数（防止恶意/极端仓库把内存与界面撑爆） */
 export const SECRET_SCAN_MAX_FINDINGS = 300
 /** 单条命中最多保存的位置样例（其余只累计次数） */

@@ -109,7 +109,7 @@ export function resolveValidPathFromPaths(paths: string[], opts?: { strict?: boo
  * 按优先级依次检测：主路径 path → localPaths 列表
  * 返回当前设备上实际存在的第一个路径；若皆不可用则降级返回主路径
  */
-export function resolveValidPath(project: GitProject): string {
+export function resolveValidPath(project: Pick<GitProject, "path" | "localPaths">): string {
   return resolveValidPathWithSource(project).path
 }
 
@@ -117,7 +117,9 @@ export function resolveValidPath(project: GitProject): string {
  * 获取当前项目使用的有效路径（带标记信息）
  * 返回 { path, source } 其中 source 指示路径来源
  */
-export function resolveValidPathWithSource(project: GitProject): { path: string, source: "primary" | "alternate" | "fallback" } {
+export function resolveValidPathWithSource(
+  project: Pick<GitProject, "path" | "localPaths">,
+): { path: string, source: "primary" | "alternate" | "fallback" } {
   const modules = getNodeFsPathOs()
   const { fs } = modules || {}
   if (fs) {

@@ -52,9 +52,15 @@ function toSummary(result: RepoScanResult, thresholdMb: number): RepoBatchScanSu
   }
 }
 
-/** 状态行（项目身份统一从这里取，避免每处手拼） */
-function rowOf(project: Pick<GitProject, "id" | "name" | "path">, status: RepoBatchScanStatus): RepoBatchScanRow {
-  return { projectId: project.id, name: project.name, path: project.path, status }
+/**
+ * 状态行（项目身份统一从这里取，避免每处手拼）。
+ *
+ * `path` 存**本机实际扫描的路径**（`resolveValidPath`），不是项目主路径：多设备项目在主路径
+ * 不可用时会走 `localPaths`，若这里记主路径，后续下钻比较（row.path === 当前解析路径）永远不等，
+ * 明细复用失效且会拿旧路径的数据当新路径展示。
+ */
+function rowOf(project: Pick<GitProject, "id" | "name">, repoPath: string, status: RepoBatchScanStatus): RepoBatchScanRow {
+  return { projectId: project.id, name: project.name, path: repoPath, status }
 }
 
 export function useRepoCleanBatch(
@@ -209,7 +215,7 @@ export function useRepoCleanBatch(
     const snapshot = projects.value.slice()
     // 上一轮数据（按项目 id）：完成每一项时决定是否沿用，路径变了就不沿用
     const previous = new Map(rows.value.map((row) => [row.projectId, row]))
-    rows.value = snapshot.map((project) => rowOf(project, "pending"))
+    rows.value = snapshot.map((project) => rowOf(project, resolveValidPath(project), "pending"))
     progress.value = { done: 0, total: snapshot.length }
 
     const concurrency = scanMode === "quick" ? QUICK_SCAN_CONCURRENCY : BATCH_SCAN_CONCURRENCY
@@ -219,18 +225,19 @@ export function useRepoCleanBatch(
     const footprintByStore = new Map<string, Promise<RepoFootprint>>()
     try {
       await poolProcess(snapshot, concurrency, async (project, index) => {
+        // 多设备兼容：按本机实际存在的路径扫描（主路径 → localPaths），避免公司电脑路径在本机 ENOENT
+        const repoPath = resolveValidPath(project)
         if (signal.aborted) {
-          results[index] = rowOf(project, "canceled")
+          results[index] = rowOf(project, repoPath, "canceled")
           progress.value.done++
           rows.value[index] = results[index]
           return
         }
-        rows.value[index] = rowOf(project, "scanning")
+        rows.value[index] = rowOf(project, repoPath, "scanning")
         const prior = previous.get(project.id)
-        const keepPrior = prior && prior.path === project.path ? prior : undefined
+        // 路径变了就不能沿用上一轮数据（同一项目可能被改过路径/换了备选路径）
+        const keepPrior = prior && prior.path === repoPath ? prior : undefined
         try {
-          // 多设备兼容：按本机实际存在的路径扫描（主路径 → localPaths），避免公司电脑路径在本机 ENOENT
-          const repoPath = resolveValidPath(project)
           if (scanMode === "quick") {
             // 解析对象库失败（路径异常等）只降级为「按项目去重」，不因此让整行失败
             const commonDir = await manager.getGitCommonDir(repoPath, signal).catch((e: unknown) => {
@@ -245,7 +252,7 @@ export function useRepoCleanBatch(
             }
             const footprint = await pending
             results[index] = {
-              ...rowOf(project, footprint.objectCount === 0 ? "empty" : "ok"),
+              ...rowOf(project, repoPath, footprint.objectCount === 0 ? "empty" : "ok"),
               footprint,
               commonDir: commonDir || undefined,
               summary: keepPrior?.summary,
@@ -254,7 +261,7 @@ export function useRepoCleanBatch(
           } else {
             const result = await manager.scanRepoObjects(repoPath, threshold, undefined, signal)
             results[index] = {
-              ...rowOf(project, result.objectCount === 0 ? "empty" : "ok"),
+              ...rowOf(project, repoPath, result.objectCount === 0 ? "empty" : "ok"),
               summary: toSummary(result, threshold),
               result,
               footprint: keepPrior?.footprint,
@@ -264,7 +271,7 @@ export function useRepoCleanBatch(
         } catch (e: unknown) {
           const canceled = signal.aborted || (e instanceof Error && e.message === "操作已取消")
           results[index] = {
-            ...rowOf(project, canceled ? "canceled" : "error"),
+            ...rowOf(project, repoPath, canceled ? "canceled" : "error"),
             error: canceled ? undefined : getErrorMessage(e) || String(e),
           }
         } finally {
@@ -283,7 +290,7 @@ export function useRepoCleanBatch(
       // 兜底：poolProcess 本身抛错时不能让未完成的行永远停在 scanning
       const message = getErrorMessage(e) || String(e)
       for (let i = 0; i < snapshot.length; i++) {
-        if (!results[i]) results[i] = { ...rowOf(snapshot[i], "error"), error: message }
+        if (!results[i]) results[i] = { ...rowOf(snapshot[i], resolveValidPath(snapshot[i]), "error"), error: message }
       }
       rows.value = results.filter((row): row is RepoBatchScanRow => !!row)
     } finally {
@@ -304,14 +311,17 @@ export function useRepoCleanBatch(
    * 同一路径时保留快筛占用，排序口径不会因为做完详情而突变。
    */
   function recordResult(project: Pick<GitProject, "id" | "name" | "path">, result: RepoScanResult): void {
+    // 与 runAll 同口径：行里存本机实际扫描路径，路径不同就不沿用上一轮占用
+    const repoPath = resolveValidPath(project)
     const index = rows.value.findIndex((row) => row.projectId === project.id)
     const prior = index >= 0 ? rows.value[index] : undefined
+    const samePath = !!prior && prior.path === repoPath
     const next: RepoBatchScanRow = {
-      ...rowOf(project, result.objectCount === 0 ? "empty" : "ok"),
+      ...rowOf(project, repoPath, result.objectCount === 0 ? "empty" : "ok"),
       summary: toSummary(result, thresholdMb.value),
       result,
-      footprint: prior && prior.path === project.path ? prior.footprint : undefined,
-      commonDir: prior && prior.path === project.path ? prior.commonDir : undefined,
+      footprint: samePath ? prior.footprint : undefined,
+      commonDir: samePath ? prior.commonDir : undefined,
     }
     if (index >= 0) rows.value[index] = next
     else rows.value = [...rows.value, next]
@@ -339,6 +349,5 @@ export function useRepoCleanBatch(
     /** 等待当前轮次收敛（取消后用于「先停批量，再启动单项目扫描」） */
     whenIdle,
     recordResult,
-    loadCache,
   }
 }

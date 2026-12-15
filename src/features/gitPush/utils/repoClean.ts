@@ -4,7 +4,7 @@
 // 五步流程的 key 在 RepoCleanOps 的 `RepoCleanStep` 与向导的 `STEPS` 各写一份，
 // 靠注释约束「改一边记得改另一边」。收敛到一处后，新增档位/步骤只改这里。
 // 本文件只放常量与纯函数，不 import 任何运行时模块，Ops 侧可以安全地 `import type`。
-import type { BfgRemoteCoverage, RepoBatchScanRow, RepoRemoteRef } from "../types/meta"
+import type { BfgFetchError, BfgRemoteCoverage, RepoBatchScanRow, RepoRemoteRef } from "../types/meta"
 
 /** 大文件阈值档位（MB）：工具栏下拉与清理向导共用 */
 export const REPO_CLEAN_THRESHOLD_MB = [1, 5, 10, 50, 100] as const
@@ -144,6 +144,30 @@ const BFG_GLOB_SEPARATOR_RE = /[{},，]/
 /** 批量删除计划上限（Top N 默认 50，这里只防手改/未来扩容把命令行撑爆） */
 export const BFG_DELETE_GLOB_LIMIT = 200
 
+/**
+ * 把清理计划里的文件名/目录名 glob 转成正则（只做名字匹配）。
+ *
+ * BFG 的 `--delete-files` / `--delete-folders` 匹配的是**名字**而不是完整路径，且**区分大小写**
+ * （1.15 实测：小写 `library` 删不掉 `Library`）。这里刻意保留 `i` 标志：本函数只用于清理后
+ * 「目标是否仍被 HEAD 引用」的复查，宁可多报残留让用户确认，也不要把实际仍在的文件漏报成干净。
+ *
+ * 有意只支持 `*` 与 `?`：调用方已按逗号拆过值，`{a,b}` 这类花括号语法进不来。
+ */
+export function blobNameMatcher(glob: string): RegExp {
+  const escaped = glob.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")
+  return new RegExp(`^${escaped}$`, "i")
+}
+
+/**
+ * 拆分逗号分隔的 glob 输入（向导「按名称删除文件/文件夹」表单）。
+ *
+ * 中文输入法下常打出全角逗号，必须一起拆；去空、去重且保持输入顺序。
+ * 只用于表单输入，不是 BFG 多值合并语法本身（合并见 `buildBfgArgs`）。
+ */
+export function splitGlobList(value: string): string[] {
+  return [...new Set(value.split(/[,，]/).map((glob) => glob.trim()).filter(Boolean))]
+}
+
 /** 取文件名（git 路径分隔符恒为 `/`，不按 Windows 的 `\` 切） */
 function blobBaseName(path: string): string {
   const slash = path.lastIndexOf("/")
@@ -193,6 +217,33 @@ export function blobDeleteGlobs(paths: string[]): { globs: string[], rejected: s
     globs.push(glob)
   }
   return { globs: globs.slice(0, BFG_DELETE_GLOB_LIMIT), rejected }
+}
+
+/**
+ * 远端引用展示名（`github/1.0.0.0`）。
+ *
+ * 大文件列表、清理向导、复核提示三处渲染同一形状，收敛到一处避免格式漂移。
+ */
+export function repoRemoteRefLabel(ref: Pick<RepoRemoteRef, "remote" | "branch">): string {
+  return `${ref.remote}/${ref.branch}`
+}
+
+/**
+ * 只保留「本应用会强推的远程」的 fetch 失败记录。
+ *
+ * 仓库里可能有本应用不负责的远程（如手配的 origin）：它们的 fetch 失败与清理结论无关，
+ * 不能拿来把「远端已同步」判成未同步，也不能在关闭结果页时多弹一次确认。
+ * `remote === "-"` 是整体失败（路径不可用等，不隶属任何远程），必须保留。
+ *
+ * @param errors 逐远程失败记录（`pruneRemoteTrackingRefs` / `finalizeBfgClean` 原样输出）
+ * @param remotes 本应用配置的平台远程名；省略 = 不过滤
+ */
+export function filterFetchErrorsByRemotes(
+  errors: readonly BfgFetchError[],
+  remotes?: ReadonlySet<string>,
+): BfgFetchError[] {
+  if (!remotes) return [...errors]
+  return errors.filter((error) => error.remote === "-" || remotes.has(error.remote))
 }
 
 /**

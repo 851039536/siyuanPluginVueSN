@@ -7,6 +7,7 @@ import {
   buildSecretCleanup,
   canCleanFinding,
   compareFindings,
+  secretScopeOptions,
   secretSeverityVariant,
 } from "./secretScan"
 import type { SecretMatch } from "./secretRules"
@@ -166,5 +167,18 @@ describe("清理载荷与排序", () => {
     expect(secretSeverityVariant("critical")).toBe("danger")
     expect(secretSeverityVariant("high")).toBe("warning")
     expect(secretSeverityVariant("medium")).toBe("secondary")
+  })
+})
+
+describe("secretScopeOptions（扫描范围选项）", () => {
+  it("两档选项共用文案真源：recent 带上「最近 N 个提交」的数字", () => {
+    const options = secretScopeOptions({
+      repoCleanSecretScopeAll: "全部历史",
+      repoCleanSecretScopeRecent: "最近 {0} 个提交",
+    })
+    expect(options).toEqual([
+      { value: "all", label: "全部历史" },
+      { value: "recent", label: "最近 2000 个提交" },
+    ])
   })
 })

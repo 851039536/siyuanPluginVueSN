@@ -7,11 +7,11 @@
       <span
         v-if="running"
         class="grcp-batch-progress"
-      >{{ fmt(i18n.repoCleanSecretBatchProgress, progress.done, progress.total) }}</span>
+      >{{ fmtTemplate(i18n.repoCleanSecretBatchProgress, progress.done, progress.total) }}</span>
       <span
         v-else-if="summary.total > 0"
         class="grcp-batch-summary"
-      >{{ fmt(i18n.repoCleanSecretBatchSummary, summary.total, summary.affected, summary.findings) }}</span>
+      >{{ fmtTemplate(i18n.repoCleanSecretBatchSummary, summary.total, summary.affected, summary.findings) }}</span>
       <div class="gp-grow" />
       <Select
         :model-value="scope"
@@ -162,7 +162,7 @@ import Button from "@/components/Button.vue"
 import Select from "@/components/Select.vue"
 import { formatDate } from "../../utils/format"
 import { fmtTemplate } from "../../utils/i18nFormat"
-import { SECRET_SCAN_RECENT_COMMITS } from "../../utils/secretScan"
+import { secretScopeOptions } from "../../utils/secretScan"
 
 const props = defineProps<{
   i18n: Record<string, any>
@@ -194,14 +194,7 @@ const STATUS_KEY: Record<SecretScanBatchStatus, string> = {
 
 const hasResult = computed(() => props.rows.length > 0)
 
-const scopeOptions = computed(() => [
-  { value: "all", label: props.i18n.repoCleanSecretScopeAll },
-  { value: "recent", label: fmtTemplate(props.i18n.repoCleanSecretScopeRecent, SECRET_SCAN_RECENT_COMMITS) },
-])
-
-function fmt(template: string, ...args: (string | number)[]): string {
-  return fmtTemplate(template, ...args)
-}
+const scopeOptions = computed(() => secretScopeOptions(props.i18n))
 
 function statusText(row: SecretScanProjectSummary): string {
   return String(props.i18n[STATUS_KEY[row.status]] ?? "")
@@ -212,7 +205,7 @@ function incompleteText(row: SecretScanProjectSummary): string {
   const parts: string[] = []
   if (row.truncated) parts.push(props.i18n.repoCleanSecretBatchTruncated)
   if (row.limitReached) parts.push(props.i18n.repoCleanSecretBatchLimit)
-  if (row.skippedLongLines > 0) parts.push(fmt(props.i18n.repoCleanSecretBatchSkippedLong, row.skippedLongLines))
+  if (row.skippedLongLines > 0) parts.push(fmtTemplate(props.i18n.repoCleanSecretBatchSkippedLong, row.skippedLongLines))
   return parts.filter(Boolean).join(" · ")
 }
 

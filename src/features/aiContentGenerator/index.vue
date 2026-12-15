@@ -71,7 +71,6 @@
       :is-generating="isGenerating"
       :edit-target-doc="editTargetDoc"
       :edit-custom-input="editCustomInput"
-      :current-skill="currentSkill"
       :current-skill-index="currentSkillIndex"
       @aiEdit="aiEditAction"
       @stop="handleStop"
@@ -235,7 +234,7 @@ const {
 // ============ 生成管道 ============
 
 const gen = useGeneration({
-  enableThinking, reasoningEffort, webSearch, selectedModel, customModel, resolvedModel,
+  enableThinking, reasoningEffort, webSearch, selectedModel, resolvedModel,
   i18n: props.i18n,
   plugin: props.plugin,
   onGenerate: props.onGenerate,

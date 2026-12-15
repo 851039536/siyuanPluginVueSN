@@ -70,7 +70,7 @@
 
 <script setup lang="ts">
 import type { TieredMenuItem } from "@/components/TieredMenu.vue"
-import type { SkillItem, TargetDoc } from "@/types/ai"
+import type { TargetDoc } from "@/types/ai"
 import { computed, ref } from "vue"
 import Button from "@/components/Button.vue"
 import Textarea from "@/components/Textarea.vue"
@@ -85,7 +85,6 @@ interface Props {
   isGenerating: boolean
   editTargetDoc: TargetDoc | null
   editCustomInput: string
-  currentSkill: SkillItem | null
   currentSkillIndex: number
 }
 

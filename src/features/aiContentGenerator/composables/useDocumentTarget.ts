@@ -25,7 +25,7 @@ export interface UseDocumentTargetDeps {
   i18n: Record<string, string>
   /** 思源插件实例（用于订阅编辑器切换事件） */
   plugin: Plugin
-  /** 生成/审核/应用等占用中：暂停自动跟随，避免把结果写到错误文档 */
+  /** 生成/应用占用中：暂停自动跟随，避免把结果写到错误文档 */
   isBusy?: () => boolean
   /** 已有未应用的生成结果：暂停自动跟随，避免覆盖当前目标 */
   hasGeneratedResult?: () => boolean
@@ -341,7 +341,6 @@ export function useDocumentTarget(deps: UseDocumentTargetDeps) {
   return {
     selectTargetDocument,
     selectTargetBlock,
-    autoLoadCurrentDocument,
     refreshTargetContent,
     cancelAutoFollow,
   }

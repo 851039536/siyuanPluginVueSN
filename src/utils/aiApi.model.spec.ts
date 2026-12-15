@@ -59,29 +59,12 @@ describe("resolveAiModelName", () => {
 })
 
 describe("resolveAiConfig", () => {
-  it("默认用途为 generate，来源为 plugin", () => {
+  it("来源为 plugin，模型沿用用户配置", () => {
     const config = resolveAiConfig({
       settings: { aiApiProvider: "deepseek", aiModel: "deepseek-v4-flash" },
     })
-    expect(config.purpose).toBe("generate")
     expect(config.source).toBe("plugin")
     expect(config.model).toBe("deepseek-v4-flash")
-  })
-
-  it("review 用途在 DeepSeek 上强制 V4 Pro", () => {
-    const config = resolveAiConfig(
-      { settings: { aiApiProvider: "deepseek", aiModel: "deepseek-v4-flash" } },
-      { purpose: "review" },
-    )
-    expect(config.model).toBe("deepseek-v4-pro")
-  })
-
-  it("review 用途不改动非 DeepSeek 供应商的模型", () => {
-    const config = resolveAiConfig(
-      { settings: { aiApiProvider: "tongyi", aiModel: "qwen-max" } },
-      { purpose: "review" },
-    )
-    expect(config.model).toBe("qwen-max")
   })
 
   it("历史供应商降级为 tongyi，且 Key 仍可回退到旧单值", () => {

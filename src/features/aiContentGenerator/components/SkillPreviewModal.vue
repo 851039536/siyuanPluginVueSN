@@ -5,7 +5,7 @@
     <Dialog
       :visible="!!currentSkill"
       size="medium"
-      :close-label="i18n.skillPreviewClose"
+    :close-label="i18n.dialogClose"
       dismissable-mask
       @update:visible="$emit('close')"
     >
@@ -48,7 +48,7 @@
             size="xsmall"
             @click="$emit('close')"
           >
-            {{ i18n.skillPreviewClose }}
+        {{ i18n.dialogClose }}
           </Button>
         </div>
       </template>

@@ -9,23 +9,13 @@
  * 兼容性：`getApiConfigFromPlugin` 仍是原签名，内部转调本模块，13+ 个调用点无需改动。
  */
 import type { AiApiConfig, AiProvider, SearchApiConfig } from "@/types/ai"
-import { DEEPSEEK_V4_PRO } from "@/config/aiModels"
-
-/** 配置用途：审核需要最强模型，普通编辑沿用用户配置 */
-export type AiConfigPurpose = "generate" | "review"
 
 /** 配置来源（官方 conf.AI 接入后扩展为 "plugin" | "siyuan"） */
 export type AiConfigSourceKind = "plugin"
 
-/** 解析结果：在请求配置之外标注来源与用途，便于 UI 展示与排查 */
+/** 解析结果：在请求配置之外标注来源，便于 UI 展示与排查 */
 export interface ResolvedAiConfig extends AiApiConfig {
   source: AiConfigSourceKind
-  purpose: AiConfigPurpose
-}
-
-export interface ResolveAiConfigOptions {
-  /** 用途，默认 generate */
-  purpose?: AiConfigPurpose
 }
 
 /**
@@ -45,15 +35,11 @@ export function resolveAiModelName(provider: string, settings: any): string {
  * 解析当前生效的 AI 配置。
  *
  * - provider：默认 tongyi；历史值 openai / zhipu 降级为 tongyi（旧配置兼容）
- * - model：见 resolveAiModelName；review 用途在 DeepSeek 上强制 V4 Pro（审核需要最强模型）
+ * - model：见 resolveAiModelName
  * - apiKey：优先按供应商隔离的 KeyMap，回退旧版单值 aiApiKey
  * - searchConfig：固定 DeepSeek Search，复用 deepseek 供应商的 Key
  */
-export function resolveAiConfig(
-  plugin: any,
-  options: ResolveAiConfigOptions = {},
-): ResolvedAiConfig {
-  const purpose = options.purpose ?? "generate"
+export function resolveAiConfig(plugin: any): ResolvedAiConfig {
   const settings = plugin?.settings || {}
 
   // 先解析 provider（带默认值），再据此解析 model 与 apiKey，
@@ -63,10 +49,7 @@ export function resolveAiConfig(
     ? "tongyi"
     : (rawProvider as AiProvider)
 
-  let model = resolveAiModelName(provider, settings)
-  if (purpose === "review" && provider === "deepseek") {
-    model = DEEPSEEK_V4_PRO
-  }
+  const model = resolveAiModelName(provider, settings)
 
   const searchConfig: SearchApiConfig = {
     searchProvider: "deepseek",
@@ -81,6 +64,5 @@ export function resolveAiConfig(
     enableThinking: settings.aiEnableThinking ?? false,
     searchConfig,
     source: "plugin",
-    purpose,
   }
 }

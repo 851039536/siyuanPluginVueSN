@@ -4,7 +4,7 @@
     :visible="true"
     size="medium"
     :header="request.title || i18n.agentConfirmTitle"
-    :close-label="i18n.skillPreviewClose"
+    :close-label="i18n.dialogClose"
     :closable="false"
     :dismissable-mask="false"
     @update:visible="onDialogVisible"

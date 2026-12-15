@@ -6,7 +6,7 @@
     position="right"
     size="small"
     dismissable-mask
-    :close-label="i18n.settingsClose"
+    :close-label="i18n.dialogClose"
     :aria-label="i18n.settingsTitle"
     @update:visible="$emit('update:visible', $event)"
   >

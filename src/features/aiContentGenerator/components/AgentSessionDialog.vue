@@ -4,7 +4,7 @@
     :visible="true"
     size="medium"
     :header="i18n.agentSessionsTitle"
-    :close-label="i18n.skillPreviewClose"
+    :close-label="i18n.dialogClose"
     @update:visible="$emit('close')"
   >
     <div class="agent-sessions">
@@ -72,7 +72,7 @@
         size="xsmall"
         @click="$emit('close')"
       >
-        {{ i18n.skillPreviewClose }}
+        {{ i18n.dialogClose }}
       </Button>
       <!-- 按钮："新会话" -->
       <Button

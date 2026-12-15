@@ -36,7 +36,6 @@ interface UseGenerationOptions {
   reasoningEffort: Ref<DeepSeekReasoningEffort>
   webSearch: Ref<boolean>
   selectedModel: Ref<string>
-  customModel: Ref<string>
   resolvedModel: ComputedRef<string>
   /** 运行时文案（状态/提示）的国际化数据源 */
   i18n: Record<string, string>

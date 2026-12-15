@@ -799,8 +799,7 @@ export async function callAISmart(
 /**
  * 从插件实例获取 AI API 配置（兼容壳，内部转调配置适配层）
  *
- * 新代码若需要按用途派生（如审核强制强模型），直接用 `resolveAiConfig(plugin, { purpose })`；
- * 存量调用点保持原签名即可，无需改动。
+ * 新代码直接用 `resolveAiConfig(plugin)` 或本函数，两者等价。
  */
 export function getApiConfigFromPlugin(plugin: any): AiApiConfig {
   return resolveAiConfig(plugin)

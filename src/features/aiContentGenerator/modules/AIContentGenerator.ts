@@ -7,7 +7,6 @@ import type {
   GenerateOptions,
 } from "@/types/ai"
 import type { AiApiConfig } from "@/utils/aiApi"
-import type { AiConfigPurpose } from "@/utils/aiConfigSource"
 import type { DockAppHandle } from "@/utils/vueAppHelper"
 import {
   Plugin,
@@ -69,7 +68,7 @@ export class AIContentGenerator {
     return this.agentSessionStorage
   }
 
-  /** 清空 Agent 会话（面板「清空对话」调用） */
+  /** 清空 Agent 会话（设置抽屉「新会话」调用） */
   public resetAgentSession(): void {
     this.agentRuntime?.resetSession()
   }
@@ -123,8 +122,8 @@ export class AIContentGenerator {
     return `${apiConfig.provider}::${apiConfig.model}`
   }
 
-  private getApiConfig(purpose: AiConfigPurpose = "generate"): AiApiConfig {
-    return resolveAiConfig(this.plugin, { purpose })
+  private getApiConfig(): AiApiConfig {
+    return resolveAiConfig(this.plugin)
   }
 
   /** 运行时文案取值（缺失 key 回退为 key 本身，不写中文兜底） */

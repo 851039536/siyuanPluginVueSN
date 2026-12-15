@@ -336,7 +336,7 @@ pnpm audit:storage        # 仅允许既有 gitPush 缺口
   （`insertSubDocument` / `isInsertingSubDoc`）、Agent 步数/快照 UI（设置字段保留并继续传入上下文）、
   Skills 面板入口收敛（`SkillSection` 只留选择器，管理/重扫/预览移入设置抽屉）。
 - **P3 清理**：i18n 删除 68 个失效键（zh/en 同步；其中 `agentThinkingDisabled` 按新设置抽屉需要恢复），
-  新增 18 个设置/Composer/过程相关键，最终 179 键；类型/样式/文档同步；
+  新增 18 个设置/Composer/过程相关键（后续冗余清理合并重复项后最终 177 键）；类型/样式/文档同步；
   技能默认选中改为「无技能」（仅恢复显式持久化选择）；明确类型 `instructionLabel` 取代 `reviewLabel`。
 
 ### 12.2 与计划的偏差（有意），及取舍理由
@@ -353,8 +353,8 @@ pnpm audit:storage        # 仅允许既有 gitPush 缺口
    （工具链路需要确定性输出），与旧行为一致但不再常驻主界面。
 7. **清空当前结果仍会隐藏「撤回 Agent 写入」**：撤回入口与结果区绑定（与旧行为一致）；如后续需要，
    可把写入计数移到 Header 或独立常驻行（未在本次范围内）。
-8. **`resolveAiConfig` 的 `purpose: "review"` 保留在配置层**：本次删除调用方后它已无使用者，
-   但属共享 `utils/aiConfigSource` 能力（含共享单测），不在功能目录范围内，未顺手删除。
+8. **`resolveAiConfig` 的 `purpose: "review"` 曾保留在配置层**：初版只删调用方、保留共享能力；
+   在随后的冗余清理（§12.5）中已整段删除（含共享单测），避免留下无调用方的死配置分支。
 
 ### 12.3 验证结果
 
@@ -373,3 +373,21 @@ pnpm audit:storage                          # ✅
 全部完成（审核相关 7 项 + 对话历史 + 双模式 + 插入子文档 + 调参 UI + 审核/模式 i18n 共 68 键）。
 `src/features/aiContentGenerator` 内不再出现 `ReviewResult|useReview|ReviewPanel|enableReview|agentMode|
 conversationHistory|insertSubDocument|clearConversation` 引用（历史文档除外）。
+
+### 12.5 冗余清理（2026-12-15 追加）
+
+- **共享类型死代码**：`src/types/ai.ts` 删除 `ReviewRating` / `IssueSeverity` / `ReviewResult`
+  （删除审核后已无引用）。
+- **配置层死分支**：`src/utils/aiConfigSource.ts` 删除 `purpose: "review"`（`AiConfigPurpose` /
+  `ResolveAiConfigOptions` / `ResolvedAiConfig.purpose`）及「DeepSeek 审核强制 V4 Pro」特判，
+  `resolveAiConfig(plugin)` 简化；`src/utils/aiApi.model.spec.ts` 同步删两条 review 用例；
+  `AIContentGenerator.getApiConfig()` 不再带 `purpose` 参数。
+- **未消费的入参/prop**：`useGeneration` 删除从未读取的 `customModel` 入参；
+  `BottomInputArea` 删除未使用的 `currentSkill` prop（验证改由 `currentSkillIndex` 承担）。
+- **多余对外返回**：`useDocumentTarget` 不再返回内部函数 `autoLoadCurrentDocument`。
+- **i18n 去重**：`skillPreviewClose` 与新增的 `settingsClose` 合并为单一 `dialogClose`
+  （`AgentApprovalDialog` / `AgentSessionDialog` / `AgentSettingsDrawer` / `SkillPreviewModal` 共用）；
+  空态标题改为复用 `aiContentGenerator`，删除 `emptyTitle`；最终 177 键。
+- **陈旧注释**：清理「审核」「清空对话」等已删除流程的注释（`useDocumentTarget`、`AIContentGenerator`）。
+- 验证：`pnpm typecheck`、`npx vitest run src/utils/aiApi.model.spec.ts src/features/aiContentGenerator`
+  （22 files / 173 tests）、`pnpm i18n:verify` 均通过。

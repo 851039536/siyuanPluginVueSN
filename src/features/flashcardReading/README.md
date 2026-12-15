@@ -11,6 +11,8 @@ src/features/flashcardReading/
 ├── index.vue                        # 主面板组件（列表/统计/边学边写 + 新建/编辑/删除确认）
 ├── utils.ts                         # 纯工具函数（过滤/统计/加权队列/随机索引/格式化/复制/练习次数同步）
 ├── utils.spec.ts                    # 纯函数单元测试
+├── sync.ts                          # 跨窗口同步桥（BroadcastChannel 变更通知）
+├── sync.spec.ts                     # 跨窗口同步桥单元测试
 ├── README.md
 ├── types/
 │   ├── index.ts                     # 类型 + CARD_CONFIG 共享常量 + FlashcardTabManager 独立窗口管理器
@@ -50,6 +52,7 @@ src/features/flashcardReading/
 - **加载与刷新**：`loadCards()` 每次只读取一次卡片并派生类别；加载进行中再次请求会标记补跑一轮，避免刷新丢失；读取失败会抛错，其他组件通过事件触发刷新时在监听侧记录错误。
 - **写入串行**：`FlashcardStorage` 的所有读-改-写操作（创建/更新/删除/练习次数自增）经内部串行队列执行，避免并发写入互相覆盖；保存失败会抛错，由调用方提示。
 - **数据同步事件**：任何入口（CardDialog 保存、列表删除、标记、快速浏览、浮动工具栏收藏）写入后均通过 `emitCustomEvent("flashcardDataChanged")` 广播，监听侧统一刷新共享状态；调用方不再额外手动全量重载。
+- **跨窗口同步**：同一工作空间的其他窗口通过 `BroadcastChannel` 接收「数据已变更」信号后重新从存储加载；窗口重新聚焦时也会兜底刷新一次。BroadcastChannel 不可用或消息丢失时仍由聚焦刷新兜底。
 - **弹窗自包含**：CardDialog 只接收 `visible` + `editingCard` + `i18n` + `plugin`，表单校验与持久化在弹窗内部完成，仅 emit `saved`/`close` 通知。
 - **删除确认**：由 `index.vue` 持有待删除卡片并使用共享 `ConfirmDialog`，删除本身由 `useFlashcardOperations` 完成。
 
@@ -64,7 +67,7 @@ src/features/flashcardReading/
 - **独立窗口**：面板头部"在独立窗口打开"按钮（浮动窗口内经 `isFloating` 自动隐藏）→ `FlashcardTabManager.openFloating()`（`types/index.ts`）：`openTab` 创建/聚焦主窗口页签（`iconBookmark` 图标）→ `openWindow` 移入浮动窗口；关闭浮动窗口时页签自动移回主窗口。
 - **页签模型**：`plugin.addTab({ type: "flashcard-reading-tab" })` 在 Manager 构造时同步注册，模块级 `tabRegistered` 防多进程重复注册；页签内以 `mode: "tab"` 挂载同一 `index.vue`，容器补 `vp-dock-root` 全局基准字号。
 - **独立窗体 UI 精简**：浮动窗口中 `PanelHeader` 传 `floating` 隐藏重复标题（页签标题已标识功能名），添加/刷新等操作按钮保留。
-- **跨窗口同步限制**：独立窗口是独立渲染进程，`flashcardDataChanged` 事件不跨窗口；打开时经共享存储加载全量数据，另一侧的增删改在本窗口需刷新（刷新按钮）后可见。
+- **跨窗口同步**：独立窗口是独立渲染进程，DOM 事件 `flashcardDataChanged` 不跨窗口；本功能用 `BroadcastChannel` 广播失效信号，其他窗口收到后重新加载共享存储，并在窗口聚焦时兜底刷新。应用原理上只保证「最终看到最新数据」，不解决两个窗口同时写入的互相覆盖（见扩展建议）。
 
 ## 存储
 
@@ -77,8 +80,8 @@ src/features/flashcardReading/
 
 ## 扩展建议
 
-### 1. 跨窗口同步
-- 用思源事件总线或 `BroadcastChannel` 广播数据失效通知，窗口重新聚焦时自动刷新，解决独立窗口需手动刷新的限制。
+### 1. 跨窗口并发写保护
+- 当前已用 `BroadcastChannel` 同步数据失效并在窗口聚焦时兜底刷新；但各窗口的读-改-写只在进程内串行，两个窗口同时修改仍可能互相覆盖，后续可加跨窗口写仲裁/单写者或按卡片粒度的合并写。
 
 ### 2. 间隔重复算法（Spaced Repetition）
 - 在现有 `practiceCount` 之上引入 SM-2/FSRS 调度字段与复习日志；先补 schema version 与一次性迁移守卫，新持久化数据登记到存储注册表。

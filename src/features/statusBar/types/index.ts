@@ -78,40 +78,34 @@ export type ActivityTagVariant = "default" | "success" | "danger" | "info" | "wa
 export interface DocActivityActionMeta {
   /** 列表标签的 i18n 键 */
   labelKey: string
-  labelFallback: string
   tagVariant: ActivityTagVariant
   /** Toast 聚合文案模板；仅结构性动作需要（修改不弹 Toast） */
-  count?: { key: string, fallback: string }
+  countKey?: string
 }
 
 export const DOC_ACTIVITY_ACTION_META: Record<DocActivityAction, DocActivityActionMeta> = {
   created: {
     labelKey: "activityCreated",
-    labelFallback: "Created",
     tagVariant: "success",
-    count: { key: "activityCountCreated", fallback: "Created {count}" },
+    countKey: "activityCountCreated",
   },
   deleted: {
     labelKey: "activityDeleted",
-    labelFallback: "Deleted",
     tagVariant: "danger",
-    count: { key: "activityCountDeleted", fallback: "Deleted {count}" },
+    countKey: "activityCountDeleted",
   },
   moved: {
     labelKey: "activityMoved",
-    labelFallback: "Moved",
     tagVariant: "info",
-    count: { key: "activityCountMoved", fallback: "Moved {count}" },
+    countKey: "activityCountMoved",
   },
   renamed: {
     labelKey: "activityRenamed",
-    labelFallback: "Renamed",
     tagVariant: "warning",
-    count: { key: "activityCountRenamed", fallback: "Renamed {count}" },
+    countKey: "activityCountRenamed",
   },
   modified: {
     labelKey: "activityModified",
-    labelFallback: "Modified",
     tagVariant: "default",
   },
 }
@@ -142,6 +136,8 @@ export const DEFAULT_TOTAL_MEMORY_GB = 8
 
 /** 文档动态快照比对间隔（全量 doc 快照，30 秒兼顾实时性与查询开销） */
 export const ACTIVITY_INTERVAL_MS = 30000
+/** ws-main 结构变更消息触发刷新的防抖时间（毫秒） */
+export const ACTIVITY_REFRESH_DEBOUNCE_MS = 1000
 /** 首次建立基线前的延迟，避免与状态栏初始化查询叠加 */
 export const ACTIVITY_INITIAL_DELAY_MS = 3000
 /** 会话内动态列表上限（只保留最近 N 条文档级变更） */

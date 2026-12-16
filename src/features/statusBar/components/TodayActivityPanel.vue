@@ -2,35 +2,37 @@
   状态栏「今日活动」：今日统计 chip + 详情抽屉（今日统计 + 最近动态）+ 底部居中 Toast。
 
   抽屉与 Toast Teleport 到 body，避免继承状态栏的层叠上下文与显隐；
-  文档动态由 useDocActivity 以 30 秒快照 diff 采集，结构变更聚合为一条 Toast。
+  文档动态由状态栏主入口的 useDocActivity 常驻采集（与 chip 显隐解耦），
+  本组件只负责展示与关闭 Toast；结构变更聚合为一条 Toast。
 -->
 <script setup lang="ts">
+import type { ToastMessageOptionsPublic } from "@/components/Toast.vue"
 import type { StatusBarI18n } from "../composables/useStatusBar"
-import type { Plugin } from "siyuan"
+import type { ActivityRow } from "../composables/useDocActivity"
 import { ref } from "vue"
 import Button from "@/components/Button.vue"
 import Drawer from "@/components/Drawer.vue"
 import Tag from "@/components/Tag.vue"
 import Toast from "@/components/Toast.vue"
-import { useDocActivity } from "../composables/useDocActivity"
 import MonitorItem from "./MonitorItem.vue"
 
 const props = defineProps<{
   i18n: StatusBarI18n
-  plugin: Plugin
   /** 今日新增/修改展示值（与状态栏其它监控项同源） */
   todayDisplay: string
   /** 今日统计 tooltip，同时作为抽屉上半部分摘要 */
   todayTooltip: string
+  /** 会话内文档动态（由 statusBar 主入口常驻采集） */
+  activityRows: ActivityRow[]
+  /** 结构变更 Toast 消息 */
+  toastMessages: ToastMessageOptionsPublic[]
+}>()
+
+const emit = defineEmits<{
+  toastUpdate: [messages: ToastMessageOptionsPublic[]]
 }>()
 
 const { i18n } = props
-
-const {
-  rows,
-  toastMessages,
-  handleToastUpdate,
-} = useDocActivity(props.plugin, i18n)
 
 const drawerVisible = ref(false)
 </script>
@@ -69,7 +71,7 @@ const drawerVisible = ref(false)
             {{ i18n.activitySectionRecent }}
           </div>
           <div
-            v-if="rows.length === 0"
+            v-if="activityRows.length === 0"
             class="activity-empty"
           >
             {{ i18n.activityEmpty }}
@@ -79,7 +81,7 @@ const drawerVisible = ref(false)
             class="activity-list"
           >
             <li
-              v-for="row in rows"
+              v-for="row in activityRows"
               :key="row.key"
               class="activity-row"
             >
@@ -116,7 +118,7 @@ const drawerVisible = ref(false)
       size="small"
       :close-label="i18n.activityClose"
       :aria-label="i18n.monitorToday"
-      @update:messages="handleToastUpdate"
+      @update:messages="emit('toastUpdate', $event)"
     />
   </Teleport>
 </template>

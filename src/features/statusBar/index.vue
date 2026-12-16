@@ -22,9 +22,11 @@
     --><TodayActivityPanel
       v-if="visibleMonitors.has('monitor-today')"
       :i18n="i18n"
-      :plugin="plugin"
       :today-display="todayActivityDisplay"
       :today-tooltip="todayTooltip"
+      :activity-rows="activityRows"
+      :toast-messages="toastMessages"
+      @toast-update="handleToastUpdate"
     /><!--
     --><MonitorItem
       v-if="visibleMonitors.has('monitor-cpu')"
@@ -116,6 +118,7 @@ import CategoryAssignMenu from "./components/CategoryAssignMenu.vue"
 import FeatureDrawer from "./components/FeatureDrawer.vue"
 import MonitorItem from "./components/MonitorItem.vue"
 import TodayActivityPanel from "./components/TodayActivityPanel.vue"
+import { useDocActivity } from "./composables/useDocActivity"
 import { useFeatureCategories } from "./composables/useFeatureCategories"
 import { useStatusBar } from "./composables/useStatusBar"
 import { activeTasks } from "./composables/useStatusBarTask"
@@ -151,6 +154,13 @@ const {
   todayActivityDisplay,
   todayTooltip,
 } = useStatusBar(i18n)
+
+// 文档动态追踪与 chip 显隐解耦：隐藏「今日活动」不丢基线，重新显示后仍可看到期间动态
+const {
+  rows: activityRows,
+  toastMessages,
+  handleToastUpdate,
+} = useDocActivity(props.plugin, i18n)
 
 /**
  * 状态栏固定项（监控项 + 功能快捷项**共用同一份有序列表**）。

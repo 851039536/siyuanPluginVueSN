@@ -10,10 +10,14 @@
 - 下半部分：最近文档动态，由每 30 秒一次 `blocks` 中 `type='d'` 的 SQL 快照 diff 产出（新增/删除/移动/重命名/修改），仅会话内存态保留最近 50 条
 - 新增/删除/移动/重命名会聚合为一条底部居中 Toast；普通修改只进抽屉，避免连续编辑刷屏
 - 快照必须取全：每页 SQL 显式写 `LIMIT` 并以 `id` 做 keyset 分页直到空页（思源 `/api/query/sql` 对未写 `LIMIT` 的查询按 `search.limit` 默认截断，默认 64 行；`truncated: true` 的结果直接丢弃，不参与 diff，否则缺席文档会被误报为「删除」）
-- 文档从快照消失后需连续缺席两轮完整快照才确认删除；短暂消失后恢复的文档不产生删除也不产生新增
+- 文档从快照消失后需连续缺席两轮完整快照，再经 `checkBlockExist` 复核仍不存在才确认删除；短暂消失后恢复的文档不产生删除也不产生新增
+- 动态追踪挂在状态栏主入口，与「今日活动」监控项显隐解耦：隐藏 chip 不会丢基线，重新显示后仍可看到期间动态（数据仍为会话内存态）
+- 结构类 ws-main 消息（`rename` / `removeDoc` / `moveDoc` 等）与 `sync-end` 只作为即时刷新触发器，事实仍以完整快照 diff 为准；同步事件触发 1 秒防抖
+- 事件时间优先取文档 `updated`（重命名/移动在 `updated` 未刷新时回落检测时刻），列表时间跨日带月日、跨年带年份
+- 批量守卫按全部变更类型（新增/修改/重命名/移动/删除）计数，避免同步或索引重建刷屏
 - 笔记本开关（`opened-notebook` / `closed-notebook`）后跳过两轮 diff 并重建基线，避免把索引增删误报为文档变更
 
-> 不订阅 `ws-main` 的原因：文件树通道的 `create` / `rename` / `removeDoc` 不转发给插件，且本窗口自己的 `transactions` 被 `ExcludeSelf` 排除，SQL 快照是覆盖本地操作的唯一可靠来源。
+> 不把 `ws-main` 当作事实源的原因：本窗口自己的 `transactions` 可能被 `ExcludeSelf` 排除，不同思源版本推送的命令也不稳定；SQL 快照是覆盖本地操作的唯一完整来源，`ws-main` 仅用来降低结构变更提示的延迟。
 
 ## 功能抽屉与自定义分类
 
@@ -81,7 +85,7 @@
 ```
 statusBar/
 ├── index.ts                        # registerStatusBar（实例自挂载 __statusBar + destroy，交 DESTROYABLE_KEYS 销毁）
-├── index.vue                       # 主面板：监控项 + 快捷入口 + 抽屉容器 + 分配菜单
+├── index.vue                       # 主面板：监控项 + 快捷入口 + 抽屉容器 + 分配菜单 + 文档动态常驻追踪
 ├── featureRegistry.ts              # 功能注册表（从 FEATURE_CONFIG / FEATURE_ICONS 派生）
 ├── types/
 │   ├── index.ts                    # 类型与监控阈值常量
@@ -92,11 +96,13 @@ statusBar/
 │   ├── useStatusBarTask.ts         # 后台任务状态栏展示（跨功能统一入口）
 │   └── useFeatureCategories.ts     # 自定义分类 CRUD 与归属持久化（校验返回 i18n 键）
 ├── utils/
-│   ├── activity.ts                 # 纯函数：SQL 分页快照 / diff / 删除两轮确认 / 合并 / 计数
-│   └── activity.spec.ts            # 上述纯函数的单元测试
+│   ├── activity.ts                 # 纯函数：SQL 分页快照 / diff / 删除确认与复核 / 合并 / 计数 / 时间解析
+│   ├── activity.spec.ts            # 上述纯函数的单元测试
+│   ├── stats.ts                    # 状态栏统计 SQL 构造（今日/昨日修改排除当天新建）
+│   └── stats.spec.ts               # 统计 SQL 口径单测
 ├── components/
 │   ├── MonitorItem.vue             # 状态栏项容器（可点击项渲染为真实 button）
-│   ├── TodayActivityPanel.vue      # 今日活动 chip + 详情抽屉（统计 + 最近动态）+ Toast
+│   ├── TodayActivityPanel.vue      # 今日活动 chip + 详情抽屉（统计 + 最近动态）+ Toast（数据由主入口传入）
 │   ├── FeatureDrawer.vue           # 功能抽屉（Tab/搜索/分类管理面板）
 │   ├── DrawerFeatureItem.vue       # 抽屉项（pin/分类/开关角标）
 │   └── CategoryAssignMenu.vue      # 分类分配弹出菜单（TieredMenu 薄封装）

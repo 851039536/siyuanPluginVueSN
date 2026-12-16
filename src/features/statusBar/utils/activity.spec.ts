@@ -8,9 +8,13 @@ import {
   countStructuralActivities,
   escapeSqlString,
   fetchDocSnapshot,
+  formatActivityTime,
   isBulkDocChange,
   mergeDocActivities,
+  parseSiyuanTime,
+  shouldRefreshActivityForMessage,
   toDocSnapshotItem,
+  verifyDocDeletions,
 } from "./activity"
 
 function item(id: string, overrides: Partial<DocSnapshotItem> = {}): DocSnapshotItem {
@@ -19,7 +23,7 @@ function item(id: string, overrides: Partial<DocSnapshotItem> = {}): DocSnapshot
     content: `title-${id}`,
     path: `/${id}.sy`,
     hpath: `/title-${id}`,
-    updated: "20260101000000",
+    updated: "",
     ...overrides,
   }
 }
@@ -212,11 +216,23 @@ describe("文档动态 diff", () => {
     expect(result.pendingDeletions.size).toBe(0)
   })
 
-  it("批量阈值：小改动放行，超过 max(20, 快照量 20%) 才视为批量", () => {
-    expect(isBulkDocChange(6377, 6378, 1, 0)).toBe(false)
-    expect(isBulkDocChange(100, 130, 30, 0)).toBe(true)
-    expect(isBulkDocChange(50, 50, 10, 10)).toBe(false)
-    expect(isBulkDocChange(50, 50, 15, 15)).toBe(true)
+  it("批量修改（如同步/索引重建刷新 updated）也受批量阈值保护", () => {
+    const previous = snapshot(Array.from({ length: 100 }, (_, index) => item(`doc-${index}`)))
+    const next = snapshot(Array.from(
+      { length: 100 },
+      (_, index) => item(`doc-${index}`, { updated: "20260101000001" }),
+    ))
+
+    const result = advanceDocSnapshot(previous, new Map(), next, 500)
+    expect(result.events).toEqual([])
+    expect(result.previous.size).toBe(100)
+  })
+
+  it("批量阈值：总变更超过 max(20, 快照量 20%) 才视为批量", () => {
+    expect(isBulkDocChange(6377, 6378, 1)).toBe(false)
+    expect(isBulkDocChange(100, 130, 30)).toBe(true)
+    expect(isBulkDocChange(50, 50, 20)).toBe(false)
+    expect(isBulkDocChange(50, 50, 30)).toBe(true)
   })
 })
 
@@ -255,5 +271,90 @@ describe("动态列表与 Toast 计数", () => {
       moved: 1,
       renamed: 0,
     })
+  })
+})
+
+describe("事件时间", () => {
+  it("解析思源本地时间串，非法值返回 null", () => {
+    expect(parseSiyuanTime("20260101020304")).toBe(new Date(2026, 0, 1, 2, 3, 4).getTime())
+    expect(parseSiyuanTime("20261301000000")).toBeNull()
+    expect(parseSiyuanTime("2")).toBeNull()
+    expect(parseSiyuanTime("")).toBeNull()
+  })
+
+  it("新增/修改用文档 updated 时间；重命名/移动在 updated 未变时回落到检测时刻", () => {
+    const previous = snapshot([
+      item("edit", { updated: "20260101000000" }),
+      item("rename", { updated: "20260101000000" }),
+      item("move", { content: "move", updated: "20260101000000" }),
+    ])
+    const next = snapshot([
+      item("edit", { updated: "20260101020304" }),
+      item("rename", { content: "new", updated: "20260101000000" }),
+      item("move", { content: "move", path: "/moved.sy", updated: "20260101000000" }),
+      item("created", { updated: "20260101050607" }),
+    ])
+    const { events } = advanceDocSnapshot(previous, new Map(), next, 1234)
+    const byId = new Map(events.map(event => [event.docId, event]))
+
+    expect(byId.get("edit")?.at).toBe(new Date(2026, 0, 1, 2, 3, 4).getTime())
+    expect(byId.get("created")?.at).toBe(new Date(2026, 0, 1, 5, 6, 7).getTime())
+    expect(byId.get("rename")?.at).toBe(1234)
+    expect(byId.get("move")?.at).toBe(1234)
+  })
+
+  it("列表时间当日只显示时分，跨日带月日，跨年带年份", () => {
+    const now = new Date(2026, 11, 16, 12, 0, 0).getTime()
+    expect(formatActivityTime(new Date(2026, 11, 16, 10, 5, 0).getTime(), now)).toBe("10:05")
+    expect(formatActivityTime(new Date(2026, 11, 15, 10, 5, 0).getTime(), now)).toBe("12-15 10:05")
+    expect(formatActivityTime(new Date(2025, 11, 15, 10, 5, 0).getTime(), now)).toBe("2025-12-15 10:05")
+  })
+})
+
+describe("删除二次复核", () => {
+  it("文件树仍存在或无法确认时抑制删除并放回待确认队列", async () => {
+    const pendingBefore = new Map([
+      ["exists", item("exists")],
+      ["error", item("error")],
+      ["gone", item("gone")],
+    ])
+    const events: DocActivity[] = [
+      activity("exists", "deleted"),
+      activity("error", "deleted"),
+      activity("gone", "deleted"),
+      activity("keep", "created"),
+    ]
+    const errors: string[] = []
+    const result = await verifyDocDeletions(
+      events,
+      pendingBefore,
+      async (id) => {
+        if (id === "error") throw new Error("api failed")
+        return id === "exists"
+      },
+      id => errors.push(id),
+    )
+
+    expect(result.events.map(event => event.docId)).toEqual(["gone", "keep"])
+    expect([...result.restored.keys()].sort()).toEqual(["error", "exists"])
+    expect(errors).toEqual(["error"])
+  })
+
+  it("没有删除事件时原样返回", async () => {
+    const events: DocActivity[] = [activity("a", "modified")]
+    const result = await verifyDocDeletions(events, new Map(), async () => false)
+    expect(result.events).toEqual(events)
+    expect(result.restored.size).toBe(0)
+  })
+})
+
+describe("ws-main 刷新触发", () => {
+  it("只识别文档结构相关命令，错误数据不触发", () => {
+    expect(shouldRefreshActivityForMessage({ cmd: "rename" })).toBe(true)
+    expect(shouldRefreshActivityForMessage({ cmd: "removeDoc" })).toBe(true)
+    expect(shouldRefreshActivityForMessage({ cmd: "transactions" })).toBe(false)
+    expect(shouldRefreshActivityForMessage({ cmd: "progress" })).toBe(false)
+    expect(shouldRefreshActivityForMessage(null)).toBe(false)
+    expect(shouldRefreshActivityForMessage({ cmd: 1 })).toBe(false)
   })
 })

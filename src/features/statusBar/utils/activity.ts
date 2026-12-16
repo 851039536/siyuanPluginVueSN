@@ -105,16 +105,36 @@ export async function fetchDocSnapshot(
   }
 }
 
-/** 新增 + 消失超过 max(阈值, 快照量 * 20%) 时视为索引重建/笔记本开关等批量变化 */
+/** 总变更（新增/修改/重命名/移动/删除）超过 max(阈值, 快照量 * 20%) 时视为批量变化 */
 export function isBulkDocChange(
   previousSize: number,
   nextSize: number,
-  createdCount: number,
-  deletedCount: number,
+  changedCount: number,
 ): boolean {
-  const changed = createdCount + deletedCount
-  if (changed <= ACTIVITY_BULK_CHANGE_MIN) return false
-  return changed > Math.max(previousSize, nextSize) * 0.2
+  if (changedCount <= ACTIVITY_BULK_CHANGE_MIN) return false
+  return changedCount > Math.max(previousSize, nextSize) * 0.2
+}
+
+/**
+ * 解析思源 `created` / `updated` 的本地时间串（`YYYYMMDDHHmmss`）。
+ * 解析失败返回 null，由调用方回落到检测时刻。
+ */
+export function parseSiyuanTime(value: string): number | null {
+  const match = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})$/.exec(value)
+  if (!match) return null
+  const [year, month, day, hour, minute, second] = match.slice(1).map(Number)
+  const date = new Date(year, month - 1, day, hour, minute, second)
+  if (
+    date.getFullYear() !== year
+    || date.getMonth() !== month - 1
+    || date.getDate() !== day
+    || date.getHours() !== hour
+    || date.getMinutes() !== minute
+    || date.getSeconds() !== second
+  ) {
+    return null
+  }
+  return date.getTime()
 }
 
 /**
@@ -143,7 +163,12 @@ export function advanceDocSnapshot(
     if (!before) {
       // 上一轮缺席、等待确认删除的文档又出现了：视为短暂抖动恢复，不能报成「新增」
       if (pendingDeletions.has(id)) continue
-      created.push({ docId: id, action: "created", title: current.content, at: now })
+      created.push({
+        docId: id,
+        action: "created",
+        title: current.content,
+        at: parseSiyuanTime(current.updated) ?? now,
+      })
       continue
     }
     // 重命名优先于移动：标题变化时即使 path 同步变化也归为「重命名」
@@ -153,7 +178,10 @@ export function advanceDocSnapshot(
         action: "renamed",
         title: current.content,
         fromTitle: before.content,
-        at: now,
+        // 标题/路径操作若同步刷新了 updated 就用文档时间，否则回落到检测时刻
+        at: current.updated !== before.updated
+          ? parseSiyuanTime(current.updated) ?? now
+          : now,
       })
       continue
     }
@@ -164,12 +192,19 @@ export function advanceDocSnapshot(
         title: current.content,
         fromPath: before.hpath || before.path,
         toPath: current.hpath || current.path,
-        at: now,
+        at: current.updated !== before.updated
+          ? parseSiyuanTime(current.updated) ?? now
+          : now,
       })
       continue
     }
     if (current.updated !== before.updated) {
-      changed.push({ docId: id, action: "modified", title: current.content, at: now })
+      changed.push({
+        docId: id,
+        action: "modified",
+        title: current.content,
+        at: parseSiyuanTime(current.updated) ?? now,
+      })
     }
   }
 
@@ -183,7 +218,8 @@ export function advanceDocSnapshot(
     if (!next.has(id)) confirmedMissing.push([id, before])
   }
 
-  if (isBulkDocChange(previous.size, next.size, created.length, missingCount + confirmedMissing.length)) {
+  const totalChanged = created.length + changed.length + missingCount + confirmedMissing.length
+  if (isBulkDocChange(previous.size, next.size, totalChanged)) {
     return { events: [], previous: next, pendingDeletions: new Map() }
   }
 
@@ -212,14 +248,77 @@ export function mergeDocActivities(
   events: readonly DocActivity[],
   max: number,
 ): DocActivity[] {
-  if (!events.length) return list.slice()
-  const merged = [...list]
+  const limit = Math.max(0, max)
+  if (!events.length) return list.slice(0, limit)
+  // 同一轮内按 docId 只保留最后一次事件；Map 的插入顺序用于还原「最新在前」
+  const latest = new Map<string, DocActivity>()
   for (const event of events) {
-    const existing = merged.findIndex(item => item.docId === event.docId)
-    if (existing >= 0) merged.splice(existing, 1)
-    merged.unshift(event)
+    latest.delete(event.docId)
+    latest.set(event.docId, event)
   }
-  return merged.slice(0, Math.max(0, max))
+  const merged = [...latest.values()].reverse()
+  for (const item of list) {
+    if (!latest.has(item.docId)) merged.push(item)
+  }
+  return merged.slice(0, limit)
+}
+
+export interface DocDeletionVerification {
+  events: DocActivity[]
+  /** 复核发现仍存在（或无法确认）的文档，交回待确认队列避免下次误报「新增」 */
+  restored: Map<string, DocSnapshotItem>
+}
+
+/**
+ * 删除事件二次复核：SQL 索引可能滞后，确认「快照缺席」后再问一次文件树。
+ * `exists` 返回 true 或抛错时都不提示删除（宁可不提示也不误报），并把旧条目放回待确认队列。
+ */
+export async function verifyDocDeletions(
+  events: readonly DocActivity[],
+  pendingBefore: ReadonlyMap<string, DocSnapshotItem>,
+  exists: (id: string) => Promise<boolean>,
+  onError?: (id: string, error: unknown) => void,
+): Promise<DocDeletionVerification> {
+  const deletions = events.filter(event => event.action === "deleted")
+  if (!deletions.length) return { events: events.slice(), restored: new Map() }
+
+  const suppressed = new Set<string>()
+  const restored = new Map<string, DocSnapshotItem>()
+  await Promise.all(deletions.map(async (event) => {
+    let stillExists = true
+    try {
+      stillExists = await exists(event.docId)
+    } catch (error) {
+      onError?.(event.docId, error)
+      stillExists = true
+    }
+    if (!stillExists) return
+    suppressed.add(event.docId)
+    const item = pendingBefore.get(event.docId)
+    if (item) restored.set(event.docId, item)
+  }))
+
+  if (!suppressed.size) return { events: events.slice(), restored }
+  return {
+    events: events.filter(event => !(event.action === "deleted" && suppressed.has(event.docId))),
+    restored,
+  }
+}
+
+/** ws-main 里可能代表文档树结构变化的命令；只作为触发信号，不直接信任其数据 */
+export const ACTIVITY_REFRESH_COMMANDS: ReadonlySet<string> = new Set([
+  "rename",
+  "removeDoc",
+  "moveDoc",
+  "create",
+  "syncMergeResult",
+  "reloaddoc",
+])
+
+export function shouldRefreshActivityForMessage(message: unknown): boolean {
+  if (!message || typeof message !== "object") return false
+  const cmd = (message as { cmd?: unknown }).cmd
+  return typeof cmd === "string" && ACTIVITY_REFRESH_COMMANDS.has(cmd)
 }
 
 /** 统计会弹 Toast 的结构性动作数量（普通修改不计） */
@@ -238,7 +337,20 @@ export function countStructuralActivities(
   return counts
 }
 
-export function formatActivityTime(at: number): string {
+export function formatActivityTime(at: number, now: number = Date.now()): string {
   const date = new Date(at)
-  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`
+  const current = new Date(now)
+  const hours = String(date.getHours()).padStart(2, "0")
+  const minutes = String(date.getMinutes()).padStart(2, "0")
+  const time = `${hours}:${minutes}`
+  const sameDay = date.getFullYear() === current.getFullYear()
+    && date.getMonth() === current.getMonth()
+    && date.getDate() === current.getDate()
+  if (sameDay) return time
+  const month = String(date.getMonth() + 1).padStart(2, "0")
+  const day = String(date.getDate()).padStart(2, "0")
+  if (date.getFullYear() !== current.getFullYear()) {
+    return `${date.getFullYear()}-${month}-${day} ${time}`
+  }
+  return `${month}-${day} ${time}`
 }

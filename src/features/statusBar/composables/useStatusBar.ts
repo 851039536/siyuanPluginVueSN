@@ -22,6 +22,7 @@ import {
 
   THRESHOLDS,
 } from "../types/index"
+import { buildStatusBarStatisticsSql } from "../utils/stats"
 
 const TOTAL_MEMORY_BYTES = DEFAULT_TOTAL_MEMORY_GB * 1024 * 1024 * 1024
 const TOTAL_MEMORY_MB = DEFAULT_TOTAL_MEMORY_GB * 1024
@@ -42,18 +43,6 @@ function formatUptime(seconds: number): { hours: number, minutes: number } {
   }
 }
 
-/**
- * 构造 blocks.created/updated 的日期边界串（`YYYYMMDDHHmmss` 形式）。
- * 用于范围谓词（`created >= 'X000000' AND created <= 'X235959'`），
- * 相较 `substr(created,1,8) = 'YYYYMMDD'` 可命中索引。
- */
-function toDateBound(date: Date, timeSuffix: string): string {
-  const y = date.getFullYear()
-  const m = String(date.getMonth() + 1).padStart(2, "0")
-  const d = String(date.getDate()).padStart(2, "0")
-  return `${y}${m}${d}${timeSuffix}`
-}
-
 function formatCount(
   count: number,
   thresholds: [number, string][],
@@ -65,8 +54,8 @@ function formatCount(
 }
 
 export function useStatusBar(i18n: StatusBarI18n = {}) {
-  /** 取文案，缺失时回退到给定默认（仅 tooltip 用，避免空串） */
-  const t = (key: string, fallback: string): string => i18n[key] || fallback
+  /** 取文案；i18n 是唯一数据源，缺失时不编造兜底文案 */
+  const t = (key: string): string => i18n[key] ?? ""
 
   const state = reactive<StatusBarState>({
     cpuPercent: 0,
@@ -94,9 +83,9 @@ export function useStatusBar(i18n: StatusBarI18n = {}) {
    * 原先硬编码中文后缀导致英文界面显示「1.2万」。
    */
   const wordCountThresholds = computed<[number, string][]>(() => [
-    [100000000, t("countSuffixHundredMillion", "B")],
-    [10000, t("countSuffixTenThousand", "0k")],
-    [1000, t("countSuffixThousand", "k")],
+    [100000000, t("countSuffixHundredMillion")],
+    [10000, t("countSuffixTenThousand")],
+    [1000, t("countSuffixThousand")],
   ])
 
   const cpuUsageDisplay = computed(() => `${Math.round(state.cpuPercent)}%`)
@@ -112,8 +101,8 @@ export function useStatusBar(i18n: StatusBarI18n = {}) {
       minutes,
     } = formatUptime(state.uptimeSeconds)
     return hours > 0
-      ? interpolate(t("uptimeHoursMinutes", "{hours}h{minutes}m"), { hours, minutes })
-      : interpolate(t("uptimeMinutes", "{minutes}m"), { minutes })
+      ? interpolate(t("uptimeHoursMinutes"), { hours, minutes })
+      : interpolate(t("uptimeMinutes"), { minutes })
   })
 
   const totalNotesDisplay = computed(() => String(state.totalNotes))
@@ -121,7 +110,7 @@ export function useStatusBar(i18n: StatusBarI18n = {}) {
   const totalWordsDisplay = computed(() => formatCount(state.totalWords, wordCountThresholds.value))
 
   const statisticsTooltip = computed(() =>
-    interpolate(t("tipNotesWords", "Documents: {notes}\nWords: {words}"), {
+    interpolate(t("tipNotesWords"), {
       notes: state.totalNotes,
       words: state.totalWords.toLocaleString(),
     }),
@@ -144,7 +133,7 @@ export function useStatusBar(i18n: StatusBarI18n = {}) {
     const cChg = calcChange(state.todayCreated, state.yesterdayCreated)
     const mChg = calcChange(state.todayModified, state.yesterdayModified)
     return interpolate(
-      t("tipTodayActivity", "Created today: {created} (vs yesterday {createdChange})\nModified today: {modified} (vs yesterday {modifiedChange})"),
+      t("tipTodayActivity"),
       {
         created: state.todayCreated,
         createdChange: cChg,
@@ -158,12 +147,12 @@ export function useStatusBar(i18n: StatusBarI18n = {}) {
     const platform =
       typeof process !== "undefined"
         ? `${process.platform} ${process.arch}`
-        : t("tipUnknownPlatform", "Unknown")
+        : t("tipUnknownPlatform")
     const {
       hours,
       minutes,
     } = formatUptime(state.uptimeSeconds)
-    return interpolate(t("tipSystemInfo", "System: {platform}\nUptime: {hours}h {minutes}m\nMemory limit: {memory}GB"), {
+    return interpolate(t("tipSystemInfo"), {
       platform,
       hours,
       minutes,
@@ -188,27 +177,9 @@ export function useStatusBar(i18n: StatusBarI18n = {}) {
 
   async function fetchStatistics() {
     try {
-      // 优化：使用预存的 length 字段代替 LENGTH(content)，避免对每行数据计算长度
-      // 日期谓词用「范围比较」而非 substr(created,1,8)=X —— 后者对列做函数运算无法命中索引，
-      // 与 statistics/queries/baseStats.ts 保持同一写法（两个模块的同类统计查询口径一致）
-      const today = new Date()
-      const todayStr = toDateBound(today, "000000")
-      const todayEnd = toDateBound(today, "235959")
-      const yesterday = new Date(today)
-      yesterday.setDate(yesterday.getDate() - 1)
-      const yesterdayStr = toDateBound(yesterday, "000000")
-      const yesterdayEnd = toDateBound(yesterday, "235959")
-
-      const queryStmt = `
-        SELECT
-          (SELECT COUNT(DISTINCT root_id) FROM blocks WHERE type='d') as totalNotes,
-          (SELECT SUM(length) FROM blocks WHERE type = 'p' AND length > 0) as totalWords,
-          (SELECT COUNT(DISTINCT root_id) FROM blocks WHERE type='d' AND created >= '${todayStr}' AND created <= '${todayEnd}') as todayCreated,
-          (SELECT COUNT(DISTINCT root_id) FROM blocks WHERE type='d' AND updated >= '${todayStr}' AND updated <= '${todayEnd}') as todayModified,
-          (SELECT COUNT(DISTINCT root_id) FROM blocks WHERE type='d' AND created >= '${yesterdayStr}' AND created <= '${yesterdayEnd}') as yesterdayCreated,
-          (SELECT COUNT(DISTINCT root_id) FROM blocks WHERE type='d' AND updated >= '${yesterdayStr}' AND updated <= '${yesterdayEnd}') as yesterdayModified
-      `
-      const data = await sql(queryStmt)
+      // 口径与 statistics/queries/baseStats.ts 对齐：范围比较保持 sargable，
+      // 修改数排除当天新建（created 与 updated 同日）的文档；SQL 构造与单测见 utils/stats.ts
+      const data = await sql(buildStatusBarStatisticsSql())
       if (data?.[0]) {
         state.totalNotes = Number(data[0].totalNotes || 0)
         state.totalWords = Number(data[0].totalWords || 0)

@@ -307,6 +307,16 @@ export async function getPathByID(
 }
 
 /**
+ * 块/文档是否存在（`/api/block/checkBlockExist`）。
+ * 与 `request` 不同，这里把接口错误抛出，调用方才能区分「不存在」与「查询失败」；
+ * 用于文档动态删除的二次复核，避免 SQL 索引滞后时把仍存在的文档报成删除。
+ */
+export async function checkBlockExist(id: BlockId): Promise<boolean> {
+  const data = await requestOrThrow("/api/block/checkBlockExist", { id })
+  return data === true
+}
+
+/**
  * 获取文档详情（含创建/更新时间、图标、备注、规模等元数据）
  * @param id 文档块 ID
  * @param mode 内容模式：0=DOM（默认），1=Markdown

@@ -124,13 +124,78 @@ describe("CompareOps —— 摘要", () => {
   it("同一个 ref 对比返回空结果（不是报错）", async () => {
     const repo = initDivergedRepo()
     const summary = await createOps().compareRefs(repo, "main", "main")
-    expect(summary).toEqual({ commits: [], files: [] })
+    expect(summary.commits).toEqual([])
+    expect(summary.files).toEqual([])
+    expect(summary.noCommonBase).toBe(false)
+    expect(summary.mergeBase?.hash).toBe(git(repo, ["rev-parse", "main"]).trim())
+    expect(summary.baseOnly).toBe(0)
+    expect(summary.targetOnly).toBe(0)
   }, 30_000)
 
   it("非法 ref 明确报错", async () => {
     const repo = initDivergedRepo()
     await expect(createOps().compareRefs(repo, "main", "no-such-branch"))
       .rejects.toThrow("对比目标不存在")
+  }, 30_000)
+
+  it("返回 merge-base 完整 / 短 hash、标题与双向计数", async () => {
+    const repo = initDivergedRepo()
+
+    const summary = await createOps().compareRefs(repo, "main", "feature")
+
+    const mergeBaseHash = git(repo, ["merge-base", "main", "feature"]).trim()
+    expect(summary.noCommonBase).toBe(false)
+    expect(summary.mergeBase).toEqual({
+      hash: mergeBaseHash,
+      shortHash: git(repo, ["rev-parse", "--short", mergeBaseHash]).trim(),
+      subject: "chore: base",
+    })
+    expect(summary.baseOnly).toBe(1)
+    expect(summary.targetOnly).toBe(2)
+  }, 30_000)
+
+  it("无共同祖先时返回明确的 noCommonBase，不执行三点 diff", async () => {
+    const repo = initDivergedRepo()
+    git(repo, ["checkout", "-q", "--orphan", "orphan"])
+    git(repo, ["rm", "-q", "-rf", "."])
+    writeFileSync(join(repo, "orphan.txt"), "orphan\n")
+    git(repo, ["add", "-A"])
+    git(repo, ["commit", "-q", "-m", "orphan: root"])
+    git(repo, ["checkout", "-q", "main"])
+
+    const summary = await createOps().compareRefs(repo, "main", "orphan")
+
+    expect(summary.noCommonBase).toBe(true)
+    expect(summary.mergeBase).toBeNull()
+    expect(summary.files).toEqual([])
+    expect(summary.commits.map((entry) => entry.subject)).toContain("orphan: root")
+    expect(summary.baseOnly).toBe(2)
+    expect(summary.targetOnly).toBe(1)
+  }, 30_000)
+
+  it("列出本地 / 远程跟踪 ref，当前分支置顶并排除 origin/HEAD", async () => {
+    const repo = initDivergedRepo()
+    const mainSha = git(repo, ["rev-parse", "main"]).trim()
+    const featureSha = git(repo, ["rev-parse", "feature"]).trim()
+    git(repo, ["update-ref", "refs/remotes/origin/main", mainSha])
+    git(repo, ["update-ref", "refs/remotes/origin/feature/demo", featureSha])
+    git(repo, ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"])
+
+    const refs = await createOps().listCompareRefs(repo)
+    const names = refs.map((item) => item.name)
+
+    expect(names.slice(0, 2)).toEqual(["main", "feature"])
+    expect(names).toContain("origin/main")
+    expect(names).toContain("origin/feature/demo")
+    expect(names).not.toContain("origin/HEAD")
+    expect(refs[0]).toMatchObject({
+      name: "main",
+      kind: "local",
+      current: true,
+      shortHash: git(repo, ["rev-parse", "--short", "main"]).trim(),
+    })
+    expect(refs[0].date).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+    expect(refs.find((item) => item.name === "origin/main")?.kind).toBe("remote")
   }, 30_000)
 })
 
@@ -150,5 +215,49 @@ describe("CompareOps —— 单文件补丁", () => {
     const result = await createOps().compareFile(repo, "main", "feature", "main-only.txt")
     expect(result.status).toBe("empty")
     expect(result.text).toBe("")
+  }, 30_000)
+})
+
+describe("CompareOps —— 工作区对比", () => {
+  it("包含暂存 + 未暂存改动，排除未跟踪文件，提交列表仍为空", async () => {
+    const repo = initDivergedRepo()
+    writeFileSync(join(repo, "a.txt"), "worktree\n")
+    writeFileSync(join(repo, "staged.txt"), "staged\n")
+    git(repo, ["add", "staged.txt"])
+    writeFileSync(join(repo, "untracked.txt"), "untracked\n")
+
+    const ops = createOps()
+    const summary = await ops.compareRefs(repo, "main", "main", { includeWorktree: true })
+
+    expect(summary.noCommonBase).toBe(false)
+    expect(summary.commits).toEqual([])
+    expect(summary.baseOnly).toBe(0)
+    expect(summary.targetOnly).toBe(0)
+    expect(summary.files.map((entry) => entry.path).sort()).toEqual(["a.txt", "staged.txt"])
+    expect(summary.files.find((entry) => entry.path === "a.txt")?.status).toBe("modified")
+    expect(summary.files.find((entry) => entry.path === "staged.txt")?.status).toBe("added")
+
+    const diff = await ops.compareFile(repo, "main", "main", "a.txt", { includeWorktree: true })
+    expect(diff.status).toBe("ok")
+    expect(diff.text).toContain("-base")
+    expect(diff.text).toContain("+worktree")
+  }, 30_000)
+
+  it("目标不是当前分支时拒绝工作区模式", async () => {
+    const repo = initDivergedRepo()
+    await expect(createOps().compareRefs(repo, "main", "feature", { includeWorktree: true }))
+      .rejects.toThrow("当前分支")
+    await expect(createOps().compareFile(repo, "main", "feature", "a.txt", { includeWorktree: true }))
+      .rejects.toThrow("当前分支")
+  }, 30_000)
+
+  it("工作区二进制文件单独标记为 binary", async () => {
+    const repo = initDivergedRepo()
+    writeFileSync(join(repo, "blob.bin"), Buffer.from([0, 1, 2, 0, 255]))
+    git(repo, ["add", "blob.bin"])
+
+    const result = await createOps().compareFile(repo, "main", "main", "blob.bin", { includeWorktree: true })
+
+    expect(result.status).toBe("binary")
   }, 30_000)
 })

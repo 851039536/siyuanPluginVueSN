@@ -14,20 +14,113 @@
   flex-direction: column;
   gap: $s-2;
   min-height: 0;
-  overflow: hidden;
+  // 对比 ref 的 Select 下拉需要越过侧栏边界；列表自身已各自滚动
+  overflow: visible;
 }
 
-.gp-compare__range {
+.gp-compare__controls {
+  display: flex;
+  flex-direction: column;
+  gap: $s-1;
+  flex-shrink: 0;
+}
+
+.gp-compare__ref-field {
   display: flex;
   align-items: center;
-  gap: $s-1;
-  font-family: $ff-mono;
+  gap: $s-2;
+  min-width: 0;
+}
+
+.gp-compare__ref-label {
+  flex: 0 0 auto;
+  min-width: 28px;
   font-size: $t-2xs;
   color: var(--b3-theme-on-surface);
+  opacity: 0.65;
+}
 
-  span {
-    opacity: 0.6;
-  }
+.gp-compare__ref-select.si-select {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+}
+
+.gp-compare__ref-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: $s-2;
+}
+
+.gp-compare__refs-hint {
+  font-size: $t-2xs;
+  line-height: 1.4;
+  color: var(--b3-theme-on-surface);
+  opacity: 0.55;
+}
+
+.gp-compare__refs-error {
+  flex-shrink: 0;
+  font-size: $t-2xs;
+  color: var(--b3-theme-error);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.gp-compare__meta {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: $s-1;
+  font-size: $t-2xs;
+}
+
+.gp-compare__merge-base {
+  display: flex;
+  align-items: baseline;
+  gap: $s-1;
+  min-width: 0;
+}
+
+.gp-compare__meta-label {
+  flex-shrink: 0;
+  opacity: 0.65;
+}
+
+.gp-compare__merge-base code {
+  flex-shrink: 0;
+  font-family: $ff-mono;
+  opacity: 0.75;
+}
+
+.gp-compare__merge-subject {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gp-compare__direction {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: $s-1 $s-2;
+  opacity: 0.75;
+}
+
+.gp-compare__worktree-badge {
+  padding: 0 $s-1;
+  border-radius: $r-sm;
+  background: var(--b3-theme-primary-lightest);
+  color: var(--b3-theme-primary);
+  opacity: 1;
+}
+
+.gp-compare__warning {
+  line-height: 1.4;
+  color: var(--b3-theme-on-surface);
+  opacity: 0.8;
 }
 
 .gp-compare__section {

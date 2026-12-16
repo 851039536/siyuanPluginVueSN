@@ -258,11 +258,11 @@
       :project="project"
       :branch="mergeBranchName"
     />
-    <!-- 分支对比弹窗（基线固定为当前分支） -->
+    <!-- 分支对比弹窗（默认基线为当前分支，打开后可在弹窗内切换 ref） -->
     <CompareDialog
       v-model:visible="compareVisible"
       :project="project"
-      :base="currentBranch || ''"
+      :base="compareBase"
       :target="compareBranchName"
     />
   </div>
@@ -372,8 +372,12 @@ const mergeVisible = ref(false)
 /** 待合并进当前分支的源分支 */
 const mergeBranchName = ref("")
 const compareVisible = ref(false)
-/** 对比目标分支（基线固定为当前分支） */
+  /** 对比目标分支（默认基线为当前分支，打开后可在弹窗内切换 ref） */
 const compareBranchName = ref("")
+/** 对比默认基线：pushStatus 分支未就绪时，用已加载的分支列表当前项兜底 */
+const compareBase = computed(() =>
+  props.currentBranch || orderedBranches.value.find((branch) => branch.current)?.name || "",
+)
 
 /** 从管理弹窗切到新建弹窗：先关管理，避免两层遮罩叠在一起 */
 function openBranchCreate() {

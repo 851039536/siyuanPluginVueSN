@@ -1,8 +1,9 @@
 // gitPush 卡片依赖注入契约（index.vue provide，ListView/卡片 inject，消除中间人 props/emits）
 import type { InjectionKey, Ref } from "vue"
 import type { GitPushManager } from "../GitPushManager"
-import type { DiffHunkAction, DiffStatus } from "./diff"
-import type { CompareFileEntry } from "../utils/compareParse"
+import type { DiffHunkAction } from "./diff"
+import type { CompareFileDiff, CompareOptions, CompareSummary } from "../managers/CompareOps"
+import type { CompareRef } from "../utils/compareRefs"
 import type { CommitRuleConfig, PlatformKey } from "./meta"
 import type { OpPipelineLane } from "./pipeline"
 import type { ProjectQueryScheduler } from "./queryScheduler"
@@ -95,16 +96,12 @@ export interface CardOps {
   handleMergeBranch: (id: string, ref: string, message?: string) => Promise<{ merged: boolean, conflicts: string[] }>
   /** 冲突解决后完成合并提交（带二次确认） */
   handleContinueMerge: (id: string) => void
-  /** 对比两个 ref（只读）：提交列表 + 文件清单 */
-  compareRefs: (id: string, base: string, target: string) => Promise<{
-    commits: Array<{ hash: string, subject: string, author: string, date: string }>
-    files: CompareFileEntry[]
-  }>
+  /** 列出可选的本地 / 远程跟踪 ref（只读；排除符号引用） */
+  listCompareRefs: (id: string) => Promise<CompareRef[]>
+  /** 对比两个 ref（只读）：提交列表 + 文件清单 + merge-base + 方向计数 */
+  compareRefs: (id: string, base: string, target: string, opts?: CompareOptions) => Promise<CompareSummary>
   /** 对比单个文件的补丁 */
-  compareFile: (id: string, base: string, target: string, file: string) => Promise<{
-    status: DiffStatus
-    text: string
-  }>
+  compareFile: (id: string, base: string, target: string, file: string, opts?: CompareOptions) => Promise<CompareFileDiff>
   /** 拣选提交到当前分支（冲突时返回冲突文件） */
   cherryPickCommit: (id: string, hash: string) => Promise<{ applied: boolean, conflicts: string[] }>
   /** 还原提交（冲突时返回冲突文件） */

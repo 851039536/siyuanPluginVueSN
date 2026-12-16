@@ -96,6 +96,11 @@ export interface CompareDiffArgsOptions extends CompareRangeOptions {
   filePath?: string
   /** 上下文行数；0/缺省保持 git 默认 3 行 */
   context?: number
+  /**
+   * 与工作区比较：用 `git diff <base>`（含暂存与未暂存改动，未跟踪文件不计）；
+   * 此时 target 只用于调用方校验「目标必须是当前分支」，不进入 diff 范围。
+   */
+  worktree?: boolean
 }
 
 /** 分支 / 提交对比的 diff 参数（`git diff A...B [-- <file>]`） */
@@ -106,7 +111,7 @@ export function buildCompareDiffArgs(opts: CompareDiffArgsOptions): string[] {
   args.push("-M")
   if (opts.nameStatus) args.push("--name-status")
   if ((opts.context ?? 0) > 0) args.push(`-U${opts.context}`)
-  args.push(buildCompareRange(opts))
+  args.push(opts.worktree ? opts.base.trim() : buildCompareRange(opts))
   if (opts.filePath) args.push("--", opts.filePath)
   return args
 }

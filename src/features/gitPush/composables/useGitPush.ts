@@ -84,6 +84,7 @@ export function useGitPush(manager: GitPushManager, i18n: Record<string, any>) {
     cherryPickCommit: gitOps.cherryPickCommit,
     revertCommit: gitOps.revertCommit,
     searchCommits: gitOps.searchCommits,
+    listCompareRefs: gitOps.listCompareRefs,
     compareRefs: gitOps.compareRefs,
     compareFile: gitOps.compareFile,
     stageItem: gitOps.stageItem,

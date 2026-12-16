@@ -11,6 +11,7 @@ import type {
 } from "../types"
 import { NO_DIFF_COMMIT_MESSAGE } from "../types"
 import type { CommitSearchQuery } from "../managers/CommitSearchOps"
+import type { CompareOptions } from "../managers/CompareOps"
 import type { PipelineStageKey } from "../types/pipeline"
 import type { NumstatEntry } from "../utils"
 import { onUnmounted, ref } from "vue"
@@ -157,16 +158,22 @@ export function useGitOps(manager: GitPushManager, projects: Ref<GitProject[]>, 
     bumpCardRefresh(id, "branches", "pushStatus")
   }
 
-  /** 对比两个 ref（只读）：提交列表 + 文件清单 */
-  async function compareRefs(id: string, base: string, target: string) {
+  /** 列出可选的本地 / 远程跟踪 ref（只读） */
+  async function listCompareRefs(id: string) {
     const project = requireProject(projects, id)
-    return manager.compareRefs(resolveValidPath(project), base, target)
+    return manager.listCompareRefs(resolveValidPath(project))
+  }
+
+  /** 对比两个 ref（只读）：提交列表 + 文件清单 + merge-base + 方向计数 */
+  async function compareRefs(id: string, base: string, target: string, opts?: CompareOptions) {
+    const project = requireProject(projects, id)
+    return manager.compareRefs(resolveValidPath(project), base, target, opts)
   }
 
   /** 对比单个文件的补丁（只读） */
-  async function compareFile(id: string, base: string, target: string, file: string) {
+  async function compareFile(id: string, base: string, target: string, file: string, opts?: CompareOptions) {
     const project = requireProject(projects, id)
-    return manager.compareFile(resolveValidPath(project), base, target, file)
+    return manager.compareFile(resolveValidPath(project), base, target, file, opts)
   }
 
   /** 预览合并（只读）：冲突路径用于合并弹窗的确认文案 */
@@ -536,6 +543,7 @@ export function useGitOps(manager: GitPushManager, projects: Ref<GitProject[]>, 
     cherryPickCommit,
     revertCommit,
     searchCommits,
+    listCompareRefs,
     compareRefs,
     compareFile,
     // 工作区
@@ -564,4 +572,3 @@ export function useGitOps(manager: GitPushManager, projects: Ref<GitProject[]>, 
     clearProjectCache,
   }
 }
-

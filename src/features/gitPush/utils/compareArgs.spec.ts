@@ -45,6 +45,22 @@ describe("buildCompareDiffArgs", () => {
   it("上下文行数透传为 -U<n>", () => {
     expect(buildCompareDiffArgs({ base: "a", target: "b", context: 10 })).toContain("-U10")
   })
+
+  it("工作区模式只用基线（git diff <base>），不拼三点/两点范围", () => {
+    const args = buildCompareDiffArgs({
+      base: " main ",
+      target: "feature",
+      worktree: true,
+      nameStatus: true,
+      filePath: "src/a.ts",
+    })
+    expect(args).toContain("main")
+    expect(args).not.toContain("feature")
+    expect(args.join(" ")).not.toContain("main...feature")
+    expect(args.join(" ")).not.toContain("main..feature")
+    expect(args).toContain("--name-status")
+    expect(args.slice(-2)).toEqual(["--", "src/a.ts"])
+  })
 })
 
 describe("buildCompareLogArgs", () => {

@@ -102,7 +102,8 @@ import { CommitSearchOps } from "./managers/CommitSearchOps"
 import { RebaseOps } from "./managers/RebaseOps"
 import type { CreateBranchOptions } from "./managers/BranchOps"
 import type { MergePreview, MergeStartResult } from "./managers/MergeOps"
-import type { CompareFileDiff, CompareSummary } from "./managers/CompareOps"
+import type { CompareFileDiff, CompareOptions, CompareSummary } from "./managers/CompareOps"
+import type { CompareRef } from "./utils/compareRefs"
 import type { FileBlameResult, FileHistoryResult, FilePatchResult } from "./managers/FileHistoryOps"
 import type { CommitApplyResult } from "./managers/CommitApplyOps"
 import type { CommitSearchQuery, CommitSearchResult } from "./managers/CommitSearchOps"
@@ -1189,14 +1190,30 @@ export class GitPushManager {
     return this.writeLock.runExclusive(projectPath, () => this.worktreeOps.discardHunk(projectPath, patch))
   }
 
+  /** 可用于对比的本地 / 远程跟踪 ref（只读；排除 origin/HEAD 等符号引用） */
+  async listCompareRefs(projectPath: string): Promise<CompareRef[]> {
+    return this.compareOps.listCompareRefs(projectPath)
+  }
+
   /** 对比两个 ref：提交列表 + 文件差异清单（只读，三点 diff） */
-  async compareRefs(projectPath: string, base: string, target: string): Promise<CompareSummary> {
-    return this.compareOps.compareRefs(projectPath, base, target)
+  async compareRefs(
+    projectPath: string,
+    base: string,
+    target: string,
+    opts?: CompareOptions,
+  ): Promise<CompareSummary> {
+    return this.compareOps.compareRefs(projectPath, base, target, opts)
   }
 
   /** 对比单个文件的补丁 */
-  async compareFile(projectPath: string, base: string, target: string, file: string): Promise<CompareFileDiff> {
-    return this.compareOps.compareFile(projectPath, base, target, file)
+  async compareFile(
+    projectPath: string,
+    base: string,
+    target: string,
+    file: string,
+    opts?: CompareOptions,
+  ): Promise<CompareFileDiff> {
+    return this.compareOps.compareFile(projectPath, base, target, file, opts)
   }
 
   /** 文件的提交历史（--follow 跟随重命名；只读） */

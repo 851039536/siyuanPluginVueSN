@@ -17,6 +17,8 @@ $floating-transition: 0.12s ease;
   top: 50%;
   transform: translateY(-50%);
   z-index: $floating-z-index;
+  // 挂载容器不接收指针事件（0×0 视口浮层），交互全部落在 wrapper 上
+  pointer-events: auto;
   display: flex;
   align-items: center;
   gap: $s-1;

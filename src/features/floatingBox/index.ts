@@ -1,7 +1,7 @@
 import type { App as VueApp } from "vue"
 /**
  * 悬浮框功能模块
- * 在 layout__center 区域右侧居中显示一个可展开的悬浮框
+ * 在视口右侧居中显示一个可展开的悬浮框（fixed 浮层，不进入思源布局树）
  */
 import { Plugin } from "siyuan"
 import { createApp } from "vue"
@@ -19,30 +19,12 @@ let container: HTMLElement | null = null
 export function registerFloatingBox(plugin: Plugin): void {
   container = document.createElement("div")
   container.id = "floating-box-container"
-  // 全局基准字号类：index.scss 中 .vp-dock-root 统一设为 $font-size-xs(12px)
-  container.classList.add("vp-dock-root")
-
-  const selectors = [
-    ".layout__center.fn__flex.fn__flex-1",
-    ".layout__center",
-    "#layouts",
-    "body",
-  ]
-
-  let inserted = false
-
-  for (const selector of selectors) {
-    const target = document.querySelector(selector)
-    if (target) {
-      target.appendChild(container)
-      inserted = true
-      break
-    }
-  }
-
-  if (!inserted) {
-    console.error("未能找到合适的容器插入悬浮框")
-  }
+  // 根因：悬浮框是视口 fixed 浮层，不能插入思源 #layouts 布局树。
+  // 之前套用 .vp-dock-root（width: 100%）且作为 #layouts 的普通 flex 子项，
+  // 在独立窗口的横向布局里会占满宽度，把页签面板挤到 min-width: 8px。
+  // 这里改为 body 直属的 0×0 fixed 容器，不参与布局测量。
+  container.classList.add("vp-floating-box-root")
+  document.body.appendChild(container)
 
   vueApp = createApp(FloatingBox, {
     plugin,

@@ -1,0 +1,130 @@
+@use "@/variables.scss" as *;
+@use "./mixins" as *;
+
+// ── 浏览模式切换（文件 / 内容）──
+.we-mode {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: $s-px2;
+  border: 1px solid var(--b3-border-color);
+  border-radius: $r-sm;
+  overflow: hidden;
+
+  .si-button[aria-pressed="true"] {
+    color: var(--b3-theme-primary);
+    background: var(--b3-theme-primary-lightest);
+  }
+}
+
+// ── 内容搜索选项行（大小写 / 全词 / 正则 + 路径过滤）──
+.we-search-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: $s-px6;
+  flex-shrink: 0;
+
+  .si-button[aria-pressed="true"] {
+    color: var(--b3-theme-primary);
+    background: var(--b3-theme-primary-lightest);
+  }
+}
+
+// 路径过滤框：与主搜索框同高，窄窗口下可收缩换行
+.we-path-filter {
+  flex: 0 1 200px;
+  min-width: 120px;
+}
+
+// ── 内容搜索结果（左栏）──
+.we-search-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: $s-1;
+  overflow-y: auto;
+}
+
+.we-search-group + .we-search-group {
+  margin-top: $s-1;
+  padding-top: $s-1;
+  border-top: 1px solid var(--b3-border-color);
+}
+
+.we-search-file,
+.we-search-match {
+  @include btn-reset;
+  display: flex;
+  align-items: center;
+  gap: $s-px6;
+  width: 100%;
+  padding: $s-px5 $s-px6;
+  border-radius: $r-sm;
+  text-align: left;
+
+  &:hover {
+    background: var(--b3-list-hover);
+  }
+}
+
+.we-search-file {
+  color: var(--b3-theme-on-surface);
+  font-size: $t-xs;
+  font-weight: $fw-semibold;
+}
+
+.we-search-file-icon {
+  flex-shrink: 0;
+  opacity: 0.65;
+}
+
+.we-search-file-path {
+  @include text-ellipsis;
+
+  flex: 1;
+  min-width: 0;
+}
+
+.we-search-file-count {
+  @include gp-section-count-base;
+
+  flex-shrink: 0;
+}
+
+.we-search-match {
+  align-items: flex-start;
+  color: var(--b3-theme-on-surface);
+  font-size: $t-2xs;
+}
+
+.we-search-line {
+  flex-shrink: 0;
+  min-width: 3ch;
+  font-family: $ff-mono;
+  line-height: $lh-normal;
+  color: var(--b3-theme-on-surface-light);
+  text-align: right;
+}
+
+.we-search-snippet {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: $ff-mono;
+  line-height: $lh-normal;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.we-search-hit {
+  padding: 0;
+  background: var(--b3-theme-primary-lightest);
+  color: inherit;
+}
+
+// 预览里的搜索定位行：CSS Custom Highlight API 样式
+// （不支持的宿主由组件侧跳过，仅保留滚动定位）
+::highlight(gp-search-line) {
+  background-color: var(--b3-theme-primary-lightest);
+}

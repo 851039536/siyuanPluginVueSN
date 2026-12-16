@@ -150,8 +150,11 @@ export function classifyWorkspaceFile(path: string): WorkspaceFileKind {
   return "text"
 }
 
-/** 前 8 KB 是否含 NUL 字节（文本文件不会出现，二进制几乎必然出现） */
-function isBinaryBuffer(buf: Uint8Array): boolean {
+/**
+ * 前 8 KB 是否含 NUL 字节（文本文件不会出现，二进制几乎必然出现）。
+ * 预览与全文搜索共用：搜索读文件时也据此跳过二进制，避免把 tar/图片等当文本扫。
+ */
+export function isBinaryWorkspaceBuffer(buf: Uint8Array): boolean {
   const len = Math.min(buf.length, BINARY_SNIFF_BYTES)
   for (let i = 0; i < len; i++) {
     if (buf[i] === 0) return true
@@ -326,7 +329,7 @@ export async function readWorkspaceFilePreviewAsync(
       await handle.close()
     }
     const slice = buf.subarray(0, readBytes)
-    if (isBinaryBuffer(slice)) return { kind: "binary", size }
+    if (isBinaryWorkspaceBuffer(slice)) return { kind: "binary", size }
     return {
       kind,
       size,

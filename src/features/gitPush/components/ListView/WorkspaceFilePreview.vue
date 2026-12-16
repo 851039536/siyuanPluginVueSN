@@ -69,7 +69,10 @@
       </div>
 
       <!-- 预览体（按 kind 分流；文本/Markdown 可直接阅读，其余给出原因与外部打开入口） -->
-      <div class="we-preview-body">
+      <div
+        ref="bodyEl"
+        class="we-preview-body"
+      >
         <!-- 首次读取 / 切换文件：旧内容已清掉，先给加载态，不能落到下面的读取失败兜底 -->
         <EmptyState
           v-if="loading && !preview"
@@ -87,14 +90,15 @@
         </template>
         <!-- Markdown 渲染（parseMarkdown 已消毒；排版复用文档预览弹窗的 .gp-md-content） -->
         <article
-          v-else-if="preview && preview.kind === 'markdown'"
+          v-else-if="preview && preview.kind === 'markdown' && !markdownAsText"
           ref="markdownEl"
           class="gp-md-content we-preview-md"
           @click="onMarkdownClick"
           v-html="markdownHtml"
         />
         <pre
-          v-else-if="preview && preview.kind === 'text'"
+          v-else-if="preview && (preview.kind === 'text' || markdownAsText)"
+          ref="codeEl"
           class="we-preview-code"
           :class="{ 'is-wrapped': softWrap }"
         >{{ preview.content }}</pre>
@@ -139,7 +143,7 @@
 <script setup lang="ts">
 // gitPush 工作区文件预览（只读；读取逻辑与大小上限在 utils/workspaceFile，组件只管展示与三个本地动作）
 import { Icon } from "@iconify/vue"
-import { computed, ref, watch } from "vue"
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue"
 import { copyToClipboard, openExternalUrl } from "@/utils/domUtils"
 import { formatBytes } from "@/utils/format"
 import { parseMarkdown } from "@/utils/mdRenderer"
@@ -154,6 +158,7 @@ import {
 } from "../../utils"
 import { useCopyFeedback } from "../../composables/useCopyFeedback"
 import { useWorkspaceFilePreview } from "../../composables/useWorkspaceFilePreview"
+import { locateLineRange } from "../../utils/workspaceSearch"
 import Button from "@/components/Button.vue"
 import EmptyState from "../common/EmptyState.vue"
 
@@ -165,6 +170,12 @@ const props = defineProps<{
   filePath: string
   /** 外部刷新序号（「刷新文件列表」后递增，用于重读当前文件的磁盘内容） */
   reloadKey?: number
+  /** 搜索定位目标行（1-based；0/省略 = 不定位） */
+  focusLine?: number
+  /** 搜索定位目标列（1-based；用于长行横向滚动到命中处） */
+  focusColumn?: number
+  /** 同一行重复点击时递增，触发重新滚动 */
+  focusKey?: number
 }>()
 
 const emit = defineEmits<{
@@ -181,13 +192,18 @@ const { preview, loading } = useWorkspaceFilePreview({
   reloadKey: () => props.reloadKey ?? 0,
 })
 
+/** Markdown 在搜索定位时切到源码视图：行号来自原始文本，渲染后的 HTML 无法定位到源行 */
+const markdownAsText = computed(() => (props.focusLine ?? 0) > 0 && preview.value?.kind === "markdown")
+
 /**
  * 文本预览是否软换行：仅在「存在超长行」时开启。
  * minified 文件（一整行几万字符）不换行就是一条几千 px 宽的横向滚动，
  * 屏幕上什么都看不到 —— 这种文件自动换行，正常代码仍保持不换行（对齐不乱）。
  */
 const softWrap = computed(() => {
-  const content = preview.value?.kind === "text" ? preview.value.content : undefined
+  const content = preview.value?.kind === "text" || markdownAsText.value
+    ? preview.value?.content
+    : undefined
   if (!content) return false
   return hasVeryLongLine(content)
 })
@@ -207,7 +223,8 @@ function hasVeryLongLine(text: string, limit = 240): boolean {
 
 /** Markdown 渲染（仅在选中 .md 时执行） */
 const markdownHtml = computed(() => {
-  if (preview.value?.kind !== "markdown" || !preview.value.content) return ""
+  // 搜索定位时 Markdown 走源码视图：此时不必再跑一遍 Markdown 渲染
+  if (preview.value?.kind !== "markdown" || markdownAsText.value || !preview.value.content) return ""
   return parseMarkdown(preview.value.content, { codeHighlight: true })
 })
 
@@ -217,6 +234,89 @@ const markdownHtml = computed(() => {
 // ② `sanitizeHtml` 会把 HTML 字符串里的 `data:` src 直接剥掉（安全边界，不放宽）。
 // 所以唯一可行路径是：v-html 出 DOM → 从磁盘读图 → 赋 data URL。
 const markdownEl = ref<HTMLElement | null>(null)
+/** 预览滚动容器（定位行时按它的视口坐标计算 scrollTop / scrollLeft） */
+const bodyEl = ref<HTMLElement | null>(null)
+/** 源码预览节点（文本节点的偏移即搜索命中的列 / 行区间） */
+const codeEl = ref<HTMLElement | null>(null)
+
+/** 行高亮走 CSS Custom Highlight API（Chromium 105+）；不支持时只滚动、不高亮 */
+const LINE_HIGHLIGHT_NAME = "gp-search-line"
+
+interface HighlightRegistryLike {
+  set: (name: string, highlight: unknown) => void
+  delete: (name: string) => void
+}
+
+interface HighlightCtorLike {
+  new (...ranges: Range[]): unknown
+}
+
+function lineHighlightRegistry(): HighlightRegistryLike | null {
+  const css = (globalThis as unknown as { CSS?: { highlights?: HighlightRegistryLike } }).CSS
+  return css?.highlights ?? null
+}
+
+function clearLineHighlight(): void {
+  lineHighlightRegistry()?.delete(LINE_HIGHLIGHT_NAME)
+}
+
+/**
+ * 把预览滚动到搜索命中的行并高亮整行。
+ * 用 Range 在 `<pre>` 的文本节点上取行区间：无需拆分行节点（大文件不会生成上万 DOM 节点），
+ * 软换行下 Range 的矩形也会覆盖多行；列用于长行横向滚动到命中位置。
+ */
+function showLineFocus(): void {
+  clearLineHighlight()
+  const line = props.focusLine ?? 0
+  if (line <= 0) return
+  const content = preview.value?.content
+  if (content === undefined) return
+  const target = locateLineRange(content, line)
+  if (!target) return
+
+  void nextTick(() => {
+    const pre = codeEl.value
+    const body = bodyEl.value
+    const node = pre?.firstChild
+    if (!pre || !body || !node || node.nodeType !== Node.TEXT_NODE) return
+    const text = node as Text
+    // 内容与已渲染文本不一致（正在切文件 / 切换渲染形态）：等下一次 preview 变化再定位
+    if (text.length !== content.length) return
+
+    const lineRange = document.createRange()
+    lineRange.setStart(text, target.start)
+    lineRange.setEnd(text, target.end)
+
+    const columnOffset = Math.min(Math.max((props.focusColumn ?? 1) - 1, 0), target.end - target.start)
+    const caret = Math.min(target.start + columnOffset, text.length)
+    const caretRange = document.createRange()
+    caretRange.setStart(text, caret)
+    caretRange.collapse(true)
+    const bodyRect = body.getBoundingClientRect()
+    let rect = caretRange.getBoundingClientRect()
+    if (rect.width === 0 && rect.height === 0) rect = lineRange.getBoundingClientRect()
+    if (rect.width === 0 && rect.height === 0) return
+    body.scrollTop += rect.top - bodyRect.top - 24
+    body.scrollLeft += rect.left - bodyRect.left - 24
+
+    const registry = lineHighlightRegistry()
+    const ctor = (globalThis as unknown as { Highlight?: HighlightCtorLike }).Highlight
+    if (!registry || !ctor) return
+    try {
+      registry.set(LINE_HIGHLIGHT_NAME, new ctor(lineRange))
+    } catch {
+      // 旧宿主不支持或 Range 已失效：定位已完成，高亮失败不影响阅读
+    }
+  })
+}
+
+watch(
+  [() => props.focusLine, () => props.focusColumn, () => props.focusKey, () => preview.value],
+  () => { showLineFocus() },
+  { flush: "post" },
+)
+
+onBeforeUnmount(clearLineHighlight)
 /** 已做过处理的「元素 + HTML」组合：同一份内容不重复读盘；
  *  元素身份参与判定，切走再切回（v-else-if 重建 DOM）时能重新内联。 */
 let enrichedEl: HTMLElement | null = null

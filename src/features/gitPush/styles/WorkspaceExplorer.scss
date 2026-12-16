@@ -1,5 +1,6 @@
 @use "@/variables.scss" as *;
 @use "./mixins" as *;
+@use "./WorkspaceSearch";
 
 // 工作区文件浏览器（Explorer）：左树右预览
 // 外壳（遮罩 / 定位 / z-index / Esc / 焦点归还）由共享 Dialog 承担；

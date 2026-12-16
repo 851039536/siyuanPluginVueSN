@@ -51,26 +51,37 @@
         :max-size="70"
       >
         <div class="we-tree-pane">
-          <!-- 空态："工作区没有文件" / 筛选无命中："没有匹配的文件" -->
-          <EmptyState
-            v-if="rows.length === 0"
-            icon="mdi:file-find-outline"
-            :text="query.trim() ? i18n.workspaceFilesEmptyFiltered : i18n.workspaceFilesEmpty"
-          />
-          <WorkspaceFileTree
-            v-else
+          <WorkspaceSearchPanel
+            v-if="mode === 'content'"
             :i18n="i18n"
-            :project-path="projectPath"
-            :rows="rows"
-            :flat="flat"
-            :expanded-dirs="expandedDirs"
-            :selected-path="selectedPath"
-            :query="query"
-            :change-map="changeMap"
-            @select="emit('select', $event)"
-            @toggle-dir="emit('toggleDir', $event)"
-            @open-changes="emit('openChanges', $event)"
+            :results="searchResults"
+            :scanning="searchScanning"
+            :error="searchError"
+            :query="searchQuery"
+            @open="(path, line, column) => emit('searchOpen', path, line, column)"
           />
+          <template v-else>
+            <!-- 空态："工作区没有文件" / 筛选无命中："没有匹配的文件" -->
+            <EmptyState
+              v-if="rows.length === 0"
+              icon="mdi:file-find-outline"
+              :text="query.trim() ? i18n.workspaceFilesEmptyFiltered : i18n.workspaceFilesEmpty"
+            />
+            <WorkspaceFileTree
+              v-else
+              :i18n="i18n"
+              :project-path="projectPath"
+              :rows="rows"
+              :flat="flat"
+              :expanded-dirs="expandedDirs"
+              :selected-path="selectedPath"
+              :query="query"
+              :change-map="changeMap"
+              @select="emit('select', $event)"
+              @toggle-dir="emit('toggleDir', $event)"
+              @open-changes="emit('openChanges', $event)"
+            />
+          </template>
         </div>
       </SplitterPanel>
       <SplitterPanel :size="62" :min-size="30">
@@ -79,6 +90,9 @@
           :project-path="projectPath"
           :file-path="selectedPath"
           :reload-key="reloadKey"
+          :focus-line="focusLine"
+          :focus-column="focusColumn"
+          :focus-key="focusKey"
           @navigate="emit('navigate', $event)"
           @history="emit('history', $event)"
         />
@@ -91,12 +105,14 @@
 // gitPush 工作区浏览器主区（纯展示 + 本地动作转发：数据抓取与树行构建都在编排层）
 import type { FileChange } from "../../types"
 import type { PathTreeRow } from "../../utils"
+import type { WorkspaceSearchFileResult } from "../../utils/workspaceSearch"
 import Button from "@/components/Button.vue"
 import Splitter from "@/components/Splitter.vue"
 import SplitterPanel from "@/components/SplitterPanel.vue"
 import EmptyState from "../common/EmptyState.vue"
 import WorkspaceFilePreview from "./WorkspaceFilePreview.vue"
 import WorkspaceFileTree from "./WorkspaceFileTree.vue"
+import WorkspaceSearchPanel from "./WorkspaceSearchPanel.vue"
 
 defineProps<{
   i18n: Record<string, any>
@@ -121,6 +137,17 @@ defineProps<{
   query: string
   /** 变更文件映射（用于树行角标） */
   changeMap: Map<string, FileChange>
+  /** 左栏模式：文件树 / 内容搜索结果 */
+  mode: "files" | "content"
+  searchResults: WorkspaceSearchFileResult[]
+  searchScanning: boolean
+  searchError: string
+  searchQuery: string
+  /** 搜索定位目标行（0 = 不定位） */
+  focusLine: number
+  focusColumn: number
+  /** 同一行重复点击时递增，触发重新定位 */
+  focusKey: number
 }>()
 
 const emit = defineEmits<{
@@ -132,5 +159,7 @@ const emit = defineEmits<{
   /** 查看文件历史与逐行归属（弹窗由上层承载） */
   history: [path: string]
   refresh: []
+  /** 打开搜索结果：路径 + 行号（1-based）+ 列号（1-based） */
+  searchOpen: [path: string, line: number, column: number]
 }>()
 </script>

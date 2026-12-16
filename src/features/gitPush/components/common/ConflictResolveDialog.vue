@@ -89,7 +89,10 @@
           </aside>
 
           <!-- 右侧：选中文件的冲突块与操作 -->
-          <section class="cfr-main">
+          <section
+            ref="mainEl"
+            class="cfr-main"
+          >
             <template v-if="selectedFile">
               <div class="cfr-main-head">
                 <span
@@ -101,7 +104,7 @@
                     variant="ghost"
                     size="xsmall"
                     dense
-                    :disabled="busy"
+                    :disabled="busy || !capabilities.canUseOurs"
                     :title="i18n.conflictUseOursHint"
                     @click="resolveWholeFile('ours')"
                   >{{ useOursText }}</Button>
@@ -109,12 +112,12 @@
                     variant="ghost"
                     size="xsmall"
                     dense
-                    :disabled="busy"
+                    :disabled="busy || !capabilities.canUseTheirs"
                     :title="i18n.conflictUseTheirsHint"
                     @click="resolveWholeFile('theirs')"
                   >{{ useTheirsText }}</Button>
                   <Button
-                    v-if="canRemoveFile"
+                    v-if="capabilities.canRemove"
                     variant="ghost"
                     size="xsmall"
                     dense
@@ -183,6 +186,8 @@
                   v-for="hunk in doc.hunks"
                   :key="hunk.index"
                   class="cfr-hunk"
+                  :class="{ 'cfr-hunk--active': activeHunk === hunk.index }"
+                  :data-hunk-index="hunk.index"
                 >
                   <div class="cfr-hunk-head">
                     <span>{{ fmtTemplate(i18n.conflictHunkTitle, hunk.index + 1) }}</span>
@@ -228,6 +233,27 @@
                       </div>
                     </div>
                   </div>
+                  <div
+                    v-if="hunkDiffs[hunk.index]?.lines.length"
+                    class="cfr-hunk-diff"
+                  >
+                    <div class="cfr-diff-head">
+                      <span class="cfr-diff-title">
+                        {{ fmtTemplate(i18n.conflictDiffLabel, oursSideText, theirsSideText) }}
+                      </span>
+                      <span
+                        v-if="hunkDiffs[hunk.index]?.truncated"
+                        class="cfr-diff-more"
+                      >{{ fmtTemplate(i18n.conflictDiffTruncated, HUNK_PREVIEW_LINES) }}</span>
+                    </div>
+                    <DiffLines
+                      :i18n="i18n"
+                      :lines="hunkDiffs[hunk.index]!.lines"
+                      :show-bar="false"
+                      layout="unified"
+                      :show-line-numbers="false"
+                    />
+                  </div>
                   <div class="cfr-hunk-foot">
                     <button
                       class="cfr-choice"
@@ -244,13 +270,38 @@
                   <span class="cfr-apply-hint">
                     {{ unresolved === 0 ? i18n.conflictApplyReady : fmtTemplate(i18n.conflictUnresolved, unresolved) }}
                   </span>
-                  <Button
-                    variant="primary"
-                    size="xsmall"
-                    :loading="busy"
-                    :disabled="busy || !canApply"
-                    @click="applyHunkChoices"
-                  >{{ i18n.conflictApplyResolved }}</Button>
+                  <span class="cfr-apply-actions">
+                    <Button
+                      variant="ghost"
+                      size="xsmall"
+                      dense
+                      :disabled="busy || unresolved === 0"
+                      :title="i18n.conflictPrevUnresolvedHint"
+                      @click="goToUnresolved(-1)"
+                    >{{ i18n.conflictPrevUnresolved }}</Button>
+                    <Button
+                      variant="ghost"
+                      size="xsmall"
+                      dense
+                      :disabled="busy || unresolved === 0"
+                      :title="i18n.conflictNextUnresolvedHint"
+                      @click="goToUnresolved(1)"
+                    >{{ i18n.conflictNextUnresolved }}</Button>
+                    <button
+                      v-if="hasBothChoice"
+                      type="button"
+                      class="cfr-choice cfr-order-btn"
+                      :title="i18n.conflictBothOrderHint"
+                      @click="toggleBothOrder"
+                    >{{ bothOrderText }}</button>
+                    <Button
+                      variant="primary"
+                      size="xsmall"
+                      :loading="busy"
+                      :disabled="busy || !canApply"
+                      @click="applyHunkChoices"
+                    >{{ i18n.conflictApplyResolved }}</Button>
+                  </span>
                 </div>
               </template>
 
@@ -306,11 +357,14 @@ import type {
   ConflictOpType,
   GitProject,
 } from "../../types"
-import type { ConflictChoice, ConflictDocument } from "../../utils/conflictText"
+import type { ConflictBothOrder, ConflictChoice, ConflictDocument } from "../../utils/conflictText"
+import type { ConflictDiffResult } from "../../utils/conflictDiff"
 import { Icon } from "@iconify/vue"
 import {
   computed,
   inject,
+  nextTick,
+  onBeforeUnmount,
   onMounted,
   ref,
 } from "vue"
@@ -322,9 +376,12 @@ import { CARD_SERVICES_KEY } from "../../types"
 import { resolveValidPath } from "../../utils"
 import {
   applyConflictChoices,
+  conflictCapabilities,
   parseConflictText,
 } from "../../utils/conflictText"
+import { buildConflictHunkDiff } from "../../utils/conflictDiff"
 import { fmtTemplate } from "../../utils/i18nFormat"
+import DiffLines from "./DiffLines.vue"
 
 /** 单侧内容在弹窗里的展示行数上限（超出的行仍会参与写回，只是不渲染，避免长文件撑爆 DOM） */
 const HUNK_PREVIEW_LINES = 80
@@ -357,6 +414,12 @@ const choices = ref<(ConflictChoice | null)[]>([])
 const busy = ref(false)
 const actionError = ref("")
 const abortArmed = ref(false)
+/** 两边都保留时的顺序；按文件复位，默认保持旧的「当前在前」 */
+const bothOrder = ref<ConflictBothOrder>("ours-first")
+/** 上一处 / 下一处导航的当前位置；-1 = 尚未导航 */
+const activeHunk = ref(-1)
+/** 右侧滚动容器，供定位冲突块 */
+const mainEl = ref<HTMLElement | null>(null)
 
 const type = computed<ConflictOpType>(() => details.value?.type ?? "none")
 const files = computed<ConflictFile[]>(() => details.value?.files ?? [])
@@ -366,11 +429,24 @@ const canApply = computed(() =>
   !!doc.value && doc.value.ok && doc.value.hunks.length > 0 && unresolved.value === 0 && !busy.value,
 )
 
-/** 删除型冲突（DU / UD / DD）：缺的那一侧没有 stage 对象，只能用「保留删除」收尾 */
-const canRemoveFile = computed(() => {
-  const code = selectedFile.value?.code
-  return code === "DU" || code === "UD" || code === "DD"
+/** 整文件操作能力：缺 stage 的一侧不允许 checkout，删除型冲突才提供 git rm 收尾 */
+const capabilities = computed(() => conflictCapabilities(selectedFile.value?.code))
+
+/** 尚未选择的冲突块下标（导航按钮与键盘快捷键共用） */
+const unresolvedIndexes = computed(() => {
+  const out: number[] = []
+  choices.value.forEach((choice, index) => {
+    if (choice === null) out.push(index)
+  })
+  return out
 })
+
+const hasBothChoice = computed(() => choices.value.includes("both"))
+
+/** 与侧边预览同口径：每块只对前 HUNK_PREVIEW_LINES 行计算差异 */
+const hunkDiffs = computed<ConflictDiffResult[]>(() => (doc.value?.hunks ?? []).map((hunk) =>
+  buildConflictHunkDiff(hunk.ours, hunk.theirs, HUNK_PREVIEW_LINES),
+))
 
 const typeLabel = computed(() => {
   switch (type.value) {
@@ -430,6 +506,12 @@ const useTheirsText = computed(() => {
   return props.i18n.conflictUseTheirs
 })
 
+/** 两边都保留时的顺序提示：用操作类型对应的侧名，避免 merge/rebase 语义混淆 */
+const bothOrderText = computed(() => fmtTemplate(
+  props.i18n.conflictBothOrderLabel,
+  bothOrder.value === "ours-first" ? oursSideText.value : theirsSideText.value,
+))
+
 function conflictCodeTitle(code: string): string {
   const map: Record<string, string> = {
     UU: props.i18n.conflictCodeUU,
@@ -473,6 +555,8 @@ async function loadFile(path: string) {
   binaryHint.value = ""
   doc.value = null
   choices.value = []
+  bothOrder.value = "ours-first"
+  activeHunk.value = -1
   try {
     const result = await manager.readConflictFile(projectPath.value, path)
     if (result.tooLarge) {
@@ -509,6 +593,48 @@ function toggleChoice(index: number, choice: ConflictChoice) {
   choices.value = next
 }
 
+function toggleBothOrder() {
+  bothOrder.value = bothOrder.value === "ours-first" ? "theirs-first" : "ours-first"
+}
+
+/** 把目标冲突块滚到右侧容器中部；导航只负责定位，不改变选择 */
+function scrollToHunk(index: number) {
+  const el = mainEl.value?.querySelector<HTMLElement>(`[data-hunk-index="${index}"]`)
+  el?.scrollIntoView?.({ block: "center", behavior: "smooth" })
+}
+
+/** 跳到上一处 / 下一处尚未选择的冲突块；找不到时循环到另一端 */
+function goToUnresolved(direction: 1 | -1) {
+  const indexes = unresolvedIndexes.value
+  if (indexes.length === 0) return
+  const current = activeHunk.value
+  let next: number | undefined
+  if (current < 0) {
+    next = direction === 1 ? indexes[0] : indexes[indexes.length - 1]
+  } else if (direction === 1) {
+    next = indexes.find((i) => i > current) ?? indexes[0]
+  } else {
+    next = [...indexes].reverse().find((i) => i < current) ?? indexes[indexes.length - 1]
+  }
+  activeHunk.value = next
+  void nextTick(() => scrollToHunk(next))
+}
+
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  const tag = target.tagName
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable
+}
+
+/** Alt+↑/↓：按未解决块导航（输入框内不接管，避免影响文本操作） */
+function handleNavKeydown(event: KeyboardEvent) {
+  if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+  if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return
+  if (busy.value || isTypingTarget(event.target) || unresolvedIndexes.value.length === 0) return
+  event.preventDefault()
+  goToUnresolved(event.key === "ArrowDown" ? 1 : -1)
+}
+
 /** 写操作成功后统一收尾：通知父层刷新 → 重载冲突列表 → 自动跳到下一个未解决文件 */
 async function afterWrite() {
   emit("changed")
@@ -521,7 +647,9 @@ async function applyHunkChoices() {
   busy.value = true
   actionError.value = ""
   try {
-    const content = applyConflictChoices(current, choices.value as ConflictChoice[])
+    const content = applyConflictChoices(current, choices.value as ConflictChoice[], {
+      bothOrder: bothOrder.value,
+    })
     await manager.resolveConflictWithContent(projectPath.value, selectedFile.value.path, content)
     await afterWrite()
   } catch (e: unknown) {
@@ -533,6 +661,8 @@ async function applyHunkChoices() {
 
 async function resolveWholeFile(strategy: "ours" | "theirs") {
   if (!selectedFile.value || busy.value) return
+  if (strategy === "ours" && !capabilities.value.canUseOurs) return
+  if (strategy === "theirs" && !capabilities.value.canUseTheirs) return
   busy.value = true
   actionError.value = ""
   try {
@@ -562,6 +692,7 @@ async function markResolved() {
 /** 删除型冲突收尾：git rm -f 即「接受删除」 */
 async function removeFile() {
   if (!selectedFile.value || busy.value) return
+  if (!capabilities.value.canRemove) return
   busy.value = true
   actionError.value = ""
   try {
@@ -605,7 +736,14 @@ const { onMaskClick } = useDialogClose({
   lockBodyScroll: true,
 })
 
-onMounted(loadDetails)
+onMounted(() => {
+  window.addEventListener("keydown", handleNavKeydown)
+  void loadDetails()
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener("keydown", handleNavKeydown)
+})
 </script>
 
 <style lang="scss">

@@ -195,6 +195,10 @@
   border: 1px solid var(--b3-border-color);
   border-radius: $r-sm;
   overflow: hidden;
+
+  &--active {
+    border-color: var(--b3-theme-primary);
+  }
 }
 
 .cfr-hunk-head {
@@ -284,6 +288,35 @@
   opacity: 0.55;
 }
 
+// 块内差异预览（只覆盖两侧预览窗口内的行；写回仍是完整内容）
+.cfr-hunk-diff {
+  border-top: 1px solid var(--b3-border-color);
+}
+
+.cfr-diff-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $s-2;
+  padding: $s-1 $s-2;
+  font-size: $t-2xs;
+  opacity: 0.7;
+}
+
+.cfr-diff-title {
+  font-weight: $fw-semibold;
+}
+
+.cfr-diff-more {
+  opacity: 0.8;
+  white-space: nowrap;
+}
+
+.cfr-hunk-diff .wt-diff-content {
+  max-height: 260px;
+  flex: none;
+}
+
 .cfr-hunk-foot {
   display: flex;
   justify-content: flex-end;
@@ -316,11 +349,24 @@
   bottom: 0;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: $s-2;
   padding: $s-2 0;
   background: var(--b3-theme-background);
   border-top: 1px solid var(--b3-border-color);
+}
+
+.cfr-apply-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: $s-2;
+}
+
+.cfr-order-btn {
+  white-space: nowrap;
 }
 
 .cfr-apply-hint {

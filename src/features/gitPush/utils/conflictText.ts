@@ -11,6 +11,52 @@
 /** 单个冲突块的处理方式 */
 export type ConflictChoice = "ours" | "theirs" | "both"
 
+/** 「两边都保留」时的先后顺序（只影响 both 块） */
+export type ConflictBothOrder = "ours-first" | "theirs-first"
+
+/** applyConflictChoices 的可选项 */
+export interface ApplyConflictOptions {
+  /** both 块先放 ours 还是 theirs；默认 ours-first，保持旧行为 */
+  bothOrder?: ConflictBothOrder
+}
+
+/**
+ * 按冲突码给出的整文件操作能力。
+ *
+ * 设计依据：`git checkout --ours/--theirs` 依赖 index 的 stage 对象。
+ * DU（我们删除）/ UD（对方删除）/ AU（仅 stage 2）/ UA（仅 stage 3）有一侧没有 stage，
+ * 对缺失侧执行 checkout 会失败；DD 两侧都没有，只能 `git rm` 收尾。
+ * 未知冲突码保持旧的宽松行为（允许整文件选边、不出现删除按钮），由 git 兜底报错。
+ */
+export interface ConflictCapabilities {
+  /** 整文件用 ours（本地侧）是否可行 */
+  canUseOurs: boolean
+  /** 整文件用 theirs（传入侧）是否可行 */
+  canUseTheirs: boolean
+  /** 是否提供「保留删除」收尾 */
+  canRemove: boolean
+}
+
+export function conflictCapabilities(code?: string): ConflictCapabilities {
+  switch (code) {
+    case "UU":
+    case "AA":
+      return { canUseOurs: true, canUseTheirs: true, canRemove: false }
+    case "DU":
+      return { canUseOurs: false, canUseTheirs: true, canRemove: true }
+    case "UD":
+      return { canUseOurs: true, canUseTheirs: false, canRemove: true }
+    case "AU":
+      return { canUseOurs: true, canUseTheirs: false, canRemove: false }
+    case "UA":
+      return { canUseOurs: false, canUseTheirs: true, canRemove: false }
+    case "DD":
+      return { canUseOurs: false, canUseTheirs: false, canRemove: true }
+    default:
+      return { canUseOurs: true, canUseTheirs: true, canRemove: false }
+  }
+}
+
 /** 一个冲突块（已剥掉标记行，只保留两侧内容与标签） */
 export interface ConflictHunk {
   /** 块序号（0 起，按文件内出现顺序） */
@@ -177,17 +223,20 @@ export function parseConflictText(text: string): ConflictDocument {
  *
  * @param doc     parseConflictText 的结果（必须 ok=true）
  * @param choices 与 doc.hunks 一一对应的选择
+ * @param options both 块顺序；缺省 ours-first（兼容旧调用方）
  * @throws 解析不完整或选择数量不匹配时抛出（调用方不得写回）
  */
 export function applyConflictChoices(
   doc: ConflictDocument,
   choices: readonly ConflictChoice[],
+  options?: ApplyConflictOptions,
 ): string {
   if (!doc.ok) throw new Error("冲突标记不完整，无法按块写回")
   if (choices.length !== doc.hunks.length) {
     throw new Error(`冲突块数量不匹配（期望 ${doc.hunks.length}，实际 ${choices.length}）`)
   }
   const out: string[] = []
+  const bothOrder = options?.bothOrder ?? "ours-first"
   let hunkIndex = 0
   for (const segment of doc.segments) {
     if (segment.kind === "text") {
@@ -196,7 +245,11 @@ export function applyConflictChoices(
     }
     const choice = choices[hunkIndex++]
     if (choice === "theirs") out.push(...segment.hunk.theirs)
-    else if (choice === "both") out.push(...segment.hunk.ours, ...segment.hunk.theirs)
+    else if (choice === "both") {
+      out.push(...(bothOrder === "theirs-first"
+        ? [...segment.hunk.theirs, ...segment.hunk.ours]
+        : [...segment.hunk.ours, ...segment.hunk.theirs]))
+    }
     else out.push(...segment.hunk.ours)
   }
   return (doc.bom ? BOM : "") + out.join(doc.eol)

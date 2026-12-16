@@ -8,6 +8,7 @@
 import { describe, expect, it } from "vitest"
 import {
   applyConflictChoices,
+  conflictCapabilities,
   parseConflictText,
 } from "./conflictText"
 
@@ -151,6 +152,11 @@ describe("applyConflictChoices", () => {
       .toBe(["head", "ours-1", "theirs-1", "tail"].join("\n"))
   })
 
+  it("两边都保留（远程在前）", () => {
+    expect(applyConflictChoices(parseConflictText(text), ["both"], { bothOrder: "theirs-first" }))
+      .toBe(["head", "theirs-1", "ours-1", "tail"].join("\n"))
+  })
+
   it("多块分别选择并保留 CRLF / BOM", () => {
     const doc = parseConflictText("\uFEFFa\r\n<<<<<<< HEAD\r\n1\r\n=======\r\n2\r\n>>>>>>> r\r\nb\r\n<<<<<<< HEAD\r\n3\r\n=======\r\n4\r\n>>>>>>> r")
 
@@ -162,5 +168,28 @@ describe("applyConflictChoices", () => {
     const bad = parseConflictText("<<<<<<< HEAD\nx")
     expect(() => applyConflictChoices(bad, ["ours"])).toThrow()
     expect(() => applyConflictChoices(parseConflictText(text), [])).toThrow()
+  })
+})
+
+describe("conflictCapabilities", () => {
+  it("两侧都有 stage：UU / AA 可整文件选边", () => {
+    expect(conflictCapabilities("UU")).toEqual({ canUseOurs: true, canUseTheirs: true, canRemove: false })
+    expect(conflictCapabilities("AA")).toEqual({ canUseOurs: true, canUseTheirs: true, canRemove: false })
+  })
+
+  it("缺 stage 的冲突码只开放存在的一侧", () => {
+    expect(conflictCapabilities("DU")).toEqual({ canUseOurs: false, canUseTheirs: true, canRemove: true })
+    expect(conflictCapabilities("UD")).toEqual({ canUseOurs: true, canUseTheirs: false, canRemove: true })
+    expect(conflictCapabilities("AU")).toEqual({ canUseOurs: true, canUseTheirs: false, canRemove: false })
+    expect(conflictCapabilities("UA")).toEqual({ canUseOurs: false, canUseTheirs: true, canRemove: false })
+  })
+
+  it("DD 两侧都缺失，只能保留删除", () => {
+    expect(conflictCapabilities("DD")).toEqual({ canUseOurs: false, canUseTheirs: false, canRemove: true })
+  })
+
+  it("未知冲突码回退到旧宽松行为", () => {
+    expect(conflictCapabilities(undefined)).toEqual({ canUseOurs: true, canUseTheirs: true, canRemove: false })
+    expect(conflictCapabilities("XY")).toEqual({ canUseOurs: true, canUseTheirs: true, canRemove: false })
   })
 })

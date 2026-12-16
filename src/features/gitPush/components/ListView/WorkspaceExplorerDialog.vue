@@ -186,7 +186,7 @@
 // 文件主区 / 树 / 预览 / 底部项目脚本面板均为纯展示子组件）
 import type { FileChange, GitProject } from "../../types"
 import { Icon } from "@iconify/vue"
-import { computed, onMounted, ref, watch } from "vue"
+import { computed, ref, watch } from "vue"
 import {
   buildFlatPathRows,
   buildPathTreeRows,
@@ -282,10 +282,24 @@ watch(scriptsOpen, (open) => {
   safeLocalSet(WORKSPACE_SCRIPTS_OPEN_KEY, open ? "1" : "0")
 })
 
-/** 刷新文件列表 + 让预览重读磁盘（用户点「刷新」时两者的语义应当一致） */
-async function refresh() {
-  await refreshFiles()
-  reloadKey.value++
+/** 用户点「刷新」：列表刷新（可能复用打开时的在飞请求）后一定重读当前文件 */
+let manualRefresh = false
+/** 手动刷新也合并：连点期间共用一次列表等待与一次预览重读 */
+let manualRefreshTask: Promise<void> | null = null
+function refresh(): Promise<void> {
+  if (manualRefreshTask) return manualRefreshTask
+  manualRefresh = true
+  const task = (async () => {
+    try {
+      await refreshFiles()
+      reloadKey.value++
+    } finally {
+      manualRefresh = false
+      manualRefreshTask = null
+    }
+  })()
+  manualRefreshTask = task
+  return task
 }
 
 /** 过滤后的全量路径（先过滤后截断：超出上限时筛选仍覆盖全库，而不是只搜前 N 个） */
@@ -358,8 +372,20 @@ const mainProps = computed(() => ({
 // ── 打开时的默认预览目标（右侧不留空白）──
 const LAST_FILE_KEY = "gitpush-workspace-explorer-last-file"
 
-/** 有文件后落一个预览目标：上次看过 > 根级 README > 保持空态；已有选中则完全不打扰 */
+/**
+ * 有文件后落一个预览目标：上次看过 > 根级 README > 保持空态；已有选中则完全不打扰。
+ * 另外，后台校准若发现选中文件已从列表消失，需要重读一次预览让它显示真实的存在性状态；
+ * 用户手动刷新已经会统一重读，所以这里跳过，避免同一操作读两遍文件。
+ */
 watch(files, (list) => {
+  if (
+    !manualRefresh
+    && projectPath.value
+    && selectedPath.value
+    && !list.includes(selectedPath.value)
+  ) {
+    reloadKey.value++
+  }
   if (selectedPath.value || list.length === 0) return
   const pick = pickInitialWorkspaceFile(list, safeSessionGet(LAST_FILE_KEY) ?? "")
   if (!pick) return
@@ -368,7 +394,7 @@ watch(files, (list) => {
   // 合并进持久化的展开集（不要覆盖用户上次的展开结构）
   const dirs = collectDirectoryPaths([pick])
   if (dirs.length > 0) expandedDirs.value = new Set([...expandedDirs.value, ...dirs])
-}, { immediate: true })
+}, { immediate: true, flush: "sync" })
 
 watch(selectedPath, (path) => {
   if (path) safeSessionSet(LAST_FILE_KEY, path)
@@ -387,8 +413,4 @@ function collapseAll() {
   expandedDirs.value = new Set()
 }
 
-// 打开即拉取（缓存命中时先出内容、后台静默刷新，git 失败保留缓存内容）
-onMounted(() => {
-  void refresh()
-})
 </script>

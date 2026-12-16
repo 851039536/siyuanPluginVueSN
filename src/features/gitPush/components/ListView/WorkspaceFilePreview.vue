@@ -24,6 +24,12 @@
           v-if="preview"
           class="we-preview-size"
         >{{ formatBytes(preview.size) }}</span>
+        <!-- 同路径重读时旧内容先留着，这里只做非阻塞的进行中提示 -->
+        <span
+          v-if="loading"
+          class="we-preview-loading"
+          role="status"
+        >{{ i18n.loading }}</span>
         <!-- 复制相对路径（反馈态："已复制"） -->
         <Button
           variant="ghost"
@@ -64,7 +70,14 @@
 
       <!-- 预览体（按 kind 分流；文本/Markdown 可直接阅读，其余给出原因与外部打开入口） -->
       <div class="we-preview-body">
-        <template v-if="preview && preview.kind === 'image'">
+        <!-- 首次读取 / 切换文件：旧内容已清掉，先给加载态，不能落到下面的读取失败兜底 -->
+        <EmptyState
+          v-if="loading && !preview"
+          icon="mdi:loading"
+          spin
+          :text="i18n.loading"
+        />
+        <template v-else-if="preview && preview.kind === 'image'">
           <img
             class="we-preview-image"
             :src="preview.dataUrl"
@@ -125,7 +138,6 @@
 
 <script setup lang="ts">
 // gitPush 工作区文件预览（只读；读取逻辑与大小上限在 utils/workspaceFile，组件只管展示与三个本地动作）
-import type { WorkspaceFilePreview } from "../../utils"
 import { Icon } from "@iconify/vue"
 import { computed, ref, watch } from "vue"
 import { copyToClipboard, openExternalUrl } from "@/utils/domUtils"
@@ -134,7 +146,6 @@ import { parseMarkdown } from "@/utils/mdRenderer"
 import {
   classifyWorkspaceFile,
   openLocalPath,
-  readWorkspaceFilePreviewAsync,
   readWorkspaceImageDataUrlAsync,
   resolveWorkspacePath,
   resolveWorkspaceRelative,
@@ -142,6 +153,7 @@ import {
   workspaceFileIcon,
 } from "../../utils"
 import { useCopyFeedback } from "../../composables/useCopyFeedback"
+import { useWorkspaceFilePreview } from "../../composables/useWorkspaceFilePreview"
 import Button from "@/components/Button.vue"
 import EmptyState from "../common/EmptyState.vue"
 
@@ -162,25 +174,12 @@ const emit = defineEmits<{
   history: [path: string]
 }>()
 
-/** 当前文件的预览结果（异步读盘；seq 保证快速切换文件时只应用最后一次结果） */
-const preview = ref<WorkspaceFilePreview | null>(null)
-let previewSeq = 0
-
-async function loadPreview() {
-  const seq = ++previewSeq
-  const filePath = props.filePath
-  const projectPath = props.projectPath
-  if (!filePath || !projectPath) {
-    preview.value = null
-    return
-  }
-  const result = await readWorkspaceFilePreviewAsync(projectPath, filePath)
-  if (seq !== previewSeq) return
-  preview.value = result
-}
-
-// reloadKey：树刷新后磁盘内容可能已变（编辑器保存、分支切换），选中路径不变也要重读
-watch(() => [props.projectPath, props.filePath, props.reloadKey ?? 0], () => { void loadPreview() }, { immediate: true })
+/** 当前文件的预览结果与加载态（路径变化清旧内容；同路径重读保留旧内容） */
+const { preview, loading } = useWorkspaceFilePreview({
+  projectPath: () => props.projectPath,
+  filePath: () => props.filePath,
+  reloadKey: () => props.reloadKey ?? 0,
+})
 
 /**
  * 文本预览是否软换行：仅在「存在超长行」时开启。
@@ -320,6 +319,13 @@ const fallbackText = computed(() => {
 
 const { copied, notifyCopied } = useCopyFeedback()
 
+/** 当前文件绝对路径（越界或 Node 不可用为 null）；打开与定位共用，避免重复解析 */
+const absoluteFilePath = computed(() => (
+  props.projectPath && props.filePath
+    ? resolveWorkspacePath(props.projectPath, props.filePath)
+    : null
+))
+
 /** 复制相对路径 */
 async function copyPath() {
   if (!props.filePath) return
@@ -327,20 +333,15 @@ async function copyPath() {
   if (ok) notifyCopied()
 }
 
-/** 绝对路径（越界/Node 不可用返回 null） */
-function absolutePath(): string | null {
-  return props.projectPath ? resolveWorkspacePath(props.projectPath, props.filePath) : null
-}
-
 /** 用系统默认程序打开 */
 function openDefault() {
-  const abs = absolutePath()
+  const abs = absoluteFilePath.value
   if (abs) openLocalPath(abs)
 }
 
 /** 在文件管理器中显示并选中该文件（无 shell 能力时降级为打开所在目录） */
 function revealInFolder() {
-  const absFile = props.projectPath ? resolveWorkspacePath(props.projectPath, props.filePath) : null
+  const absFile = absoluteFilePath.value
   if (absFile && revealLocalPath(absFile)) return
   const idx = props.filePath.lastIndexOf("/")
   const dirRel = idx === -1 ? "." : props.filePath.slice(0, idx)

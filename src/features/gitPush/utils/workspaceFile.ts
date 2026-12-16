@@ -164,6 +164,11 @@ function toDataUrl(mime: string, buf: Uint8Array): string {
   return `data:${mime};base64,${Buffer.from(buf).toString("base64")}`
 }
 
+/** 已由 path.resolve 归一化的绝对路径是否仍在项目根内（含根本身） */
+function isWithinRoot(rootAbs: string, absPath: string, sep: string): boolean {
+  return absPath === rootAbs || absPath.startsWith(rootAbs + sep)
+}
+
 /**
  * 把仓库相对路径解析为绝对路径（/ → 平台分隔符），并做越界校验。
  * @returns 绝对路径；Node 不可用或解析后落在项目根之外时返回 null
@@ -174,7 +179,7 @@ export function resolveWorkspacePath(projectRoot: string, relPath: string): stri
   const { path } = node
   const root = path.resolve(projectRoot)
   const absPath = path.resolve(root, relPath.split("/").join(path.sep))
-  if (absPath !== root && !absPath.startsWith(root + path.sep)) return null
+  if (!isWithinRoot(root, absPath, path.sep)) return null
   return absPath
 }
 
@@ -212,7 +217,7 @@ export function resolveWorkspaceRelative(
   const dirPrefix = fromRelFile.includes("/") ? fromRelFile.slice(0, fromRelFile.lastIndexOf("/") + 1) : ""
   const rootAbs = path.resolve(projectRoot)
   const absPath = path.resolve(rootAbs, `${dirPrefix}${decoded}`.split("/").join(path.sep))
-  if (absPath !== rootAbs && !absPath.startsWith(rootAbs + path.sep)) return null
+  if (!isWithinRoot(rootAbs, absPath, path.sep)) return null
   return path.relative(rootAbs, absPath).split(path.sep).join("/")
 }
 

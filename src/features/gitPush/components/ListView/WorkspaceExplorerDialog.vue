@@ -245,6 +245,7 @@
               :i18n="i18n"
               :expanded="true"
               @toggle="scriptsOpen = false"
+              @open-file="openSearchResult"
             />
           </SplitterPanel>
         </Splitter>
@@ -267,6 +268,7 @@
           :i18n="i18n"
           :expanded="false"
           @toggle="scriptsOpen = true"
+          @open-file="openSearchResult"
         />
       </template>
     </div>

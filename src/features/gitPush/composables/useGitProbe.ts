@@ -84,6 +84,12 @@ export interface GitProbeDeps {
   isProjectDisplayed?: (projectId: string) => boolean
   /** 每轮探测结果回调（供 UI 展示「刚刚检测过」状态） */
   onProbeResult?: (changed: boolean, at: number) => void
+  /**
+   * 网络轮询一轮结束回调（供设置页展示上次远程检查时间 / 失败项目数）。
+   * 与 onProbeResult 分开：本地轮询、监听命中都可能触发 onProbeResult，
+   * 不能把它们误显示成「上次远程检查」。
+   */
+  onNetworkResult?: (result: { at: number, checked: number, failed: number }) => void
 }
 
 /** 监听重建间隔：git gc / 项目增删可能使 watcher 失效，周期重建（5 分钟） */
@@ -180,6 +186,7 @@ export function useGitProbe(deps: GitProbeDeps) {
     isActive,
     isProjectDisplayed,
     onProbeResult,
+    onNetworkResult,
   } = deps
 
   /** `.git/config` 变化 → 重算远程映射（本地 `git remote -v`，不联网） */
@@ -194,6 +201,14 @@ export function useGitProbe(deps: GitProbeDeps) {
   /** 第 1/2/3 层各自的待发定时器句柄（null = 无待发） */
   let pollTimer: TimerHandle | null = null
   let networkTimer: TimerHandle | null = null
+  /** 网络轮询在途标记：focus / 定时器 / 配置重排共用一条链，避免并发 fetch */
+  let networkInFlight = false
+  /**
+   * 上次网络轮询真正开始的时刻（0 = 本次会话尚未跑过）。
+   * 用开始时间而不是结束时间计算剩余间隔：一轮串行 fetch 可能耗时较长，
+   * 若从结束时间重新排完整间隔，实际频率会低于用户设置。
+   */
+  let lastNetworkStartedAt = 0
   /** 周期重建定时器句柄（destroy 时必须显式取消，否则闭包最长被钉住 5 分钟） */
   let rebuildTimer: TimerHandle | null = null
   /** 窗口最近一次失焦时间戳（0 = 当前聚焦），用于「离开较久后重聚焦补 fetch」 */
@@ -603,6 +618,8 @@ export function useGitProbe(deps: GitProbeDeps) {
    *
    * ⚠️ 默认关闭：fetch 是网络往返，不能像本地查询那样高频跑。
    *    开启后也由 clampProbeConfig 强制 ≥ 5 分钟。
+   * ⚠️ 开启后若距上次轮询已到一个间隔（或本次会话尚未跑过），
+   *    首次可见时直接补一轮，不白等一整个间隔；之后按间隔续排。
    * ⚠️ 串行而非并发：避免同时对 N 个远程发起 fetch 造成网络拥塞；
    *    且 fetch 走的是 GitExecutor 独立网络池，不会挤占本地查询通道。
    */
@@ -610,36 +627,64 @@ export function useGitProbe(deps: GitProbeDeps) {
     if (destroyed) return
     networkTimer = null
     const cfg = getConfig()
-    if (!cfg.network.enabled || isPaused() || !isActive()) {
-      scheduleNetworkRound()
-      return
-    }
-    for (const project of projects.value) {
-      if (destroyed) return
-      // 「需同步」视图刚查过的项目不再重复 fetch：视图与探测层共用同一个新鲜度窗口。
-      if (scheduler.isFresh?.(project.id, "remoteRefresh", REMOTE_CHECK_FRESH_MS) === true) continue
-      try {
-        // 串行 N 个项目：必须给单项目短超时，否则一台不可达远程可达 240s，整轮变成小时级。
-        // 远程配置变更的自动发现交给两层：文件监听开启时由 .git/config watcher 负责
-        // （此时这里跳过 `git remote -v`，省 N 次本地进程）；未开启时仍逐项目探测兜底。
-        await scheduler.refreshRemote(project.id, {
-          timeoutMs: NETWORK_ROUND_FETCH_TIMEOUT_MS,
-          skipRemoteDetection: cfg.watch.enabled,
-        })
-      } catch {
-        // 网络失败静默降级：下轮重试（错误呈现由用户主动刷新路径负责）
+    if (!cfg.network.enabled || isPaused() || !isActive()) return
+    // focus / 定时器 / 配置重排可能同时进入；已有网络轴在跑时直接退出，
+    // 当前轮结束后会按最新配置重排下一条链。
+    if (networkInFlight) return
+    networkInFlight = true
+    lastNetworkStartedAt = Date.now()
+    let checked = 0
+    let failed = 0
+    try {
+      for (const project of projects.value) {
+        if (destroyed) return
+        // 轮询过程中可能被暂停 / 隐藏 / 关闭网络开关；中止后不再继续后续项目。
+        // 恢复入口（setVisible / applyConfig / 重聚焦）会重新调度，不能在此处空转重排。
+        const nowCfg = getConfig()
+        if (!nowCfg.network.enabled || isPaused() || !isActive()) return
+        // 「需同步」视图刚查过的项目不再重复 fetch：视图与探测层共用同一个新鲜度窗口。
+        if (scheduler.isFresh?.(project.id, "remoteRefresh", REMOTE_CHECK_FRESH_MS) === true) continue
+        checked++
+        try {
+          // 串行 N 个项目：必须给单项目短超时，否则一台不可达远程可达 240s，整轮变成小时级。
+          // 远程配置变更的自动发现交给两层：文件监听开启时由 .git/config watcher 负责
+          // （此时这里跳过 `git remote -v`，省 N 次本地进程）；未开启时仍逐项目探测兜底。
+          const result = await scheduler.refreshRemote(project.id, {
+            timeoutMs: NETWORK_ROUND_FETCH_TIMEOUT_MS,
+            skipRemoteDetection: nowCfg.watch.enabled,
+          })
+          if ((result?.failures ?? 0) > 0) failed++
+        } catch {
+          // 网络失败静默降级：下轮重试（错误呈现由用户主动刷新路径负责）
+          failed++
+        }
       }
+      if (!destroyed) {
+        const at = Date.now()
+        onProbeResult?.(true, at)
+        onNetworkResult?.({ at, checked, failed })
+      }
+    } finally {
+      networkInFlight = false
     }
-    if (!destroyed) onProbeResult?.(true, Date.now())
     scheduleNetworkRound()
+  }
+
+  function cancelNetworkTimer(): void {
+    if (networkTimer === null) return
+    timers.clear(networkTimer)
+    networkTimer = null
   }
 
   function scheduleNetworkRound(): void {
     if (destroyed) return
     const cfg = getConfig()
-    if (!cfg.network.enabled) return
-    if (networkTimer !== null) return
-    networkTimer = timers.setTimeout(() => { networkTimer = null; void networkRound() }, cfg.network.intervalMs)
+    // 隐藏 / 暂停时不再保留空转定时器；重新可见由 setVisible 重排，恢复暂停由 applyConfig 重排。
+    if (!cfg.network.enabled || isPaused() || !isActive()) return
+    if (networkTimer !== null || networkInFlight) return
+    const elapsed = lastNetworkStartedAt > 0 ? Date.now() - lastNetworkStartedAt : Number.POSITIVE_INFINITY
+    const delay = Math.max(0, cfg.network.intervalMs - elapsed)
+    networkTimer = timers.setTimeout(() => { networkTimer = null; void networkRound() }, delay)
   }
 
   /**
@@ -669,7 +714,7 @@ export function useGitProbe(deps: GitProbeDeps) {
     if (!cfg.network.enabled || cfg.network.fetchOnRefocusAfterMs <= 0) return
     if (away >= cfg.network.fetchOnRefocusAfterMs) {
       // 网络层同理：取消待发 fetch 再立即补一次，避免同一时刻两轮 fetch
-      if (networkTimer !== null) { timers.clear(networkTimer); networkTimer = null }
+      cancelNetworkTimer()
       void networkRound()
     }
   }
@@ -714,7 +759,10 @@ export function useGitProbe(deps: GitProbeDeps) {
     const changed = visible !== lastVisible
     lastVisible = visible
     if (!visible) {
-      if (changed) cancelPollTimer()
+      if (changed) {
+        cancelPollTimer()
+        cancelNetworkTimer()
+      }
       return
     }    // 不可见 → 可见：重置退避节奏，避免等满 maxIntervalMs 才刷新。
     // ⚠️ 状态更新（lastVisible/interval）必须在暂停判断之前完成：
@@ -724,6 +772,8 @@ export function useGitProbe(deps: GitProbeDeps) {
     if (isPaused()) return
     cancelPollTimer()
     schedulePollRound()
+    // 隐藏期间网络定时器已被取消：重新可见时按剩余间隔重排（已到期则立即补一轮）。
+    scheduleNetworkRound()
   }
 
   /**
@@ -779,7 +829,7 @@ export function useGitProbe(deps: GitProbeDeps) {
     for (const entry of pollEntries.values()) entry.interval = cfg.poll.intervalMs
 
     if (pollTimer !== null) { timers.clear(pollTimer); pollTimer = null }
-    if (networkTimer !== null) { timers.clear(networkTimer); networkTimer = null }
+    cancelNetworkTimer()
 
     if (!cfg.watch.enabled) {
       watcher?.destroy()
@@ -870,6 +920,8 @@ export function useGitProbe(deps: GitProbeDeps) {
     timers.clearAll()
     pollTimer = null
     networkTimer = null
+    networkInFlight = false
+    lastNetworkStartedAt = 0
     ensureWatchInFlight = null
     ensureWatchDirty = false
   }

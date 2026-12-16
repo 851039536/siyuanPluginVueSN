@@ -110,13 +110,58 @@
         />
       </div>
     </div>
+    <!-- 自动 fetch 间隔（分钟）：只更新远程引用，不 pull -->
+    <div class="gp-set-row">
+      <label
+        class="gp-set-label"
+        :title="i18n.probeNetworkIntervalHint"
+      >{{ i18n.probeNetworkIntervalLabel }}</label>
+      <div class="gp-set-input-row">
+        <Input
+          :model-value="networkIntervalDraft"
+          type="number"
+          size="xsmall"
+          class="gp-set-number-input"
+          :disabled="!localProbe.network.enabled"
+          @update:model-value="onNetworkIntervalInput"
+          @blur="commitNetworkInterval"
+          @keydown.enter="commitNetworkInterval"
+        />
+      </div>
+    </div>
+    <!-- 离开较久后重聚焦补一次 fetch（分钟）；0 = 关闭 -->
+    <div class="gp-set-row">
+      <label
+        class="gp-set-label"
+        :title="i18n.probeNetworkRefocusHint"
+      >{{ i18n.probeNetworkRefocusLabel }}</label>
+      <div class="gp-set-input-row">
+        <Input
+          :model-value="networkRefocusDraft"
+          type="number"
+          size="xsmall"
+          class="gp-set-number-input"
+          :disabled="!localProbe.network.enabled"
+          @update:model-value="onNetworkRefocusInput"
+          @blur="commitNetworkRefocus"
+          @keydown.enter="commitNetworkRefocus"
+        />
+      </div>
+    </div>
+    <!-- 上次自动远程检查状态：只读提示，不新增持久化 -->
+    <div
+      v-if="localProbe.network.enabled"
+      class="gp-set-hint"
+    >
+      {{ networkStatusText }}
+    </div>
   </section>
 </template>
 
 <script setup lang="ts">
 // 实时探测分组：三层开关即时保存并下发父级重排运行中的探测；轮询间隔走草稿态提交
 import type { ProbeConfig } from "../../../types"
-import { ref, watch } from "vue"
+import { computed, ref, watch } from "vue"
 import Button from "@/components/Button.vue"
 import Input from "@/components/Input.vue"
 import ToggleButton from "@/components/ToggleButton.vue"
@@ -127,6 +172,10 @@ const props = defineProps<{
   i18n: Record<string, any>
   probeConfig: ProbeConfig
   probeWatchedCount: number
+  /** 上次网络轮询完成时间（仅当前会话；未提供 = 尚未检查） */
+  probeNetworkLastAt?: number | null
+  /** 上次网络轮询失败的项目数 */
+  probeNetworkFailures?: number
 }>()
 
 const emit = defineEmits<{
@@ -172,5 +221,56 @@ const {
     poll: { ...localProbe.value.poll, intervalMs: n },
   }).poll.intervalMs,
   commit: (n) => patchProbe({ poll: { intervalMs: n } }),
+})
+
+/**
+ * 网络轮询间隔草稿（输入单位分钟）。
+ * 钳位仍交给 clampProbeConfig 的毫秒值：设置弹窗是唯一入口，但不复制一套上下限常量。
+ */
+const {
+  draft: networkIntervalDraft,
+  onInput: onNetworkIntervalInput,
+  commitDraft: commitNetworkInterval,
+} = useNumberDraft({
+  value: () => Math.round(localProbe.value.network.intervalMs / 60000),
+  clamp: (n) => clampProbeConfig({
+    ...localProbe.value,
+    network: { ...localProbe.value.network, intervalMs: Math.round(n) * 60000 },
+  }).network.intervalMs / 60000,
+  commit: (n) => patchProbe({ network: { intervalMs: Math.round(n) * 60000 } }),
+})
+
+/** 重聚焦补 fetch 阈值草稿（分钟；0 = 关闭） */
+const {
+  draft: networkRefocusDraft,
+  onInput: onNetworkRefocusInput,
+  commitDraft: commitNetworkRefocus,
+} = useNumberDraft({
+  value: () => Math.round(localProbe.value.network.fetchOnRefocusAfterMs / 60000),
+  clamp: (n) => clampProbeConfig({
+    ...localProbe.value,
+    network: { ...localProbe.value.network, fetchOnRefocusAfterMs: Math.round(n) * 60000 },
+  }).network.fetchOnRefocusAfterMs / 60000,
+  commit: (n) => patchProbe({ network: { fetchOnRefocusAfterMs: Math.round(n) * 60000 } }),
+})
+
+/** 只读状态文本：未检查 / 上次检查时间 / 失败项目数（失败静默重试，不弹告知） */
+const networkStatusText = computed(() => {
+  if (!localProbe.value.network.enabled) return ""
+  const at = props.probeNetworkLastAt
+  if (!at) return String(props.i18n.probeNetworkNever)
+  const time = new Date(at).toLocaleString("zh-CN", {
+    hour12: false,
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  })
+  let text = String(props.i18n.probeNetworkLastAt).replace("{0}", time)
+  const failures = props.probeNetworkFailures ?? 0
+  if (failures > 0) {
+    text += String(props.i18n.probeNetworkFailures).replace("{0}", String(failures))
+  }
+  return text
 })
 </script>

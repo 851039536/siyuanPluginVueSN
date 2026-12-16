@@ -263,6 +263,16 @@
   color: var(--b3-theme-error);
 }
 
+// 日志过长被裁头的提示条（与一次性错误提示分开配色）
+.we-scripts-truncated {
+  flex-shrink: 0;
+  padding: $s-px3 $s-2;
+  border-bottom: 1px solid var(--b3-border-color);
+  font-size: $t-2xs;
+  color: var(--b3-theme-on-surface);
+  opacity: 0.7;
+}
+
 .we-scripts-output {
   @include output-base;
 

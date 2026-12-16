@@ -202,22 +202,35 @@
             >
               {{ notice }}
             </div>
+            <!-- 日志截断提示：只提示「裁过」，不改变保留策略 -->
+            <div
+              v-if="logTruncated"
+              class="we-scripts-truncated"
+            >
+              {{ i18n.scriptOutputTruncated }}
+            </div>
             <!-- data-selection-menu：接入 floatingToolbar 的选中内容右键菜单（复制 / 生成二维码等） -->
             <div
               ref="consoleEl"
               class="we-scripts-output"
               data-selection-menu
             >
-              <!-- 输出内容：http(s) 链接按段渲染为可点击链接（点击经系统浏览器打开） -->
+              <!-- 输出内容：http(s) URL 与项目内文件位置按段渲染为可点击链接 -->
               <pre v-if="logText"><template
                 v-for="(seg, i) in logSegments"
                 :key="i"
               ><a
-                v-if="seg.url"
+                v-if="seg.kind === 'url'"
                 class="we-scripts-link"
                 :href="seg.url"
                 :title="seg.url"
                 @click.stop.prevent="openLogLink(seg.url)"
+              >{{ seg.text }}</a><a
+                v-else-if="seg.kind === 'file' && seg.repoPath"
+                class="we-scripts-link"
+                href="#"
+                :title="outputFileTitle(seg.repoPath, seg.line, seg.column)"
+                @click.stop.prevent="openOutputFile(seg)"
               >{{ seg.text }}</a><template v-else>{{ seg.text }}</template></template></pre>
               <!-- 无输出："暂无输出" / "运行脚本或点击已有会话查看输出" -->
               <div
@@ -241,7 +254,8 @@ import type { ScriptSession } from "../../managers/ScriptSessionStore"
 import { Icon } from "@iconify/vue"
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { DOTNET_VERB_KEYS } from "../../types/scripts"
-import { resolveValidPath, scanProjectScripts, splitLogLinks } from "../../utils"
+import { resolveValidPath, scanProjectScripts } from "../../utils"
+import { resolveOutputFileLink, splitOutputLinks, type OutputLinkSegment } from "../../utils/outputLinks"
 import { MAX_RUNNING_SCRIPTS } from "../../managers/ScriptSessionStore"
 import { useScriptSessions } from "../../composables/useScriptSessions"
 import { useCopyFeedback } from "../../composables/useCopyFeedback"
@@ -263,6 +277,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   /** 请求切换展开/收起（实际状态由父层持有） */
   toggle: []
+  /** 点击输出中的文件位置：由宿主打开预览并定位 */
+  openFile: [path: string, line: number, column: number]
 }>()
 
 const { sessionVersion, statusVersion, sessionsOf, sessionOf, stateOf, store } = useScriptSessions()
@@ -275,11 +291,25 @@ let scanned = false
 /** 当前查看输出的脚本会话（脚本 id） */
 const attachedScriptId = ref("")
 const logText = ref("")
+const logTruncated = ref(false)
 const notice = ref("")
 const consoleEl = ref<HTMLElement | null>(null)
 
-/** 输出分段：http(s) 链接单独成段，模板据此渲染可点击链接 */
-const logSegments = computed(() => splitLogLinks(logText.value))
+/** 当前项目的有效本地路径（多设备路径取可用者；仅在 project 变化时重算） */
+const projectRoot = computed(() => resolveValidPath(props.project))
+
+/**
+ * 输出分段：URL 与文件位置单独成段，模板据此渲染可点击项。
+ * 文件位置必须落在项目根内才可点击；越界绝对路径回退成普通文本。
+ */
+const logSegments = computed<Array<OutputLinkSegment & { repoPath?: string }>>(() => {
+  const root = projectRoot.value
+  return splitOutputLinks(logText.value).map((seg) => {
+    if (seg.kind !== "file") return seg
+    const repoPath = root ? resolveOutputFileLink(root, seg.path) : null
+    return repoPath ? { ...seg, repoPath } : { kind: "text" as const, text: seg.text }
+  })
+})
 
 /** 运行中会话数（面板头角标；收起态同样可见） */
 const runningCount = computed(() => {
@@ -295,6 +325,16 @@ const runningText = computed(() =>
 function openLogLink(url?: string) {
   if (!url) return
   void openExternalUrl(url)
+}
+
+/** 输出中的文件位置 → 宿主预览定位（行从 1 开始，列 0 表示不定位列） */
+function outputFileTitle(path: string, line: number, column: number): string {
+  return `${path}:${line}${column > 0 ? `:${column}` : ""}`
+}
+
+function openOutputFile(seg: OutputLinkSegment & { repoPath?: string }) {
+  if (seg.kind !== "file" || !seg.repoPath) return
+  emit("openFile", seg.repoPath, seg.line, seg.column)
 }
 
 /** 会话日志镜像节流：store 通知高频（每 chunk），写 logText 限频 80ms */
@@ -335,7 +375,9 @@ function syncNow(force = false) {
   if (hasConsoleSelection()) return
   const el = consoleEl.value
   const stickToBottom = force || !el || el.scrollHeight - el.scrollTop - el.clientHeight < 24
-  logText.value = attachedSession()?.log ?? ""
+  const session = attachedSession()
+  logText.value = session?.log ?? ""
+  logTruncated.value = session?.truncated ?? false
   if (!stickToBottom) return
   void nextTick(() => {
     const node = consoleEl.value

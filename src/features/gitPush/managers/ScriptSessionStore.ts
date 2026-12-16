@@ -15,6 +15,8 @@ export interface ScriptSession {
   startedAt: number
   endedAt: number | null
   log: string
+  /** 日志是否因超出上限被裁掉过开头；清空或新会话时复位 */
+  truncated: boolean
 }
 
 /** 轻量会话状态（不含日志拼接，供高频渲染路径使用） */
@@ -76,6 +78,8 @@ interface SessionRec {
   endedAt: number | null
   logChunks: string[]
   logLen: number
+  /** 是否发生过裁头保尾（一旦为 true 保持到 clearLog / 新会话） */
+  truncated: boolean
   /** 日志代际：追加/清空时 +1，快照据此复用上次 join 结果 */
   logGen: number
   cachedLog: string
@@ -97,6 +101,7 @@ function snapshot(rec: SessionRec): ScriptSession {
     startedAt: rec.startedAt,
     endedAt: rec.endedAt,
     log: rec.cachedLog,
+    truncated: rec.truncated,
   }
 }
 
@@ -156,13 +161,17 @@ export function createScriptSessionStore(runner: ScriptRunnerFn): ScriptSessionS
     rec.logChunks.push(chunk)
     rec.logLen += chunk.length
     rec.logGen++
+    let cropped = false
     while (rec.logLen > LOG_CAP && rec.logChunks.length > 1) {
       rec.logLen -= rec.logChunks.shift()!.length
+      cropped = true
     }
     if (rec.logChunks.length === 1 && rec.logLen > LOG_CAP) {
       rec.logChunks[0] = rec.logChunks[0].slice(rec.logLen - LOG_KEEP)
       rec.logLen = LOG_KEEP
+      cropped = true
     }
+    if (cropped) rec.truncated = true
   }
   /** 停止单条运行中会话（stop / stopByProject 共用） */
   const stopRec = (rec: SessionRec) => {
@@ -196,6 +205,7 @@ export function createScriptSessionStore(runner: ScriptRunnerFn): ScriptSessionS
         endedAt: null,
         logChunks: [],
         logLen: 0,
+        truncated: false,
         logGen: 0,
         cachedLog: "",
         cachedLogGen: -1,
@@ -270,6 +280,7 @@ export function createScriptSessionStore(runner: ScriptRunnerFn): ScriptSessionS
       if (!rec) return
       rec.logChunks = []
       rec.logLen = 0
+      rec.truncated = false
       rec.logGen++
       notify()
     },

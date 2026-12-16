@@ -74,6 +74,22 @@ describe("createScriptSessionStore", () => {
     const log = store.get("p1", "package:package.json:build")?.log ?? ""
     expect(log.length).toBeLessThanOrEqual(200_000)
     expect(log.endsWith("TAIL")).toBe(true)
+    expect(store.get("p1", "package:package.json:build")?.truncated).toBe(true)
+  })
+
+  it("日志截断标志在 clearLog / 新会话后复位", () => {
+    const { runner, calls } = makeFakeRunner()
+    const store = createScriptSessionStore(runner)
+    store.start("p1", makeScript("build"))
+    expect(store.get("p1", "package:package.json:build")?.truncated).toBe(false)
+
+    calls[0].opts.onOutput("A".repeat(250_000))
+    expect(store.get("p1", "package:package.json:build")?.truncated).toBe(true)
+
+    store.clearLog("p1", "package:package.json:build")
+    const cleared = store.get("p1", "package:package.json:build")
+    expect(cleared?.truncated).toBe(false)
+    expect(cleared?.log).toBe("")
   })
 
   it("自然退出：状态 exited 且保留退出码与日志", () => {

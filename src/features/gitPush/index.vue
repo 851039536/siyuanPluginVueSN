@@ -200,6 +200,8 @@
         :year-options="settingsYearOptions"
         :probe-config="probeConfig"
         :probe-watched-count="probeWatchedCount"
+        :probe-network-last-at="probeNetworkStatus.lastAt"
+        :probe-network-failures="probeNetworkStatus.failures"
         :categories="categories"
         @close="showSettings = false"
         @save="setGitConcurrency"
@@ -1501,6 +1503,11 @@ const {
 // ── 实时探测（三层：.git 文件监听 → 工作区轮询 → 网络慢轮询）──
 // 只负责决定「何时」调用既有 scheduler 入口，去重/单飞/新鲜度仍归调度器，不新增派发路径。
 const probeConfig = ref<ProbeConfig>(DEFAULT_PROBE_CONFIG)
+/** 上次自动网络轮询结果（仅本次会话；不落盘，也不进入项目导入导出） */
+const probeNetworkStatus = ref<{ lastAt: number | null, failures: number }>({
+  lastAt: null,
+  failures: 0,
+})
 
 /** 读取并归一化探测配置（逐字段钳位兜底） */
 async function loadProbeConfig() {
@@ -1658,6 +1665,9 @@ const gitProbe = useGitProbe({
   isPaused: () => gitOpsPaused.value,
   isActive: isProbeActive,
   isProjectDisplayed: (id) => displayedProjectIds.value.has(id),
+  onNetworkResult: (result) => {
+    probeNetworkStatus.value = { lastAt: result.at, failures: result.failed }
+  },
 })
 /** 手动「立即检测」：清空预筛基准强制真查一轮 */
 async function handleProbeNow() {
@@ -1758,7 +1768,11 @@ watch(projectProbeSignature, () => {
 watch(gitOpsPaused, (paused) => {
   // 暂停即中止「需同步」的本地/远程检查（恢复时由下方 watch 重新 start）
   if (paused) needsSyncCheck.cancel({ silent: true })
-  if (!paused) void gitProbe.probeNow()
+  if (!paused) {
+    void gitProbe.probeNow()
+    // 暂停期间网络定时器不保留；恢复后按剩余间隔重排（已到期则立即补一轮）
+    gitProbe.applyConfig()
+  }
 })
 
 /**

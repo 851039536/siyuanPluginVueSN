@@ -541,3 +541,136 @@ describe("useGitProbe —— 监听命中与显式写后刷新去重", () => {
     probe.destroy()
   })
 })
+
+/**
+ * 第 3 层网络轮询的调度契约：
+ *   - 开启后首次可见/启动时，若尚未跑过或已到期，立即补一轮，不白等完整间隔；
+ *   - 一轮结束后按「上次开始时间 + 间隔」排下一次，重排配置不会立刻重复 fetch；
+ *   - 只有真正调用 refreshRemote 的项目才计入检查数，失败按项目汇总。
+ */
+describe("useGitProbe —— 网络轮询首轮与续排", () => {
+  function makeNetworkConfig(overrides?: Partial<ProbeConfig["network"]>): ProbeConfig {
+    return {
+      watch: {
+        enabled: false,
+        debounceMs: 100,
+      },
+      poll: {
+        ...DEFAULT_PROBE_CONFIG.poll,
+        enabled: false,
+      },
+      network: {
+        ...DEFAULT_PROBE_CONFIG.network,
+        enabled: true,
+        intervalMs: 300_000,
+        fetchOnRefocusAfterMs: 0,
+        ...overrides,
+      },
+    }
+  }
+
+  function makeNetworkProbe(
+    getConfig: () => ProbeConfig,
+    options?: {
+      refreshRemote?: (
+        id: string,
+        opts?: { timeoutMs?: number, skipRemoteDetection?: boolean },
+      ) => Promise<{ failures: number, unknown: number } | null>
+      onNetworkResult?: (result: { at: number, checked: number, failed: number }) => void
+    },
+  ) {
+    stubWindow()
+    const refreshRemote = options?.refreshRemote
+      ?? vi.fn(async () => ({ failures: 0, unknown: 0 }))
+    const scheduler = {
+      workingTrees: ref({}),
+      loadStatus: vi.fn(async () => {}),
+      invalidate: vi.fn(),
+      isFresh: vi.fn(() => false),
+      refreshRemote,
+    } as unknown as ProjectQueryScheduler
+    const probe = useGitProbe({
+      manager: { getGitDir: async () => "/repo/A/.git" } as any,
+      projects: ref([{
+        id: "A",
+        name: "A",
+        path: "/repo/A",
+        categoryId: "c1",
+        addedAt: 0,
+      } as GitProject]),
+      scheduler,
+      getConfig,
+      isPaused: () => false,
+      isActive: () => true,
+      onNetworkResult: options?.onNetworkResult,
+    })
+    return { probe, refreshRemote }
+  }
+
+  it("启用后 start 不等待完整间隔，立即补一轮并上报结果", async () => {
+    const refreshRemote = vi.fn(async () => ({ failures: 0, unknown: 0 }))
+    const onNetworkResult = vi.fn()
+    const { probe } = makeNetworkProbe(() => makeNetworkConfig(), {
+      refreshRemote,
+      onNetworkResult,
+    })
+    try {
+      const started = Date.now()
+      probe.start()
+      await vi.waitFor(() => {
+        expect(refreshRemote).toHaveBeenCalledTimes(1)
+        expect(onNetworkResult).toHaveBeenCalledTimes(1)
+      })
+      expect(Date.now() - started).toBeLessThan(5_000)
+      expect(refreshRemote).toHaveBeenCalledWith("A", {
+        timeoutMs: 30_000,
+        skipRemoteDetection: false,
+      })
+      expect(onNetworkResult).toHaveBeenCalledWith(expect.objectContaining({
+        checked: 1,
+        failed: 0,
+      }))
+    } finally {
+      probe.destroy()
+    }
+  })
+
+  it("关闭时不发起 fetch；配置打开后按剩余间隔立即补一轮", async () => {
+    let cfg = makeNetworkConfig({ enabled: false })
+    const { probe, refreshRemote } = makeNetworkProbe(() => cfg)
+    try {
+      probe.start()
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      expect(refreshRemote).not.toHaveBeenCalled()
+
+      cfg = makeNetworkConfig({ enabled: true })
+      probe.applyConfig()
+      await vi.waitFor(() => expect(refreshRemote).toHaveBeenCalledTimes(1))
+    } finally {
+      probe.destroy()
+    }
+  })
+
+  it("一轮结束后重排配置不立刻重复 fetch；失败项目数会回调", async () => {
+    const refreshRemote = vi.fn(async () => ({ failures: 2, unknown: 0 }))
+    const onNetworkResult = vi.fn()
+    const { probe } = makeNetworkProbe(() => makeNetworkConfig(), {
+      refreshRemote,
+      onNetworkResult,
+    })
+    try {
+      probe.start()
+      await vi.waitFor(() => expect(onNetworkResult).toHaveBeenCalledTimes(1))
+      expect(onNetworkResult).toHaveBeenCalledWith(expect.objectContaining({
+        checked: 1,
+        failed: 1,
+      }))
+
+      probe.applyConfig()
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(refreshRemote).toHaveBeenCalledTimes(1)
+    } finally {
+      probe.destroy()
+    }
+  })
+})

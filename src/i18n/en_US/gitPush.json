@@ -2072,6 +2072,22 @@
     "commitSearchHint": "At least one condition is required; code content is matched with git -S",
     "commitSearchEmpty": "No matching commits",
     "commitSearchResult": "{0} result(s)",
-    "commitSearchTruncated": "Showing the first {0} results"
+    "commitSearchTruncated": "Showing the first {0} results",
+    "commandPaletteTitle": "Command Palette",
+    "commandPalettePlaceholder": "Search commands…",
+    "commandPaletteEmpty": "No matching commands",
+    "commandPaletteFooterHint": "↑↓ Select · Enter Run · Esc Close",
+    "commandPaletteTruncated": "{0} more matches — keep typing to narrow the list",
+    "commandGroupView": "View",
+    "commandGroupAction": "Actions",
+    "commandGroupConfig": "Config",
+    "commandGroupProject": "Projects",
+    "commandSwitchView": "Switch to “{0}”",
+    "commandAddProject": "Add Project",
+    "commandScanImport": "Scan and Import Projects",
+    "commandOpenSettings": "Open Settings",
+    "commandRefreshRemotes": "Refresh Remote Status for All Projects",
+    "commandBatchPush": "Push All Pending Projects ({0})",
+    "commandViewProject": "View Project “{0}”"
   }
 }

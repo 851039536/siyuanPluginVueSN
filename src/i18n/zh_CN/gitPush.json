@@ -2072,6 +2072,22 @@
     "commitSearchHint": "至少填写一个条件；代码内容按 git -S 匹配增删",
     "commitSearchEmpty": "没有匹配的提交",
     "commitSearchResult": "{0} 条结果",
-    "commitSearchTruncated": "仅显示前 {0} 条"
+    "commitSearchTruncated": "仅显示前 {0} 条",
+    "commandPaletteTitle": "命令面板",
+    "commandPalettePlaceholder": "搜索命令…",
+    "commandPaletteEmpty": "没有匹配的命令",
+    "commandPaletteFooterHint": "↑↓ 选择 · Enter 执行 · Esc 关闭",
+    "commandPaletteTruncated": "还有 {0} 条匹配，继续输入以缩小范围",
+    "commandGroupView": "视图",
+    "commandGroupAction": "操作",
+    "commandGroupConfig": "配置",
+    "commandGroupProject": "项目",
+    "commandSwitchView": "切换到「{0}」",
+    "commandAddProject": "添加项目",
+    "commandScanImport": "扫描导入项目",
+    "commandOpenSettings": "打开设置",
+    "commandRefreshRemotes": "刷新所有项目的远程状态",
+    "commandBatchPush": "推送所有待推送项目（{0} 个）",
+    "commandViewProject": "查看项目「{0}」"
   }
 }

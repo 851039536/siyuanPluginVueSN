@@ -15,12 +15,14 @@
       :is-floating="isFloating"
       :show-project-search="currentView === 'list'"
       :progress="progressState"
+      :show-command-palette="true"
       @open-settings="openSettings"
       @open-add-project="showAddDialog = true"
       @open-scan="handleOpenScan"
       @export-for-desktop="exportForDesktop"
       @open-web="openRepoWebUrl"
       @open-floating="openFloatingWindow"
+      @open-command-palette="showCommandPalette = true"
     />
 
     <!-- 操作聚合 Dock：全局任务与多卡片并发任务统一展示，避免用户逐卡查找 -->
@@ -281,6 +283,12 @@
         @view-project="handleViewProjectFromConsistency"
       />
     </Transition>
+    <CommandPalette
+      v-if="showCommandPalette"
+      :i18n="i18n"
+      :commands="paletteCommands"
+      @close="showCommandPalette = false"
+    />
 
     <!-- 带操作按钮的提示（撤销入口）；普通提示仍走思源 showMessage -->
     <GitPushToaster />
@@ -315,7 +323,9 @@ import { fmtTemplate } from "./utils/i18nFormat"
 import { formatNeedsSyncText } from "./utils/needsSyncText"
 import { ANALYSIS_STAGE_PLAN, isLaneTerminal, REPORT_STAGE_PLAN, STATS_STAGE_PLAN } from "./utils/opPipeline"
 import type { SectionTabItem } from "./components/common/sectionTabs"
+import type { PaletteCommand } from "./utils/commandPalette"
 import AddProjectDialog from "./components/common/AddProjectDialog.vue"
+import CommandPalette from "./components/common/CommandPalette.vue"
 import ConfirmDialog from "@/components/ConfirmDialog.vue"
 import ConsistencyAuditDialog from "./components/common/ConsistencyAuditDialog.vue"
 import EditProjectDialog from "./components/common/EditProjectDialog.vue"
@@ -620,6 +630,146 @@ function handleViewProjectFromConsistency(projectId: string) {
   showConsistencyDialog.value = false
   onViewProject(projectId)
 }
+
+// ── 命令面板（Ctrl+Shift+P）：视图切换 / 全局动作 / 项目定位的统一入口 ──
+const showCommandPalette = ref(false)
+
+/** 视图命令元数据：顺序即空查询下的展示顺序，图标与顶部视图入口保持一致 */
+const PALETTE_VIEWS: readonly { view: PanelView, labelKey: string, icon: string }[] = [
+  { view: "list", labelKey: "listView", icon: "mdi:view-list" },
+  { view: "stats", labelKey: "statsStatusTab", icon: "mdi:chart-bar" },
+  { view: "analysis", labelKey: "analysisView", icon: "mdi:chart-timeline-variant" },
+  { view: "report", labelKey: "reportView", icon: "mdi:chart-finance" },
+  { view: "repoclean", labelKey: "repoCleanView", icon: "mdi:broom" },
+  { view: "pipeline", labelKey: "pipelineGraphView", icon: "mdi:graph-outline" },
+]
+
+/**
+ * 命令列表：只编排已有入口，不新增业务语义（异步、确认弹窗、写锁都在原处理器里）。
+ * 列表视图专属的批量动作在加入时判断当前视图，避免在统计页执行「当前列表」语义的命令。
+ * 与桌面端的差异：插件只有「导出项目配置（给桌面端）」，没有导入入口。
+ */
+const paletteCommands = computed<PaletteCommand[]>(() => {
+  const groupLabels: Record<PaletteCommand["group"], string> = {
+    view: tf("commandGroupView"),
+    action: tf("commandGroupAction"),
+    config: tf("commandGroupConfig"),
+    project: tf("commandGroupProject"),
+  }
+  const commands: PaletteCommand[] = []
+  const add = (command: Omit<PaletteCommand, "groupLabel">): void => {
+    commands.push({ ...command, groupLabel: groupLabels[command.group] })
+  }
+
+  for (const meta of PALETTE_VIEWS) {
+    if (meta.view === currentView.value) continue
+    add({
+      id: `view:${meta.view}`,
+      group: "view",
+      title: tf("commandSwitchView", String(props.i18n[meta.labelKey] ?? "")),
+      icon: meta.icon,
+      run: () => { currentView.value = meta.view },
+    })
+  }
+
+  add({
+    id: "action:add-project",
+    group: "action",
+    title: tf("commandAddProject"),
+    keywords: ["add", "new"],
+    icon: "mdi:plus",
+    run: () => { showAddDialog.value = true },
+  })
+  add({
+    id: "action:scan-import",
+    group: "action",
+    title: tf("commandScanImport"),
+    keywords: ["import", "scan"],
+    icon: "mdi:file-find-outline",
+    run: () => { void handleOpenScan() },
+  })
+  add({
+    id: "action:consistency",
+    group: "action",
+    title: tf("consistencyTitle"),
+    keywords: ["audit", "remote", "branch", "分支", "远程"],
+    icon: "mdi:source-branch",
+    run: () => { showConsistencyDialog.value = true },
+  })
+  if (currentView.value === "list") {
+    add({
+      id: "action:refresh-remotes",
+      group: "action",
+      title: tf("commandRefreshRemotes"),
+      keywords: ["fetch", "remote"],
+      icon: "mdi:refresh",
+      run: () => { void handleRefreshRemotes() },
+    })
+    if (batchPushEligible.value > 0) {
+      add({
+        id: "action:batch-push",
+        group: "action",
+        title: tf("commandBatchPush", batchPushEligible.value),
+        keywords: ["push", "all"],
+        icon: "mdi:upload",
+        run: () => { void handleBatchPush() },
+      })
+    }
+  }
+
+  add({
+    id: "config:settings",
+    group: "config",
+    title: tf("commandOpenSettings"),
+    keywords: ["preferences", "settings"],
+    icon: "mdi:cog-outline",
+    run: openSettings,
+  })
+  add({
+    id: "config:export",
+    group: "config",
+    title: String(props.i18n.exportForDesktop ?? ""),
+    keywords: ["export", "json", "desktop"],
+    icon: "mdi:download-outline",
+    run: () => { void exportForDesktop() },
+  })
+
+  for (const project of projects.value) {
+    // 归档项目默认不显示：命令点下去只会得到「已定位但列表里没有」的空结果，干脆不列出
+    if (project.archived && !showArchived.value) continue
+    add({
+      id: `project:${project.id}`,
+      group: "project",
+      title: tf("commandViewProject", project.name),
+      keywords: [project.path],
+      icon: "mdi:folder-open",
+      run: () => onViewProject(project.id),
+    })
+  }
+
+  return commands
+})
+
+/**
+ * 命令面板快捷键：Ctrl+Shift+P（macOS 兼容 Meta）。
+ * 插件侧与桌面端不同：Dock 隐藏时组件仍保持挂载，若全局监听不设可见性闸门，
+ * 在思源任意界面按快捷键都会弹出一个不属于当前上下文的命令面板。
+ */
+function handleCommandPaletteShortcut(event: KeyboardEvent): void {
+  if (event.repeat || event.isComposing) return
+  if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.altKey) return
+  if (event.code !== "KeyP" && event.key.toLowerCase() !== "p") return
+  if (showCommandPalette.value) {
+    event.preventDefault()
+    showCommandPalette.value = false
+    return
+  }
+  if (!panelVisible.value) return
+  if (document.querySelector('[aria-modal="true"]')) return
+  event.preventDefault()
+  showCommandPalette.value = true
+}
+
 const showAddMenu = ref(false)
 const showPlatformMenu = ref(false)
 /** 拉取二次确认：复用通用确认弹窗，正文 {0} 填充平台名 */
@@ -1537,6 +1687,7 @@ function closeMarkdownPreview() {
 onMounted(async () => {
   document.addEventListener("click", closeIdeMenuOnOutside)
   document.addEventListener("visibilitychange", handleDocumentVisibilityChange)
+  document.addEventListener("keydown", handleCommandPaletteShortcut)
   await loadProjects()
   loadCommitTemplates()
   scanTerminals() // 扫描当前平台可用的内置终端
@@ -1567,6 +1718,7 @@ onMounted(async () => {
 onUnmounted(() => {
   document.removeEventListener("click", closeIdeMenuOnOutside)
   document.removeEventListener("visibilitychange", handleDocumentVisibilityChange)
+  document.removeEventListener("keydown", handleCommandPaletteShortcut)
   panelVisibilityObserver?.disconnect()
   panelVisibilityObserver = null
   // 后台远程检查：中止在飞 fetch 并清理轮次计时器

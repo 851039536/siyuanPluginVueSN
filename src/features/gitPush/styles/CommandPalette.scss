@@ -1,0 +1,147 @@
+@use "@/variables.scss" as *;
+@use "./mixins" as *;
+
+// 命令面板（Teleport 到 body）：全屏遮罩 + 顶部居中的搜索 / 结果面板。
+// 遮罩与其它弹窗同层（10000）；面板在 body 末尾后挂载，同层时自然盖在已有弹窗之上。
+.gp-cmd-overlay {
+  @include overlay-base;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 12vh $s-4 $s-4;
+}
+
+.gp-cmd {
+  width: min(560px, 92vw);
+  max-height: min(70vh, 520px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--b3-theme-background);
+  border: 1px solid var(--b3-border-color);
+  border-radius: $r-md;
+  color: var(--b3-theme-on-surface);
+  font-size: $t-xs;
+}
+
+// ── 搜索行 ──
+.gp-cmd-input-row {
+  display: flex;
+  align-items: center;
+  gap: $s-2;
+  flex-shrink: 0;
+  padding: $s-2 $s-3;
+  border-bottom: 1px solid var(--b3-border-color);
+
+  &:focus-within {
+    border-bottom-color: var(--b3-theme-primary);
+  }
+}
+
+.gp-cmd-search-icon {
+  flex-shrink: 0;
+  opacity: 0.55;
+}
+
+.gp-cmd-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--b3-theme-on-surface);
+  font: inherit;
+  line-height: $lh-normal;
+
+  &::placeholder {
+    color: var(--b3-theme-on-surface-light);
+  }
+}
+
+// 行尾的 Esc 提示与命令项的快捷键提示共用
+.gp-cmd-esc,
+.gp-cmd-item-key {
+  flex-shrink: 0;
+  padding: 0 $s-px5;
+  border: 1px solid var(--b3-border-color);
+  border-radius: $r-sm;
+  background: transparent;
+  color: var(--b3-theme-on-surface-light);
+  font-family: $ff-mono;
+  font-size: $t-2xs;
+  line-height: $lh-normal;
+}
+
+// ── 结果列表 ──
+.gp-cmd-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: $s-1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+.gp-cmd-group {
+  padding: $s-2 $s-2 $s-1;
+  color: var(--b3-theme-on-surface-light);
+  font-size: $t-2xs;
+  font-weight: $fw-semibold;
+  letter-spacing: 0.06em;
+  user-select: none;
+}
+
+.gp-cmd-item {
+  display: flex;
+  align-items: center;
+  gap: $s-2;
+  width: 100%;
+  padding: $s-px6 $s-2;
+  border: none;
+  border-radius: $r-sm;
+  background: none;
+  color: var(--b3-theme-on-surface);
+  font: inherit;
+  font-size: $t-xs;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s;
+
+  &:hover {
+    background: var(--b3-list-hover);
+  }
+
+  &.is-active {
+    background: var(--b3-theme-primary-lightest);
+  }
+}
+
+.gp-cmd-item-icon {
+  flex-shrink: 0;
+  opacity: 0.65;
+}
+
+.gp-cmd-item-title {
+  flex: 1;
+  min-width: 0;
+  @include text-ellipsis;
+}
+
+.gp-cmd-empty {
+  padding: $s-6 $s-4;
+  color: var(--b3-theme-on-surface-light);
+  font-size: $t-xs;
+  text-align: center;
+}
+
+// ── 底部提示 ──
+.gp-cmd-footer {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding: $s-px6 $s-2;
+  border-top: 1px solid var(--b3-border-color);
+  color: var(--b3-theme-on-surface-light);
+  font-size: $t-2xs;
+}

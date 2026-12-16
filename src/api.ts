@@ -27,7 +27,8 @@ async function request(url: string, data: any) {
   }
 }
 
-async function requestOrThrow(url: string, data: any) {
+/** 与 `requestOrThrow` 相同，但保留顶层响应字段（SQL 的 `limit` / `truncated` 等元数据） */
+async function requestResponseOrThrow(url: string, data: any): Promise<IWebSocketData> {
   let response: IWebSocketData
   try {
     response = await fetchSyncPost(url, data)
@@ -37,6 +38,11 @@ async function requestOrThrow(url: string, data: any) {
   if (response.code !== 0) {
     throw new Error(response.msg || `API error: ${url}`)
   }
+  return response
+}
+
+async function requestOrThrow(url: string, data: any) {
+  const response = await requestResponseOrThrow(url, data)
   return response.data ?? null
 }
 
@@ -746,12 +752,41 @@ export async function sql(sql: string): Promise<any[]> {
 }
 
 /**
+ * `/api/query/sql` 的完整结果：
+ * 思源（3.9.0 实测）会对**未显式写 LIMIT** 的查询施加 `search.limit`（默认 64）并截断，
+ * 顶层 `limit` / `truncated` 说明这一点。只拿 `data` 会把缺行误当成“记录消失”。
+ */
+export interface SqlQueryResult {
+  rows: any[]
+  /** 服务端施加的默认行数上限；显式 LIMIT 时为 0 */
+  limit: number
+  /** true 表示结果被截断，rows 不是完整结果 */
+  truncated: boolean
+}
+
+/**
+ * 执行 SQL 并保留 `limit` / `truncated` 元数据；失败时抛出带内核 msg 的错误。
+ * 需要完整结果集的调用方应自行写显式 LIMIT（并分页），再用 `truncated` 兜底。
+ */
+export async function sqlWithMeta(stmt: string): Promise<SqlQueryResult> {
+  const response = await requestResponseOrThrow("/api/query/sql", { stmt }) as IWebSocketData & {
+    limit?: unknown
+    truncated?: unknown
+  }
+  const data = response.data
+  return {
+    rows: Array.isArray(data) ? data : [],
+    limit: Number(response.limit ?? 0) || 0,
+    truncated: response.truncated === true,
+  }
+}
+
+/**
  * 与 `sql()` 相同，但 SQL 出错（`code !== 0`）时抛出带内核 msg 的错误。
  * 供需要区分「查询结果为空」与「查询失败」的调用方使用（`sql()` 会把失败吞成 null）。
  */
 export async function sqlOrThrow(stmt: string): Promise<any[]> {
-  const data = await requestOrThrow("/api/query/sql", { stmt })
-  return (data as any[]) || []
+  return (await sqlWithMeta(stmt)).rows
 }
 
 export async function getBlockByID(blockId: string): Promise<Block> {

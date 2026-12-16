@@ -71,6 +71,55 @@ export interface DocActivity {
   at: number
 }
 
+/** 动态标签配色（与共享 Tag 的 variant 对齐） */
+export type ActivityTagVariant = "default" | "success" | "danger" | "info" | "warning"
+
+/** 文档动态动作的展示元数据（标签 / 配色 / Toast 文案的单一数据源） */
+export interface DocActivityActionMeta {
+  /** 列表标签的 i18n 键 */
+  labelKey: string
+  labelFallback: string
+  tagVariant: ActivityTagVariant
+  /** Toast 聚合文案模板；仅结构性动作需要（修改不弹 Toast） */
+  count?: { key: string, fallback: string }
+}
+
+export const DOC_ACTIVITY_ACTION_META: Record<DocActivityAction, DocActivityActionMeta> = {
+  created: {
+    labelKey: "activityCreated",
+    labelFallback: "Created",
+    tagVariant: "success",
+    count: { key: "activityCountCreated", fallback: "Created {count}" },
+  },
+  deleted: {
+    labelKey: "activityDeleted",
+    labelFallback: "Deleted",
+    tagVariant: "danger",
+    count: { key: "activityCountDeleted", fallback: "Deleted {count}" },
+  },
+  moved: {
+    labelKey: "activityMoved",
+    labelFallback: "Moved",
+    tagVariant: "info",
+    count: { key: "activityCountMoved", fallback: "Moved {count}" },
+  },
+  renamed: {
+    labelKey: "activityRenamed",
+    labelFallback: "Renamed",
+    tagVariant: "warning",
+    count: { key: "activityCountRenamed", fallback: "Renamed {count}" },
+  },
+  modified: {
+    labelKey: "activityModified",
+    labelFallback: "Modified",
+    tagVariant: "default",
+  },
+}
+
+/** 会聚合进 Toast 的结构性动作（普通修改只进抽屉，避免连续编辑刷屏）；顺序即 Toast 中的展示顺序 */
+export const STRUCTURAL_ACTIVITY_ACTIONS = ["created", "deleted", "moved", "renamed"] as const
+export type StructuralActivityAction = (typeof STRUCTURAL_ACTIVITY_ACTIONS)[number]
+
 // ============================================================
 // 常量
 // ============================================================
@@ -99,3 +148,5 @@ export const ACTIVITY_INITIAL_DELAY_MS = 3000
 export const MAX_ACTIVITY_ITEMS = 50
 /** 批量变化忽略阈值：超过 max(该值, 快照量 * 20%) 视为索引重建/笔记本开关，不产出动态 */
 export const ACTIVITY_BULK_CHANGE_MIN = 20
+/** 文档快照分页抓取每页行数（SQL 必须显式 LIMIT，否则会被服务端默认上限截断） */
+export const DOC_SNAPSHOT_PAGE_SIZE = 1000

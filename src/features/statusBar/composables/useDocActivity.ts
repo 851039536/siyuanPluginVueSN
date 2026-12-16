@@ -1,38 +1,44 @@
 /**
- * 状态栏「文档动态」：30 秒全量文档快照 diff，产出新增/删除/移动/重命名/修改五类事件。
+ * 状态栏「文档动态」：周期性全量文档快照 diff，产出新增/删除/移动/重命名/修改五类事件。
  *
  * 数据源选择 SQL 快照而非 ws-main：文件树通道（create/rename/removeDoc）不会转发给插件，
  * 且本窗口自己的 transactions 被 ExcludeSelf 排除，快照 diff 是唯一能覆盖本地操作的方式。
+ *
+ * 快照必须经 `fetchDocSnapshot` 全量分页获取：思源 SQL API 对未写 LIMIT 的查询默认截断
+ * （search.limit，默认 64），截断结果参与 diff 会把缺席文档误报成「删除」。
  * 仅会话内存态；结构变更聚合为一条底部 Toast，普通修改只进动态列表。
  */
 import type { ToastMessageOptionsPublic } from "@/components/Toast.vue"
 import type { Plugin } from "siyuan"
-import type { DocActivity, DocActivityAction } from "../types"
+import type {
+  ActivityTagVariant,
+  DocActivity,
+  DocActivityAction,
+} from "../types"
+import type { DocSnapshotItem } from "../utils/activity"
 import {
   computed,
   onBeforeUnmount,
   onMounted,
   ref,
 } from "vue"
-import { sqlOrThrow } from "@/api"
+import { sqlWithMeta } from "@/api"
 import { TimerRegistry } from "@/utils/timerRegistry"
 import {
-  ACTIVITY_BULK_CHANGE_MIN,
   ACTIVITY_INITIAL_DELAY_MS,
   ACTIVITY_INTERVAL_MS,
+  DOC_ACTIVITY_ACTION_META,
   MAX_ACTIVITY_ITEMS,
+  STRUCTURAL_ACTIVITY_ACTIONS,
 } from "../types"
+import {
+  advanceDocSnapshot,
+  countStructuralActivities,
+  fetchDocSnapshot,
+  formatActivityTime,
+  mergeDocActivities,
+} from "../utils/activity"
 import { interpolate, type StatusBarI18n } from "./useStatusBar"
-
-interface DocSnapshotItem {
-  id: string
-  content: string
-  path: string
-  hpath: string
-  updated: string
-}
-
-export type ActivityTagVariant = "default" | "success" | "danger" | "info" | "warning"
 
 export interface ActivityRow {
   key: string
@@ -41,37 +47,6 @@ export interface ActivityRow {
   label: string
   description: string
   tagVariant: ActivityTagVariant
-}
-
-const DOC_SNAPSHOT_SQL = "SELECT id, content, path, hpath, updated FROM blocks WHERE type = 'd'"
-
-const ACTION_VARIANT: Record<DocActivityAction, ActivityTagVariant> = {
-  created: "success",
-  deleted: "danger",
-  moved: "info",
-  renamed: "warning",
-  modified: "default",
-}
-
-function formatTime(at: number): string {
-  const date = new Date(at)
-  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`
-}
-
-function toSnapshot(rows: any[]): Map<string, DocSnapshotItem> {
-  const snapshot = new Map<string, DocSnapshotItem>()
-  for (const row of rows) {
-    const id = String(row?.id ?? "")
-    if (!id) continue
-    snapshot.set(id, {
-      id,
-      content: String(row.content ?? ""),
-      path: String(row.path ?? ""),
-      hpath: String(row.hpath ?? ""),
-      updated: String(row.updated ?? ""),
-    })
-  }
-  return snapshot
 }
 
 export function useDocActivity(plugin: Plugin, i18n: StatusBarI18n = {}) {
@@ -83,6 +58,8 @@ export function useDocActivity(plugin: Plugin, i18n: StatusBarI18n = {}) {
 
   /** null 表示尚未建立基线：首次快照只记录，不产出事件 */
   let previous: Map<string, DocSnapshotItem> | null = null
+  /** 上一轮完整快照中缺席、等待下一轮确认的文档（避免索引瞬时抖动误报删除） */
+  let pendingDeletions = new Map<string, DocSnapshotItem>()
   let polling = false
   let toastSeq = 0
   /** 笔记本开关会让整本文档从索引批量出现/消失，跳过随后两轮 diff 并重建基线 */
@@ -93,18 +70,8 @@ export function useDocActivity(plugin: Plugin, i18n: StatusBarI18n = {}) {
   }
 
   function actionLabel(action: DocActivityAction): string {
-    switch (action) {
-      case "created":
-        return t("activityCreated", "Created")
-      case "deleted":
-        return t("activityDeleted", "Deleted")
-      case "moved":
-        return t("activityMoved", "Moved")
-      case "renamed":
-        return t("activityRenamed", "Renamed")
-      default:
-        return t("activityModified", "Modified")
-    }
+    const meta = DOC_ACTIVITY_ACTION_META[action]
+    return t(meta.labelKey, meta.labelFallback)
   }
 
   function describe(activity: DocActivity): string {
@@ -128,127 +95,28 @@ export function useDocActivity(plugin: Plugin, i18n: StatusBarI18n = {}) {
     activities.value.map(activity => ({
       key: activity.docId,
       action: activity.action,
-      time: formatTime(activity.at),
+      time: formatActivityTime(activity.at),
       label: actionLabel(activity.action),
       description: describe(activity),
-      tagVariant: ACTION_VARIANT[activity.action],
+      tagVariant: DOC_ACTIVITY_ACTION_META[activity.action].tagVariant,
     })),
   )
 
-  function diffSnapshot(next: Map<string, DocSnapshotItem>): DocActivity[] {
-    const prev = previous
-    if (!prev) return []
-
-    let createdCount = 0
-    let deletedCount = 0
-    for (const id of next.keys()) {
-      if (!prev.has(id)) createdCount++
-    }
-    for (const id of prev.keys()) {
-      if (!next.has(id)) deletedCount++
-    }
-    // 索引重建、笔记本开关、批量导入都会造成大规模增删，静默重置基线
-    const baseline = Math.max(prev.size, next.size)
-    if (createdCount + deletedCount > ACTIVITY_BULK_CHANGE_MIN
-      && createdCount + deletedCount > baseline * 0.2) {
-      return []
-    }
-
-    const events: DocActivity[] = []
-    const now = Date.now()
-    for (const [id, current] of next) {
-      const before = prev.get(id)
-      if (!before) {
-        events.push({
-          docId: id,
-          action: "created",
-          title: current.content,
-          at: now,
-        })
-        continue
-      }
-      // 重命名优先于移动：标题变化时即使 path 同步变化也归为「重命名」
-      if (current.content !== before.content) {
-        events.push({
-          docId: id,
-          action: "renamed",
-          title: current.content,
-          fromTitle: before.content,
-          at: now,
-        })
-        continue
-      }
-      if (current.path !== before.path) {
-        events.push({
-          docId: id,
-          action: "moved",
-          title: current.content,
-          fromPath: before.hpath || before.path,
-          toPath: current.hpath || current.path,
-          at: now,
-        })
-        continue
-      }
-      if (current.updated !== before.updated) {
-        events.push({
-          docId: id,
-          action: "modified",
-          title: current.content,
-          at: now,
-        })
-      }
-    }
-    for (const id of prev.keys()) {
-      if (next.has(id)) continue
-      const before = prev.get(id)
-      if (!before) continue
-      events.push({
-        docId: id,
-        action: "deleted",
-        title: before.content,
-        at: now,
-      })
-    }
-    return events
-  }
-
   function applyEvents(events: DocActivity[]): void {
     if (!events.length) return
-
-    const list = [...activities.value]
-    for (const event of events) {
-      const existing = list.findIndex(item => item.docId === event.docId)
-      if (existing >= 0) list.splice(existing, 1)
-      list.unshift(event)
-    }
-    activities.value = list.slice(0, MAX_ACTIVITY_ITEMS)
+    activities.value = mergeDocActivities(activities.value, events, MAX_ACTIVITY_ITEMS)
     pushStructuralToast(events)
   }
 
   /** 仅结构变更（新增/删除/移动/重命名）弹 Toast；修改持续发生时不打扰 */
   function pushStructuralToast(events: DocActivity[]): void {
-    const counts: Record<Exclude<DocActivityAction, "modified">, number> = {
-      created: 0,
-      deleted: 0,
-      moved: 0,
-      renamed: 0,
-    }
-    for (const event of events) {
-      if (event.action !== "modified") counts[event.action]++
-    }
-
+    const counts = countStructuralActivities(events)
     const parts: string[] = []
-    if (counts.created) {
-      parts.push(interpolate(t("activityCountCreated", "Created {count}"), { count: counts.created }))
-    }
-    if (counts.deleted) {
-      parts.push(interpolate(t("activityCountDeleted", "Deleted {count}"), { count: counts.deleted }))
-    }
-    if (counts.moved) {
-      parts.push(interpolate(t("activityCountMoved", "Moved {count}"), { count: counts.moved }))
-    }
-    if (counts.renamed) {
-      parts.push(interpolate(t("activityCountRenamed", "Renamed {count}"), { count: counts.renamed }))
+    for (const action of STRUCTURAL_ACTIVITY_ACTIONS) {
+      if (!counts[action]) continue
+      const meta = DOC_ACTIVITY_ACTION_META[action]
+      if (!meta.count) continue
+      parts.push(interpolate(t(meta.count.key, meta.count.fallback), { count: counts[action] }))
     }
     if (!parts.length) return
 
@@ -267,14 +135,19 @@ export function useDocActivity(plugin: Plugin, i18n: StatusBarI18n = {}) {
 
     polling = true
     try {
-      const next = toSnapshot(await sqlOrThrow(DOC_SNAPSHOT_SQL))
-      const skip = skipPolls > 0
-      if (skip) skipPolls--
-      const events = skip ? [] : diffSnapshot(next)
-      previous = next
-      applyEvents(events)
+      const next = await fetchDocSnapshot(stmt => sqlWithMeta(stmt))
+      if (skipPolls > 0) {
+        skipPolls--
+        previous = next
+        pendingDeletions = new Map()
+        return
+      }
+      const advanced = advanceDocSnapshot(previous, pendingDeletions, next)
+      previous = advanced.previous
+      pendingDeletions = advanced.pendingDeletions
+      applyEvents(advanced.events)
     } catch (error) {
-      // 查询失败时保持旧基线，绝不能把失败当成「全部删除」
+      // 查询失败/结果被截断时保持旧基线与待确认队列，绝不能把不完整结果当成「全部删除」
       console.warn("[statusBar] 文档动态查询失败:", error)
     } finally {
       polling = false

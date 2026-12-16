@@ -9,6 +9,8 @@
 - 上半部分：今日统计（新增/修改及较昨日变化）
 - 下半部分：最近文档动态，由每 30 秒一次 `blocks` 中 `type='d'` 的 SQL 快照 diff 产出（新增/删除/移动/重命名/修改），仅会话内存态保留最近 50 条
 - 新增/删除/移动/重命名会聚合为一条底部居中 Toast；普通修改只进抽屉，避免连续编辑刷屏
+- 快照必须取全：每页 SQL 显式写 `LIMIT` 并以 `id` 做 keyset 分页直到空页（思源 `/api/query/sql` 对未写 `LIMIT` 的查询按 `search.limit` 默认截断，默认 64 行；`truncated: true` 的结果直接丢弃，不参与 diff，否则缺席文档会被误报为「删除」）
+- 文档从快照消失后需连续缺席两轮完整快照才确认删除；短暂消失后恢复的文档不产生删除也不产生新增
 - 笔记本开关（`opened-notebook` / `closed-notebook`）后跳过两轮 diff 并重建基线，避免把索引增删误报为文档变更
 
 > 不订阅 `ws-main` 的原因：文件树通道的 `create` / `rename` / `removeDoc` 不转发给插件，且本窗口自己的 `transactions` 被 `ExcludeSelf` 排除，SQL 快照是覆盖本地操作的唯一可靠来源。
@@ -86,9 +88,12 @@ statusBar/
 │   └── storage.ts                  # StatusBarStorage（TypedStorage 槽位 + 键名集中定义）
 ├── composables/
 │   ├── useStatusBar.ts             # CPU/内存/统计采集 + 显示格式化（tooltip 文案走 i18n）
-│   ├── useDocActivity.ts           # 文档动态：SQL 快照 diff + 会话内列表 + 结构变更 Toast
+│   ├── useDocActivity.ts           # 文档动态：轮询 + 会话内列表 + 结构变更 Toast（快照逻辑见 utils/activity.ts）
 │   ├── useStatusBarTask.ts         # 后台任务状态栏展示（跨功能统一入口）
 │   └── useFeatureCategories.ts     # 自定义分类 CRUD 与归属持久化（校验返回 i18n 键）
+├── utils/
+│   ├── activity.ts                 # 纯函数：SQL 分页快照 / diff / 删除两轮确认 / 合并 / 计数
+│   └── activity.spec.ts            # 上述纯函数的单元测试
 ├── components/
 │   ├── MonitorItem.vue             # 状态栏项容器（可点击项渲染为真实 button）
 │   ├── TodayActivityPanel.vue      # 今日活动 chip + 详情抽屉（统计 + 最近动态）+ Toast

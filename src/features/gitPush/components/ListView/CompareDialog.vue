@@ -105,6 +105,7 @@
           v-else
           :i18n="i18n"
           :lines="diffLines"
+          :line-link="lineLink"
         />
       </div>
     </div>
@@ -127,10 +128,12 @@
 // 本组件只管选中态与渲染；同一文件的补丁在本次打开内缓存，来回切换不重复取数。
 import type { DiffStatus, GitProject } from "../../types"
 import type { CompareCommit, CompareFileEntry } from "../../utils/compareParse"
+import type { DiffLineLinkContext } from "../../utils/repoLinks"
 import { computed, ref, watch } from "vue"
 import { getErrorMessage } from "@/utils/stringUtils"
 import { useCardServices } from "../../composables/useCardServices"
 import { parseDiffLines } from "../../utils"
+import { resolveProjectLineLinkTarget } from "../../utils/repoLinks"
 import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
 import DiffLines from "../common/DiffLines.vue"
@@ -164,6 +167,18 @@ const diffText = ref("")
 const fileCache = ref<Record<string, { status: DiffStatus, text: string }>>({})
 
 const diffLines = computed(() => parseDiffLines(diffText.value))
+
+const activeEntry = computed(() =>
+  summary.value?.files.find((file) => file.path === activeFile.value) ?? null,
+)
+/** 新侧是 target；三点 diff 的旧侧是 merge-base 而非 base 尖端，故旧侧只给纯引用 */
+const lineLink = computed<DiffLineLinkContext>(() => ({
+  path: activeFile.value,
+  oldPath: activeEntry.value?.oldPath,
+  newRef: props.target || null,
+  oldRef: null,
+  target: resolveProjectLineLinkTarget(props.project),
+}))
 
 const LETTER: Record<string, string> = {
   added: "A",

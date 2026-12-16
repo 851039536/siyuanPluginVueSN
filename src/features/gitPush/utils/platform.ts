@@ -78,7 +78,7 @@ const COMPARE_PATH_BUILDERS: Partial<Record<PlatformKey, (base: string, head: st
  * scp 短形式与 https 交给 gitUrlToWebUrl；`ssh://` 形式它不处理，这里单独归一化；
  * 其余协议（git:// 等）返回 null —— 不生成无法在浏览器打开的坏链接。
  */
-function resolveWebRoot(repoUrl: string): string | null {
+export function resolveRepoWebRoot(repoUrl: string): string | null {
   const web = gitUrlToWebUrl(repoUrl)
   if (/^https?:\/\//i.test(web)) return web.replace(/\/+$/, "")
   const ssh = repoUrl.match(/^ssh:\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/(.+?)(?:\.git)?\/?$/)
@@ -101,7 +101,7 @@ export function buildCompareUrl(
   const base = baseBranch.trim()
   const head = headBranch.trim()
   if (!repoUrl?.trim() || !base || !head) return null
-  const webRoot = resolveWebRoot(repoUrl.trim())
+  const webRoot = resolveRepoWebRoot(repoUrl.trim())
   if (!webRoot) return null
   return `${webRoot}${builder(base, head)}`
 }

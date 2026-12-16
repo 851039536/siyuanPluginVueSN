@@ -1,0 +1,71 @@
+@use "@/variables.scss" as *;
+@use "./mixins" as *;
+
+// 行链接：可点击行号、选区高亮与复制工具栏（DiffLines 的行链接模式专用）
+
+// 可点击的行号（行链接选择）：沿用行号列宽与对齐，只去掉按钮原生边框/底色
+.wt-dl-no-link {
+  appearance: none;
+  padding: 0 $s-px6 0 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--b3-theme-primary);
+    opacity: 1;
+  }
+
+  &:focus-visible {
+    outline: 1px solid var(--b3-theme-primary);
+    outline-offset: -1px;
+  }
+}
+
+.wt-dl-no--selected {
+  color: var(--b3-theme-primary);
+  opacity: 1;
+  font-weight: $fw-semibold;
+}
+
+// 行链接选中的行/单元格：只读高亮，不影响增删行原有的符号与词级色
+.wt-diff-line.wt-dl-link-selected,
+.wt-ds-cell.wt-dl-link-selected {
+  background: color-mix(in srgb, var(--b3-theme-primary) 11%, transparent);
+}
+
+// 行链接工具栏（出现在视图栏与 diff 正文之间；选中行号后才渲染）
+.wt-dl-link-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  gap: $s-1 $s-2;
+  padding: $s-1 $s-2;
+  border-bottom: 1px solid var(--b3-border-color);
+  background: var(--b3-theme-surface-lighter, $c-surface);
+  font-size: $t-2xs;
+}
+
+.wt-dl-link-summary {
+  min-width: 0;
+  font-family: $ff-mono;
+  opacity: 0.8;
+  @include text-ellipsis;
+}
+
+.wt-dl-link-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  min-width: 0;
+  gap: $s-1;
+}
+
+.wt-dl-link-hint {
+  opacity: 0.55;
+}

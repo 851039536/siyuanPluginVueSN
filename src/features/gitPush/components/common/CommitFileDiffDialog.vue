@@ -132,6 +132,7 @@
               v-model:wrap="wrap"
               :i18n="i18n"
               :lines="visibleLines"
+              :line-link="lineLink"
             />
             <!-- 剩余行增量渲染（仅 diff 正文分页；标题 +N/−N 统计仍按全量计算） -->
             <LoadMoreButton
@@ -155,6 +156,7 @@ import type {
   FileChange,
   GitProject,
 } from "../../types"
+import type { DiffLineLinkContext } from "../../utils/repoLinks"
 import { Icon } from "@iconify/vue"
 import {
   computed,
@@ -176,6 +178,7 @@ import {
   parseDiffLines,
   resolveValidPath,
 } from "../../utils"
+import { resolveProjectLineLinkTarget } from "../../utils/repoLinks"
 import DiffLines from "./DiffLines.vue"
 import LoadMoreButton from "./LoadMoreButton.vue"
 
@@ -252,6 +255,15 @@ const {
 
 /** 增/删行数统计（标题行展示；直接扫原文行首，不复用行数组） */
 const stats = computed(() => countRawDiffLines(diffText.value))
+
+/** 行链接上下文：新侧指向本提交；旧侧需要父提交，暂时只提供纯引用 */
+const lineLink = computed<DiffLineLinkContext>(() => ({
+  path: props.file.path,
+  oldPath: props.file.oldPath,
+  newRef: props.hash,
+  oldRef: null,
+  target: resolveProjectLineLinkTarget(props.project),
+}))
 
 /** 有效状态：取数层状态优先，变更集/补丁文本里的二进制标记兜底 */
 const effectiveStatus = computed<DiffStatus>(() => {

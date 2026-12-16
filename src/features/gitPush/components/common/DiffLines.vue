@@ -13,6 +13,50 @@
     :i18n="i18n"
   />
 
+  <!-- 行链接工具栏：选中行号后出现；只读复制，不参与暂存 / 丢弃 -->
+  <div
+    v-if="hasLineLink && linkSelection && lineLinkSummary"
+    class="wt-dl-link-bar"
+    role="toolbar"
+  >
+    <span
+      class="wt-dl-link-summary"
+      :title="lineLinkUrl || lineLinkReference"
+    >{{ lineLinkSummary }}</span>
+    <span class="wt-dl-link-actions">
+      <Button
+        variant="ghost"
+        size="xsmall"
+        text
+        @click="copyLineReference"
+      >
+        {{ copiedKey === "ref" ? i18n.diffLineLinkCopied : i18n.diffLineLinkCopyRef }}
+      </Button>
+      <Button
+        v-if="lineLinkUrl"
+        variant="ghost"
+        size="xsmall"
+        text
+        :title="lineLinkUrl"
+        @click="copyLinePermalink"
+      >
+        {{ copiedKey === "url" ? i18n.diffLineLinkCopied : i18n.diffLineLinkCopyUrl }}
+      </Button>
+      <span
+        v-else
+        class="wt-dl-link-hint"
+      >{{ i18n.diffLineLinkNoPermalink }}</span>
+      <Button
+        variant="ghost"
+        size="xsmall"
+        dense
+        icon="close"
+        :title="i18n.diffLineLinkClear"
+        @click="clearLinkSelection"
+      />
+    </span>
+  </div>
+
   <!-- diff 内容区（空态 / 着色行） -->
   <div
     ref="contentEl"
@@ -76,12 +120,23 @@
           <!-- 左（旧文件）单元格 -->
           <div
             class="wt-ds-cell"
-            :class="cellClasses(row.left)"
+            :class="[cellClasses(row.left), { 'wt-dl-link-selected': isLinkSelected('old', row.left?.oldNo) }]"
           >
-            <span
-              v-if="showLineNumbers"
-              class="wt-dl-no"
-            >{{ row.left?.oldNo ?? "" }}</span>
+            <template v-if="showLineNumbers">
+              <button
+                  v-if="hasLineLink && row.left?.oldNo"
+                  type="button"
+                  tabindex="-1"
+                  class="wt-dl-no wt-dl-no-link"
+                :class="{ 'wt-dl-no--selected': isLinkSelected('old', row.left?.oldNo) }"
+                :title="i18n.diffLineLinkPickHint"
+                @click.stop="handleLineNumberClick('old', row.left?.oldNo, $event)"
+              >{{ row.left?.oldNo }}</button>
+              <span
+                v-else
+                class="wt-dl-no"
+              >{{ row.left?.oldNo ?? "" }}</span>
+            </template>
             <span
               v-if="lineSelection && row.left"
               class="wt-dl-check-col"
@@ -118,12 +173,23 @@
           <!-- 右（新文件）单元格 -->
           <div
             class="wt-ds-cell"
-            :class="cellClasses(row.right)"
+            :class="[cellClasses(row.right), { 'wt-dl-link-selected': isLinkSelected('new', row.right?.newNo) }]"
           >
-            <span
-              v-if="showLineNumbers"
-              class="wt-dl-no"
-            >{{ row.right?.newNo ?? "" }}</span>
+            <template v-if="showLineNumbers">
+              <button
+                  v-if="hasLineLink && row.right?.newNo"
+                  type="button"
+                  tabindex="-1"
+                  class="wt-dl-no wt-dl-no-link"
+                :class="{ 'wt-dl-no--selected': isLinkSelected('new', row.right?.newNo) }"
+                :title="i18n.diffLineLinkPickHint"
+                @click.stop="handleLineNumberClick('new', row.right?.newNo, $event)"
+              >{{ row.right?.newNo }}</button>
+              <span
+                v-else
+                class="wt-dl-no"
+              >{{ row.right?.newNo ?? "" }}</span>
+            </template>
             <span
               v-if="lineSelection && row.right"
               class="wt-dl-check-col"
@@ -164,11 +230,11 @@
     <!-- 统一视图：旧/新行号双列 + 符号列 + 文本 -->
     <template v-else>
       <div
-        v-for="(line, i) in renderedLines"
-        :key="i"
-        class="wt-diff-line"
-        :class="`wt-dl-${line.type}`"
-        :data-chg="line.type === 'add' || line.type === 'del' ? '1' : undefined"
+          v-for="(line, i) in renderedLines"
+          :key="i"
+          class="wt-diff-line"
+          :class="[`wt-dl-${line.type}`, { 'wt-dl-link-selected': isRowLinkSelected(line) }]"
+          :data-chg="line.type === 'add' || line.type === 'del' ? '1' : undefined"
       >
         <!-- 折叠条：两个 hunk 之间被 git 省略的未变行数 -->
         <DiffGapRow
@@ -179,15 +245,35 @@
           @expand="emit('expand')"
         />
         <template v-else>
-          <!-- 旧/新文件行号双列（hunk/meta 行无行号，留空保持对齐） -->
-          <span
-            v-if="showLineNumbers"
-            class="wt-dl-no"
-          >{{ line.oldNo ?? "" }}</span>
-          <span
-            v-if="showLineNumbers"
-            class="wt-dl-no"
-          >{{ line.newNo ?? "" }}</span>
+            <!-- 旧/新文件行号双列（hunk/meta 行无行号，留空保持对齐） -->
+            <template v-if="showLineNumbers">
+              <button
+                  v-if="hasLineLink && line.oldNo"
+                  type="button"
+                  tabindex="-1"
+                  class="wt-dl-no wt-dl-no-link"
+                :class="{ 'wt-dl-no--selected': isLinkSelected('old', line.oldNo) }"
+                :title="i18n.diffLineLinkPickHint"
+                @click.stop="handleLineNumberClick('old', line.oldNo, $event)"
+              >{{ line.oldNo }}</button>
+              <span
+                v-else
+                class="wt-dl-no"
+              >{{ line.oldNo ?? "" }}</span>
+              <button
+                  v-if="hasLineLink && line.newNo"
+                  type="button"
+                  tabindex="-1"
+                  class="wt-dl-no wt-dl-no-link"
+                :class="{ 'wt-dl-no--selected': isLinkSelected('new', line.newNo) }"
+                :title="i18n.diffLineLinkPickHint"
+                @click.stop="handleLineNumberClick('new', line.newNo, $event)"
+              >{{ line.newNo }}</button>
+              <span
+                v-else
+                class="wt-dl-no"
+              >{{ line.newNo ?? "" }}</span>
+            </template>
           <!-- 行级选择：正文行统一留一列（勾选框只出现在 add/del 上），保证纵向对齐 -->
           <span
             v-if="lineSelection && isBodyLine(line)"
@@ -233,6 +319,8 @@
 <script setup lang="ts">
 // gitPush diff 共享渲染片段（纯展示：视图开关 + 着色行，宿主负责 header 与容器布局）
 import type { DiffLayout, DiffLine, DiffSplitRow } from "../../utils"
+import type { DiffLineSelection, DiffLineSide } from "../../utils/diffLineSelection"
+import type { DiffLineLinkContext } from "../../utils/repoLinks"
 import {
   computed,
   onMounted,
@@ -241,6 +329,11 @@ import {
   watch,
 } from "vue"
 import { filterOnlyChanges, isChangeLine, toSplitRows } from "../../utils"
+import { clickDiffLineSelection, isDiffLineSelected } from "../../utils/diffLineSelection"
+import { buildFileLineUrl, formatLineReference } from "../../utils/repoLinks"
+import { useKeyedCopyFeedback } from "../../composables/useCopyFeedback"
+import { copyToClipboard } from "@/utils/domUtils"
+import Button from "@/components/Button.vue"
 import DiffGapRow from "./DiffGapRow.vue"
 import DiffViewBar from "./DiffViewBar.vue"
 
@@ -260,11 +353,17 @@ const props = withDefaults(defineProps<{
   lineSelection?: ReadonlySet<number> | null
   /** 已勾选的行 id（与 lineSelection 配套） */
   selectedLines?: ReadonlySet<number>
+  /**
+   * 行链接上下文；缺省 = 不启用行号选择/复制。
+   * 与上面的 lineSelection（行级暂存）相互独立，可同时存在。
+   */
+  lineLink?: DiffLineLinkContext | null
 }>(), {
   showBar: true,
   gapsExpandable: false,
   lineSelection: null,
   selectedLines: () => new Set<number>(),
+  lineLink: null,
 })
 
 const emit = defineEmits<{
@@ -282,6 +381,95 @@ const showLineNumbers = defineModel<boolean>("showLineNumbers", { default: true 
 const onlyChanges = defineModel<boolean>("onlyChanges", { default: false })
 /** 自动换行（false = 保留原始单行 + 横向滚动） */
 const wrap = defineModel<boolean>("wrap", { default: true })
+
+// ── 行号链接：选一行 / Shift 选一段，复制 path:line 或仓库永久链接 ──
+/** 当前行链接选区（与暂存勾选的 props.lineSelection 完全独立） */
+const linkSelection = ref<DiffLineSelection | null>(null)
+const { copiedKey, notifyCopied } = useKeyedCopyFeedback()
+const hasLineLink = computed(() => !!props.lineLink?.path?.trim())
+
+function linkPathFor(side: DiffLineSide): string {
+  const ctx = props.lineLink
+  if (!ctx) return ""
+  return side === "old" ? (ctx.oldPath || ctx.path) : ctx.path
+}
+
+function linkRefFor(side: DiffLineSide): string | null {
+  const ctx = props.lineLink
+  const ref = side === "old" ? ctx?.oldRef : ctx?.newRef
+  return ref?.trim() || null
+}
+
+const lineLinkReference = computed(() => {
+  const selected = linkSelection.value
+  if (!selected) return ""
+  return formatLineReference(linkPathFor(selected.side), selected.start, selected.end)
+})
+
+const lineLinkUrl = computed(() => {
+  const selected = linkSelection.value
+  const target = props.lineLink?.target
+  if (!selected || !target) return null
+  const ref = linkRefFor(selected.side)
+  if (!ref) return null
+  return buildFileLineUrl({
+    platform: target.platform,
+    repoUrl: target.repoUrl,
+    ref,
+    path: linkPathFor(selected.side),
+    startLine: selected.start,
+    endLine: selected.end,
+  })
+})
+
+/** 工具栏摘要：带上旧/新侧，避免同路径同范围在两个版本间看起来一样 */
+const lineLinkSummary = computed(() => {
+  const selected = linkSelection.value
+  if (!lineLinkReference.value || !selected) return ""
+  const labelKey = selected.side === "old" ? "diffLineLinkOldSide" : "diffLineLinkNewSide"
+  const label = String(props.i18n[labelKey] ?? "")
+  return label ? `${label} · ${lineLinkReference.value}` : lineLinkReference.value
+})
+
+function clearLinkSelection() {
+  linkSelection.value = null
+}
+
+function handleLineNumberClick(
+  side: DiffLineSide,
+  line: number | undefined,
+  event: MouseEvent,
+) {
+  if (!hasLineLink.value || line === undefined || line <= 0) return
+  linkSelection.value = clickDiffLineSelection(linkSelection.value, side, line, event.shiftKey)
+}
+
+function isLinkSelected(side: DiffLineSide, line: number | undefined): boolean {
+  if (line === undefined) return false
+  return isDiffLineSelected(linkSelection.value, side, line)
+}
+
+function isRowLinkSelected(line: DiffLine): boolean {
+  return isLinkSelected("old", line.oldNo) || isLinkSelected("new", line.newNo)
+}
+
+async function copyLineReference() {
+  if (!lineLinkReference.value) return
+  if (await copyToClipboard(lineLinkReference.value)) notifyCopied("ref")
+}
+
+async function copyLinePermalink() {
+  if (!lineLinkUrl.value) return
+  if (await copyToClipboard(lineLinkUrl.value)) notifyCopied("url")
+}
+
+// 行数组重载（切文件 / 增量加载 / 仅改动过滤）或行号隐藏时，旧选区不再对应可见行
+watch(() => props.lines, clearLinkSelection)
+watch(onlyChanges, clearLinkSelection)
+watch(showLineNumbers, (visible) => {
+  if (!visible) clearLinkSelection()
+})
+watch(() => props.lineLink, clearLinkSelection)
 
 /**
  * 并排视图的最小可用宽度：每列低于约 440px 时代码折行严重，
@@ -378,4 +566,5 @@ function isLineSelectable(line: DiffLine | undefined): boolean {
 
 <style lang="scss">
 @use "../../styles/DiffView.scss";
+@use "../../styles/DiffLineLink.scss";
 </style>

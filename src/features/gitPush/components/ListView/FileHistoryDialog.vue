@@ -202,6 +202,7 @@
             <DiffLines
               :i18n="i18n"
               :lines="diffLines"
+              :line-link="lineLink"
             />
           </div>
         </template>
@@ -227,6 +228,7 @@
 import type { DiffStatus, GitProject } from "../../types"
 import type { BlameLine } from "../../utils/blameParse"
 import type { FileHistoryCommit } from "../../utils/fileHistoryParse"
+import type { DiffLineLinkContext } from "../../utils/repoLinks"
 import { computed, ref, watch } from "vue"
 import { Icon } from "@iconify/vue"
 import { getErrorMessage } from "@/utils/stringUtils"
@@ -237,6 +239,7 @@ import {
   relativeTime,
   resolveValidPath,
 } from "../../utils"
+import { resolveProjectLineLinkTarget } from "../../utils/repoLinks"
 import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
 import DiffLines from "../common/DiffLines.vue"
@@ -276,6 +279,14 @@ const patchError = ref("")
 const patchCache = ref(new Map<string, { status: DiffStatus, text: string }>())
 
 const diffLines = computed(() => parseDiffLines(patchText.value))
+
+/** 新侧指向所选提交；旧侧无父提交信息，只提供纯引用 */
+const lineLink = computed<DiffLineLinkContext>(() => ({
+  path: selected.value?.path || props.filePath,
+  newRef: selected.value?.hash ?? null,
+  oldRef: null,
+  target: resolveProjectLineLinkTarget(props.project),
+}))
 
 /** 打开序号：快速关开/切文件时只应用最后一次加载结果 */
 let loadSeq = 0

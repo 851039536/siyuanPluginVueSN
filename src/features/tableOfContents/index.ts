@@ -209,13 +209,19 @@ export class TableOfContentsManager {
     await this.resolveAndInsert(async (docId, blockId, subDocs) => {
       // 一次性查询所有子文档标题，避免 N+1 查询
       const subDocIds = subDocs.map((d) => `'${escapeSqlString(d.id)}'`).join(",")
+      // 显式 LIMIT 绕开思源 SQL 默认 64 行截断；触达上限时显式失败，不静默生成不完整大纲
+      const maxHeadings = 50000
       const allHeadings = await api.sql(`
         SELECT id, root_id, content, subtype, sort
         FROM blocks
         WHERE root_id IN (${subDocIds})
         AND type = 'h'
         ORDER BY root_id, sort ASC
+        LIMIT ${maxHeadings}
       `)
+      if ((allHeadings?.length ?? 0) >= maxHeadings) {
+        throw new Error(this.plugin.i18n.tooManyHeadings)
+      }
 
       const headingMap = new Map<string, any[]>()
       for (const h of allHeadings || []) {

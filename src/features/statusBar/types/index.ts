@@ -54,13 +54,15 @@ export interface StatusBarState {
 /** 文档动态动作：快照 diff 得出的五类文档级变更 */
 export type DocActivityAction = "created" | "deleted" | "moved" | "renamed" | "modified"
 
-/** 文档动态条目（会话内存态，不持久化） */
+/** 文档动态事件（状态机产出的原始条目；日志记录另带 eventId） */
 export interface DocActivity {
-  /** 文档 ID（同时作为列表去重键） */
+  /** 文档 ID */
   docId: string
   action: DocActivityAction
   /** 当前标题；删除类事件保留删除前标题 */
   title: string
+  /** 文档人类可读路径（用于区分同名文档/提示定位） */
+  hpath?: string
   /** 重命名前的标题 */
   fromTitle?: string
   /** 移动前的可读路径（优先 hpath） */
@@ -69,6 +71,17 @@ export interface DocActivity {
   toPath?: string
   /** 事件时间戳（毫秒） */
   at: number
+}
+
+/** 进入动态日志的事件记录：eventId 是唯一键（列表 v-for 用） */
+export interface ActivityRecord extends DocActivity {
+  eventId: string
+}
+
+/** 今日动态持久化结构：仅保留当前本地自然日的事件 */
+export interface StatusBarActivityLog {
+  day: string
+  events: ActivityRecord[]
 }
 
 /** 动态标签配色（与共享 Tag 的 variant 对齐） */
@@ -136,12 +149,16 @@ export const DEFAULT_TOTAL_MEMORY_GB = 8
 
 /** 文档动态快照比对间隔（全量 doc 快照，30 秒兼顾实时性与查询开销） */
 export const ACTIVITY_INTERVAL_MS = 30000
+/** 全量快照周期对账间隔：探针/事件漏掉的变更（如不刷新 updated 的移动）最迟此间隔补齐 */
+export const ACTIVITY_RECONCILE_INTERVAL_MS = 300000
 /** ws-main 结构变更消息触发刷新的防抖时间（毫秒） */
 export const ACTIVITY_REFRESH_DEBOUNCE_MS = 1000
 /** 首次建立基线前的延迟，避免与状态栏初始化查询叠加 */
 export const ACTIVITY_INITIAL_DELAY_MS = 3000
-/** 会话内动态列表上限（只保留最近 N 条文档级变更） */
+/** 当天动态事件日志上限（只保留最近 N 条文档级事件） */
 export const MAX_ACTIVITY_ITEMS = 50
+/** Toast 详情中最多列出的受影响文档数 */
+export const ACTIVITY_TOAST_DETAIL_LIMIT = 3
 /** 批量变化忽略阈值：超过 max(该值, 快照量 * 20%) 视为索引重建/笔记本开关，不产出动态 */
 export const ACTIVITY_BULK_CHANGE_MIN = 20
 /** 文档快照分页抓取每页行数（SQL 必须显式 LIMIT，否则会被服务端默认上限截断） */

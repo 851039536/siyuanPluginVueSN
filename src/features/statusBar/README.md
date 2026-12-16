@@ -7,15 +7,24 @@
 「今日活动」chip 显示今日新增/修改数（如 `3/5↑`），点击打开详情抽屉：
 
 - 上半部分：今日统计（新增/修改及较昨日变化）
-- 下半部分：最近文档动态，由每 30 秒一次 `blocks` 中 `type='d'` 的 SQL 快照 diff 产出（新增/删除/移动/重命名/修改），仅会话内存态保留最近 50 条
-- 新增/删除/移动/重命名会聚合为一条底部居中 Toast；普通修改只进抽屉，避免连续编辑刷屏
+- 下半部分：最近文档动态，由 `blocks` 中 `type='d'` 的 SQL 快照 diff 产出（新增/删除/移动/重命名/修改）；记录的是**当天的观测事件日志**（最多 50 条），按事件保留同文档的不同动作，连续 `modified` 合并为最新一条；跨本地自然日清空
+- 动态日志持久化到 `status-bar-activity`（当天、上限 50、串行整份写），同日重载后恢复；不重建插件启用前的历史
+- 新增/删除/移动/重命名会聚合为一条底部居中 Toast，详情列出最多 3 个受影响文档名（超出显示“等 N 篇”）；普通修改只进抽屉，避免连续编辑刷屏；抽屉行在标题下显示文档路径 `hpath`
+- 快照/探针查询失败或结果被截断时，抽屉显示可见的失败提示，成功查询后自动清除
 - 快照必须取全：每页 SQL 显式写 `LIMIT` 并以 `id` 做 keyset 分页直到空页（思源 `/api/query/sql` 对未写 `LIMIT` 的查询按 `search.limit` 默认截断，默认 64 行；`truncated: true` 的结果直接丢弃，不参与 diff，否则缺席文档会被误报为「删除」）
 - 文档从快照消失后需连续缺席两轮完整快照，再经 `checkBlockExist` 复核仍不存在才确认删除；短暂消失后恢复的文档不产生删除也不产生新增
-- 动态追踪挂在状态栏主入口，与「今日活动」监控项显隐解耦：隐藏 chip 不会丢基线，重新显示后仍可看到期间动态（数据仍为会话内存态）
+- 动态追踪挂在状态栏主入口，与「今日活动」监控项显隐解耦：隐藏 chip 不会丢基线与日志，重新显示后仍可看到期间动态
 - 结构类 ws-main 消息（`rename` / `removeDoc` / `moveDoc` 等）与 `sync-end` 只作为即时刷新触发器，事实仍以完整快照 diff 为准；同步事件触发 1 秒防抖
 - 事件时间优先取文档 `updated`（重命名/移动在 `updated` 未刷新时回落检测时刻），列表时间跨日带月日、跨年带年份
 - 批量守卫按全部变更类型（新增/修改/重命名/移动/删除）计数，避免同步或索引重建刷屏
 - 笔记本开关（`opened-notebook` / `closed-notebook`）后跳过两轮 diff 并重建基线，避免把索引增删误报为文档变更
+
+### 轮询策略
+
+- 每 30 秒先跑极小探针 `SELECT COUNT(*), MAX(updated) FROM blocks WHERE type='d'`
+- 数量与最大更新时间都未变 → 跳过文档行抓取；仅 `updated` 前进 → 只增量取 `updated > 水位线` 的文档（显式 LIMIT，触达上限或出现未知 ID 时退回全量）
+- 初始化、`ws-main` 结构类命令、`sync-end`、窗口重新可见、笔记本开关、待确认删除、以及每 5 分钟周期对账 → 全量分页快照
+- 增量依赖 `updated` 刷新；重命名/移动若不刷新 `updated`，最迟由 5 分钟对账补齐（结构事件触发若可靠则即时）；空闲时只产生 1 条聚合探针 SQL
 
 > 不把 `ws-main` 当作事实源的原因：本窗口自己的 `transactions` 可能被 `ExcludeSelf` 排除，不同思源版本推送的命令也不稳定；SQL 快照是覆盖本地操作的唯一完整来源，`ws-main` 仅用来降低结构变更提示的延迟。
 
@@ -45,6 +54,7 @@
 | `monitors` | `statusBar-monitors` | 监控项显隐集合（空 = 默认全显） |
 | `categories` | `statusBar-categories` | 自定义分类列表（`{ id, name }`，有序） |
 | `featureCategory` | `statusBar-feature-category` | 功能 → 分类 id 的单一归属映射 |
+| `activity` | `status-bar-activity` | 当天动态事件日志 `{ day, events }`（最多 50 条，跨日清空，事件到达时整份重写） |
 
 ### 固定与开关
 
@@ -77,6 +87,7 @@
 | `Button` | 抽屉头部按钮、分类 Tab 分段切换、管理面板增删按钮 |
 | `Input` | 搜索框（`borderless` + `prefix-icon` + `clearable`）、分类名输入（`error` 展示校验） |
 | `IconWrapper` | 全部图标（受 `IconKey` 约束，替代原先的裸 `<Icon>` 与内联 `<svg>`） |
+| `Message` | 今日活动抽屉内的文档动态查询失败提示（`severity="warn"`） |
 
 角标（pin / 分类 / 开关）为固定 16×16 紧凑图标按钮（`AGENTS_STYLE.md` 的 `.icon-btn` 例外），保留真实 `<button>` 语义 + `aria-pressed`，键盘可达。
 
@@ -92,11 +103,11 @@ statusBar/
 │   └── storage.ts                  # StatusBarStorage（TypedStorage 槽位 + 键名集中定义）
 ├── composables/
 │   ├── useStatusBar.ts             # CPU/内存/统计采集 + 显示格式化（tooltip 文案走 i18n）
-│   ├── useDocActivity.ts           # 文档动态：轮询 + 会话内列表 + 结构变更 Toast（快照逻辑见 utils/activity.ts）
+│   ├── useDocActivity.ts           # 文档动态：探针/增量轮询 + 当天事件日志 + 结构变更 Toast（快照逻辑见 utils/activity.ts）
 │   ├── useStatusBarTask.ts         # 后台任务状态栏展示（跨功能统一入口）
 │   └── useFeatureCategories.ts     # 自定义分类 CRUD 与归属持久化（校验返回 i18n 键）
 ├── utils/
-│   ├── activity.ts                 # 纯函数：SQL 分页快照 / diff / 删除确认与复核 / 合并 / 计数 / 时间解析
+│   ├── activity.ts                 # 纯函数：SQL 分页/探针/增量、diff、删除复核、事件日志合并、计数、时间解析
 │   ├── activity.spec.ts            # 上述纯函数的单元测试
 │   ├── stats.ts                    # 状态栏统计 SQL 构造（今日/昨日修改排除当天新建）
 │   └── stats.spec.ts               # 统计 SQL 口径单测

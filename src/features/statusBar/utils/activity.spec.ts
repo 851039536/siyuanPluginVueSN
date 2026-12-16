@@ -1,21 +1,41 @@
-import { describe, expect, it } from "vitest"
-import type { DocActivity } from "../types"
+import type {
+  ActivityRecord,
+  DocActivity,
+} from "../types"
 import type { DocSnapshotItem } from "./activity"
 import {
   advanceDocSnapshot,
+  assignActivityEventIds,
+  buildChangedDocsSql,
   buildDocSnapshot,
   buildDocSnapshotPageSql,
+  buildDocSnapshotProbeSql,
   countStructuralActivities,
   escapeSqlString,
+  fetchChangedDocs,
   fetchDocSnapshot,
+  fetchDocSnapshotProbe,
   formatActivityTime,
   isBulkDocChange,
-  mergeDocActivities,
+  localDayKey,
+  maxUpdatedOfSnapshot,
+  mergeActivityLog,
+  mergeChangedDocs,
+  normalizeActivityLog,
+  parseDocSnapshotProbe,
   parseSiyuanTime,
+  planDocSnapshotRefresh,
   shouldRefreshActivityForMessage,
   toDocSnapshotItem,
   verifyDocDeletions,
 } from "./activity"
+import {
+  afterEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest"
 
 function item(id: string, overrides: Partial<DocSnapshotItem> = {}): DocSnapshotItem {
   return {
@@ -45,6 +65,26 @@ function activity(
     ...extra,
   }
 }
+
+function record(
+  docId: string,
+  action: DocActivity["action"],
+  at: number,
+  extra: Partial<ActivityRecord> = {},
+): ActivityRecord {
+  return {
+    eventId: `${docId}-${action}-${at}`,
+    docId,
+    action,
+    title: `title-${docId}`,
+    at,
+    ...extra,
+  }
+}
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
 describe("文档快照解析", () => {
   it("忽略空 ID 并规范化字段类型", () => {
@@ -112,6 +152,103 @@ describe("文档快照 SQL 分页", () => {
   })
 })
 
+describe("快照探针与增量查询", () => {
+  it("探针 SQL 只返回 count 与 maxUpdated，解析失败抛错", () => {
+    const stmt = buildDocSnapshotProbeSql()
+    expect(stmt).toContain("COUNT(*) AS count")
+    expect(stmt).toContain("MAX(updated)")
+    expect(stmt).toContain("type = 'd'")
+
+    expect(parseDocSnapshotProbe([{ count: "12", maxUpdated: "20260101000000" }])).toEqual({
+      count: 12,
+      maxUpdated: "20260101000000",
+    })
+    expect(() => parseDocSnapshotProbe([])).toThrow(/没有返回/)
+    expect(() => parseDocSnapshotProbe([{ count: -1 }])).toThrow(/非法/)
+    expect(() => parseDocSnapshotProbe([{ count: "abc" }])).toThrow(/非法/)
+  })
+
+  it("探针被截断时抛错", async () => {
+    await expect(fetchDocSnapshotProbe(async () => ({
+      rows: [{ count: 1, maxUpdated: "" }],
+      truncated: true,
+    }))).rejects.toThrow(/截断/)
+  })
+
+  it("增量 SQL 显式 LIMIT、转义水位线，达到上限时标记 reachedLimit", async () => {
+    const stmt = buildChangedDocsSql("a'b", 2)
+    expect(stmt).toContain("updated > 'a''b'")
+    expect(stmt).toContain("ORDER BY id LIMIT 2")
+
+    const calls: string[] = []
+    const fetched = await fetchChangedDocs(async (sql) => {
+      calls.push(sql)
+      return {
+        rows: [item("a"), item("b")],
+        truncated: false,
+      }
+    }, "a'b", 2)
+    expect(calls[0]).toContain("LIMIT 2")
+    expect(fetched.reachedLimit).toBe(true)
+    expect(fetched.rows).toHaveLength(2)
+
+    const truncated = await fetchChangedDocs(async () => ({
+      rows: [item("a")],
+      truncated: true,
+    }), "20260101000000", 10)
+    expect(truncated.reachedLimit).toBe(true)
+  })
+
+  it("增量结果只更新已有文档，未知 ID / 达到上限 / 坏行均退回全量", () => {
+    const previous = snapshot([item("a"), item("b")])
+    const merged = mergeChangedDocs(previous, [item("a", { content: "new", updated: "20260101000001" })], 10)
+    expect(merged.fallback).toBe(false)
+    expect(merged.snapshot.get("a")?.content).toBe("new")
+    expect(merged.snapshot.get("b")?.content).toBe("title-b")
+    // 不改动原快照
+    expect(previous.get("a")?.content).toBe("title-a")
+
+    expect(mergeChangedDocs(previous, [item("c")], 10).fallback).toBe(true)
+    expect(mergeChangedDocs(previous, [item("a")], 1).fallback).toBe(true)
+    expect(mergeChangedDocs(previous, [{ id: "" }], 10).fallback).toBe(true)
+  })
+
+  it("按快照求最大 updated 水位", () => {
+    const current = snapshot([
+      item("a", { updated: "20260101000000" }),
+      item("b", { updated: "20260102000000" }),
+      item("c", { updated: "20251231000000" }),
+    ])
+    expect(maxUpdatedOfSnapshot(current)).toBe("20260102000000")
+    expect(maxUpdatedOfSnapshot(new Map())).toBe("")
+  })
+
+  it("轮询模式：强制/无基线/待删除/对账到期/数量变化/水位回退 → full；未变 → skip；仅水位前进 → incremental", () => {
+    const previous = snapshot([
+      item("a", { updated: "20260101000000" }),
+      item("b", { updated: "20260101000001" }),
+    ])
+    const base = {
+      forceFull: false,
+      previous,
+      probe: { count: 2, maxUpdated: "20260101000001" },
+      pendingDeletions: 0,
+      lastFullAt: 1000,
+      now: 2000,
+      reconcileIntervalMs: 300000,
+    }
+
+    expect(planDocSnapshotRefresh(base)).toBe("skip")
+    expect(planDocSnapshotRefresh({ ...base, probe: { count: 2, maxUpdated: "20260101000002" } })).toBe("incremental")
+    expect(planDocSnapshotRefresh({ ...base, forceFull: true })).toBe("full")
+    expect(planDocSnapshotRefresh({ ...base, previous: null })).toBe("full")
+    expect(planDocSnapshotRefresh({ ...base, pendingDeletions: 1 })).toBe("full")
+    expect(planDocSnapshotRefresh({ ...base, now: 301000 })).toBe("full")
+    expect(planDocSnapshotRefresh({ ...base, probe: { count: 3, maxUpdated: "20260101000001" } })).toBe("full")
+    expect(planDocSnapshotRefresh({ ...base, probe: { count: 2, maxUpdated: "20251231000000" } })).toBe("full")
+  })
+})
+
 describe("文档动态 diff", () => {
   it("首次快照只建立基线，不产出事件", () => {
     const first = advanceDocSnapshot(null, new Map(), snapshot([item("a")]), 1000)
@@ -144,12 +281,14 @@ describe("文档动态 diff", () => {
       docId: "created",
       action: "created",
       title: "fresh",
+      hpath: "/title-created",
       at: 1234,
     })
     expect(byId.get("rename")).toEqual({
       docId: "rename",
       action: "renamed",
       title: "new",
+      hpath: "/moved/new",
       fromTitle: "old",
       at: 1234,
     })
@@ -165,6 +304,7 @@ describe("文档动态 diff", () => {
       docId: "edit",
       action: "modified",
       title: "edit",
+      hpath: "/edit",
       at: 1234,
     })
     expect(byId.has("same")).toBe(false)
@@ -183,6 +323,7 @@ describe("文档动态 diff", () => {
       docId: "b",
       action: "deleted",
       title: "title-b",
+      hpath: "/title-b",
       at: 200,
     }])
     expect(second.pendingDeletions.size).toBe(0)
@@ -236,24 +377,103 @@ describe("文档动态 diff", () => {
   })
 })
 
-describe("动态列表与 Toast 计数", () => {
-  it("按 docId 去重、最新事件在前并裁剪到上限", () => {
-    const list = [
-      activity("a", "modified", { at: 1 }),
-      activity("b", "modified", { at: 2 }),
-    ]
-    const merged = mergeDocActivities(list, [
-      activity("a", "renamed", { at: 3, fromTitle: "old" }),
-      activity("c", "created", { at: 4 }),
-    ], 2)
-    expect(merged.map(event => event.docId)).toEqual(["c", "a"])
-    expect(merged[1]?.action).toBe("renamed")
+describe("事件日志", () => {
+  it("本地日期键按本地自然日", () => {
+    expect(localDayKey(new Date(2026, 11, 16, 23, 59, 59).getTime())).toBe("2026-12-16")
+    expect(localDayKey(new Date(2026, 0, 1, 0, 0, 0).getTime())).toBe("2026-01-01")
   })
 
-  it("没有新事件时返回原列表副本", () => {
-    const list = [activity("a", "modified")]
-    const merged = mergeDocActivities(list, [], 10)
-    expect(merged).toEqual(list)
+  it("为事件分配唯一 eventId 并推进序号", () => {
+    const assigned = assignActivityEventIds([
+      activity("a", "created"),
+      activity("b", "modified"),
+    ], 4, 1234)
+    expect(assigned.nextSeq).toBe(6)
+    expect(assigned.records[0]?.eventId).toMatch(/^evt-/)
+    expect(assigned.records[1]?.eventId).not.toBe(assigned.records[0]?.eventId)
+  })
+
+  it("合并日志按时间倒序，保留同文档不同动作，仅合并紧邻的同文档 modified", () => {
+    const list = [record("a", "modified", 10), record("b", "created", 5)]
+    const merged = mergeActivityLog(
+      list,
+      [record("a", "modified", 20), record("c", "renamed", 15)],
+      50,
+    )
+    expect(merged.map(event => `${event.docId}:${event.action}:${event.at}`)).toEqual([
+      "a:modified:20",
+      "c:renamed:15",
+      "a:modified:10",
+      "b:created:5",
+    ])
+
+    const coalesced = mergeActivityLog(
+      [record("a", "modified", 10), record("b", "created", 5)],
+      [record("a", "modified", 20)],
+      50,
+    )
+    expect(coalesced.map(event => `${event.docId}:${event.action}:${event.at}`)).toEqual([
+      "a:modified:20",
+      "b:created:5",
+    ])
+
+    const createdHead = mergeActivityLog(
+      [record("a", "created", 5)],
+      [record("a", "modified", 20)],
+      50,
+    )
+    expect(createdHead.map(event => `${event.docId}:${event.action}:${event.at}`)).toEqual([
+      "a:modified:20",
+      "a:created:5",
+    ])
+  })
+
+  it("合并日志按上限裁剪且事件 ID 去重", () => {
+    const merged = mergeActivityLog(
+      [record("a", "modified", 10)],
+      [record("b", "created", 20), record("c", "created", 30)],
+      2,
+    )
+    expect(merged).toHaveLength(2)
+    expect(merged.map(event => event.docId)).toEqual(["c", "b"])
+
+    const deduped = mergeActivityLog([], [record("b", "created", 20), record("b", "created", 20)], 50)
+    expect(deduped).toHaveLength(1)
+  })
+
+  it("校验持久化日志：跨日/坏数据清空，过滤非法项并截断", () => {
+    const today = "2026-12-16"
+    expect(normalizeActivityLog(null, today)).toEqual({ day: today, events: [] })
+    expect(normalizeActivityLog({ day: "2026-12-15", events: [record("a", "created", 1)] }, today))
+      .toEqual({ day: today, events: [] })
+
+    const normalized = normalizeActivityLog({
+      day: today,
+      events: [
+        record("a", "created", 1),
+        { nope: true },
+        record("a", "created", 1),
+        record("b", "modified", 2, { hpath: "/b" }),
+      ],
+    }, today, 2)
+    expect(normalized.events).toHaveLength(2)
+    expect(normalized.events[0]?.eventId).toBe("a-created-1")
+    expect(normalized.events[1]).toEqual({
+      eventId: "b-modified-2",
+      docId: "b",
+      action: "modified",
+      title: "title-b",
+      hpath: "/b",
+      at: 2,
+    })
+  })
+})
+
+describe("动态列表与 Toast 计数", () => {
+  it("没有新事件时返回原列表副本并裁剪", () => {
+    const list = [record("a", "modified", 1), record("b", "modified", 2)]
+    const merged = mergeActivityLog(list, [], 1)
+    expect(merged).toEqual([list[0]])
     expect(merged).not.toBe(list)
   })
 

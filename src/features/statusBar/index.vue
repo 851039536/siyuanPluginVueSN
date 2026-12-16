@@ -26,6 +26,7 @@
       :today-tooltip="todayTooltip"
       :activity-rows="activityRows"
       :toast-messages="toastMessages"
+      :query-failed="queryFailed"
       @toast-update="handleToastUpdate"
     /><!--
     --><MonitorItem
@@ -159,8 +160,9 @@ const {
 const {
   rows: activityRows,
   toastMessages,
+  queryFailed,
   handleToastUpdate,
-} = useDocActivity(props.plugin, i18n)
+} = useDocActivity(props.plugin, i18n, storage)
 
 /**
  * 状态栏固定项（监控项 + 功能快捷项**共用同一份有序列表**）。

@@ -14,6 +14,7 @@
   "noActiveDocument": "未找到当前激活的文档",
   "insertSuccess": "插入成功",
   "insertFailed": "插入失败: ",
+  "tooManyHeadings": "子文档标题数量超过 50000，无法生成完整大纲",
   "untitled": "无标题",
   "noHeadings": "当前文档没有标题",
   "noSubDocuments": "当前文档没有子文档",

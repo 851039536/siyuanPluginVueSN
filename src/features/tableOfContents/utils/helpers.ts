@@ -44,6 +44,9 @@ export function escapeSqlString(str: string): string {
   return str.replace(/'/g, "''")
 }
 
+/** 单文档索引块查询上限：显式 LIMIT 绕开思源 SQL 默认 64 行截断 */
+const INDEX_BLOCK_QUERY_LIMIT = 10000
+
 /**
  * 查找文档中该类型的所有索引块 ID。
  * 第一步：通过 ial LIKE 找到候选块，第二步：通过 getBlockAttrs 过滤类型。
@@ -62,9 +65,13 @@ export async function findExistingIndexBlockIds(
       WHERE b.root_id = '${safeDocId}'
       AND b.ial LIKE '%custom-toc-type%'
       ORDER BY b.sort ASC
+      LIMIT ${INDEX_BLOCK_QUERY_LIMIT}
     `)
 
     if (!rows || rows.length === 0) return []
+    if (rows.length >= INDEX_BLOCK_QUERY_LIMIT) {
+      console.warn(`[tableOfContents] 索引块查询达到上限 ${INDEX_BLOCK_QUERY_LIMIT}，结果可能不完整`)
+    }
 
     const attrPromises = rows.map((r: any) => api.getBlockAttrs(r.id))
     const allAttrs = await Promise.all(attrPromises)

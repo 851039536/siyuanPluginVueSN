@@ -230,6 +230,10 @@ export const JSON_SLOTS = [
   jsonSlot("statusBar.monitors", ["statusBar"], "statusBar-monitors", "状态栏监控项", { legacyName: true }),
   jsonSlot("statusBar.categories", ["statusBar"], "statusBar-categories", "状态栏分类", { legacyName: true }),
   jsonSlot("statusBar.featureCategory", ["statusBar"], "statusBar-feature-category", "功能分类映射", { legacyName: true }),
+  jsonSlot("statusBar.activity", ["statusBar"], "status-bar-activity", "今日文档动态", {
+    growth: true,
+    notes: "按本地日期保存观测到的动态，最多 50 条；跨日清空，事件到达时整份重写",
+  }),
 
   // ==================== statistics ====================
   jsonSlot("statistics.history", ["statistics"], "statistics-history", "统计历史快照", {

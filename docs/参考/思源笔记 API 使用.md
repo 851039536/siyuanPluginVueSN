@@ -584,7 +584,7 @@
   }
   ```
 
-> ⚠️ 思源（3.9.0 实测）会对**未显式写 `LIMIT`** 的查询施加 `search.limit`（默认 64）并截断，响应顶层会带 `limit` / `truncated`（`truncated: true` 表示 `data` 不完整）。需要全量结果时必须自行写显式 `LIMIT` 并分页；插件侧用 `src/api.ts` 的 `sqlWithMeta()` 读取这两个字段，`sql()` / `sqlOrThrow()` 只返回 `data`，不要用它们判断记录是否存在。
+> ⚠️ 思源（3.9.0 实测）会对**未显式写 `LIMIT`** 的查询施加 `search.limit`（默认 64）并截断，响应顶层会带 `limit` / `truncated`（`truncated: true` 表示 `data` 不完整）。需要全量结果时必须自行写显式 `LIMIT` 并分页；插件侧用 `src/api.ts` 的 `sqlWithMeta()` 读取这两个字段。运行时防护：`sqlOrThrow()` 遇到 `truncated` 直接抛错，`sql()` 遇到 `truncated` 打 `console.warn` 并返回已有行，**多行查询仍须显式 `LIMIT` 或分页**。
 
 ### 提交事务
 

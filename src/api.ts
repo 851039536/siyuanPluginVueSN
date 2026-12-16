@@ -753,14 +753,6 @@ export async function listTags(): Promise<TagInfo[]> {
 
 // **************************************** SQL ****************************************
 
-export async function sql(sql: string): Promise<any[]> {
-  const sqldata = {
-    stmt: sql,
-  }
-  const url = "/api/query/sql"
-  return request(url, sqldata)
-}
-
 /**
  * `/api/query/sql` 的完整结果：
  * 思源（3.9.0 实测）会对**未显式写 LIMIT** 的查询施加 `search.limit`（默认 64）并截断，
@@ -792,11 +784,33 @@ export async function sqlWithMeta(stmt: string): Promise<SqlQueryResult> {
 }
 
 /**
+ * 执行 SQL 并返回数据行（失败返回 null，保持历史尽力而为语义）。
+ * 结果被服务端截断（未写 LIMIT 且超过 `search.limit`）时打告警，避免静默丢行。
+ */
+export async function sql(stmt: string): Promise<any[]> {
+  try {
+    const result = await sqlWithMeta(stmt)
+    if (result.truncated) {
+      const preview = stmt.replace(/\s+/g, " ").trim().slice(0, 120)
+      console.warn(`[api] SQL 结果被服务端默认上限截断，请显式写 LIMIT 或分页：${preview}`)
+    }
+    return result.rows
+  } catch {
+    return null as unknown as any[]
+  }
+}
+
+/**
  * 与 `sql()` 相同，但 SQL 出错（`code !== 0`）时抛出带内核 msg 的错误。
  * 供需要区分「查询结果为空」与「查询失败」的调用方使用（`sql()` 会把失败吞成 null）。
+ * 结果被服务端截断时同样抛错，强制调用方显式 LIMIT / 分页，不能把不完整结果当全量。
  */
 export async function sqlOrThrow(stmt: string): Promise<any[]> {
-  return (await sqlWithMeta(stmt)).rows
+  const result = await sqlWithMeta(stmt)
+  if (result.truncated) {
+    throw new Error(`SQL result truncated by server default limit; add explicit LIMIT or paginate: ${stmt.slice(0, 120)}`)
+  }
+  return result.rows
 }
 
 export async function getBlockByID(blockId: string): Promise<Block> {

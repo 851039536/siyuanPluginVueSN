@@ -149,7 +149,8 @@ export class DocCountManager {
     this.refreshing = true
     try {
       const rows = await this.query<{ box: string; count: number }>(
-        "SELECT box, count(*) as count FROM blocks WHERE type = 'd' GROUP BY box",
+        // 显式 LIMIT：思源 SQL 对未写 LIMIT 的查询默认按 search.limit（64）截断，笔记本数会丢
+        "SELECT box, count(*) as count FROM blocks WHERE type = 'd' GROUP BY box LIMIT 10000",
       )
       if (!this.active) return
       const next = new Map<string, number>()

@@ -35,6 +35,10 @@
   opacity: 0.35;
 }
 
+.activity-query-error {
+  margin-bottom: $s-2;
+}
+
 .activity-list {
   display: flex;
   flex-direction: column;
@@ -68,13 +72,28 @@
   opacity: 0.55;
 }
 
-.activity-row__desc {
+.activity-row__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   min-width: 0;
+}
+
+.activity-row__desc {
   overflow: hidden;
   color: var(--b3-theme-on-surface);
   font-size: $t-xs;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.activity-row__path {
+  overflow: hidden;
+  color: var(--b3-theme-on-surface);
+  font-size: $t-2xs;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.55;
 }
 
 // 浮层已 Teleport 到 body；Toast 默认贴底 16px 会盖住状态栏，抬高到状态栏之上

@@ -8,10 +8,17 @@
  * 2. `truncated === true` 时直接失败，绝不让不完整结果进入比对；
  * 3. 文档从快照中消失后要连续缺席两次完整快照才确认删除，避免索引瞬时抖动误报。
  */
-import type { DocActivity, StructuralActivityAction } from "../types"
+import type {
+  ActivityRecord,
+  DocActivity,
+  DocActivityAction,
+  StatusBarActivityLog,
+  StructuralActivityAction,
+} from "../types"
 import {
   ACTIVITY_BULK_CHANGE_MIN,
   DOC_SNAPSHOT_PAGE_SIZE,
+  MAX_ACTIVITY_ITEMS,
 } from "../types"
 
 export interface DocSnapshotItem {
@@ -105,6 +112,130 @@ export async function fetchDocSnapshot(
   }
 }
 
+export interface DocSnapshotProbe {
+  count: number
+  maxUpdated: string
+}
+
+/** 轻量探针：不返回文档行，只判断“数量或最大更新时间是否可能变化” */
+export const DOC_SNAPSHOT_PROBE_SQL = "SELECT COUNT(*) AS count, COALESCE(MAX(updated), '') AS maxUpdated FROM blocks WHERE type = 'd'"
+
+export function buildDocSnapshotProbeSql(): string {
+  return DOC_SNAPSHOT_PROBE_SQL
+}
+
+export function parseDocSnapshotProbe(rows: readonly any[]): DocSnapshotProbe {
+  const row = rows[0]
+  if (!row || typeof row !== "object") {
+    throw new Error("文档快照探针没有返回数据")
+  }
+  const count = Number((row as { count?: unknown }).count)
+  if (!Number.isFinite(count) || count < 0) {
+    throw new Error("文档快照探针 count 非法")
+  }
+  return {
+    count: Math.trunc(count),
+    maxUpdated: String((row as { maxUpdated?: unknown }).maxUpdated ?? ""),
+  }
+}
+
+export async function fetchDocSnapshotProbe(query: DocSnapshotQueryFn): Promise<DocSnapshotProbe> {
+  const page = await query(buildDocSnapshotProbeSql())
+  if (page.truncated) throw new Error("文档快照探针结果被截断")
+  return parseDocSnapshotProbe(Array.isArray(page.rows) ? page.rows : [])
+}
+
+/** 增量查询：只取 updated 晚于水位线的文档（必须显式 LIMIT 绕开默认截断） */
+export function buildChangedDocsSql(
+  watermark: string,
+  pageSize: number = DOC_SNAPSHOT_PAGE_SIZE,
+): string {
+  const limit = Math.max(1, Math.trunc(pageSize))
+  return "SELECT id, content, path, hpath, updated FROM blocks"
+    + " WHERE type = 'd'"
+    + ` AND updated > '${escapeSqlString(watermark)}'`
+    + ` ORDER BY id LIMIT ${limit}`
+}
+
+export interface ChangedDocsFetch {
+  rows: any[]
+  reachedLimit: boolean
+  pageSize: number
+}
+
+export async function fetchChangedDocs(
+  query: DocSnapshotQueryFn,
+  watermark: string,
+  pageSize: number = DOC_SNAPSHOT_PAGE_SIZE,
+): Promise<ChangedDocsFetch> {
+  const limit = Math.max(1, Math.trunc(pageSize))
+  const page = await query(buildChangedDocsSql(watermark, limit))
+  const rows = Array.isArray(page.rows) ? page.rows : []
+  // 被标记截断时与触达 LIMIT 同样处理：调用方退回全量快照，不冒险拼接增量
+  return {
+    rows,
+    reachedLimit: page.truncated === true || rows.length >= limit,
+    pageSize: limit,
+  }
+}
+
+export interface ChangedDocsMerge {
+  snapshot: Map<string, DocSnapshotItem>
+  /** true 表示增量信息不足以还原状态，调用方应退回全量快照 */
+  fallback: boolean
+}
+
+export function mergeChangedDocs(
+  previous: ReadonlyMap<string, DocSnapshotItem>,
+  rows: readonly any[],
+  pageLimit: number = DOC_SNAPSHOT_PAGE_SIZE,
+): ChangedDocsMerge {
+  if (rows.length >= Math.max(1, Math.trunc(pageLimit))) {
+    return { snapshot: new Map(), fallback: true }
+  }
+  const snapshot = new Map(previous)
+  for (const row of rows) {
+    const item = toDocSnapshotItem(row)
+    // 数量未变时出现未知文档 ID，可能是“同轮新建 + 删除”，必须退回全量
+    if (!item || !previous.has(item.id)) {
+      return { snapshot: new Map(), fallback: true }
+    }
+    snapshot.set(item.id, item)
+  }
+  return { snapshot, fallback: false }
+}
+
+export function maxUpdatedOfSnapshot(snapshot: ReadonlyMap<string, DocSnapshotItem>): string {
+  let max = ""
+  for (const item of snapshot.values()) {
+    if (item.updated > max) max = item.updated
+  }
+  return max
+}
+
+export type DocSnapshotRefreshMode = "full" | "incremental" | "skip"
+
+export interface DocSnapshotRefreshInput {
+  forceFull: boolean
+  previous: ReadonlyMap<string, DocSnapshotItem> | null
+  probe: DocSnapshotProbe
+  pendingDeletions: number
+  lastFullAt: number
+  now: number
+  reconcileIntervalMs: number
+}
+
+/** 依据探针与状态决定本轮轮询：全量 / 增量 / 跳过 */
+export function planDocSnapshotRefresh(input: DocSnapshotRefreshInput): DocSnapshotRefreshMode {
+  if (input.forceFull || !input.previous || input.pendingDeletions > 0) return "full"
+  if (input.now - input.lastFullAt >= input.reconcileIntervalMs) return "full"
+  if (input.probe.count !== input.previous.size) return "full"
+  const previousMax = maxUpdatedOfSnapshot(input.previous)
+  if (input.probe.maxUpdated < previousMax) return "full"
+  if (input.probe.maxUpdated === previousMax) return "skip"
+  return "incremental"
+}
+
 /** 总变更（新增/修改/重命名/移动/删除）超过 max(阈值, 快照量 * 20%) 时视为批量变化 */
 export function isBulkDocChange(
   previousSize: number,
@@ -167,6 +298,7 @@ export function advanceDocSnapshot(
         docId: id,
         action: "created",
         title: current.content,
+        hpath: current.hpath || current.path,
         at: parseSiyuanTime(current.updated) ?? now,
       })
       continue
@@ -177,6 +309,7 @@ export function advanceDocSnapshot(
         docId: id,
         action: "renamed",
         title: current.content,
+        hpath: current.hpath || current.path,
         fromTitle: before.content,
         // 标题/路径操作若同步刷新了 updated 就用文档时间，否则回落到检测时刻
         at: current.updated !== before.updated
@@ -203,6 +336,7 @@ export function advanceDocSnapshot(
         docId: id,
         action: "modified",
         title: current.content,
+        hpath: current.hpath || current.path,
         at: parseSiyuanTime(current.updated) ?? now,
       })
     }
@@ -227,6 +361,7 @@ export function advanceDocSnapshot(
     docId: id,
     action: "deleted",
     title: before.content,
+    hpath: before.hpath || before.path,
     at: now,
   }))
 
@@ -242,25 +377,116 @@ export function advanceDocSnapshot(
   }
 }
 
-/** 文档 ID 去重后按时间倒序合并，并裁剪到上限 */
-export function mergeDocActivities(
-  list: readonly DocActivity[],
+/** 本地自然日键（`YYYY-MM-DD`），用于跨日清空动态日志 */
+export function localDayKey(at: number): string {
+  const date = new Date(at)
+  const month = String(date.getMonth() + 1).padStart(2, "0")
+  const day = String(date.getDate()).padStart(2, "0")
+  return `${date.getFullYear()}-${month}-${day}`
+}
+
+/** 为状态机事件分配唯一 eventId，供列表 key 与持久化使用 */
+export function assignActivityEventIds(
   events: readonly DocActivity[],
-  max: number,
-): DocActivity[] {
-  const limit = Math.max(0, max)
-  if (!events.length) return list.slice(0, limit)
-  // 同一轮内按 docId 只保留最后一次事件；Map 的插入顺序用于还原「最新在前」
-  const latest = new Map<string, DocActivity>()
-  for (const event of events) {
-    latest.delete(event.docId)
-    latest.set(event.docId, event)
+  startSeq: number,
+  stamp: number = Date.now(),
+): { records: ActivityRecord[]; nextSeq: number } {
+  let seq = Number.isFinite(startSeq) ? Math.max(0, Math.trunc(startSeq)) : 0
+  const records = events.map(event => ({
+    ...event,
+    eventId: `evt-${stamp.toString(36)}-${(++seq).toString(36)}`,
+  }))
+  return { records, nextSeq: seq }
+}
+
+const ACTIVITY_ACTIONS: ReadonlySet<string> = new Set([
+  "created",
+  "deleted",
+  "moved",
+  "renamed",
+  "modified",
+])
+
+function toActivityRecord(value: unknown): ActivityRecord | null {
+  if (!value || typeof value !== "object") return null
+  const raw = value as Record<string, unknown>
+  const eventId = typeof raw.eventId === "string" ? raw.eventId : ""
+  const docId = typeof raw.docId === "string" ? raw.docId : ""
+  const action = raw.action
+  const at = typeof raw.at === "number" && Number.isFinite(raw.at) ? raw.at : null
+  if (!eventId || !docId || typeof action !== "string" || !ACTIVITY_ACTIONS.has(action) || at === null) {
+    return null
   }
-  const merged = [...latest.values()].reverse()
-  for (const item of list) {
-    if (!latest.has(item.docId)) merged.push(item)
+  const record: ActivityRecord = {
+    eventId,
+    docId,
+    action: action as DocActivityAction,
+    title: typeof raw.title === "string" ? raw.title : "",
+    at,
   }
-  return merged.slice(0, limit)
+  if (typeof raw.hpath === "string" && raw.hpath) record.hpath = raw.hpath
+  if (typeof raw.fromTitle === "string") record.fromTitle = raw.fromTitle
+  if (typeof raw.fromPath === "string") record.fromPath = raw.fromPath
+  if (typeof raw.toPath === "string") record.toPath = raw.toPath
+  return record
+}
+
+/** 校验持久化日志：仅接受当天、结构合法的记录，最多保留 max 条 */
+export function normalizeActivityLog(
+  raw: unknown,
+  todayKey: string,
+  max: number = MAX_ACTIVITY_ITEMS,
+): StatusBarActivityLog {
+  if (!raw || typeof raw !== "object") return { day: todayKey, events: [] }
+  const value = raw as { day?: unknown; events?: unknown }
+  if (value.day !== todayKey || !Array.isArray(value.events)) {
+    return { day: todayKey, events: [] }
+  }
+  const limit = Math.max(0, Math.trunc(max))
+  const seen = new Set<string>()
+  const events: ActivityRecord[] = []
+  for (const candidate of value.events) {
+    const record = toActivityRecord(candidate)
+    if (!record || seen.has(record.eventId)) continue
+    seen.add(record.eventId)
+    events.push(record)
+    if (events.length >= limit) break
+  }
+  return { day: todayKey, events }
+}
+
+/**
+ * 事件日志合并：新事件按时间倒序插入，保留同文档的不同动作；
+ * 仅将紧邻的同一文档 `modified` 合并为最新一条，避免连续编辑刷屏。
+ */
+export function mergeActivityLog(
+  list: readonly ActivityRecord[],
+  incoming: readonly ActivityRecord[],
+  max: number = MAX_ACTIVITY_ITEMS,
+): ActivityRecord[] {
+  const limit = Math.max(0, Math.trunc(max))
+  if (limit === 0) return []
+  if (!incoming.length) return list.slice(0, limit)
+  const deduped = new Map<string, ActivityRecord>()
+  for (const record of list) deduped.set(record.eventId, record)
+  for (const record of incoming) deduped.set(record.eventId, record)
+  const sorted = [...deduped.values()].sort((a, b) => b.at - a.at)
+  const merged: ActivityRecord[] = []
+  for (const record of sorted) {
+    const newer = merged[merged.length - 1]
+    if (
+      newer
+      && record.action === "modified"
+      && newer.action === "modified"
+      && newer.docId === record.docId
+    ) {
+      // 相邻的同一文档 modified 只保留较新一条（排序后 newer.at >= record.at）
+      continue
+    }
+    merged.push(record)
+    if (merged.length >= limit) break
+  }
+  return merged
 }
 
 export interface DocDeletionVerification {

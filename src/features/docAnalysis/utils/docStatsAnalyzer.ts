@@ -69,6 +69,7 @@ export async function analyzeDepth(notebookCondition: string, docStats: DocStats
       FROM blocks b
       WHERE b.type = 'd' ${notebookCondition}
       GROUP BY depth ORDER BY depth ASC
+      LIMIT 1024
     `)
     if (rows?.length > 0) {
       const distribution = rows.map((r: any) => ({ depth: r.depth || 0, count: r.cnt || 0 }))
@@ -197,6 +198,7 @@ export async function analyzeBookmarks(notebookCondition: string, docStats: DocS
       AND a.value != ''
       AND a.block_id IN (SELECT b.id FROM blocks b WHERE b.type = 'd' ${notebookCondition})
       GROUP BY a.value ORDER BY cnt DESC
+      LIMIT 500
     `)
     const distribution: BookmarkDetail[] = rows
       ? rows.map((r: any) => ({ value: r.value || "", count: r.cnt || 0 }))

@@ -7,7 +7,10 @@
 import type { Plugin } from "siyuan"
 import { PluginStorage } from "@/utils/pluginStorage"
 import { TypedStorage } from "@/utils/typedStorage"
-import type { StatusBarCategory } from "./index"
+import type {
+  StatusBarActivityLog,
+  StatusBarCategory,
+} from "./index"
 
 // ========== 存储键常量 ==========
 
@@ -20,6 +23,8 @@ const STORAGE_KEYS = {
   CATEGORIES: "statusBar-categories",
   /** 功能 → 分类 id 的单一归属映射 */
   FEATURE_CATEGORY: "statusBar-feature-category",
+  /** 今日文档动态（当天事件日志，跨日清空） */
+  ACTIVITY: "status-bar-activity",
 } as const
 
 /** 功能归属映射（功能 id → 分类 id） */
@@ -36,6 +41,8 @@ export class StatusBarStorage {
   readonly categories: TypedStorage<StatusBarCategory[]>
   /** 功能归属映射 */
   readonly featureCategory: TypedStorage<FeatureCategoryMap>
+  /** 今日文档动态事件日志 */
+  readonly activity: TypedStorage<StatusBarActivityLog>
 
   constructor(plugin: Plugin) {
     const storage = new PluginStorage(plugin)
@@ -43,5 +50,10 @@ export class StatusBarStorage {
     this.monitors = new TypedStorage(storage, STORAGE_KEYS.MONITORS, [])
     this.categories = new TypedStorage(storage, STORAGE_KEYS.CATEGORIES, [])
     this.featureCategory = new TypedStorage(storage, STORAGE_KEYS.FEATURE_CATEGORY, {})
+    this.activity = new TypedStorage<StatusBarActivityLog>(
+      storage,
+      STORAGE_KEYS.ACTIVITY,
+      { day: "", events: [] },
+    )
   }
 }

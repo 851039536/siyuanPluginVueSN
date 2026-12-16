@@ -12,6 +12,7 @@ import type { ActivityRow } from "../composables/useDocActivity"
 import { ref } from "vue"
 import Button from "@/components/Button.vue"
 import Drawer from "@/components/Drawer.vue"
+import Message from "@/components/Message.vue"
 import Tag from "@/components/Tag.vue"
 import Toast from "@/components/Toast.vue"
 import MonitorItem from "./MonitorItem.vue"
@@ -22,10 +23,12 @@ const props = defineProps<{
   todayDisplay: string
   /** 今日统计 tooltip，同时作为抽屉上半部分摘要 */
   todayTooltip: string
-  /** 会话内文档动态（由 statusBar 主入口常驻采集） */
+  /** 当天文档动态事件日志（由 statusBar 主入口常驻采集） */
   activityRows: ActivityRow[]
   /** 结构变更 Toast 消息 */
   toastMessages: ToastMessageOptionsPublic[]
+  /** 最近一次快照/探针查询是否失败 */
+  queryFailed: boolean
 }>()
 
 const emit = defineEmits<{
@@ -70,6 +73,13 @@ const drawerVisible = ref(false)
           <div class="activity-section-title">
             {{ i18n.activitySectionRecent }}
           </div>
+          <Message
+            v-if="queryFailed"
+            class="activity-query-error"
+            severity="warn"
+          >
+            {{ i18n.activityQueryFailed }}
+          </Message>
           <div
             v-if="activityRows.length === 0"
             class="activity-empty"
@@ -92,10 +102,17 @@ const drawerVisible = ref(false)
               >
                 {{ row.label }}
               </Tag>
-              <span
-                class="activity-row__desc"
-                :title="row.description"
-              >{{ row.description }}</span>
+              <div class="activity-row__text">
+                <span
+                  class="activity-row__desc"
+                  :title="row.description"
+                >{{ row.description }}</span>
+                <span
+                  v-if="row.hpath"
+                  class="activity-row__path"
+                  :title="row.hpath"
+                >{{ row.hpath }}</span>
+              </div>
             </li>
           </ul>
         </section>

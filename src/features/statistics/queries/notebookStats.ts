@@ -74,12 +74,14 @@ export async function getNotebookDocStats(): Promise<NotebookDocCount[]> {
     } = await getOpenNotebooks()
     if (notebooks.length === 0) return []
 
+    // 显式 LIMIT 绕开思源 SQL 默认 64 行截断；分组数不超过已打开笔记本数
     const rows = await executeSql<NotebookDocCountRow>(`
       SELECT box as notebook_id, COUNT(*) as doc_count
       FROM blocks
       WHERE type = 'd' AND box IN (${idList})
       GROUP BY box
       ORDER BY doc_count DESC
+      LIMIT ${notebooks.length}
     `)
 
     const result: NotebookDocCount[] = []
@@ -124,12 +126,14 @@ export async function getNotebookWordStats(): Promise<NotebookWordStat[]> {
     } = await getOpenNotebooks()
     if (notebooks.length === 0) return []
 
+    // 显式 LIMIT 绕开思源 SQL 默认 64 行截断；分组数不超过已打开笔记本数
     const rows = await executeSql<NotebookWordRow>(`
       SELECT box as notebook_id, SUM(length) as words
       FROM blocks
       WHERE type = 'p' AND length > 0 AND box IN (${idList})
       GROUP BY box
       ORDER BY words DESC
+      LIMIT ${notebooks.length}
     `)
 
     const result: NotebookWordStat[] = []

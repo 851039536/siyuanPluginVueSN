@@ -128,6 +128,28 @@ export function getNodeStream(): { stream: NodeStream } | null {
   }
 }
 
+/** 获取 Node.js stream/promises（用于带背压与错误传播的流式编排） */
+export function getNodeStreamPromises(): { pipeline: typeof import("node:stream/promises").pipeline } | null {
+  try {
+    const module = require("node:stream/promises") as typeof import("node:stream/promises")
+    if (typeof module.pipeline !== "function") return null
+    return { pipeline: module.pipeline }
+  } catch {
+    return null
+  }
+}
+
+/** 获取 Node.js zlib（仅用于兼容旧版 gzip 压缩包） */
+export function getNodeZlib(): { zlib: typeof import("node:zlib") } | null {
+  try {
+    const zlib = require("node:zlib") as typeof import("node:zlib")
+    if (!isUsableModule(zlib, ["createGunzip"])) return null
+    return { zlib }
+  } catch {
+    return null
+  }
+}
+
 /** 获取 Node.js http/https 模块（绕过浏览器 Mixed Content 限制的直连请求用） */
 export function getNodeHttp(): { http: NodeHttp, https: NodeHttps } | null {
   try {

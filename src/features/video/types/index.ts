@@ -1,8 +1,20 @@
 /**
  * 视频管理器模块 - 类型定义
  */
-import { Plugin, showMessage } from "siyuan"
+import { Plugin } from "siyuan"
 import { emitCustomEvent } from "@/utils/eventBus"
+import type { VideoFileKind } from "../utils/crypto"
+
+/** 视频列表条目（由目录扫描产出的只读元数据） */
+export interface VideoData {
+  name: string
+  path: string
+  category: string
+  /** 未知时可为 null；桌面端由 fs.stat 提供 */
+  size: number | null
+  modTime: number
+  kind: VideoFileKind
+}
 
 /**
  * FFmpeg 处理结果
@@ -53,7 +65,6 @@ export class VideoManager {
    */
   public init() {
     this.addCommand()
-    this.addEventListeners()
   }
 
   /**
@@ -70,32 +81,18 @@ export class VideoManager {
   }
 
   /**
-   * 添加事件监听
-   */
-  private addEventListeners() {
-    this.plugin.eventBus.on("click-blockicon", (event: any) => {
-      const { detail } = event
-      if (detail.type === "video") {
-        // 处理视频相关操作
-        showMessage("视频功能已触发", 2000, "info")
-      }
-    })
-  }
-
-  /**
    * 打开视频管理器
    */
   public openVideoManager() {
     // 触发全局事件，由主插件处理
     emitCustomEvent("openVideoManager")
-    showMessage("打开视频管理器", 2000, "info")
   }
 
   /**
    * 销毁
    */
   public destroy() {
-    // 清理逻辑
+    // 仅注册命令；不持有需要释放的监听器或定时器
   }
 }
 

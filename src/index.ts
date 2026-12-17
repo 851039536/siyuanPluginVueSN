@@ -140,6 +140,7 @@ export default class PluginSample extends Plugin {
     "__elevationAssistant", // 提权助手（persistent Modal Vue app + PowerShell 子进程）
     "__aiContentGenerator", // AI信息生成（Dock Vue app，register 内部自挂载）
     "__passwordVault", // 密码箱（自动备份调度 + 空闲锁定定时器 + 会话密钥）
+    "__videoManager", // 视频管理器（命令入口与功能启用标记，destroy 释放监听）
   ] as const
 
   onload() {

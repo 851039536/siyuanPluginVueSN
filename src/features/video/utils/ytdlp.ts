@@ -1,180 +1,70 @@
 /**
- * yt-dlp 视频下载模块
- * 支持从 YouTube、Bilibili 等网站下载视频
+ * yt-dlp 下载模块。
+ *
+ * 使用参数数组启动、按行解析输出，并以 `after_move:filepath` 给出的最终路径为准；
+ * Promise 只在进程退出或启动失败时结算一次，错误输出不会让进程继续在后台下载。
  */
-
-import { getWorkspacePath } from "./utils"
 import { getErrorMessage } from "@/utils/stringUtils"
+import { assertInsideVideoDirectory } from "./videoFs"
+import {
+  getToolPath,
+  YTDLP_PATH_KEY,
+  clearToolPath,
+  saveToolPath,
+} from "./toolPaths"
+import { probeExecutable, runProcess } from "./processRunner"
+import { getVideoRuntime } from "./videoRuntime"
+import { getWorkspacePath } from "./utils"
 
-/**
- * yt-dlp 下载结果
- */
 export interface YtdlpResult {
   success: boolean
   outputPath?: string
   fileName?: string
   error?: string
   progress?: number
+  aborted?: boolean
 }
 
-/**
- * yt-dlp 下载参数
- */
 export interface YtdlpDownloadParams {
   url: string
   outputPath?: string
   quality?: "best" | "1080p" | "720p" | "480p" | "360p"
   format?: "mp4" | "webm" | "mkv" | "best"
   subtitle?: boolean
+  signal?: AbortSignal
   onProgress?: (progress: number, status: string) => void
 }
 
-/**
- * 检查 yt-dlp 是否可用
- */
-export function isYtdlpAvailable(): boolean {
-  // 检查是否在 Electron 环境中
-  if (typeof window !== "undefined" && (window as any).require) {
-    try {
-      const { execSync } = (window as any).require("child_process")
-      // 尝试检查 yt-dlp 命令
-      execSync("yt-dlp --version", { stdio: "ignore" })
-      return true
-    } catch (e) {
-      return false
-    }
-  }
-  return false
-}
-
-/**
- * 获取 yt-dlp 可执行文件路径
- */
-function getYtdlpPath(): string {
-  const fs = (window as any).require("fs")
-
-  // 1. 从 localStorage 读取用户自定义路径（最高优先级）
-  const customPath = localStorage.getItem("siyuan-ytdlp-path")
-  if (customPath) {
-    try {
-      if (fs.existsSync(customPath)) {
-        return customPath
-      }
-    } catch (e) {
-      // 继续尝试其他路径
-    }
-  }
-
-  // 2. Windows 常见路径
-  const platform = (window as any).require("os").platform()
-  if (platform === "win32") {
-    const windowsPaths = [
-      "E:\\Program\\yt-dlp.exe", // 默认路径（最高优先级）
-      "yt-dlp.exe",
-      "yt-dlp",
-      "C:\\yt-dlp\\yt-dlp.exe",
-      "C:\\Users\\%USERNAME%\\AppData\\Roaming\\Python\\Scripts\\yt-dlp.exe",
-      "D:\\yt-dlp\\yt-dlp.exe",
-      "E:\\yt-dlp\\yt-dlp.exe",
-    ]
-
-    for (const path of windowsPaths) {
-      try {
-        // 展开环境变量
-        const expandedPath = path.replace(
-          "%USERNAME%",
-          (window as any).require("os").userInfo().username,
-        )
-        if (fs.existsSync(expandedPath)) {
-          return expandedPath
-        }
-      } catch (e) {
-        // 继续尝试下一个路径
-      }
-    }
-  }
-
-  // 3. macOS/Linux 常见路径
-  const unixPaths = [
-    "yt-dlp",
-    "/usr/local/bin/yt-dlp",
-    "/usr/bin/yt-dlp",
-    "/opt/homebrew/bin/yt-dlp",
-    "~/.local/bin/yt-dlp",
-  ]
-
-  for (const path of unixPaths) {
-    try {
-      // 展开波浪号
-      const expandedPath = path.replace(
-        "~",
-        (window as any).require("os").homedir(),
-      )
-      if (fs.existsSync(expandedPath)) {
-        return expandedPath
-      }
-    } catch (e) {
-      // 继续尝试下一个路径
-    }
-  }
-
-  // 4. 如果都没找到，返回默认命令（依赖 PATH）
-  return "yt-dlp"
-}
-
-/**
- * 设置自定义 yt-dlp 路径
- */
-export function setYtdlpPath(path: string): boolean {
-  try {
-    const fs = (window as any).require("fs")
-    if (fs.existsSync(path)) {
-      localStorage.setItem("siyuan-ytdlp-path", path)
-      return true
-    }
-    return false
-  } catch (e) {
-    return false
-  }
-}
-
-/**
- * 获取当前 yt-dlp 路径（用于显示）
- */
 export function getCurrentYtdlpPath(): string {
-  return getYtdlpPath()
+  return getToolPath(YTDLP_PATH_KEY, "yt-dlp", "ytdlp")
 }
 
-/**
- * 清除自定义 yt-dlp 路径
- */
+export function setYtdlpPath(path: string): boolean {
+  return saveToolPath(YTDLP_PATH_KEY, path)
+}
+
 export function clearYtdlpPath(): void {
-  localStorage.removeItem("siyuan-ytdlp-path")
+  clearToolPath(YTDLP_PATH_KEY)
 }
 
-/**
- * 获取 yt-dlp 版本信息
- */
+export async function isYtdlpAvailable(): Promise<boolean> {
+  return probeExecutable(getCurrentYtdlpPath(), ["--version"])
+}
+
+/** 测试任意候选路径能否实际启动 yt-dlp（设置对话框使用，不写入配置）。 */
+export async function testYtdlpExecutable(candidatePath: string): Promise<boolean> {
+  const candidate = String(candidatePath ?? "").trim()
+  if (!candidate) return false
+  return probeExecutable(candidate, ["--version"])
+}
+
 export async function getYtdlpVersion(): Promise<string> {
-  try {
-    const { execSync } = (window as any).require("child_process")
-    const version = execSync(`${getYtdlpPath()} --version`, {
-      encoding: "utf8",
-    })
-    return version.trim()
-  } catch (e) {
-    return "unknown"
-  }
+  const result = await runProcess(getCurrentYtdlpPath(), ["--version"], { timeoutMs: 10000 })
+  if (!result.success) return "unknown"
+  return result.stdout.trim().split("\n")[0] || "unknown"
 }
 
-/**
- * 解析下载质量参数
- */
-function getQualityFormat(quality: string, format: string): string {
-  if (format === "best") {
-    return "bestvideo+bestaudio/best"
-  }
-
+function getQualityFormat(quality: string): string {
   const qualityMap: Record<string, string> = {
     "best": "bestvideo[height<=?1080]+bestaudio/best",
     "1080p": "bestvideo[height<=1080]+bestaudio/best",
@@ -182,151 +72,114 @@ function getQualityFormat(quality: string, format: string): string {
     "480p": "bestvideo[height<=480]+bestaudio/best",
     "360p": "bestvideo[height<=360]+bestaudio/best",
   }
-
   return qualityMap[quality] || qualityMap.best
 }
 
-/**
- * 下载视频
- */
-export async function downloadVideo(
-  params: YtdlpDownloadParams,
-): Promise<YtdlpResult> {
-  const {
-    url,
-    quality = "best",
-    format = "mp4",
-    subtitle = false,
-    onProgress,
-  } = params
-
-  if (!url) {
-    return {
-      success: false,
-      error: "请输入视频 URL",
-    }
-  }
-
+function isHttpUrl(input: string): boolean {
   try {
-    const { spawn } = (window as any).require("child_process")
-    const ytdlpPath = getYtdlpPath()
-    const workspacePath = await getWorkspacePath()
-    const outputDir = params.outputPath || `${workspacePath}/data/video`
+    const parsed = new URL(input)
+    return parsed.protocol === "http:" || parsed.protocol === "https:"
+  } catch {
+    return false
+  }
+}
 
-    // 构建命令参数
-    const args: string[] = []
+function mapDiagnosticError(stderr: string, fallback: string): string {
+  if (/HTTP Error 404/i.test(stderr)) return "视频不存在或无法访问"
+  if (/sign in|login required|confirm your age/i.test(stderr)) return "该视频需要登录才能下载"
+  return fallback || "下载失败"
+}
 
-    // 输入 URL
-    args.push(url)
+/**
+ * 下载视频。进度来自完整的百分比输出行；结果文件名来自 yt-dlp 移动完成后的真实路径。
+ */
+export async function downloadVideo(params: YtdlpDownloadParams): Promise<YtdlpResult> {
+  const url = params.url.trim()
+  if (!url) return { success: false, error: "请输入视频 URL" }
+  if (!isHttpUrl(url)) return { success: false, error: "仅支持 http/https 视频链接" }
 
-    // 输出路径和文件名模板
-    args.push("-o", `${outputDir}/%(title)s.%(ext)s`)
+  const runtime = getVideoRuntime()
+  if (!runtime) return { success: false, error: "当前环境不支持视频下载" }
+  try {
+    const workspace = await getWorkspacePath()
+    if (!workspace) throw new Error("无法获取工作区路径")
+    const defaultDir = runtime.path.join(workspace, "data", "video")
+    const outputDir = params.outputPath
+      ? await assertInsideVideoDirectory(runtime, params.outputPath)
+      : defaultDir
+    await runtime.fs.promises.mkdir(outputDir, { recursive: true })
 
-    // 格式选择
-    if (format === "mp4") {
-      args.push("-f", getQualityFormat(quality, format))
-      args.push("--merge-output-format", "mp4")
-    } else if (format === "best") {
+    const format = params.format || "mp4"
+    const quality = params.quality || "best"
+    const args: string[] = [
+      url,
+      "-o",
+      runtime.path.join(outputDir, "%(title)s.%(ext)s"),
+      "--no-playlist",
+      "--no-quiet",
+      "--no-simulate",
+      "--newline",
+      "--progress",
+      "--no-overwrite-files",
+      "--print",
+      "after_move:filepath",
+    ]
+    if (format === "best") {
       args.push("-f", "bestvideo+bestaudio/best")
     } else {
-      args.push("-f", getQualityFormat(quality, format))
+      args.push("-f", getQualityFormat(quality))
       args.push("--merge-output-format", format)
     }
-
-    // 下载字幕
-    if (subtitle) {
-      args.push("--write-subs")
-      args.push("--sub-lang", "zh-Hans,en")
-      args.push("--embed-subs")
+    if (params.subtitle) {
+      args.push("--write-subs", "--sub-lang", "zh-Hans,en", "--embed-subs")
     }
 
-    // 不下载播放列表
-    args.push("--no-playlist")
-
-    // 显示进度
-    args.push("--newline")
-    args.push("--progress")
-
-    return new Promise((resolve) => {
-      const process = spawn(ytdlpPath, args)
-      let fileName = ""
-      let outputBuffer = ""
-
-      process.stdout.on("data", (data: Buffer) => {
-        const output = data.toString("utf8")
-        outputBuffer += output
-
-        // 解析进度信息
-        const downloadMatch = output.match(/\[download\]\s+(\d+(?:\.\d*)?)%/)
-        if (downloadMatch) {
-          const progress = Number.parseFloat(downloadMatch[1])
-          onProgress?.(progress, "下载中...")
-        }
-
-        // 提取文件名
-        const destinationMatch = output.match(/\[download\] Destination: (.+)/)
-        if (destinationMatch) {
-          fileName = destinationMatch[1].split(/[/\\]/).pop() || ""
-        }
-
-        // 检测完成
-        if (output.includes("[download] 100%")) {
-          onProgress?.(100, "下载完成！")
-        }
-      })
-
-      process.stderr.on("data", (data: Buffer) => {
-        const error = data.toString("utf8")
-        console.error("yt-dlp error:", error)
-
-        // 检测错误
-        if (error.includes("HTTP Error 404")) {
-          resolve({
-            success: false,
-            error: "视频不存在或无法访问",
-          })
-        } else if (error.includes("sign in")) {
-          resolve({
-            success: false,
-            error: "该视频需要登录才能下载",
-          })
-        }
-      })
-
-      process.on("close", (code: number) => {
-        if (code === 0) {
-          // 尝试从输出中提取文件名
-          if (!fileName) {
-            const destinationMatch = outputBuffer.match(
-              /\[download\] Destination: (.+)/,
-            )
-            if (destinationMatch) {
-              fileName = destinationMatch[1].split(/[/\\]/).pop() || ""
-            }
+    let finalPath = ""
+    const result = await runProcess(getCurrentYtdlpPath(), args, {
+      signal: params.signal,
+      onStdoutLine: (line) => {
+        const progressMatch = line.match(/^\[download\]\s+(\d+(?:\.\d+)?)%/)
+        if (progressMatch) {
+          const percent = Number.parseFloat(progressMatch[1])
+          if (Number.isFinite(percent)) {
+            params.onProgress?.(Math.min(100, Math.max(0, percent)), "下载中...")
           }
-
-          resolve({
-            success: true,
-            outputPath: outputDir,
-            fileName,
-          })
-        } else {
-          resolve({
-            success: false,
-            error: `下载失败，退出码: ${code}`,
-          })
+          return
         }
-      })
-
-      process.on("error", (error: Error) => {
-        resolve({
-          success: false,
-          error: `启动失败: ${error.message}`,
-        })
-      })
+        const candidate = line.trim()
+        if (candidate && !candidate.startsWith("[")) {
+          finalPath = candidate
+        }
+      },
     })
-  } catch (error: unknown) {
-    console.error("下载视频失败:", error)
+
+    if (result.aborted) {
+      return { success: false, aborted: true, error: "下载已取消" }
+    }
+    if (!result.success) {
+      return {
+        success: false,
+        error: mapDiagnosticError(result.stderr, getErrorMessage(result.error) || "下载失败"),
+      }
+    }
+
+    if (!finalPath) {
+      return { success: false, error: "无法确认下载结果文件" }
+    }
+    try {
+      const stat = await runtime.fs.promises.stat(finalPath)
+      if (!stat.isFile() || stat.size <= 0) throw new Error("输出文件为空")
+    } catch {
+      return { success: false, error: "下载已完成，但未找到输出文件" }
+    }
+    params.onProgress?.(100, "下载完成！")
+    return {
+      success: true,
+      outputPath: finalPath,
+      fileName: runtime.path.basename(finalPath),
+      progress: 100,
+    }
+  } catch (error) {
     return {
       success: false,
       error: getErrorMessage(error) || "下载失败",
@@ -334,30 +187,22 @@ export async function downloadVideo(
   }
 }
 
-/**
- * 获取视频信息（不下载）
- */
+/** 获取视频元数据（不下载）。 */
 export async function getVideoInfo(url: string): Promise<{
   title?: string
   duration?: number
   uploader?: string
   thumbnail?: string
 } | null> {
-  if (!isYtdlpAvailable()) {
-    return null
-  }
-
+  if (!isHttpUrl(url)) return null
   try {
-    const { execSync } = (window as any).require("child_process")
-    const ytdlpPath = getYtdlpPath()
-
-    const args = [url, "--dump-json", "--no-playlist", "--skip-download"]
-
-    const output = execSync(`${ytdlpPath} ${args.join(" ")}`, {
-      encoding: "utf8",
-    })
-    const info = JSON.parse(output)
-
+    const result = await runProcess(
+      getCurrentYtdlpPath(),
+      [url, "--dump-json", "--no-playlist", "--skip-download"],
+      { timeoutMs: 30000 },
+    )
+    if (!result.success) return null
+    const info = JSON.parse(result.stdout.trim())
     return {
       title: info.title,
       duration: info.duration,
@@ -370,9 +215,6 @@ export async function getVideoInfo(url: string): Promise<{
   }
 }
 
-/**
- * 获取支持的网站列表
- */
 export function getSupportedSites(): string[] {
   return [
     "YouTube",

@@ -1,5 +1,6 @@
 <!-- FFmpeg 路径设置对话框组件 -->
 <template>
+  <Teleport to="body">
   <Dialog
     :visible="visible"
     :header="t('ffmpegPathTitle')"
@@ -81,6 +82,7 @@
       </Button>
     </template>
   </Dialog>
+  </Teleport>
 </template>
 
 <script setup lang="ts">

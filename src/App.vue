@@ -178,6 +178,8 @@ onMounted(() => {
 
   // 监听打开视频管理器事件
   addWindowListener("openVideoManager", () => {
+    // 功能未启用时不创建实例，此时忽略打开请求，避免绕过功能开关
+    if (!(plugin as any).__videoManager) return
     showVideoManager.value = true
   })
 

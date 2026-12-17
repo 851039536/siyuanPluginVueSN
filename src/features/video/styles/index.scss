@@ -208,9 +208,15 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
+    width: 100%;
+    background: transparent;
+    border: 0;
     padding: $s-2 $s-3;
     border-bottom: 1px solid var(--b3-border-color);
     cursor: pointer;
+    text-align: left;
+    font: inherit;
+    color: inherit;
 
     &:last-child {
       border-bottom: none;
@@ -218,6 +224,11 @@
 
     &:hover {
       background: var(--b3-theme-primary-lightest);
+    }
+
+    &:disabled {
+      cursor: not-allowed;
+      opacity: 0.6;
     }
 
     &.selected {

@@ -12,7 +12,7 @@
           :size="14"
         />
       </template>
-      <span>刷新列表</span>
+      <span>{{ t("refreshList") }}</span>
     </Button>
     <Button
       variant="secondary"
@@ -25,7 +25,7 @@
           :size="14"
         />
       </template>
-      <span>打开文件夹</span>
+      <span>{{ t("openFolder") }}</span>
     </Button>
 
     <!-- 加密相关按钮 -->
@@ -42,7 +42,7 @@
           :size="14"
         />
       </template>
-      <span>批量加密</span>
+      <span>{{ t("batchEncrypt") }}</span>
     </Button>
     <Button
       v-if="showDecryptBtn"
@@ -57,7 +57,7 @@
           :size="14"
         />
       </template>
-      <span>批量解密</span>
+      <span>{{ t("batchDecrypt") }}</span>
     </Button>
 
     <!-- FFmpeg 工具组 -->
@@ -66,7 +66,7 @@
         variant="ghost"
         size="xsmall"
         class="btn-ffmpeg"
-        title="下载视频"
+        :title="t('downloadVideoTitle')"
         @click="handleDownloadVideo"
       >
         <template #icon>
@@ -75,13 +75,13 @@
             :size="14"
           />
         </template>
-        <span>下载视频</span>
+        <span>{{ t("downloadVideoTitle") }}</span>
       </Button>
       <Button
         variant="ghost"
         size="xsmall"
         class="btn-ffmpeg"
-        title="视频合并"
+        :title="t('mergeVideos')"
         @click="handleMergeVideos"
       >
         <template #icon>
@@ -90,13 +90,13 @@
             :size="14"
           />
         </template>
-        <span>视频合并</span>
+        <span>{{ t("mergeVideos") }}</span>
       </Button>
       <Button
         variant="ghost"
         size="xsmall"
         class="btn-ffmpeg"
-        title="视频音频合并"
+        :title="t('mergeVideoAudio')"
         @click="handleMergeAudio"
       >
         <template #icon>
@@ -105,13 +105,13 @@
             :size="14"
           />
         </template>
-        <span>视频音频合并</span>
+        <span>{{ t("mergeVideoAudio") }}</span>
       </Button>
       <Button
         variant="ghost"
         size="xsmall"
         class="btn-ffmpeg"
-        title="视频压缩"
+        :title="t('compressVideo')"
         @click="handleCompress"
       >
         <template #icon>
@@ -120,7 +120,7 @@
             :size="14"
           />
         </template>
-        <span>视频压缩</span>
+        <span>{{ t("compressVideo") }}</span>
       </Button>
     </div>
 
@@ -129,7 +129,7 @@
       v-if="categories.length > 0"
       class="category-filter"
     >
-      <label>分类:</label>
+      <label>{{ t("categoryLabel") }}:</label>
       <Select
         :model-value="selectedCategory"
         :options="categoryOptions"
@@ -150,7 +150,7 @@
           :size="14"
         />
       </template>
-      <span>FFmpeg设置</span>
+      <span>{{ t("ffmpegSettings") }}</span>
     </Button>
 
     <div class="toolbar-spacer"></div>
@@ -162,6 +162,9 @@ import { computed } from "vue"
 import Button from "@/components/Button.vue"
 import IconWrapper from "@/components/IconWrapper.vue"
 import Select from "@/components/Select.vue"
+import { usePlugin } from "@/main"
+import { ROOT_CATEGORY } from "../utils/videoPaths"
+import { videoT } from "../utils/videoI18n"
 
 /**
  * 组件 Props
@@ -221,15 +224,20 @@ const props = withDefaults(defineProps<VideoToolbarProps>(), {
 
 const emit = defineEmits<VideoToolbarEmits>()
 
+const plugin = usePlugin()
+function t(key: string, vars?: Record<string, string | number>): string {
+  return videoT(plugin, key, vars)
+}
+
 // 分类选项
 const categoryOptions = computed(() => [
   {
     value: "",
-    label: "全部",
+    label: t("allCategories"),
   },
   ...props.categories.map((cat) => ({
     value: cat,
-    label: cat,
+    label: cat === ROOT_CATEGORY ? t("rootCategory") : cat,
   })),
 ])
 

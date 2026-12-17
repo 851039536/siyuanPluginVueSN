@@ -20,13 +20,12 @@
       </div>
     </div>
     <div class="video-actions">
-      <span class="video-category">{{ video.category }}</span>
+      <span class="video-category">{{ categoryLabel }}</span>
       <div class="action-buttons">
         <Button
           variant="ghost"
           size="xsmall"
           icon="play"
-          :icon-size="14"
           :title="playTitle"
           @click.stop="handlePlay"
         />
@@ -35,16 +34,13 @@
             variant="ghost"
             size="xsmall"
             icon="encryption"
-            :icon-size="14"
-            title="解密"
+            :title="decryptTitle"
             @click.stop="handleDecrypt"
           />
-          <IconWrapper
+          <span
             class="encrypted-badge"
-            :name="encryptionIcon"
-            :size="14"
             :title="encryptionType"
-          />
+          >{{ encryptionType }}</span>
         </template>
       </div>
     </div>
@@ -52,12 +48,15 @@
 </template>
 
 <script setup lang="ts">
-import type { IconKey } from "@/components/kit/icons"
-import type { VideoData } from "./VideoPlayerDialog.vue"
+import type { VideoData } from "../types"
 import { computed } from "vue"
 import Button from "@/components/Button.vue"
 import IconWrapper from "@/components/IconWrapper.vue"
+import { usePlugin } from "@/main"
 import { formatFileSize } from "../utils/utils"
+import { isLegacyCompressedVideo, isNewEncryptedVideo } from "../utils/crypto"
+import { ROOT_CATEGORY } from "../utils/videoPaths"
+import { videoT } from "../utils/videoI18n"
 
 /**
  * 组件 Props
@@ -85,32 +84,34 @@ const props = withDefaults(defineProps<VideoListItemProps>(), {
 
 const emit = defineEmits<VideoListItemEmits>()
 
+const plugin = usePlugin()
+function t(key: string, vars?: Record<string, string | number>): string {
+  return videoT(plugin, key, vars)
+}
+
 // 判断是否是加密视频
 const isEncrypted = computed(() => {
-  const name = props.video.name.toLowerCase()
-  return name.endsWith(".sn") || name.endsWith(".sn2")
+  return isNewEncryptedVideo(props.video.name) || isLegacyCompressedVideo(props.video.name)
 })
 
 // 加密类型
 const encryptionType = computed(() => {
-  const name = props.video.name.toLowerCase()
-  if (name.endsWith(".sn2")) {
-    return "双重压缩加密"
-  }
-  if (name.endsWith(".sn")) {
-    return "单重压缩加密"
-  }
+  if (isNewEncryptedVideo(props.video.name)) return t("encryptedBadge")
+  if (isLegacyCompressedVideo(props.video.name)) return t("legacyBadge")
   return ""
-})
-
-// 加密图标
-const encryptionIcon = computed<IconKey>(() => {
-  return "pageLock"
 })
 
 // 播放按钮提示
 const playTitle = computed(() => {
-  return isEncrypted.value ? "解密并播放" : "播放"
+  return isEncrypted.value ? t("playEncrypted") : t("play")
+})
+
+const decryptTitle = computed(() => {
+  return isLegacyCompressedVideo(props.video.name) ? t("unpackLegacy") : t("decrypt")
+})
+
+const categoryLabel = computed(() => {
+  return props.video.category === ROOT_CATEGORY ? t("rootCategory") : props.video.category
 })
 
 // 处理点击

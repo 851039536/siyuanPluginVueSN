@@ -12,6 +12,10 @@
         v-else-if="summary.total > 0"
         class="grcp-batch-summary"
       >{{ fmtTemplate(i18n.repoCleanSecretBatchSummary, summary.total, summary.affected, summary.findings) }}</span>
+      <span
+        v-if="!running && mode === 'pending' && summary.hidden > 0"
+        class="grcp-secret-batch-hidden"
+      >{{ fmtTemplate(i18n.repoCleanSecretBatchHidden, summary.hidden) }}</span>
       <div class="gp-grow" />
       <Select
         :model-value="scope"
@@ -31,13 +35,23 @@
       >{{ i18n.repoCleanSecretCancel }}</Button>
       <Button
         v-else
-        variant="ghost"
+        variant="primary"
         size="xsmall"
         dense
         icon="magnify"
         :disabled="busy"
-        @click="emit('run', scope)"
-      >{{ hasResult ? i18n.repoCleanSecretBatchRerun : i18n.repoCleanSecretBatchRun }}</Button>
+        @click="emit('run', scope, 'pending')"
+      >{{ hasResult ? i18n.repoCleanSecretBatchRerunPending : i18n.repoCleanSecretBatchRunPending }}</Button>
+      <Button
+        v-if="!running"
+        variant="ghost"
+        size="xsmall"
+        dense
+        icon="magnify"
+        :title="i18n.repoCleanSecretScanAllTip"
+        :disabled="busy"
+        @click="emit('run', scope, 'all')"
+      >{{ i18n.repoCleanSecretBatchRunAll }}</Button>
     </div>
 
     <!-- 列释义：有结果时才出现（「HEAD 内」列本身只在已扫描行上渲染），空态不多一行噪音 -->
@@ -50,6 +64,11 @@
       v-if="stale"
       class="grcp-batch-stale"
     >{{ i18n.repoCleanSecretBatchStale }}</p>
+
+    <p
+      v-if="marksError"
+      class="grcp-secret-batch-marks-error"
+    >{{ marksError }}</p>
 
     <p
       v-if="!hasResult && !running"
@@ -83,11 +102,11 @@
           class="grcp-batch-metrics"
         >
           <span class="grcp-batch-metric">
-            <span class="grcp-batch-metric-label">{{ i18n.repoCleanSecretBatchTotal }}</span>
+            <span class="grcp-batch-metric-label">{{ mode === 'pending' ? i18n.repoCleanSecretBatchPending : i18n.repoCleanSecretBatchTotal }}</span>
             <span
               class="grcp-batch-metric-value"
-              :class="{ 'is-danger': row.total > 0 }"
-            >{{ row.total }}</span>
+            :class="{ 'is-danger': metricTotal(row) > 0 }"
+          >{{ metricTotal(row) }}</span>
           </span>
           <span class="grcp-batch-metric">
             <span
@@ -96,34 +115,38 @@
             >{{ i18n.repoCleanSecretBatchCritical }}</span>
             <span
               class="grcp-batch-metric-value"
-              :class="{ 'is-danger': row.critical > 0 }"
-            >{{ row.critical }}</span>
+              :class="{ 'is-danger': metricCritical(row) > 0 }"
+            >{{ metricCritical(row) }}</span>
           </span>
           <span class="grcp-batch-metric">
             <span
               class="grcp-batch-metric-label"
               :title="i18n.repoCleanSecretSeverityHigh"
             >{{ i18n.repoCleanSecretBatchHigh }}</span>
-            <span class="grcp-batch-metric-value">{{ row.high }}</span>
+            <span class="grcp-batch-metric-value">{{ metricHigh(row) }}</span>
           </span>
           <span class="grcp-batch-metric">
             <span
               class="grcp-batch-metric-label"
               :title="i18n.repoCleanSecretSeverityMedium"
             >{{ i18n.repoCleanSecretBatchMedium }}</span>
-            <span class="grcp-batch-metric-value">{{ row.medium }}</span>
+            <span class="grcp-batch-metric-value">{{ metricMedium(row) }}</span>
           </span>
           <span class="grcp-batch-metric">
             <span class="grcp-batch-metric-label">{{ i18n.repoCleanSecretBatchInHead }}</span>
             <span
               class="grcp-batch-metric-value"
-              :class="{ 'is-danger': row.inHead > 0 }"
-            >{{ row.inHead }}</span>
+              :class="{ 'is-danger': metricInHead(row) > 0 }"
+            >{{ metricInHead(row) }}</span>
           </span>
           <span
             v-if="row.truncated || row.limitReached || row.skippedLongLines > 0"
             class="grcp-batch-metric grcp-secret-batch-warn"
           >{{ incompleteText(row) }}</span>
+          <span
+            v-if="mode === 'pending' && hiddenOf(row) > 0"
+            class="grcp-batch-metric grcp-secret-batch-hidden"
+          >{{ fmtTemplate(i18n.repoCleanSecretBatchRowHidden, hiddenOf(row)) }}</span>
         </div>
         <div
           v-else
@@ -156,7 +179,7 @@
 
 <script setup lang="ts">
 // 全部项目敏感信息扫描排行（纯展示：状态/摘要由 useRepoSecretScanBatch 产出）
-import type { SecretScanBatchStatus, SecretScanProjectSummary, SecretScanScope } from "../../types"
+import type { SecretScanBatchStatus, SecretScanProjectSummary, SecretScanScope, SecretScanViewMode } from "../../types"
 import { computed } from "vue"
 import Button from "@/components/Button.vue"
 import Select from "@/components/Select.vue"
@@ -169,15 +192,18 @@ const props = defineProps<{
   rows: SecretScanProjectSummary[]
   running: boolean
   progress: { done: number, total: number }
-  summary: { total: number, affected: number, findings: number }
+  summary: { total: number, affected: number, findings: number, hidden: number }
   stale: boolean
   scope: SecretScanScope
+  mode: SecretScanViewMode
+  /** 本地标记读写失败：排行按全部待处理展示，但必须让用户知道标记没有生效 */
+  marksError?: string
   /** 单项目扫描/大文件体检进行中：避免同时压满本地 git 池 */
   busy: boolean
 }>()
 
 const emit = defineEmits<{
-  run: [scope: SecretScanScope]
+  run: [scope: SecretScanScope, mode: SecretScanViewMode]
   cancel: []
   openProject: [projectId: string]
   "update:scope": [scope: SecretScanScope]
@@ -195,6 +221,30 @@ const STATUS_KEY: Record<SecretScanBatchStatus, string> = {
 const hasResult = computed(() => props.rows.length > 0)
 
 const scopeOptions = computed(() => secretScopeOptions(props.i18n))
+
+function metricTotal(row: SecretScanProjectSummary): number {
+  return props.mode === "pending" ? (row.pending ?? row.total) : row.total
+}
+
+function metricCritical(row: SecretScanProjectSummary): number {
+  return props.mode === "pending" ? (row.pendingCritical ?? row.critical) : row.critical
+}
+
+function metricHigh(row: SecretScanProjectSummary): number {
+  return props.mode === "pending" ? (row.pendingHigh ?? row.high) : row.high
+}
+
+function metricMedium(row: SecretScanProjectSummary): number {
+  return props.mode === "pending" ? (row.pendingMedium ?? row.medium) : row.medium
+}
+
+function metricInHead(row: SecretScanProjectSummary): number {
+  return props.mode === "pending" ? (row.pendingInHead ?? row.inHead) : row.inHead
+}
+
+function hiddenOf(row: SecretScanProjectSummary): number {
+  return (row.cleaned ?? 0) + (row.falsePositive ?? 0)
+}
 
 function statusText(row: SecretScanProjectSummary): string {
   return String(props.i18n[STATUS_KEY[row.status]] ?? "")

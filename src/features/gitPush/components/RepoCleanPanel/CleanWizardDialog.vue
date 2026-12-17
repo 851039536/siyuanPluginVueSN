@@ -106,7 +106,42 @@
                   />
                   <span>{{ fmtTemplate(i18n.bfgSecretRulesSummary, secretSummary.total, secretSummary.replaceCount, secretSummary.deleteCount) }}</span>
                 </div>
-                <div class="grcp-wizard-note">
+                <ul
+                  v-if="secretSummary.items?.length"
+                  class="grcp-secret-plan-preview"
+                >
+                  <li
+                    v-for="(item, index) in secretSummary.items"
+                    :key="`${index}:${item.label}:${item.masked}`"
+                  >
+                    <span class="grcp-secret-plan-preview-main">
+                      <span class="grcp-secret-plan-preview-label">{{ item.label }}</span>
+                      <code>{{ item.masked }}</code>
+                      <span
+                        v-if="item.occurrences"
+                        class="grcp-secret-plan-preview-muted"
+                      >{{ fmtTemplate(i18n.repoCleanSecretOccurrences, item.occurrences) }}</span>
+                      <span
+                        v-if="item.inHead"
+                        class="grcp-secret-plan-preview-inhead"
+                      >{{ i18n.repoCleanSecretInHead }}</span>
+                    </span>
+                    <span
+                      v-if="item.action === 'replace'"
+                      class="grcp-secret-plan-preview-change"
+                    >{{ i18n.repoCleanSecretModeReplace }} →
+                      <code>{{ item.replacement }}</code>
+                    </span>
+                    <span
+                      v-else
+                      class="grcp-secret-plan-preview-change"
+                    >{{ i18n.repoCleanSecretModeDelete }}</span>
+                  </li>
+                </ul>
+                <div
+                  v-else
+                  class="grcp-wizard-note"
+                >
                   <Icon
                     icon="mdi:lock-outline"
                     height="12"

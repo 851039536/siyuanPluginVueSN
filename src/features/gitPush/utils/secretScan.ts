@@ -12,6 +12,13 @@ import type {
 import { buildDeleteGlob, buildReplaceRule, downgradeSeverity, isLikelyFixturePath, secretFingerprint } from "./secretRules"
 import type { SecretMatch } from "./secretRules"
 import { fmtTemplate } from "./i18nFormat"
+import {
+  finalizeSecretEvidence,
+  isValidSecretMarkerKey,
+  secretOccurrenceDigest,
+  secretResolutionKey,
+  xorSecretEvidence,
+} from "./secretResolution"
 
 /** 「最近 N 个提交」快速范围（界面选项与 manager 默认值共用） */
 export const SECRET_SCAN_RECENT_COMMITS = 2000
@@ -95,10 +102,14 @@ const SEVERITY_WEIGHT: Record<SecretSeverity, number> = {
 export class SecretCollector {
   private readonly map = new Map<string, SecretFinding>()
   private readonly maxFindings: number
+  private readonly markerKey: string
+  /** 每条命中的全部出现位置摘要异或累加器（不保存位置，也不占 O(出现次数) 内存） */
+  private readonly evidenceXor = new Map<string, string>()
   private limitHit = false
 
-  constructor(maxFindings = SECRET_SCAN_MAX_FINDINGS) {
+  constructor(maxFindings = SECRET_SCAN_MAX_FINDINGS, markerKey = "") {
     this.maxFindings = Math.max(1, Math.floor(maxFindings))
+    this.markerKey = isValidSecretMarkerKey(markerKey) ? markerKey : ""
   }
 
   /** 当前条数 */
@@ -120,6 +131,7 @@ export class SecretCollector {
     const existing = this.map.get(id)
     if (existing) {
       this.touch(existing, match, location)
+      this.addEvidence(id, location)
       return true
     }
     if (this.map.size >= this.maxFindings) {
@@ -127,18 +139,38 @@ export class SecretCollector {
       return false
     }
     this.map.set(id, this.create(id, match, location))
+    this.addEvidence(id, location)
     return true
   }
 
   /** 收尾：按严重度 / 次数 / 最近时间排序后的副本 */
   findings(): SecretFinding[] {
+    for (const [id, finding] of this.map) {
+      const accumulator = this.evidenceXor.get(id)
+      if (!accumulator) continue
+      const evidence = finalizeSecretEvidence(accumulator, finding.occurrences)
+      if (evidence) finding.evidence = evidence
+    }
     return [...this.map.values()].sort(compareFindings)
+  }
+
+  /** 累积全部出现位置的摘要（界面只展示前 5 条位置，但不能只摘要那 5 条） */
+  private addEvidence(id: string, location: SecretLocationInput): void {
+    // 没有本地密钥就没有可用于查找的标识；此时不白算位置摘要。
+    if (!this.markerKey) return
+    const digest = secretOccurrenceDigest(location.commit, location.path, location.line)
+    if (!digest) return
+    const previous = this.evidenceXor.get(id) ?? ""
+    this.evidenceXor.set(id, xorSecretEvidence(previous, digest))
   }
 
   /** 首次创建 */
   private create(id: string, match: SecretMatch, location: SecretLocationInput): SecretFinding {
     const severity = isLikelyFixturePath(location.path) ? downgradeSeverity(match.severity) : match.severity
     const { action, replaceRule, deleteFileGlob } = resolveCleanup(match)
+    const resolutionKey = this.markerKey
+      ? secretResolutionKey(match.ruleId, match.raw, this.markerKey) ?? undefined
+      : undefined
     return {
       id,
       ruleId: match.ruleId,
@@ -157,6 +189,7 @@ export class SecretCollector {
       action,
       ...(replaceRule ? { replaceRule } : {}),
       ...(deleteFileGlob ? { deleteFileGlob } : {}),
+      ...(resolutionKey ? { resolutionKey } : {}),
     }
   }
 

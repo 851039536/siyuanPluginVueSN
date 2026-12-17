@@ -105,7 +105,7 @@ export class SecretScanOps {
 
     const effectiveTotal = maxCommits > 0 ? Math.min(totalCommits, maxCommits) : totalCommits
 
-    const collector = new SecretCollector(maxFindings)
+    const collector = new SecretCollector(maxFindings, options.markerKey)
     let scannedCommits = 0
     let skippedLongLines = 0
     /** 跳过的二进制/超大文件（按路径去重，避免同一文件多个提交重复计数） */

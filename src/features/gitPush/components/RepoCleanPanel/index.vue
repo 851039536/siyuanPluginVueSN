@@ -152,6 +152,8 @@
         :summary="secretBatchSummary"
         :stale="secretBatchStale"
         :scope="secretBatchScope"
+        :mode="secretBatchMode"
+        :marks-error="secretMarksError"
         :busy="panelBusy"
         @run="runSecretBatch"
         @cancel="cancelSecretBatch"
@@ -163,24 +165,34 @@
       <SensitiveScanSection
         v-if="projects.length > 0"
         :i18n="i18n"
-        :findings="secretFindings"
+        :project-id="currentProject?.id ?? ''"
+        :result="secretResult"
+        :preferred-mode="secretBatchMode"
+        :marks="secretMarks"
+        :marks-usable="secretMarksUsable"
+        :marks-error="secretMarksError"
         :scanning="secretScanning"
         :progress="secretProgress"
-        :result="secretResult"
         :error="secretError"
-        :busy="panelBusy"
+        :busy="panelBusy || secretMarking"
         :stale-after-clean="secretStaleAfterClean"
-        :ignored-count="secretIgnoredCount"
         :auto-prune="autoPruneRemote"
         :pruning="pruning"
         :prune-error="pruneError"
-        @run="runSecretScan"
+        :plan-items="secretPlan.items.value"
+        :plan-replace-count="secretPlan.replaceCount.value"
+        :plan-delete-count="secretPlan.deleteCount.value"
+        :plan-invalid-count="secretPlan.invalidCount.value"
+        @run="onSecretViewRun"
         @cancel="cancelSecretScan"
         @prune="runSecretPrune"
-        @add-finding="onAddSecretFinding"
-        @add-selected="onAddSelectedSecrets"
-        @ignore="ignoreSecret"
-        @unignore-all="unignoreAllSecrets"
+        @mark="onSecretMarkOne"
+        @mark-many="onSecretMarkMany"
+        @unmark="onSecretUnmark"
+        @set-plan="onSecretSetPlan"
+        @add-plan="onSecretAddPlan"
+        @clear-plan="onSecretClearPlan"
+        @run-plan="onSecretRunPlan"
         @open-commit-diff="openSecretCommitDiff"
       />
     </div>
@@ -218,7 +230,8 @@
 //
 // 注意：本视图由根组件以 `v-if` 挂载，切换视图即卸载、组件状态必然丢失（原注释称"保留结果"是错的）。
 // 因此：① 卸载时取消在飞扫描，避免离开后还在后台跑；② 全部项目排行把摘要写缓存，重进可恢复。
-import type { GitProject, RepoBlobItem, RepoCleanWizardPreset, RepoScanResult, SecretFinding, SecretScanScope, FileChange } from "../../types"
+import type { SecretCleanDraft } from "../../utils/secretCleanPlan"
+import type { GitProject, RepoBlobItem, RepoCleanWizardPreset, RepoScanResult, SecretFinding, SecretResolutionKind, SecretScanScope, FileChange } from "../../types"
 import type { GitPushManager } from "../../GitPushManager"
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue"
 import CleanWizardDialog from "./CleanWizardDialog.vue"
@@ -233,6 +246,8 @@ import { usePipelineScope } from "../../composables/usePipelineScope"
 import { useRepoCleanBatch } from "../../composables/useRepoCleanBatch"
 import { useRepoCleanPrune } from "../../composables/useRepoCleanPrune"
 import { useRepoCleanReclaim } from "../../composables/useRepoCleanReclaim"
+import { useSecretCleanPlan } from "../../composables/useSecretCleanPlan"
+import { useSecretResolutions } from "../../composables/useSecretResolutions"
 import { useRepoSecretScan } from "../../composables/useRepoSecretScan"
 import { useRepoSecretScanBatch } from "../../composables/useRepoSecretScanBatch"
 import { REPO_SCAN_STAGE_PLAN } from "../../utils/opPipeline"
@@ -240,7 +255,6 @@ import { resolveRepoCleanProjectId } from "../../utils/repoCleanContext"
 import { blobDeleteGlob, blobDeleteGlobs, unreachableObjectStats } from "../../utils/repoClean"
 import type { BlobRuleSelection } from "../../utils/artifactRules"
 import { openLocalPath, resolveValidPath } from "../../utils/project"
-import { canCleanFinding, buildSecretCleanup } from "../../utils/secretScan"
 import { secretRuleLabel } from "../../utils/secretRules"
 import LargeBlobSection from "./LargeBlobSection.vue"
 import RepoCleanBatchSection from "./RepoCleanBatchSection.vue"
@@ -351,19 +365,19 @@ const {
  * 敏感信息扫描（独立状态）：结果只驻留本视图内存，切项目/卸载即丢弃。
  * 与大文件体检互斥（busy 时按钮禁用），避免两轮长扫描同时压满本地 git 池。
  */
+const secretResolutions = useSecretResolutions(props.manager, props.i18n)
 const {
   result: secretResult,
   scanning: secretScanning,
   error: secretError,
   progress: secretProgress,
-  findings: secretFindings,
-  ignoredCount: secretIgnoredCount,
   run: runSecretScanTask,
   cancel: cancelSecretScan,
   reset: resetSecretScan,
-  ignore: ignoreSecret,
-  unignoreAll: unignoreAllSecrets,
 } = useRepoSecretScan(props.manager)
+const secretPlan = useSecretCleanPlan(secretResult)
+/** 标记写入中：避免连点产生重复保存，也阻止同轮同时清空计划/重扫 */
+const secretMarking = ref(false)
 /** 刚跑完 BFG 清理：提示重新扫描敏感信息（不自动重扫全历史） */
 const secretStaleAfterClean = ref(false)
 
@@ -376,12 +390,13 @@ const {
   running: secretBatchRunning,
   progress: secretBatchProgress,
   scope: secretBatchScope,
+  mode: secretBatchMode,
   stale: secretBatchStale,
   summary: secretBatchSummary,
   runAll: runSecretBatchAll,
   cancel: cancelSecretBatch,
   whenIdle: waitForSecretBatchIdle,
-} = useRepoSecretScanBatch(props.manager, computed(() => props.projects))
+} = useRepoSecretScanBatch(props.manager, computed(() => props.projects), secretResolutions)
 
 /** 全部项目扫描的范围（子组件是受控 v-model，需要显式写回 ref） */
 function updateSecretBatchScope(scope: SecretScanScope) {
@@ -427,6 +442,15 @@ const currentRepoPath = computed(() => {
   return project ? resolveValidPath(project) : ""
 })
 
+/** 当前仓库的持久标记（按规范化后的本机路径归属；换克隆不沿用） */
+const secretMarks = computed(() => secretResolutions.marksFor(currentRepoPath.value))
+const secretMarksUsable = computed(() =>
+  !secretResolutions.loading.value
+  && !secretResolutions.loadError.value
+  && !secretStaleAfterClean.value,
+)
+const secretMarksError = computed(() => secretResolutions.loadError.value || secretResolutions.writeError.value)
+
 /** 初始化：恢复持久化偏好（进视图一次；项目按「上下文 > 偏好 > 首个」解析） */
 let prefsLoaded = false
 async function ensurePrefs() {
@@ -456,7 +480,9 @@ watch(
 // 切换项目的调用方（下钻）在赋值后立刻写入新结果，不能等微任务再把它清掉。
 watch(currentRepoPath, (next, prev) => {
   if (!prev || !next || prev === next) return
-  if (!result.value && !resultPath.value && !scanning.value && !scanError.value) return
+  const hasBlobState = !!result.value || !!resultPath.value || scanning.value || !!scanError.value
+  const hasSecretState = !!secretResult.value || secretScanning.value || !!secretError.value
+  if (!hasBlobState && !hasSecretState) return
   resetViewState()
 }, { flush: "sync" })
 
@@ -644,14 +670,23 @@ function onDeleteBlobs(blobs: RepoBlobItem[], rules?: BlobRuleSelection) {
  * 不重扫会让用户继续看到清理前的旧数字；中途取消则保持原结果不动。
  */
 function onWizardClose(cleaned: boolean) {
+  const fromSecretScan = !!wizardPreset.value?.fromSecretScan
   showWizard.value = false
   wizardPreset.value = null
   if (cleaned) {
     // 历史已重写：大文件体检立即重扫；敏感信息扫描代价高，只提示用户手动复查。
     // 收尾阶段已执行过 fetch --prune，跳过自动复核避免重复联网
     secretStaleAfterClean.value = true
+    // 旧结果/草稿都建立在重写前的历史证据上，立即作废；用户重新扫描后才能再标记。
+    resetSecretScan()
+    if (fromSecretScan) {
+      activeTab.value = "secrets"
+      return
+    }
     activeTab.value = "blobs"
     runScan({ skipAutoPrune: true })
+  } else if (fromSecretScan) {
+    activeTab.value = "secrets"
   }
 }
 
@@ -844,8 +879,8 @@ function runDeepProjects() {
   void runBatchAll("deep")
 }
 
-/** 直接执行单项目敏感扫描（不含联网前奏） */
-function startSecretScan(scope: SecretScanScope) {
+/** 直接执行单项目敏感扫描（不含联网前奏；先准备本地标记密钥，扫描仍会在拿不到密钥时继续） */
+async function startSecretScan(scope: SecretScanScope) {
   if (panelBusy.value) return
   const project = currentProject.value
   if (!project) return
@@ -856,7 +891,10 @@ function startSecretScan(scope: SecretScanScope) {
     return
   }
   secretStaleAfterClean.value = false
-  void runSecretScanTask(repoPath, scope)
+  const markerKey = await secretResolutions.ensureMarkerKey()
+  // 等密钥的间隙可能切了项目、开了别的扫描或已卸载：旧请求不能落到新状态上。
+  if (disposed || panelBusy.value || resolveValidPath(currentProject.value ?? project) !== repoPath) return
+  void runSecretScanTask(repoPath, scope, markerKey)
 }
 
 /**
@@ -884,48 +922,110 @@ function runSecretPrune(scope: SecretScanScope) {
   withAutoPrune(repoPath, () => startSecretScan(scope))
 }
 
-/** 启动全部项目扫描（与单项目扫描/大文件体检互斥） */
-function runSecretBatch(scope: SecretScanScope) {
+/** 启动全部项目扫描（与单项目扫描/大文件体检互斥）；模式只决定展示口径，扫描始终返回全部命中 */
+function runSecretBatch(scope: SecretScanScope, mode: "pending" | "all") {
   if (panelBusy.value) return
+  secretBatchMode.value = mode
   void runSecretBatchAll(scope)
 }
 
-/** 把命中项组装成 BFG 向导预设（只带脱敏摘要与执行规则，原文不渲染） */
-function addSecretFindings(findings: SecretFinding[]) {
-  // 与行内删除同一约束：扫描/复核/回收期间不能用上一轮结果构建清理计划
-  if (panelBusy.value) return
-  const cleanable = findings.filter((finding) => canCleanFinding(finding))
-  if (cleanable.length === 0) return
-  const { replaceRules, deleteFileGlobs } = buildSecretCleanup(cleanable)
-  if (replaceRules.length === 0 && deleteFileGlobs.length === 0) return
+/** 当前结果下的草稿操作：结果过期/切换中时一律拒绝，避免把旧规则带进 BFG */
+function planEditable(): boolean {
+  return !panelBusy.value && !secretMarking.value && !secretStaleAfterClean.value && !!secretResult.value
+}
 
+function onSecretAddPlan(findings: SecretFinding[]) {
+  if (!planEditable()) return
+  secretPlan.add(findings)
+}
+
+function onSecretSetPlan(finding: SecretFinding, draft: SecretCleanDraft | null) {
+  if (!planEditable()) return
+  secretPlan.set(finding, draft)
+}
+
+function onSecretClearPlan(): void {
+  if (panelBusy.value) return
+  secretPlan.clear()
+}
+
+/** 从内存草稿生成向导：规则含原文，只交给 preset；摘要只带脱敏信息与用户输入的替换值 */
+function onSecretRunPlan(): void {
+  if (!planEditable()) return
+  const build = secretPlan.build.value
+  if (build.invalidCount > 0 || build.items.length === 0) return
+  if (build.replaceRules.length === 0 && build.deleteFileGlobs.length === 0) return
+  const items = build.items
   wizardPreset.value = {
-    // 与「行内删除」同一语义：只处理本次选中的敏感项，不顺手清大文件
+    // 只处理本计划里的敏感项，不顺手清大文件（与行内删除同口径）
     stripBiggerThanMb: 0,
-    deleteFileGlobs,
-    secretReplaceRules: replaceRules,
+    deleteFileGlobs: build.deleteFileGlobs,
+    secretReplaceRules: build.replaceRules,
     secretSummary: {
-      total: cleanable.length,
-      replaceCount: replaceRules.length,
-      deleteCount: deleteFileGlobs.length,
-      inHeadCount: cleanable.filter((finding) => finding.inHead).length,
-      samples: cleanable.slice(0, 5).map((finding) => ({
-        label: secretRuleLabel(props.i18n, finding.ruleId),
-        masked: finding.masked,
+      total: items.length,
+      // 向导这句话说的是“规则数”，同一替换规则被多条命中生成时已去重。
+      replaceCount: build.replaceRules.length,
+      deleteCount: build.deleteFileGlobs.length,
+      inHeadCount: items.filter((item) => item.finding.inHead).length,
+      samples: items.slice(0, 5).map((item) => ({
+        label: secretRuleLabel(props.i18n, item.finding.ruleId),
+        masked: item.finding.masked,
+      })),
+      items: items.map((item) => ({
+        label: secretRuleLabel(props.i18n, item.finding.ruleId),
+        masked: item.finding.masked,
+        action: item.mode,
+        ...(item.mode === "replace" ? { replacement: item.replacement } : {}),
+        occurrences: item.finding.occurrences,
+        inHead: !!item.finding.inHead,
       })),
     },
+    fromSecretScan: true,
   }
   showWizard.value = true
 }
 
-/** 单条「加入清理计划」 */
-function onAddSecretFinding(finding: SecretFinding) {
-  addSecretFindings([finding])
+/** 标记只写本地库；成功才移出清理草稿，失败时由 composable 保留原列表并给出原因 */
+async function markSecretFindings(findings: SecretFinding[], kind: SecretResolutionKind): Promise<void> {
+  if (!planEditable() || secretMarking.value || !secretMarksUsable.value) return
+  const result = secretResult.value
+  const repoPath = currentRepoPath.value
+  if (!result || !repoPath || findings.length === 0) return
+  secretMarking.value = true
+  try {
+    for (const finding of findings) {
+      const ok = await secretResolutions.mark(repoPath, finding, kind, result.scope)
+      if (!ok) break
+      secretPlan.remove(finding.id)
+    }
+  } finally {
+    secretMarking.value = false
+  }
 }
 
-/** 「加入所选」：只处理用户勾选、且区块已判定可自动处理的命中 */
-function onAddSelectedSecrets(findings: SecretFinding[]) {
-  addSecretFindings(findings)
+async function onSecretMarkMany(findings: SecretFinding[], kind: SecretResolutionKind): Promise<void> {
+  await markSecretFindings(findings, kind)
+}
+
+async function onSecretMarkOne(finding: SecretFinding, kind: SecretResolutionKind): Promise<void> {
+  await markSecretFindings([finding], kind)
+}
+
+/** 子组件的模式只影响本轮结果的展示；是否重扫/扫哪个范围仍由父级统一调度 */
+function onSecretViewRun(scope: SecretScanScope, _mode: "pending" | "all"): void {
+  runSecretScan(scope)
+}
+
+async function onSecretUnmark(finding: SecretFinding): Promise<void> {
+  if (!planEditable() || secretMarking.value) return
+  const repoPath = currentRepoPath.value
+  if (!repoPath) return
+  secretMarking.value = true
+  try {
+    await secretResolutions.unmark(repoPath, finding)
+  } finally {
+    secretMarking.value = false
+  }
 }
 
 /**

@@ -122,6 +122,52 @@ describe("SecretCollector", () => {
   it("命中哨兵是一个 Error（manager 用 instanceof 判断）", () => {
     expect(new SecretScanCapReached()).toBeInstanceOf(Error)
   })
+
+  it("带本地密钥时为命中生成不可逆标识，且不把原文放进标识", () => {
+    const key = "a".repeat(64)
+    const collector = new SecretCollector(300, key)
+    collector.add(match(), loc())
+    const finding = collector.findings()[0]
+    expect(finding.resolutionKey).toMatch(/^[0-9a-f]{64}$/)
+    expect(finding.resolutionKey).not.toContain(GH_TOKEN)
+    expect(finding.evidence).toMatch(/^[0-9a-f]{64}$/)
+    expect(finding.evidence).not.toContain(GH_TOKEN)
+    // 换本地密钥后同一值的标识不同，不能跨应用数据目录复用标记。
+    const other = new SecretCollector(300, "b".repeat(64))
+    other.add(match(), loc())
+    expect(other.findings()[0].resolutionKey).not.toBe(finding.resolutionKey)
+  })
+
+  it("位置摘要覆盖超过界面展示上限的全部出现，并随新位置改变", () => {
+    const first = new SecretCollector(300, "a".repeat(64))
+    const second = new SecretCollector(300, "a".repeat(64))
+    const total = SECRET_SCAN_MAX_LOCATIONS + 2
+    for (let i = 0; i < total; i++) {
+      const location = loc(`src/f${i}.ts`, i + 1, `c${i}`)
+      first.add(match(), location)
+      // 喂入顺序不同，同一集合的摘要必须一致
+      second.add(match(), location)
+    }
+    // 反向再喂一遍，验证与出现顺序无关
+    const reversed = new SecretCollector(300, "a".repeat(64))
+    for (let i = total - 1; i >= 0; i--) reversed.add(match(), loc(`src/f${i}.ts`, i + 1, `c${i}`))
+
+    const base = first.findings()[0]
+    expect(base.evidence).toBe(reversed.findings()[0].evidence)
+    expect(base.locations).toHaveLength(SECRET_SCAN_MAX_LOCATIONS)
+
+    second.add(match(), loc("src/new.ts", 1, "newer"))
+    expect(second.findings()[0].evidence).not.toBe(base.evidence)
+    expect(second.findings()[0].occurrences).toBe(total + 1)
+  })
+
+  it("不传密钥仍能扫描，但不提供持久标记依据", () => {
+    const collector = new SecretCollector()
+    collector.add(match(), loc())
+    const finding = collector.findings()[0]
+    expect(finding.resolutionKey).toBeUndefined()
+    expect(finding.evidence).toBeUndefined()
+  })
 })
 
 describe("清理载荷与排序", () => {

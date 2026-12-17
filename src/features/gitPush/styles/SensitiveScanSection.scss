@@ -1,0 +1,142 @@
+@use "@/variables.scss" as *;
+@use "./mixins" as *;
+
+// 敏感信息扫描整体布局：扫描栏 → 摘要/列表与详情 → 计划栏。
+.grcp-secrets {
+  min-width: 0;
+  margin-top: 0;
+  padding-top: $s-2;
+  border-top: 1px solid var(--b3-border-color);
+}
+
+.grcp-secrets-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: $s-1;
+  margin-bottom: $s-1;
+  padding: $s-1 $s-2;
+  border: 1px solid $c-warning;
+  border-radius: $r-sm;
+  font-size: $t-2xs;
+  line-height: $lh-normal;
+  color: $c-warning;
+
+  &--danger {
+    border-color: var(--b3-theme-error, $c-danger);
+    color: var(--b3-theme-error, $c-danger);
+  }
+}
+
+.grcp-secrets-note {
+  display: flex;
+  align-items: flex-start;
+  gap: $s-1;
+  margin-bottom: $s-1;
+  font-size: $t-2xs;
+  line-height: $lh-normal;
+  opacity: 0.7;
+}
+
+.grcp-secrets-empty {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: $s-1 $s-2;
+  padding: $s-3 $s-1;
+  font-size: $t-2xs;
+  line-height: $lh-normal;
+  opacity: 0.75;
+}
+
+.grcp-secret-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: $s-1 $s-2;
+  margin-bottom: $s-2;
+  font-size: $t-2xs;
+  line-height: $lh-normal;
+}
+
+.grcp-secret-summary-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: $s-1;
+  padding: $s-px2 $s-2;
+  border-radius: $r-full;
+  background: var(--b3-theme-background);
+  color: var(--b3-theme-on-surface-light, var(--b3-theme-on-surface));
+
+  strong {
+    font-family: $ff-mono;
+    font-variant-numeric: tabular-nums;
+    color: var(--b3-theme-on-surface);
+  }
+
+  &.is-success strong {
+    color: var(--b3-theme-success, $c-success);
+  }
+
+  &.is-warning {
+    strong {
+      color: $c-warning;
+    }
+  }
+}
+
+.grcp-secret-summary-note {
+  color: var(--b3-theme-on-surface-light, var(--b3-theme-on-surface));
+  opacity: 0.7;
+}
+
+.grcp-secret-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: $s-2;
+  min-width: 0;
+
+  &.has-detail {
+    grid-template-columns: minmax(0, 1.12fr) minmax(310px, 0.88fr);
+  }
+}
+
+.grcp-secret-list-pane {
+  min-width: 0;
+}
+
+.grcp-secret-detail-pane {
+  min-width: 0;
+  max-height: clamp(380px, 68vh, 760px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.grcp-secret-selection-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: $s-1 $s-2;
+  margin-top: $s-2;
+  padding-top: $s-2;
+  border-top: 1px dashed var(--b3-border-color);
+  font-size: $t-2xs;
+}
+
+.grcp-secret-selection-count {
+  font-weight: $fw-semibold;
+  white-space: nowrap;
+}
+
+.grcp-secrets-last {
+  margin: $s-1 0 0;
+  font-size: $t-2xs;
+  opacity: 0.55;
+}
+
+.grcp-secrets-privacy {
+  margin: $s-1 0 0;
+  font-size: $t-2xs;
+  line-height: $lh-normal;
+  opacity: 0.5;
+}

@@ -1,4 +1,4 @@
-// 敏感信息扫描 composable 单测（假 manager，无 DOM）：结果/进度/忽略/取消/重置
+// 敏感信息扫描 composable 单测（假 manager，无 DOM）：结果/进度/取消/重置
 import type { GitPushManager, SecretFinding, SecretScanProgress, SecretScanResult } from "../types"
 import { describe, expect, it, vi } from "vitest"
 import { useRepoSecretScan } from "./useRepoSecretScan"
@@ -39,7 +39,7 @@ function result(findings: SecretFinding[]): SecretScanResult {
 }
 
 describe("useRepoSecretScan", () => {
-  it("run 写入结果与进度，ignore/unignoreAll 只影响可见列表", async () => {
+  it("run 写入结果与进度，并把本地标记密钥传给扫描器", async () => {
     const scanned = result([finding({ id: "f1" }), finding({ id: "f2", path: "b.txt" })])
     const manager = {
       scanRepoSecrets: vi.fn(async (_path: string, _opts: unknown, callbacks: { onProgress?: (p: SecretScanProgress) => void }) => {
@@ -49,18 +49,17 @@ describe("useRepoSecretScan", () => {
     } as unknown as GitPushManager
 
     const state = useRepoSecretScan(manager)
-    await state.run("/repo", "all")
+    await state.run("/repo", "all", "a".repeat(64))
 
     expect(state.result.value).toEqual(scanned)
     expect(state.findings.value.map((item) => item.id)).toEqual(["f1", "f2"])
     expect(state.progress.value).toMatchObject({ scannedCommits: 3, totalCommits: 5 })
-
-    state.ignore("f1")
-    expect(state.findings.value.map((item) => item.id)).toEqual(["f2"])
-    expect(state.ignoredCount.value).toBe(1)
-
-    state.unignoreAll()
-    expect(state.findings.value.map((item) => item.id)).toEqual(["f1", "f2"])
+    expect(manager.scanRepoSecrets).toHaveBeenCalledWith(
+      "/repo",
+      { scope: "all", markerKey: "a".repeat(64) },
+      expect.any(Object),
+      expect.any(AbortSignal),
+    )
   })
 
   it("失败写入 error，不写结果", async () => {
@@ -95,18 +94,16 @@ describe("useRepoSecretScan", () => {
     expect(state.result.value).toBeNull()
   })
 
-  it("reset 中止扫描并清空结果/错误/忽略集合", async () => {
+  it("reset 中止扫描并清空结果/错误", async () => {
     const manager = {
       scanRepoSecrets: vi.fn(async () => result([finding()])),
     } as unknown as GitPushManager
     const state = useRepoSecretScan(manager)
     await state.run("/repo", "all")
-    state.ignore("f1")
     state.reset()
 
     expect(state.result.value).toBeNull()
     expect(state.findings.value).toEqual([])
-    expect(state.ignoredCount.value).toBe(0)
     expect(state.error.value).toBe("")
     expect(state.result.value).toBeNull()
   })

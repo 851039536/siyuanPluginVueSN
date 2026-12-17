@@ -2,6 +2,7 @@
 import type { GitProject, GitPushManager, SecretFinding, SecretScanBatchCache, SecretScanResult } from "../types"
 import { describe, expect, it, vi } from "vitest"
 import { ref } from "vue"
+import type { SecretResolutionAccess } from "./useSecretResolutions"
 import { useRepoSecretScanBatch } from "./useRepoSecretScanBatch"
 
 function project(id: string, name = id): GitProject {
@@ -41,6 +42,10 @@ function result(findings: SecretFinding[]): SecretScanResult {
     durationMs: 10,
     scannedAt: "2026-01-01T00:00:00.000Z",
   }
+}
+
+function withProof(finding: SecretFinding, evidence: string): SecretFinding {
+  return { ...finding, resolutionKey: "a".repeat(64), evidence }
 }
 
 /** 假 storage：只实现本用例用到的缓存方法 */
@@ -131,5 +136,65 @@ describe("useRepoSecretScanBatch", () => {
     await state.whenIdle()
     expect(state.running.value).toBe(false)
     await task
+  })
+
+  it("待处理排行按证据仍成立的标记折叠；切换全部模式只换口径，不丢全部计数", async () => {
+    const mark = {
+      kind: "cleaned" as const,
+      evidence: "b".repeat(64),
+      markedAt: "2026-01-01T00:00:00.000Z",
+      scope: "all" as const,
+    }
+    const provider: SecretResolutionAccess = {
+      ensureReady: async () => {},
+      ensureMarkerKey: async () => "k".repeat(64),
+      revision: () => "r1",
+      marksFor: (path) => path.endsWith("/a") ? { ["a".repeat(64)]: mark } : {},
+    }
+    const { manager, saved } = fakeManager(async () => result([
+      withProof(finding("f1", "critical"), "b".repeat(64)),
+      withProof(finding("f2", "high"), "c".repeat(64)),
+    ]))
+    const state = useRepoSecretScanBatch(manager, ref([project("a")]), provider)
+    await state.runAll("all")
+
+    expect(state.rows.value[0]).toMatchObject({ total: 2, pending: 1, cleaned: 1, pendingCritical: 0, pendingHigh: 1 })
+    expect(state.summary.value).toMatchObject({ findings: 1, affected: 1, hidden: 1 })
+    state.mode.value = "all"
+    expect(state.summary.value).toMatchObject({ findings: 2, affected: 1, hidden: 0 })
+    expect(saved[0].resolutionRevision).toBe("r1")
+    expect(JSON.stringify(saved[0])).not.toContain("***REMOVED***")
+
+    const opts = (manager.scanRepoSecrets as ReturnType<typeof vi.fn>).mock.calls[0][1]
+    expect(opts).toEqual({ scope: "all", markerKey: "k".repeat(64) })
+  })
+
+  it("缓存来自旧版本（没有折叠口径或标记版本不同）时标为过期，不冒充当前标记结果", async () => {
+    const cached: SecretScanBatchCache = {
+      scannedAt: "2026-01-01T00:00:00.000Z",
+      scope: "all",
+      resolutionRevision: "r1",
+      rows: [{
+        projectId: "a", name: "a", path: "/repo/a", status: "ok", scannedAt: "2026-01-01T00:00:00.000Z",
+        scope: "all", total: 2, critical: 1, high: 1, medium: 0, inHead: 0,
+        pending: 1, pendingCritical: 1, pendingHigh: 0, pendingMedium: 0, pendingInHead: 0,
+        cleaned: 1, falsePositive: 0,
+        truncated: false, limitReached: false, skippedLongLines: 0,
+      }],
+    }
+    const provider: SecretResolutionAccess = {
+      ensureReady: async () => {},
+      ensureMarkerKey: async () => "k".repeat(64),
+      revision: () => "r2",
+      marksFor: () => ({}),
+    }
+    const { manager } = fakeManager(async () => result([]), cached)
+    const state = useRepoSecretScanBatch(manager, ref([project("a")]), provider)
+    await Promise.resolve()
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(state.hasResult.value).toBe(true)
+    expect(state.stale.value).toBe(true)
+    expect(state.summary.value.findings).toBe(1)
   })
 })

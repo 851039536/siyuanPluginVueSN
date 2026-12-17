@@ -941,6 +941,19 @@ export interface RepoCleanWizardSecretSummary {
   inHeadCount: number
   /** 前几条脱敏样例（label = 规则中文名，masked = 脱敏值） */
   samples: Array<{ label: string, masked: string }>
+  /**
+   * 给用户核对的逐项摘要（同样只含脱敏值）。
+   * 原文仍只在 secretReplaceRules / deleteFileGlobs 中，模板不得读取它们。
+   */
+  items?: Array<{
+    label: string
+    masked: string
+    action: "replace" | "deleteFile"
+    /** 用户自定义的替换结果；原文不可见，也不存在这里 */
+    replacement?: string
+    occurrences?: number
+    inHead?: boolean
+  }>
 }
 
 /** 打开 BFG 向导时的预填参数（行内删除 / 推荐计划 / 敏感信息；缺省沿用向导默认） */
@@ -964,6 +977,8 @@ export interface RepoCleanWizardPreset {
   secretReplaceRules?: string[]
   /** 敏感信息扫描摘要（界面只展示这里的脱敏样例与计数） */
   secretSummary?: RepoCleanWizardSecretSummary
+  /** 敏感信息入口：清理完成后回到敏感信息页复查，而不是跳去大文件页 */
+  fromSecretScan?: boolean
 }
 
 /**
@@ -1076,6 +1091,42 @@ export type SecretFindingAction = "replace" | "deleteFile" | "manual"
 /** 扫描范围：全部历史 / 最近 N 个提交 */
 export type SecretScanScope = "all" | "recent"
 
+/** 默认只把未处理项列为待处理 / 不论标记全部展示（两种都仍由扫描器检查历史） */
+export type SecretScanViewMode = "pending" | "all"
+
+/** 人对命中的判断：不是清理成功的自动回执，也不代表密钥已经失效 */
+export type SecretResolutionKind = "cleaned" | "falsePositive"
+
+/**
+ * 一条持久化的人工标记。
+ *
+ * 只存不可逆标识、出现位置摘要与时间，不存命中值、脱敏值、上下文或路径片段：
+ * 标记只用来折叠“已经确认过、且之后没有变化”的命中。
+ */
+export interface SecretResolution {
+  kind: SecretResolutionKind
+  /** 全部出现位置集合的摘要；与新扫描不一致时该标记不再隐藏命中 */
+  evidence: string
+  /** 标记时间（ISO） */
+  markedAt: string
+  /** 标记时的扫描范围（只用于说明，不参与隐藏判定） */
+  scope: SecretScanScope
+}
+
+/** 本地敏感信息标记库（按规范化后的本地仓库路径归属） */
+export interface SecretResolutionStore {
+  version: 1
+  /** 每次增删标记后更新；用于让全部项目排行知道自己的摘要已过期 */
+  revision: string
+  repos: Record<string, Record<string, SecretResolution>>
+}
+
+/** 本地 HMAC 密钥（与标记分开存储；不导出，不进入项目配置） */
+export interface SecretResolutionKey {
+  version: 1
+  secret: string
+}
+
 /** 命中位置（界面最多展示 5 条；完整次数看 occurrences） */
 export interface SecretFindingLocation {
   path: string
@@ -1128,6 +1179,13 @@ export interface SecretFinding {
   replaceRule?: string
   /** BFG `--delete-files` 的按名删除 glob（仅允许交给向导） */
   deleteFileGlob?: string
+  /**
+   * 本次扫描计算的本地匹配标识（HMAC，不用于展示）。
+   * 与 `id` 不同：`id` 只用于本次聚合，持久标记必须用它避免弱指纹碰撞误隐藏。
+   */
+  resolutionKey?: string
+  /** 本次扫描所见全部位置（非仅前 5 条）的摘要；缺失时不允许按标记隐藏 */
+  evidence?: string
 }
 
 /** 敏感信息扫描选项 */
@@ -1138,6 +1196,11 @@ export interface SecretScanOptions {
   recentCommits?: number
   /** 命中上限（默认 300；达到后提前中止并标记 limitReached） */
   maxFindings?: number
+  /**
+   * 本地随机密钥（十六进制）。传入时扫描器为每条命中计算 HMAC 匹配标识；
+   * 不传仍能正常扫描，但本轮结果不能创建持久标记。
+   */
+  markerKey?: string
 }
 
 /** 扫描进度（phase 供界面显示「统计范围 / 扫描 / 复查 HEAD」） */
@@ -1197,6 +1260,15 @@ export interface SecretScanProjectSummary {
   medium: number
   /** 仍出现在 HEAD 的命中数 */
   inHead: number
+  /** 按本地标记折叠后的待处理数；旧缓存没有这个字段，必须重扫后才能按待处理展示 */
+  pending?: number
+  pendingCritical?: number
+  pendingHigh?: number
+  pendingMedium?: number
+  pendingInHead?: number
+  /** 证据仍匹配的已清理 / 误报数（只存数字） */
+  cleaned?: number
+  falsePositive?: number
   /** 结果是否被 recent 范围截断 */
   truncated: boolean
   /** 是否因命中上限提前中止 */
@@ -1214,6 +1286,8 @@ export interface SecretScanBatchCache {
   /** 本轮使用的范围 */
   scope: SecretScanScope
   rows: SecretScanProjectSummary[]
+  /** 生成这份摘要时的本地标记版本；与当前不一致说明摘要已过期 */
+  resolutionRevision?: string
 }
 
 /** BFG 运行时路径覆盖偏好（空串 = 自动探测/默认缓存路径，持久化到 git-push-bfg-prefs） */

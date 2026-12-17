@@ -244,7 +244,7 @@
 
 // 告警项（远端无法确认 / 已分叉）：警告色，与阻断的红色区分开
 .grcp-check-warn {
-  color: var(--b3-theme-warning, $c-warning);
+  color: $c-warning;
 }
 
 // 检查进行中：降透明度表示「结论未出」
@@ -362,5 +362,68 @@
 
 .grcp-push-status {
   min-width: 0;
+  word-break: break-all;
+}
+
+// 敏感信息计划逐项预览：只展示脱敏值与用户填写的替换结果，长路径/长文本必须换行。
+.grcp-secret-plan-preview {
+  display: flex;
+  flex-direction: column;
+  gap: $s-1;
+  max-height: 220px;
+  margin: 0;
+  padding: $s-1 $s-2;
+  overflow-y: auto;
+  border: 1px solid var(--b3-border-color);
+  border-radius: $r-sm;
+  background: var(--b3-theme-background);
+  list-style: none;
+  font-size: $t-2xs;
+  line-height: $lh-normal;
+
+  li {
+    display: flex;
+    flex-direction: column;
+    gap: $s-px2;
+    min-width: 0;
+    padding-bottom: $s-1;
+    border-bottom: 1px dashed var(--b3-border-color);
+
+    &:last-child {
+      padding-bottom: 0;
+      border-bottom: 0;
+    }
+  }
+
+  code {
+    font-family: $ff-mono;
+    font-size: $t-2xs;
+    word-break: break-all;
+  }
+}
+
+.grcp-secret-plan-preview-main {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: $s-1 $s-2;
+  min-width: 0;
+}
+
+.grcp-secret-plan-preview-label {
+  font-weight: $fw-semibold;
+}
+
+.grcp-secret-plan-preview-muted {
+  opacity: 0.6;
+}
+
+.grcp-secret-plan-preview-inhead {
+  color: var(--b3-theme-error, $c-danger);
+}
+
+.grcp-secret-plan-preview-change {
+  min-width: 0;
+  color: var(--b3-theme-on-surface-light, var(--b3-theme-on-surface));
   word-break: break-all;
 }

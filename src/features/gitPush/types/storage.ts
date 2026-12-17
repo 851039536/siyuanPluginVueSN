@@ -1,6 +1,6 @@
 // Git 项目持久化存储与类型定义
 import type { Plugin } from "siyuan"
-import type { BfgPrefs, CardLayout, CommitAnalysisCache, CommitAnalysisViewSettings, CommitFixPrefs, CommitRuleConfig, DropCommitPrefs, LineStatsCache, PlatformKey, RepoBatchScanCache, RepoCleanPrefs, RuleCheckPrefs, SecretScanBatchCache } from "./meta"
+import type { BfgPrefs, CardLayout, CommitAnalysisCache, CommitAnalysisViewSettings, CommitFixPrefs, CommitRuleConfig, DropCommitPrefs, LineStatsCache, PlatformKey, RepoBatchScanCache, RepoCleanPrefs, RuleCheckPrefs, SecretResolutionKey, SecretResolutionStore, SecretScanBatchCache } from "./meta"
 import { DEFAULT_COMMIT_RULE_CONFIG, readCommitRuleConfig } from "./meta"
 import type { IndexMeta } from "./indexCache"
 import { DEFAULT_INDEX_MAX_COMMITS, DEFAULT_INDEX_META } from "./indexCache"
@@ -681,6 +681,12 @@ const EMPTY_REPO_BATCH_CACHE: RepoBatchScanCache = { scannedAt: "", thresholdMb:
 /** 全部项目敏感信息扫描缓存默认值（不落任何密钥原文） */
 const EMPTY_SECRET_SCAN_BATCH_CACHE: SecretScanBatchCache = { scannedAt: "", scope: "all", rows: [] }
 
+/** 本地标记库默认值（不含任何密钥原文或哈希） */
+const EMPTY_SECRET_RESOLUTION_STORE: SecretResolutionStore = { version: 1, revision: "", repos: {} }
+
+/** 本地标记 HMAC 密钥默认值（首次标记/扫描时生成，与标记分开存放） */
+const EMPTY_SECRET_RESOLUTION_KEY: SecretResolutionKey = { version: 1, secret: "" }
+
 /** BFG 运行时路径覆盖默认值（空 = 自动探测 java + 默认缓存 jar） */
 const DEFAULT_BFG_PREFS: BfgPrefs = { javaPath: "", jarPath: "" }
 
@@ -766,6 +772,10 @@ export class GitPushStorage {
   readonly repoCleanBatchCache: TypedStorage<RepoBatchScanCache>
   /** 全部项目敏感信息扫描摘要缓存（跨会话恢复排行；只存计数，不存密钥原文） */
   readonly secretScanBatchCache: TypedStorage<SecretScanBatchCache>
+  /** 敏感信息人工标记（本地仓库归属；只存不可逆标识与出现位置摘要） */
+  readonly secretResolutions: TypedStorage<SecretResolutionStore>
+  /** 生成标记标识用的本地随机密钥（不导出，不进入任何项目配置） */
+  readonly secretResolutionKey: TypedStorage<SecretResolutionKey>
   /** BFG 运行时路径覆盖（自定义 java / jar 路径，空 = 自动） */
   readonly bfgPrefs: TypedStorage<BfgPrefs>
   /** 代码统计报告结果缓存（进度视图秒开上次结果；数据新鲜度由本地提交索引的后台增量刷新保证） */
@@ -814,6 +824,8 @@ export class GitPushStorage {
     this.repoCleanPrefs = new TypedStorage(storage, "git-push-repoclean-prefs", DEFAULT_REPO_CLEAN_PREFS)
     this.repoCleanBatchCache = new TypedStorage(storage, "git-push-repoclean-batch", EMPTY_REPO_BATCH_CACHE)
     this.secretScanBatchCache = new TypedStorage(storage, "git-push-secret-scan-batch", EMPTY_SECRET_SCAN_BATCH_CACHE)
+    this.secretResolutions = new TypedStorage(storage, "git-push-secret-resolutions", EMPTY_SECRET_RESOLUTION_STORE)
+    this.secretResolutionKey = new TypedStorage(storage, "git-push-secret-resolution-key", EMPTY_SECRET_RESOLUTION_KEY)
     this.bfgPrefs = new TypedStorage(storage, "git-push-bfg-prefs", DEFAULT_BFG_PREFS)
     this.reportCache = new TypedStorage(storage, "git-push-report-cache", DEFAULT_REPORT_CACHE)
     this.indexMeta = new TypedStorage(storage, "git-push-index-meta", DEFAULT_INDEX_META)

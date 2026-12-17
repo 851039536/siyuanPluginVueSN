@@ -84,6 +84,16 @@ export const JSON_SLOTS = [
     growth: true,
     notes: "密钥扫描的批次结果缓存；不保存命中内容，仅保留计数与位置",
   }),
+  jsonSlot("gitPush.secretResolutions", ["gitPush"], "git-push-secret-resolutions", "敏感信息人工标记", {
+    growth: true,
+    sensitive: true,
+    notes: "只存本机仓库归属、不可逆匹配标识与出现位置摘要，不保存密钥原文；不导出、不跨设备同步",
+  }),
+  jsonSlot("gitPush.secretResolutionKey", ["gitPush"], "git-push-secret-resolution-key", "敏感信息标记密钥", {
+    sensitive: true,
+    resettable: false,
+    notes: "本地随机 HMAC 密钥；与标记分槽存放，重置后旧标记不再匹配",
+  }),
   jsonSlot("gitPush.bfgPrefs", ["gitPush"], "git-push-bfg-prefs", "BFG 清理偏好"),
   jsonSlot("gitPush.reportCache", ["gitPush"], "git-push-report-cache", "提交报告缓存", {
     growth: true,

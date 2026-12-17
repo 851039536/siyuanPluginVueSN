@@ -16,7 +16,10 @@ import {
 
 const MAX_EXTERNAL_MANIFEST_SIZE = 1024 * 1024
 
-function emptyDiagnosis(partial: Partial<PermissionDiagnosis>): PermissionDiagnosis {
+function emptyDiagnosis(
+  partial: Partial<PermissionDiagnosis>,
+  targetPath?: string,
+): PermissionDiagnosis {
   return {
     checkedAt: Date.now(),
     exists: false,
@@ -30,12 +33,13 @@ function emptyDiagnosis(partial: Partial<PermissionDiagnosis>): PermissionDiagno
     recommendedElevate: false,
     recommendation: "unknown",
     reasonCode: "readError",
+    ...(targetPath ? { targetPath } : {}),
     ...partial,
   }
 }
 
 /** 诊断过程中出现非预期异常时的兜底结果（不抛错给 UI） */
-export function createFailedDiagnosis(error?: unknown): PermissionDiagnosis {
+export function createFailedDiagnosis(error?: unknown, targetPath?: string): PermissionDiagnosis {
   return emptyDiagnosis({
     kind: "error",
     manifestSource: "unreadable",
@@ -43,18 +47,18 @@ export function createFailedDiagnosis(error?: unknown): PermissionDiagnosis {
     error: error === undefined
       ? undefined
       : (error instanceof Error ? error.message : String(error)),
-  })
+  }, targetPath)
 }
 
 function createFileReader(
-  handle: { read: (buffer: Buffer, offset: number, length: number, position: number) => Promise<{ bytesRead: number }> },
+  handle: { read: (buffer: Uint8Array, offset: number, length: number, position: number) => Promise<{ bytesRead: number }> },
   size: number,
 ): PeReader {
   return {
     size,
     read: async (offset, length) => {
       if (offset < 0 || length < 0 || offset + length > size) return null
-      const buffer = Buffer.alloc(length)
+      const buffer = new Uint8Array(length)
       const result = await handle.read(buffer, 0, length, offset)
       if (result.bytesRead <= 0) return null
       return buffer.subarray(0, result.bytesRead)
@@ -85,7 +89,7 @@ export async function diagnoseExecutable(targetPath: string): Promise<Permission
       kind: "error",
       reasonCode: "readError",
       error: "Node.js fs/path modules are unavailable",
-    })
+    }, targetPath)
   }
 
   const {
@@ -101,7 +105,7 @@ export async function diagnoseExecutable(targetPath: string): Promise<Permission
     return emptyDiagnosis({
       kind: "missing",
       error: error instanceof Error ? error.message : String(error),
-    })
+    }, targetPath)
   }
 
   if (!stat.isFile()) {
@@ -110,7 +114,7 @@ export async function diagnoseExecutable(targetPath: string): Promise<Permission
       kind: "error",
       size: stat.size,
       error: "Target is not a file",
-    })
+    }, targetPath)
   }
 
   if (ext !== ".exe") {
@@ -120,7 +124,7 @@ export async function diagnoseExecutable(targetPath: string): Promise<Permission
       size: stat.size,
       reasonCode: "unsupportedFile",
       error: "Only .exe files are supported",
-    })
+    }, targetPath)
   }
 
   let peResult: Awaited<ReturnType<typeof readPeManifest>> | null = null
@@ -137,8 +141,34 @@ export async function diagnoseExecutable(targetPath: string): Promise<Permission
     readError = error instanceof Error ? error.message : String(error)
   }
 
-  let xml = peResult?.manifestXml ?? null
-  let source: PermissionDiagnosis["manifestSource"] = peResult?.embedded ? "embedded" : "none"
+  if (readError) {
+    return emptyDiagnosis({
+      exists: true,
+      kind: "exe",
+      arch: peResult?.arch ?? "unknown",
+      size: stat.size,
+      manifestSource: "unreadable",
+      reasonCode: "parseError",
+      error: readError,
+    }, targetPath)
+  }
+
+  if (!peResult || peResult.status === "invalid-pe" || peResult.status === "invalid-manifest") {
+    return emptyDiagnosis({
+      exists: true,
+      kind: "exe",
+      arch: peResult?.arch ?? "unknown",
+      size: stat.size,
+      manifestSource: "unreadable",
+      reasonCode: "parseError",
+      error: peResult?.error ?? "Invalid PE file",
+    }, targetPath)
+  }
+
+  let xml = peResult.manifestXml
+  let source: PermissionDiagnosis["manifestSource"] = peResult.status === "embedded"
+    ? "embedded"
+    : "none"
 
   if (!xml) {
     const external = await readExternalManifest(fs, targetPath)
@@ -149,18 +179,6 @@ export async function diagnoseExecutable(targetPath: string): Promise<Permission
   }
 
   if (!xml) {
-    const failed = peResult?.error || readError
-    if (failed) {
-      return emptyDiagnosis({
-        exists: true,
-        kind: "exe",
-        arch: peResult?.arch ?? "unknown",
-        size: stat.size,
-        manifestSource: "unreadable",
-        reasonCode: "parseError",
-        error: failed,
-      })
-    }
     const decision = recommendFromManifest({
       level: "asInvoker",
       source: "none",
@@ -176,6 +194,7 @@ export async function diagnoseExecutable(targetPath: string): Promise<Permission
       manifestLevel: "asInvoker",
       uiAccess: false,
       ...decision,
+      targetPath,
     }
   }
 
@@ -196,5 +215,6 @@ export async function diagnoseExecutable(targetPath: string): Promise<Permission
     manifestLevel: levelInfo.level,
     uiAccess: levelInfo.uiAccess,
     ...decision,
+    targetPath,
   }
 }

@@ -1138,6 +1138,7 @@
     "workDirNotDir": "Working directory is not a folder",
     "workDirMissing": "Working directory does not exist",
     "customDirRequired": "Choose a custom folder",
+    "customDirNotAbsolute": "Custom shortcut folder must be an absolute path",
     "customDirNotDir": "Custom folder is not a folder",
     "scanPrograms": "Scan programs",
     "scanTitle": "Scan local programs",

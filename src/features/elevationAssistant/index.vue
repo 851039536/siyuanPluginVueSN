@@ -169,7 +169,7 @@
     <ConfirmDialog
       v-model:visible="overwriteConfirmVisible"
       :header="i18n.overwriteTitle"
-      :message="i18n.overwriteMessage"
+      :message="overwriteMessage"
       :accept-label="i18n.overwrite"
       :reject-label="i18n.cancel"
       :accept-loading="overwriteLoading"
@@ -210,6 +210,10 @@ import PrivilegeStatusCard from "./components/PrivilegeStatusCard.vue"
 import ProgramScanDialog from "./components/ProgramScanDialog.vue"
 import ToolEditorDialog from "./components/ToolEditorDialog.vue"
 import { useElevationAssistant } from "./composables/useElevationAssistant"
+import {
+  isSameDiagnosisTarget,
+  resolveDiagnosisTarget,
+} from "./utils/draftAssistant"
 import { suggestToolName } from "./utils/shortcut"
 import {
   defaultWorkingDir,
@@ -296,6 +300,10 @@ const pendingOverwrite = ref<{
   toolId: string
   location: ToolDraft["location"]
   customDir: string
+  /** 编辑冲突确认：保存草稿并重试 updateTool */
+  draft?: ToolDraft
+  rebuildShortcuts?: boolean
+  conflicts?: string[]
 } | null>(null)
 
 const scanVisible = ref(false)
@@ -311,8 +319,19 @@ const existingToolPaths = computed(() => tools.value.map((tool) => tool.path))
 
 const targetPath = computed(() => selectedTool.value?.path || freeTargetPath.value)
 const displayedDiagnosis = computed(() => {
-  if (selectedTool.value) return diagnoseFor(selectedTool.value.id) ?? null
-  return freeDiagnosis.value
+  if (selectedTool.value) {
+    const diagnosis = diagnoseFor(selectedTool.value.id)
+    if (!diagnosis) return null
+    // 诊断必须对应当前目标，陈旧结果不展示
+    return isSameDiagnosisTarget(resolveDiagnosisTarget(diagnosis), selectedTool.value.path)
+      ? diagnosis
+      : null
+  }
+  const diagnosis = freeDiagnosis.value
+  if (!diagnosis) return null
+  return isSameDiagnosisTarget(resolveDiagnosisTarget(diagnosis), freeTargetPath.value)
+    ? diagnosis
+    : null
 })
 const isDiagnosingTarget = computed(() => {
   if (selectedTool.value) return isDiagnosing(selectedTool.value.id) || isBusy(selectedTool.value.id)
@@ -330,6 +349,12 @@ const shortcutDeleteMessage = computed(() => {
   return `${i18n.deleteShortcutMessage} ${path}`
 })
 
+const overwriteMessage = computed(() => {
+  const conflicts = pendingOverwrite.value?.conflicts ?? []
+  if (conflicts.length === 0) return i18n.overwriteMessage
+  return `${i18n.overwriteMessage}\n${conflicts.join("\n")}`
+})
+
 watch(shortcutDeleteVisible, (visible) => {
   if (!visible) pendingShortcutDelete.value = null
 })
@@ -341,6 +366,13 @@ watch(overwriteConfirmVisible, (visible) => {
 
 watch(deleteConfirmVisible, (visible) => {
   if (!visible) deleteTarget.value = null
+})
+
+watch(editorVisible, (visible) => {
+  if (visible) return
+  // 关闭编辑器后作废在途诊断，避免结果回写到下一次会话
+  editorDiagnoseToken += 1
+  editorDiagnosing.value = false
 })
 
 /** 显示 i18n 文案（key 由 i18n:verify 保证存在，不设中文兜底） */
@@ -376,6 +408,8 @@ async function handleRefreshAll(): Promise<void> {
 }
 
 function handleAdd(): void {
+  editorDiagnoseToken += 1
+  editorDiagnosing.value = false
   editingTool.value = null
   editorDraft.value = makeDraft()
   editorDiagnosis.value = null
@@ -385,10 +419,16 @@ function handleAdd(): void {
 }
 
 function handleEdit(tool: ElevationTool): void {
+  editorDiagnoseToken += 1
+  editorDiagnosing.value = false
   editingTool.value = tool
   editorDraft.value = makeDraft(tool)
-  editorDiagnosis.value = diagnoseFor(tool.id) ?? null
-  editorDiagnosisPath.value = editorDiagnosis.value ? tool.path : ""
+  const cached = diagnoseFor(tool.id)
+  const usable = cached && isSameDiagnosisTarget(resolveDiagnosisTarget(cached), tool.path)
+    ? cached
+    : null
+  editorDiagnosis.value = usable
+  editorDiagnosisPath.value = usable ? tool.path : ""
   editorError.value = ""
   editorVisible.value = true
 }
@@ -398,6 +438,8 @@ async function handleDiagnoseDraft(path: string): Promise<void> {
   if (!target) return
   const token = ++editorDiagnoseToken
   editorDiagnosing.value = true
+  editorDiagnosis.value = null
+  editorDiagnosisPath.value = ""
   try {
     const diagnosis = await diagnosePath(target)
     if (token !== editorDiagnoseToken) return
@@ -426,14 +468,26 @@ async function handleSaveDraft(draft: ToolDraft, createShortcut: boolean): Promi
     if (editing) {
       const result = await updateTool(editing.id, draft, createShortcut)
       if (!result.ok) {
+        if (result.code === "conflict") {
+          pendingOverwrite.value = {
+            toolId: editing.id,
+            location: draft.location,
+            customDir: draft.customDir,
+            draft: { ...draft },
+            rebuildShortcuts: createShortcut,
+            conflicts: result.conflicts ?? [],
+          }
+          overwriteConfirmVisible.value = true
+          return
+        }
         editorError.value = result.error || ""
         return
       }
       const failed = result.shortcutResults?.find((item) => !item.ok)
-      const live = tools.value.find((item) => item.id === editing.id)
       if (failed) {
         notifyMessage(shortcutErrorText(failed), "error")
-      } else if (createShortcut && (live?.shortcuts.length ?? 0) === 0) {
+      }
+      if (createShortcut && result.needsCreateAtLocation) {
         const outcome = await createShortcutFor(editing.id, {
           location: draft.location,
           customDir: draft.customDir,
@@ -450,11 +504,16 @@ async function handleSaveDraft(draft: ToolDraft, createShortcut: boolean): Promi
             editorVisible.value = false
             return
           }
-          notifyMessage(shortcutErrorText(outcome), "error")
-        } else {
+          if (!failed) notifyMessage(shortcutErrorText(outcome), "error")
+        } else if (!failed) {
           notifyKeyword("shortcutCreated")
         }
-      } else if (createShortcut) {
+        editorVisible.value = false
+        return
+      }
+      if (failed) {
+        // 已提示失败明细，不再额外提示成功
+      } else if (createShortcut && (result.shortcutResults?.length ?? 0) > 0) {
         notifyKeyword("shortcutUpdated")
       } else {
         notifyKeyword("toolSaved")
@@ -482,7 +541,7 @@ async function handleSaveDraft(draft: ToolDraft, createShortcut: boolean): Promi
       notifyMessage(shortcutErrorText(result.shortcut), "error")
       return
     }
-    notifyKeyword("toolSaved")
+    notifyKeyword(createShortcut && result.shortcut?.ok ? "shortcutCreated" : "toolSaved")
   } finally {
     editorSaving.value = false
   }
@@ -518,6 +577,50 @@ async function handleConfirmOverwrite(): Promise<void> {
   if (!pending) return
   overwriteLoading.value = true
   try {
+    if (pending.draft) {
+      const draft = pending.draft
+      const result = await updateTool(
+        pending.toolId,
+        draft,
+        pending.rebuildShortcuts ?? true,
+        { overwrite: true },
+      )
+      if (!result.ok) {
+        notifyMessage(result.error || i18n.saveFailed, "error")
+        return
+      }
+      const failed = result.shortcutResults?.find((item) => !item.ok)
+      if (failed) {
+        notifyMessage(shortcutErrorText(failed), "error")
+      }
+      if (result.needsCreateAtLocation) {
+        const outcome = await createShortcutFor(pending.toolId, {
+          location: pending.location,
+          customDir: pending.customDir,
+          overwrite: false,
+        })
+        if (!outcome.ok) {
+          if (outcome.kind === "exists") {
+            // 新位置也有同名文件：保留确认框，下一次确认直接创建
+            pendingOverwrite.value = {
+              toolId: pending.toolId,
+              location: pending.location,
+              customDir: pending.customDir,
+            }
+            return
+          }
+          if (!failed) notifyMessage(shortcutErrorText(outcome), "error")
+        } else if (!failed) {
+          notifyKeyword("shortcutCreated")
+        }
+      } else if (!failed) {
+        notifyKeyword("shortcutUpdated")
+      }
+      overwriteConfirmVisible.value = false
+      pendingOverwrite.value = null
+      editorVisible.value = false
+      return
+    }
     const outcome = await createShortcutFor(pending.toolId, {
       location: pending.location,
       customDir: pending.customDir,
@@ -529,6 +632,10 @@ async function handleConfirmOverwrite(): Promise<void> {
       pendingOverwrite.value = null
     } else {
       notifyMessage(shortcutErrorText(outcome), "error")
+      if (outcome.kind === "exists") {
+        overwriteConfirmVisible.value = false
+        pendingOverwrite.value = null
+      }
     }
   } finally {
     overwriteLoading.value = false
@@ -562,15 +669,18 @@ async function handleConfirmDelete(): Promise<void> {
   try {
     const result = await deleteTool(target.id)
     deleteFailures.value = result.failures
-    deleteFailureToolId.value = result.retained ? target.id : null
+    deleteFailureToolId.value = result.failures.length > 0 ? target.id : null
     if (result.failures.length > 0) {
       notifyKeyword("shortcutDeletePartial", "error")
+      if (result.error) notifyMessage(result.error, "error")
     } else if (!result.ok) {
       notifyMessage(result.error || i18n.saveFailed, "error")
     } else {
       notifyKeyword("toolDeleted")
     }
-    if (selectedToolId.value === target.id) selectedToolId.value = null
+    if ((result.ok || !result.retained) && selectedToolId.value === target.id) {
+      selectedToolId.value = null
+    }
     deleteConfirmVisible.value = false
     deleteTarget.value = null
   } finally {
@@ -593,6 +703,7 @@ async function handleRetryDeleteFailures(): Promise<void> {
     return
   }
   notifyKeyword("shortcutDeletePartial", "error")
+  if (result.error) notifyMessage(result.error, "error")
 }
 
 function handleDismissDeleteFailures(): void {
@@ -629,17 +740,20 @@ async function handleConfirmDeleteShortcut(): Promise<void> {
 function handleDiagnoseTool(tool: ElevationTool): void {
   activeTab.value = "diagnostics"
   selectedToolId.value = tool.id
-  freeTargetPath.value = tool.path
+  freeDiagnoseToken += 1
+  freeDiagnosing.value = false
+  freeTargetPath.value = ""
   freeDiagnosis.value = null
   void refreshTool(tool.id)
 }
 
 function handleSelectTool(toolId: string | null): void {
   selectedToolId.value = toolId
-  if (!toolId) {
-    freeTargetPath.value = selectedTool.value?.path || ""
-    freeDiagnosis.value = null
-  }
+  // 切换目标即作废旧临时检测：避免慢请求在切换后回写陈旧报告
+  freeDiagnoseToken += 1
+  freeDiagnosing.value = false
+  freeDiagnosis.value = null
+  freeTargetPath.value = ""
 }
 
 /** 临时检测路径变化：立即清空旧诊断并作废在途请求 */
@@ -657,6 +771,7 @@ async function handleDiagnoseFree(path: string): Promise<void> {
   selectedToolId.value = null
   freeTargetPath.value = target
   freeDiagnosing.value = true
+  freeDiagnosis.value = null
   try {
     const diagnosis = await diagnosePath(target)
     if (token !== freeDiagnoseToken) return
@@ -667,10 +782,17 @@ async function handleDiagnoseFree(path: string): Promise<void> {
 }
 
 function handleAddFromPath(path: string): void {
+  editorDiagnoseToken += 1
+  editorDiagnosing.value = false
   editingTool.value = null
   const target = normalizeTargetPath(path)
   // 只有诊断确实对应当前路径时才复用推荐值，否则重新检测
-  const cached = normalizeTargetPath(freeTargetPath.value) === target ? freeDiagnosis.value : null
+  const candidate = normalizeTargetPath(freeTargetPath.value) === target
+    ? freeDiagnosis.value
+    : null
+  const cached = candidate && isSameDiagnosisTarget(resolveDiagnosisTarget(candidate), target)
+    ? candidate
+    : null
   editorDraft.value = {
     name: suggestToolName(target, i18n.defaultToolName),
     path: target,
@@ -694,9 +816,12 @@ async function handleOpenScan(): Promise<void> {
 
 async function handleScan(): Promise<void> {
   scanError.value = ""
+  scanOutcome.value = null
   const outcome = await scanPrograms()
-  scanOutcome.value = outcome
-  if (outcome.ok) return
+  if (outcome.ok) {
+    scanOutcome.value = outcome
+    return
+  }
   if (outcome.kind === "timeout") {
     scanError.value = i18n.scanTimeout
   } else if (outcome.kind === "env") {

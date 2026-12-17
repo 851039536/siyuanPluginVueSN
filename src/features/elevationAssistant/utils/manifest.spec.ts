@@ -284,10 +284,25 @@ describe("readPeManifest", () => {
     const result = await readPeManifest(createBufferPeReader(garbage))
     expect(result.manifestXml).toBeNull()
     expect(result.arch).toBe("unknown")
+    expect(result.status).toBe("invalid-pe")
 
     const truncated = buildPe().subarray(0, 0x90)
     const truncatedResult = await readPeManifest(createBufferPeReader(truncated))
     expect(truncatedResult.manifestXml).toBeNull()
+    expect(truncatedResult.status).toBe("invalid-pe")
+  })
+
+  it("区分有效无清单、有效内嵌与损坏的清单资源", async () => {
+    expect((await readPeManifest(createBufferPeReader(buildPe()))).status).toBe("embedded")
+    expect((await readPeManifest(createBufferPeReader(buildPe({ manifest: null })))).status).toBe("none")
+
+    // 把清单数据大小改为超过上限：资源存在但无效，不能降级成“无清单”
+    const oversized = buildPe()
+    const R = 0x200
+    writeU32(oversized, R + 0x4C, 2 * 1024 * 1024)
+    const broken = await readPeManifest(createBufferPeReader(oversized))
+    expect(broken.status).toBe("invalid-manifest")
+    expect(broken.error).toBeTruthy()
   })
 
   it("uTF-16LE BOM 清单可解析出级别", async () => {

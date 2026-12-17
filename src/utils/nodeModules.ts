@@ -183,6 +183,26 @@ export function getNodeEnv(name: string): string | undefined {
   }
 }
 
+/** 读取当前 Node 进程基础信息（pid / execPath），无 Node 环境返回 null */
+export function getNodeProcessInfo(): { pid: number, execPath: string } | null {
+  try {
+    const proc = require("node:process") as NodeProcess | undefined
+    if (
+      !proc
+      || typeof proc.pid !== "number"
+      || typeof proc.execPath !== "string"
+    ) {
+      return null
+    }
+    return {
+      pid: proc.pid,
+      execPath: proc.execPath,
+    }
+  } catch {
+    return null
+  }
+}
+
 /** 获取 Electron 模块（渲染进程 shell） */
 export function getElectronModules(): { shell: ElectronShell } | null {
   try {

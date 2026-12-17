@@ -30,8 +30,18 @@ import {
   parsePowerShellJson,
   parseWhoamiGroups,
 } from "../utils"
-import { hasLnkExtension } from "../utils/shortcut"
-import { isAbsoluteWindowsPath } from "../utils/validation"
+import {
+  hasLnkExtension,
+  normalizeShortcutName,
+  validateShortcutName,
+} from "../utils/shortcut"
+import {
+  isAbsoluteWindowsPath,
+  normalizeTargetPath,
+  validateCustomDirInput,
+  validateTargetPathInput,
+  validateWorkingDirInput,
+} from "../utils/validation"
 
 /** 权限检测超时（whoami/reg 正常 <1s；给高负载机器留余量但不宜过长，超时后 UI 可重试） */
 const PRIVILEGE_TIMEOUT = 15_000
@@ -47,6 +57,8 @@ interface RawExecResult {
   stderr: string
   error: Error | null
   timedOut: boolean
+  canceled: boolean
+  bufferOverflow: boolean
 }
 
 interface PowerShellExecResult {
@@ -100,6 +112,7 @@ function normalizeFailureKind(value: unknown): ShortcutFailureKind {
 
 export class WindowsShellService {
   private active = new Set<ChildProcess>()
+  private canceled = new WeakSet<ChildProcess>()
   private disposed = false
 
   /** 当前环境是否支持本功能的系统操作 */
@@ -184,8 +197,51 @@ export class WindowsShellService {
       }
     }
 
+    const fileName = normalizeShortcutName(params.fileName)
+    const targetPath = normalizeTargetPath(params.targetPath)
+    const workingDir = normalizeTargetPath(params.workingDir)
+    const customDir = normalizeTargetPath(params.customDir)
+    if (validateShortcutName(fileName) !== null) {
+      return {
+        ok: false,
+        kind: "invalid",
+        message: "Shortcut file name is invalid",
+      }
+    }
+    const targetError = validateTargetPathInput(targetPath)
+    if (targetError !== null) {
+      return {
+        ok: false,
+        kind: "invalid",
+        message: `Invalid target path (${targetError})`,
+      }
+    }
+    const workingDirError = validateWorkingDirInput(workingDir)
+    if (workingDirError !== null) {
+      return {
+        ok: false,
+        kind: "invalid",
+        message: `Invalid working directory (${workingDirError})`,
+      }
+    }
+    if (params.location === "custom") {
+      if (!customDir || validateCustomDirInput(customDir) !== null) {
+        return {
+          ok: false,
+          kind: "location",
+          message: "Custom shortcut directory must be an absolute path",
+        }
+      }
+    }
+
     const executed = await this.execPowerShell(
-      buildCreateShortcutScript(params),
+      buildCreateShortcutScript({
+        ...params,
+        fileName,
+        targetPath,
+        workingDir,
+        customDir,
+      }),
       SHORTCUT_TIMEOUT,
     )
     if (!executed.ok) {
@@ -318,6 +374,7 @@ export class WindowsShellService {
   /** 取消在途 PowerShell 调用（面板关闭时使用） */
   cancelActive(): void {
     for (const child of this.active) {
+      this.canceled.add(child)
       try {
         child.kill()
       } catch {
@@ -382,6 +439,27 @@ export class WindowsShellService {
     )
 
     if (result.error) {
+      if (result.timedOut) {
+        return {
+          ok: false,
+          kind: "timeout",
+          message: result.stderr.trim() || "Operation timed out",
+        }
+      }
+      if (result.canceled) {
+        return {
+          ok: false,
+          kind: "env",
+          message: "Operation canceled",
+        }
+      }
+      if (result.bufferOverflow) {
+        return {
+          ok: false,
+          kind: "unknown",
+          message: "PowerShell output exceeded the limit",
+        }
+      }
       const parsed = parsePowerShellJson(result.stdout)
       if (parsed) {
         return {
@@ -391,7 +469,7 @@ export class WindowsShellService {
       }
       return {
         ok: false,
-        kind: result.timedOut ? "timeout" : "powershell",
+        kind: "powershell",
         message: result.stderr.trim() || result.error.message,
       }
     }
@@ -422,6 +500,8 @@ export class WindowsShellService {
         stderr: "",
         error: new Error("Service disposed"),
         timedOut: false,
+        canceled: true,
+        bufferOverflow: false,
       })
     }
     const node = getNodeProcessModules()
@@ -431,40 +511,82 @@ export class WindowsShellService {
         stderr: "",
         error: new Error("Node.js child_process is unavailable"),
         timedOut: false,
+        canceled: false,
+        bufferOverflow: false,
       })
     }
 
     return new Promise((resolve) => {
       let child: ChildProcess | null = null
+      let timer: ReturnType<typeof setTimeout> | null = null
+      let timedOut = false
+      let settled = false
+
+      const finish = (
+        error: Error | null,
+        stdout: string,
+        stderr: string,
+        canceled: boolean,
+      ): void => {
+        if (settled) return
+        settled = true
+        if (timer) {
+          clearTimeout(timer)
+          timer = null
+        }
+        if (child) {
+          this.active.delete(child)
+          this.canceled.delete(child)
+        }
+        const code = (error as (Error & { code?: string | number }) | null)?.code
+        resolve({
+          stdout,
+          stderr,
+          error,
+          timedOut,
+          canceled,
+          bufferOverflow: code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER",
+        })
+      }
+
       try {
         child = node.child_process.execFile(
           exe,
           args,
           {
             windowsHide: true,
-            timeout: timeoutMs,
             maxBuffer,
             encoding: "utf8",
           },
           (error: Error | null, stdout: string, stderr: string) => {
-            if (child) this.active.delete(child)
-            const killed = !!(error as (Error & { killed?: boolean }) | null)?.killed
-            resolve({
-              stdout: String(stdout || ""),
-              stderr: String(stderr || ""),
-              error: error || null,
-              timedOut: killed,
-            })
+            const canceled = !!child && this.canceled.has(child)
+            finish(
+              error || null,
+              String(stdout || ""),
+              String(stderr || ""),
+              canceled,
+            )
           },
         )
-        if (child) this.active.add(child)
+        if (child && !settled) {
+          this.active.add(child)
+          timer = setTimeout(() => {
+            if (settled) return
+            timedOut = true
+            try {
+              child?.kill()
+            } catch {
+              // 已退出或无法终止，等回调收尾
+            }
+          }, timeoutMs)
+        }
       } catch (error) {
-        resolve({
-          stdout: "",
-          stderr: "",
-          error: error instanceof Error ? error : new Error(String(error)),
-          timedOut: false,
-        })
+        finish(
+          error instanceof Error ? error : new Error(String(error)),
+          "",
+          "",
+          false,
+        )
       }
     })
   }

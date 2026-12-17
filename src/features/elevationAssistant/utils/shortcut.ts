@@ -19,8 +19,8 @@ const ILLEGAL_SHORTCUT_NAME_CHARS = /[\\/:*?"<>|\u0000-\u001F]/
 /** 同一字符集的全局版本（清洗用，replace 需替换全部命中） */
 const ILLEGAL_SHORTCUT_NAME_CHARS_GLOBAL = /[\\/:*?"<>|\u0000-\u001F]/g
 
-/** Windows 保留设备名（扩展名无关，CON.lnk 同样不允许） */
-const RESERVED_DEVICE_NAMES = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
+/** Windows 保留设备名（按首个点之前的基础名判断，CON.lnk / CON.foo.lnk 同样不允许） */
+const RESERVED_DEVICE_NAMES = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i
 
 export type ShortcutNameError =
   | "empty"

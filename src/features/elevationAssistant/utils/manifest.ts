@@ -22,8 +22,12 @@ export interface PeManifestResult {
   manifestXml: string | null
   arch: PeArch
   embedded: boolean
+  /** 解析状态：仅 "none" 可安全视为“确实没有清单” */
+  status: PeManifestStatus
   error?: string
 }
+
+export type PeManifestStatus = "embedded" | "none" | "invalid-pe" | "invalid-manifest"
 
 export interface ManifestLevelInfo {
   level: ManifestLevel
@@ -160,13 +164,7 @@ async function readPeHeaders(reader: PeReader): Promise<PeHeaders | null> {
 
   const sectionTableOffset = optionalStart + sizeOfOptionalHeader
   const sectionBytes = await readExact(reader, sectionTableOffset, numberOfSections * 40)
-  if (!sectionBytes) { return {
-    arch,
-    sections: [],
-    resourceRva: 0,
-    resourceSize: 0,
-  }
-  }
+  if (!sectionBytes) return null
   const sections: PeSection[] = []
   for (let i = 0; i < numberOfSections; i++) {
     const base = i * 40
@@ -175,12 +173,7 @@ async function readPeHeaders(reader: PeReader): Promise<PeHeaders | null> {
     const rawSize = u32(sectionBytes, base + 16)
     const rawPointer = u32(sectionBytes, base + 20)
     if (virtualSize === null || virtualAddress === null || rawSize === null || rawPointer === null) {
-      return {
-        arch,
-        sections: [],
-        resourceRva: 0,
-        resourceSize: 0,
-      }
+      return null
     }
     sections.push({
       virtualAddress,
@@ -231,40 +224,76 @@ async function readResourceEntries(
   return entries
 }
 
-/** 从已解析的 PE 头读取 RT_MANIFEST（类型 24、名称 1 或首个名称项） */
-async function readEmbeddedManifest(reader: PeReader, headers: PeHeaders): Promise<string | null> {
-  if (!headers.resourceRva || !headers.resourceSize || headers.sections.length === 0) return null
+interface EmbeddedManifestResult {
+  xml: string | null
+  invalid: boolean
+  error?: string
+}
+
+function invalidEmbedded(error: string): EmbeddedManifestResult {
+  return {
+    xml: null,
+    invalid: true,
+    error,
+  }
+}
+
+/**
+ * 从已解析的 PE 头读取 RT_MANIFEST（类型 24、名称 1 或首个名称项）。
+ * 区分「有效 PE 但没有清单资源」与「清单资源存在但损坏/不可读」：
+ * 后者必须报 parseError，不能降级成 asInvoker。
+ */
+async function readEmbeddedManifest(reader: PeReader, headers: PeHeaders): Promise<EmbeddedManifestResult> {
+  if (!headers.resourceRva || !headers.resourceSize) {
+    return {
+      xml: null,
+      invalid: false,
+    }
+  }
+  if (headers.sections.length === 0) {
+    return invalidEmbedded("PE has no mapped sections for resources")
+  }
   const resourceBase = mapRvaToOffset(headers.resourceRva, headers.sections)
-  if (resourceBase === null) return null
+  if (resourceBase === null) return invalidEmbedded("Resource directory RVA is not mapped")
 
   const rootEntries = await readResourceEntries(reader, resourceBase, 0)
-  if (!rootEntries) return null
+  if (!rootEntries) return invalidEmbedded("Resource root directory is unreadable")
   const typeEntry = rootEntries.find((entry) => entry.id === RESOURCE_TYPE_MANIFEST && entry.subdir)
-  if (!typeEntry) return null
+  if (!typeEntry) {
+    return {
+      xml: null,
+      invalid: false,
+    }
+  }
 
   const nameEntries = await readResourceEntries(reader, resourceBase, typeEntry.offset)
-  if (!nameEntries) return null
+  if (!nameEntries) return invalidEmbedded("Manifest resource type directory is unreadable")
   const nameEntry = nameEntries.find((entry) => entry.id === 1 && entry.subdir)
     ?? nameEntries.find((entry) => entry.subdir)
-  if (!nameEntry) return null
+  if (!nameEntry) return invalidEmbedded("Manifest resource has no named entry")
 
   const languageEntries = await readResourceEntries(reader, resourceBase, nameEntry.offset)
-  if (!languageEntries) return null
+  if (!languageEntries) return invalidEmbedded("Manifest resource name directory is unreadable")
   const leaf = languageEntries.find((entry) => !entry.subdir)
-  if (!leaf) return null
+  if (!leaf) return invalidEmbedded("Manifest resource has no language data entry")
 
   const dataEntry = await readExact(reader, resourceBase + leaf.offset, 16)
-  if (!dataEntry) return null
+  if (!dataEntry) return invalidEmbedded("Manifest resource data entry is unreadable")
   const dataRva = u32(dataEntry, 0)
   const dataSize = u32(dataEntry, 4)
   if (dataRva === null || dataSize === null || dataSize <= 0 || dataSize > MAX_MANIFEST_SIZE) {
-    return null
+    return invalidEmbedded("Manifest resource size is invalid or exceeds limit")
   }
   const dataOffset = mapRvaToOffset(dataRva, headers.sections)
-  if (dataOffset === null) return null
+  if (dataOffset === null) return invalidEmbedded("Manifest data RVA is not mapped")
   const manifestBytes = await readExact(reader, dataOffset, dataSize)
-  if (!manifestBytes) return null
-  return decodeManifestBytes(manifestBytes)
+  if (!manifestBytes) return invalidEmbedded("Manifest data is truncated or unreadable")
+  const xml = decodeManifestBytes(manifestBytes)
+  if (!xml) return invalidEmbedded("Manifest resource is empty")
+  return {
+    xml,
+    invalid: false,
+  }
 }
 
 /** 解码 manifest 字节（UTF-8 / UTF-16LE，带或不带 BOM） */
@@ -396,19 +425,32 @@ export async function readPeManifest(reader: PeReader): Promise<PeManifestResult
         manifestXml: null,
         arch: "unknown",
         embedded: false,
+        status: "invalid-pe",
+        error: "Invalid or truncated PE file",
       }
     }
-    const xml = await readEmbeddedManifest(reader, headers)
+    const embedded = await readEmbeddedManifest(reader, headers)
+    if (embedded.invalid) {
+      return {
+        manifestXml: null,
+        arch: headers.arch,
+        embedded: false,
+        status: "invalid-manifest",
+        error: embedded.error,
+      }
+    }
     return {
-      manifestXml: xml,
+      manifestXml: embedded.xml,
       arch: headers.arch,
-      embedded: xml !== null,
+      embedded: embedded.xml !== null,
+      status: embedded.xml !== null ? "embedded" : "none",
     }
   } catch (error) {
     return {
       manifestXml: null,
       arch: "unknown",
       embedded: false,
+      status: "invalid-pe",
       error: error instanceof Error ? error.message : String(error),
     }
   }

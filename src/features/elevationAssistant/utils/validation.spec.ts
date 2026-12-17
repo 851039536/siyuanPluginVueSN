@@ -9,6 +9,7 @@ import {
   isAbsoluteWindowsPath,
   isShortcutLocation,
   normalizeTargetPath,
+  validateCustomDirInput,
   validateTargetPathInput,
   validateWorkingDirInput,
   windowsBasename,
@@ -93,6 +94,17 @@ describe("validateWorkingDirInput", () => {
     expect(validateWorkingDirInput("  ")).toBeNull()
     expect(validateWorkingDirInput("relative\\dir")).toBe("notAbsolute")
     expect(validateWorkingDirInput("C:\\Tools")).toBeNull()
+  })
+})
+
+describe("validateCustomDirInput", () => {
+  it("允许为空，其余必须绝对且长度受限", () => {
+    expect(validateCustomDirInput("")).toBeNull()
+    expect(validateCustomDirInput("   ")).toBeNull()
+    expect(validateCustomDirInput(".")).toBe("notAbsolute")
+    expect(validateCustomDirInput("relative\\dir")).toBe("notAbsolute")
+    expect(validateCustomDirInput("C:\\Links")).toBeNull()
+    expect(validateCustomDirInput(`C:\\${"a".repeat(1100)}`)).toBe("tooLong")
   })
 })
 

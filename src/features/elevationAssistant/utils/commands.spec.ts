@@ -89,6 +89,10 @@ describe("buildScanProgramsScript", () => {
     expect(script).toContain("Get-Process")
     expect(script).toContain("CreateShortcut")
     expect(script).toContain("ConvertTo-Json -Compress -Depth 4")
+    // 上限在收集函数内生效并精确记录 truncated
+    expect(script).toContain("$truncated = $false")
+    expect(script).toContain("$script:items.Count -ge 800")
+    expect(script).toContain("$script:truncated = $true")
     // 不在脚本里启动目标程序
     expect(script).not.toContain("Start-Process")
     expect(script).not.toContain("Invoke-Item")

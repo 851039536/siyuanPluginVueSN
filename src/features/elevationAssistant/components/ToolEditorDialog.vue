@@ -47,7 +47,7 @@
         {{ i18n.diagnosing }}
       </div>
       <div
-        v-else-if="diagnosis"
+        v-else-if="visibleDiagnosis"
         class="elevation-editor__diagnosis"
       >
         <Tag
@@ -118,7 +118,7 @@
           {{ i18n.requireAdminHint }}
         </p>
         <p
-          v-if="diagnosis?.requiresAdmin && !draft.requireAdmin"
+          v-if="visibleDiagnosis?.requiresAdmin && !draft.requireAdmin"
           class="elevation-editor__warning"
         >
           {{ i18n.requireAdminWarning }}
@@ -211,11 +211,15 @@ import {
   pickDirectory,
   pickFiles,
 } from "@/utils/electronDialog"
+import {
+  computeDraftAutoFill,
+  isSameDiagnosisTarget,
+  resolveDiagnosisTarget,
+} from "../utils/draftAssistant"
 import { presentDiagnosis } from "../utils/diagnosisView"
 import { suggestToolName } from "../utils/shortcut"
 import {
   defaultWorkingDir,
-  normalizeTargetPath,
 } from "../utils/validation"
 
 interface Props {
@@ -257,17 +261,34 @@ watch(() => props.visible, (visible) => {
   if (visible) reset()
 })
 
-watch(() => props.diagnosis, (diagnosis) => {
-  if (!diagnosis) return
-  // 旧路径的诊断不能改写当前表单（用户可能在检测期间改了路径）
-  const diagnosedPath = normalizeTargetPath(props.diagnosisPath || "")
-  if (diagnosedPath && diagnosedPath !== normalizeTargetPath(draft.path)) return
-  if (!adminTouched.value) draft.requireAdmin = diagnosis.recommendedElevate
-  if (!nameTouched.value) draft.name = suggestToolName(draft.path, props.i18n.defaultToolName)
-  if (!workingDirTouched.value) draft.workingDir = defaultWorkingDir(draft.path)
+const visibleDiagnosis = computed(() => {
+  const diagnosis = props.diagnosis
+  if (!diagnosis) return null
+  const target = resolveDiagnosisTarget(diagnosis, props.diagnosisPath)
+  return isSameDiagnosisTarget(target, draft.path) ? diagnosis : null
 })
 
-const view = computed(() => presentDiagnosis(props.diagnosis, props.i18n))
+watch(
+  () => [props.diagnosis, props.diagnosisPath] as const,
+  ([diagnosis, diagnosisPath]) => {
+    if (!diagnosis) return
+    const patch = computeDraftAutoFill({
+      editing: props.editing,
+      draft,
+      diagnosis,
+      diagnosisPath,
+      touched: {
+        name: nameTouched.value,
+        workingDir: workingDirTouched.value,
+        requireAdmin: adminTouched.value,
+      },
+      fallbackName: props.i18n.defaultToolName,
+    })
+    Object.assign(draft, patch)
+  },
+)
+
+const view = computed(() => presentDiagnosis(visibleDiagnosis.value, props.i18n))
 
 const locationOptions = computed(() => [
   {

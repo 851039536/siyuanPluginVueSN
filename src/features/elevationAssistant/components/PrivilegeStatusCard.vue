@@ -95,6 +95,7 @@ import Button from "@/components/Button.vue"
 import Card from "@/components/Card.vue"
 import IconWrapper from "@/components/IconWrapper.vue"
 import Tag from "@/components/Tag.vue"
+import { getNodeProcessInfo } from "@/utils/nodeModules"
 
 interface Props {
   result: PrivilegeResult | null
@@ -149,9 +150,9 @@ const uacText = computed(() => {
 })
 
 const processText = computed(() => {
-  if (typeof process === "undefined") return "—"
-  const exe = process.execPath || ""
-  return `${process.pid} · ${exe}`
+  const info = getNodeProcessInfo()
+  if (!info) return "—"
+  return `${info.pid} · ${info.execPath}`
 })
 
 const failureText = computed(() => {

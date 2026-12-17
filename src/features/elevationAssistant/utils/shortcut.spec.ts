@@ -65,6 +65,8 @@ describe("快捷方式名称", () => {
     expect(validateShortcutName("CON")).toBe("reserved")
     expect(validateShortcutName("com1")).toBe("reserved")
     expect(validateShortcutName("nul.lnk")).toBe("reserved")
+    expect(validateShortcutName("CON.foo")).toBe("reserved")
+    expect(validateShortcutName("nul.backup")).toBe("reserved")
   })
 
   it("拦截空名、过长名与尾部点/空格", () => {
@@ -86,6 +88,7 @@ describe("快捷方式名称", () => {
   it("清洗后总能得到可用名称", () => {
     expect(sanitizeShortcutName("a/b:c")).toBe("abc")
     expect(sanitizeShortcutName("CON", "快捷方式")).toBe("快捷方式")
+    expect(sanitizeShortcutName("CON.foo", "安全名称")).toBe("安全名称")
     expect(sanitizeShortcutName("   ", "快捷方式")).toBe("快捷方式")
     expect(sanitizeShortcutName("tool.")).toBe("tool")
     // 未传兜底时使用英文技术默认值，避免纯函数里硬编码中文

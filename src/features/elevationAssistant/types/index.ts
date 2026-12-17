@@ -82,6 +82,8 @@ export interface ElevationTool {
 }
 
 export interface PermissionDiagnosis {
+  /** 本次诊断对应的目标路径（仅内存使用，不落盘） */
+  targetPath?: string
   checkedAt: number
   exists: boolean
   kind: "exe" | "other" | "missing" | "error"

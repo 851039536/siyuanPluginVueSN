@@ -74,7 +74,7 @@ export async function inspectShortcut(shortcutPath: string): Promise<ShortcutSta
   try {
     const handle = await node.fs.promises.open(shortcutPath, "r")
     try {
-      const buffer = Buffer.alloc(SHORTCUT_INSPECT_BYTES)
+      const buffer = new Uint8Array(SHORTCUT_INSPECT_BYTES)
       const result = await handle.read(buffer, 0, SHORTCUT_INSPECT_BYTES, 0)
       const bytes = buffer.subarray(0, result.bytesRead)
       if (!isShortcutHeader(bytes)) {
@@ -103,14 +103,24 @@ export async function inspectShortcut(shortcutPath: string): Promise<ShortcutSta
 }
 
 /**
- * 删除快捷方式。按「remote 回收站 → 渲染进程回收站 → 严格校验后 unlink」回退，
- * 任一环节成功即返回；全部失败时把各环节错误合并返回，便于定位。
+ * 删除快捷方式。按「remote 回收站 → 渲染进程回收站」尝试，
+ * 任一环节成功即返回。目标已不存在视为删除成功；
+ * 回收站不可用或全部失败时返回失败、保留记录，不做静默永久删除。
  */
 export async function deleteShortcutFile(shortcutPath: string): Promise<{ ok: boolean, error?: string }> {
   if (!isAbsoluteWindowsPath(shortcutPath) || !hasLnkExtension(shortcutPath)) {
     return {
       ok: false,
       error: "Refusing to delete a non-.lnk path",
+    }
+  }
+
+  const node = getNodeModules()
+  if (node) {
+    try {
+      await node.fs.promises.stat(shortcutPath)
+    } catch (error) {
+      if (isMissingError(errorMessage(error))) return { ok: true }
     }
   }
 
@@ -135,24 +145,8 @@ export async function deleteShortcutFile(shortcutPath: string): Promise<{ ok: bo
     }
   }
 
-  const node = getNodeModules()
-  if (!node) {
-    errors.push("Node.js fs modules are unavailable")
-    return {
-      ok: false,
-      error: errors.join("; "),
-    }
-  }
-  try {
-    await node.fs.promises.unlink(shortcutPath)
-    return { ok: true }
-  } catch (error) {
-    const message = errorMessage(error)
-    if (isMissingError(message)) return { ok: true }
-    errors.push(message)
-    return {
-      ok: false,
-      error: errors.join("; "),
-    }
+  return {
+    ok: false,
+    error: errors.length > 0 ? errors.join("; ") : "Recycle Bin is unavailable",
   }
 }

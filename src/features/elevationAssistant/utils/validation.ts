@@ -81,6 +81,15 @@ export function validateWorkingDirInput(value: string): "notAbsolute" | "tooLong
   return null
 }
 
+/** 校验自定义快捷方式目录（允许为空，表示尚未填写；非空必须是绝对路径） */
+export function validateCustomDirInput(value: string): "notAbsolute" | "tooLong" | null {
+  const dir = normalizeTargetPath(value)
+  if (!dir) return null
+  if (dir.length > TARGET_PATH_MAX) return "tooLong"
+  if (!isAbsoluteWindowsPath(dir)) return "notAbsolute"
+  return null
+}
+
 /** 默认工作目录：目标 exe 所在目录 */
 export function defaultWorkingDir(targetPath: string): string {
   return windowsDirname(normalizeTargetPath(targetPath))

@@ -164,6 +164,7 @@
     "workDirNotDir": "工作目录不是文件夹",
     "workDirMissing": "工作目录不存在",
     "customDirRequired": "请选择自定义目录",
+    "customDirNotAbsolute": "自定义快捷方式目录必须是绝对路径",
     "customDirNotDir": "自定义目录不是文件夹",
     "scanPrograms": "扫描程序",
     "scanTitle": "扫描本机程序",

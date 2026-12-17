@@ -3,7 +3,8 @@
 @use "@/variables.scss" as *;
 
 .video-manager-overlay {
-  @include si-overlay(1000);
+  // 主面板挂在 body 的顶层遮罩上，高于思源原生浮层；内部 Dialog 统一为 10000
+  @include si-overlay(9999);
   pointer-events: auto;
 }
 

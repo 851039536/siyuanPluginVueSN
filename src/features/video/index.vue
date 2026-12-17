@@ -1,4 +1,5 @@
 <template>
+  <Teleport to="body">
   <div
     v-if="visible"
     class="video-manager-overlay"
@@ -105,6 +106,7 @@
       </div>
     </div>
   </div>
+  </Teleport>
 
   <VideoPlayerDialog
     :visible="playerVisible"

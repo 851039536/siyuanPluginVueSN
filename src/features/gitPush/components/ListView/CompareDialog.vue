@@ -1,221 +1,249 @@
 <!-- gitPush 分支对比弹窗：ref 选择 + merge-base / 方向计数 + 提交列表 + 文件差异（只读） -->
 <template>
-  <Dialog
-    :visible="visible"
-    :header="`${i18n.compareTitle} · ${project.name}`"
-    size="large"
-    @update:visible="emit('update:visible', $event)"
-  >
-    <div class="gp-compare">
-      <!-- 左栏：对比范围 / 提交列表 / 文件清单 -->
-      <div class="gp-compare__side">
-        <div class="gp-compare__controls">
-          <div class="gp-compare__ref-field">
-            <span class="gp-compare__ref-label">{{ i18n.compareBaseRef }}</span>
-            <Select
-              class="gp-compare__ref-select"
-              :model-value="baseRef"
-              :options="refOptions"
-              size="xsmall"
-              filterable
-              :disabled="refsLoading"
-              :aria-label="i18n.compareBaseRef"
-              @update:model-value="changeBaseRef"
-            />
-          </div>
-          <div class="gp-compare__ref-field">
-            <span class="gp-compare__ref-label">{{ i18n.compareTargetRef }}</span>
-            <Select
-              class="gp-compare__ref-select"
-              :model-value="targetRef"
-              :options="refOptions"
-              size="xsmall"
-              filterable
-              :disabled="refsLoading"
-              :aria-label="i18n.compareTargetRef"
-              @update:model-value="changeTargetRef"
-            />
-          </div>
-          <div class="gp-compare__ref-actions">
-            <Button
-              variant="ghost"
-              size="xsmall"
-              text
-              :disabled="refsLoading"
-              @click="swapRefs"
-            >
-              {{ i18n.compareSwapRefs }}
-            </Button>
-            <Checkbox
-              size="xsmall"
-              binary
-              :model-value="includeWorktree"
-              :disabled="!canIncludeWorktree"
-              :label="i18n.compareIncludeWorktree"
-              @update:model-value="onWorktreeChange"
-            />
-          </div>
-          <div class="gp-compare__refs-hint">
-            {{ i18n.compareIncludeWorktreeHint }}
-          </div>
+  <!-- Teleport 到 body：卡片内弹窗脱离面板 overflow，避免顶部标题栏被裁切 -->
+  <Teleport to="body">
+    <Dialog
+      :visible="visible"
+      :closable="false"
+      size="large"
+      @update:visible="emit('update:visible', $event)"
+    >
+      <!-- 自定义标题栏：图标 + 标题 + 项目 / 对比区间，关闭按钮由这里显式渲染 -->
+      <template #header="{ headerId }">
+        <div class="gp-compare__title-row">
+          <Icon
+            icon="mdi:file-compare"
+            height="12"
+          />
+          <span
+            :id="headerId"
+            class="gp-compare__title"
+          >{{ i18n.compareTitle }}</span>
+          <span
+            class="gp-compare__title-context"
+            :title="headerContext"
+          >{{ headerContext }}</span>
         </div>
-
-        <div
-          v-if="refsError"
-          class="gp-compare__refs-error"
-          role="alert"
-        >
-          {{ i18n.compareRefsLoadFailed.replace("{0}", refsError) }}
-        </div>
-
-        <div
-          v-if="!baseRef || !targetRef"
-          class="gp-compare__hint"
-        >
-          {{ i18n.compareRefsRequired }}
-        </div>
-        <div
-          v-else-if="loading"
-          class="gp-compare__hint"
-        >
-          {{ i18n.loading }}
-        </div>
-        <template v-else-if="summary">
-          <div class="gp-compare__meta">
-            <div
-              v-if="summary.mergeBase"
-              class="gp-compare__merge-base"
-              :title="summary.mergeBase.subject"
-            >
-              <span class="gp-compare__meta-label">{{ i18n.compareMergeBase }}</span>
-              <code>{{ summary.mergeBase.shortHash }}</code>
-              <span class="gp-compare__merge-subject">{{ summary.mergeBase.subject }}</span>
-            </div>
-            <div
-              v-else-if="summary.noCommonBase"
-              class="gp-compare__warning"
-              role="status"
-            >
-              {{ i18n.compareNoCommonBase }}
-            </div>
-            <div class="gp-compare__direction">
-              <span
-                v-if="includeWorktree"
-                class="gp-compare__worktree-badge"
-              >{{ i18n.compareWorktreeBadge }}</span>
-              <span>{{ i18n.compareTargetOnly.replace("{0}", String(summary.targetOnly)) }}</span>
-              <span>{{ i18n.compareBaseOnly.replace("{0}", String(summary.baseOnly)) }}</span>
-            </div>
-          </div>
-          <div class="gp-compare__section">
-            <div class="gp-compare__section-title">
-              {{ i18n.compareCommits.replace("{0}", String(summary.commits.length)) }}
-            </div>
-            <ul class="gp-compare__commits">
-              <li
-                v-for="c in summary.commits"
-                :key="c.hash"
-                :title="`${c.hash.slice(0, 7)} ${c.subject}\n${c.author} · ${c.date}`"
-              >
-                <code>{{ c.hash.slice(0, 7) }}</code>
-                <span class="gp-compare__commit-subject">{{ c.subject }}</span>
-              </li>
-            </ul>
-          </div>
-          <div class="gp-compare__section gp-compare__section--files">
-            <div class="gp-compare__section-title">
-              {{ i18n.compareFiles.replace("{0}", String(summary.files.length)) }}
-            </div>
-            <ul class="gp-compare__files">
-              <li
-                v-for="f in summary.files"
-                :key="f.path"
-                :class="{ 'is-active': f.path === activeFile }"
-                :title="f.oldPath ? `${f.oldPath} → ${f.path}` : f.path"
-                @click="selectFile(f.path)"
-              >
-                <span
-                  class="gp-compare__badge"
-                  :class="`is-${f.status}`"
-                >{{ statusLetter(f.status) }}</span>
-                <span class="gp-compare__path">{{ f.path }}</span>
-              </li>
-            </ul>
-          </div>
-        </template>
-        <div
-          v-if="error"
-          class="gp-compare__error"
-          role="alert"
-        >
-          {{ error }}
-        </div>
-      </div>
-
-      <!-- 右栏：当前文件差异 -->
-      <div class="gp-compare__diff">
-        <div
-          v-if="loading"
-          class="gp-compare__hint"
-        >
-          {{ i18n.loading }}
-        </div>
-        <div
-          v-else-if="summary?.noCommonBase"
-          class="gp-compare__hint"
-        >
-          {{ i18n.compareNoCommonBase }}
-        </div>
-        <div
-          v-else-if="!activeFile"
-          class="gp-compare__hint"
-        >
-          {{ i18n.comparePickFile }}
-        </div>
-        <div
-          v-else-if="fileLoading"
-          class="gp-compare__hint"
-        >
-          {{ i18n.loading }}
-        </div>
-        <div
-          v-else-if="fileStatus === 'binary'"
-          class="gp-compare__hint"
-        >
-          {{ i18n.diffBinaryNotice }}
-        </div>
-        <div
-          v-else-if="fileStatus === 'tooLarge'"
-          class="gp-compare__hint"
-        >
-          {{ i18n.diffTooLargeNotice }}
-        </div>
-        <div
-          v-else-if="fileStatus === 'empty'"
-          class="gp-compare__hint"
-        >
-          {{ i18n.diffEmpty }}
-        </div>
-        <DiffLines
-          v-else
-          :i18n="i18n"
-          :lines="diffLines"
-          :line-link="lineLink"
-        />
-      </div>
-    </div>
-    <template #footer>
-      <div class="gp-compare__footer">
         <Button
           variant="ghost"
-          size="small"
+          size="xsmall"
+          dense
+          icon="close"
+          :title="i18n.close"
           @click="emit('update:visible', false)"
-        >
-          {{ i18n.cancel }}
-        </Button>
+        />
+      </template>
+      <div class="gp-compare">
+        <!-- 左栏：对比范围 / 提交列表 / 文件清单 -->
+        <div class="gp-compare__side">
+          <div class="gp-compare__controls">
+            <div class="gp-compare__ref-field">
+              <span class="gp-compare__ref-label">{{ i18n.compareBaseRef }}</span>
+              <Select
+                class="gp-compare__ref-select"
+                :model-value="baseRef"
+                :options="refOptions"
+                size="xsmall"
+                filterable
+                :disabled="refsLoading"
+                :aria-label="i18n.compareBaseRef"
+                @update:model-value="changeBaseRef"
+              />
+            </div>
+            <div class="gp-compare__ref-field">
+              <span class="gp-compare__ref-label">{{ i18n.compareTargetRef }}</span>
+              <Select
+                class="gp-compare__ref-select"
+                :model-value="targetRef"
+                :options="refOptions"
+                size="xsmall"
+                filterable
+                :disabled="refsLoading"
+                :aria-label="i18n.compareTargetRef"
+                @update:model-value="changeTargetRef"
+              />
+            </div>
+            <div class="gp-compare__ref-actions">
+              <Button
+                variant="ghost"
+                size="xsmall"
+                text
+                :disabled="refsLoading"
+                @click="swapRefs"
+              >
+                {{ i18n.compareSwapRefs }}
+              </Button>
+              <Checkbox
+                size="xsmall"
+                binary
+                :model-value="includeWorktree"
+                :disabled="!canIncludeWorktree"
+                :label="i18n.compareIncludeWorktree"
+                @update:model-value="onWorktreeChange"
+              />
+            </div>
+            <div class="gp-compare__refs-hint">
+              {{ i18n.compareIncludeWorktreeHint }}
+            </div>
+          </div>
+  
+          <div
+            v-if="refsError"
+            class="gp-compare__refs-error"
+            role="alert"
+          >
+            {{ i18n.compareRefsLoadFailed.replace("{0}", refsError) }}
+          </div>
+  
+          <div
+            v-if="!baseRef || !targetRef"
+            class="gp-compare__hint"
+          >
+            {{ i18n.compareRefsRequired }}
+          </div>
+          <div
+            v-else-if="loading"
+            class="gp-compare__hint"
+          >
+            {{ i18n.loading }}
+          </div>
+          <template v-else-if="summary">
+            <div class="gp-compare__meta">
+              <div
+                v-if="summary.mergeBase"
+                class="gp-compare__merge-base"
+                :title="summary.mergeBase.subject"
+              >
+                <span class="gp-compare__meta-label">{{ i18n.compareMergeBase }}</span>
+                <code>{{ summary.mergeBase.shortHash }}</code>
+                <span class="gp-compare__merge-subject">{{ summary.mergeBase.subject }}</span>
+              </div>
+              <div
+                v-else-if="summary.noCommonBase"
+                class="gp-compare__warning"
+                role="status"
+              >
+                {{ i18n.compareNoCommonBase }}
+              </div>
+              <div class="gp-compare__direction">
+                <span
+                  v-if="includeWorktree"
+                  class="gp-compare__worktree-badge"
+                >{{ i18n.compareWorktreeBadge }}</span>
+                <span>{{ i18n.compareTargetOnly.replace("{0}", String(summary.targetOnly)) }}</span>
+                <span>{{ i18n.compareBaseOnly.replace("{0}", String(summary.baseOnly)) }}</span>
+              </div>
+            </div>
+            <div class="gp-compare__section">
+              <div class="gp-compare__section-title">
+                {{ i18n.compareCommits.replace("{0}", String(summary.commits.length)) }}
+              </div>
+              <ul class="gp-compare__commits">
+                <li
+                  v-for="c in summary.commits"
+                  :key="c.hash"
+                  :title="`${c.hash.slice(0, 7)} ${c.subject}\n${c.author} · ${c.date}`"
+                >
+                  <code>{{ c.hash.slice(0, 7) }}</code>
+                  <span class="gp-compare__commit-subject">{{ c.subject }}</span>
+                </li>
+              </ul>
+            </div>
+            <div class="gp-compare__section gp-compare__section--files">
+              <div class="gp-compare__section-title">
+                {{ i18n.compareFiles.replace("{0}", String(summary.files.length)) }}
+              </div>
+              <ul class="gp-compare__files">
+                <li
+                  v-for="f in summary.files"
+                  :key="f.path"
+                  :class="{ 'is-active': f.path === activeFile }"
+                  :title="f.oldPath ? `${f.oldPath} → ${f.path}` : f.path"
+                  @click="selectFile(f.path)"
+                >
+                  <span
+                    class="gp-compare__badge"
+                    :class="`is-${f.status}`"
+                  >{{ statusLetter(f.status) }}</span>
+                  <span class="gp-compare__path">{{ f.path }}</span>
+                </li>
+              </ul>
+            </div>
+          </template>
+          <div
+            v-if="error"
+            class="gp-compare__error"
+            role="alert"
+          >
+            {{ error }}
+          </div>
+        </div>
+  
+        <!-- 右栏：当前文件差异 -->
+        <div class="gp-compare__diff">
+          <div
+            v-if="loading"
+            class="gp-compare__hint"
+          >
+            {{ i18n.loading }}
+          </div>
+          <div
+            v-else-if="summary?.noCommonBase"
+            class="gp-compare__hint"
+          >
+            {{ i18n.compareNoCommonBase }}
+          </div>
+          <div
+            v-else-if="!activeFile"
+            class="gp-compare__hint"
+          >
+            {{ i18n.comparePickFile }}
+          </div>
+          <div
+            v-else-if="fileLoading"
+            class="gp-compare__hint"
+          >
+            {{ i18n.loading }}
+          </div>
+          <div
+            v-else-if="fileStatus === 'binary'"
+            class="gp-compare__hint"
+          >
+            {{ i18n.diffBinaryNotice }}
+          </div>
+          <div
+            v-else-if="fileStatus === 'tooLarge'"
+            class="gp-compare__hint"
+          >
+            {{ i18n.diffTooLargeNotice }}
+          </div>
+          <div
+            v-else-if="fileStatus === 'empty'"
+            class="gp-compare__hint"
+          >
+            {{ i18n.diffEmpty }}
+          </div>
+          <DiffLines
+            v-else
+            :i18n="i18n"
+            :lines="diffLines"
+            :line-link="lineLink"
+          />
+        </div>
       </div>
-    </template>
-  </Dialog>
+      <template #footer>
+        <div class="gp-compare__footer">
+          <Button
+            variant="ghost"
+            size="small"
+            @click="emit('update:visible', false)"
+          >
+            {{ i18n.cancel }}
+          </Button>
+        </div>
+      </template>
+    </Dialog>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
@@ -226,6 +254,7 @@ import type { CompareSummary } from "../../managers/CompareOps"
 import type { CompareRef } from "../../utils/compareRefs"
 import type { DiffLineLinkContext } from "../../utils/repoLinks"
 import type { SelectGroupOption, SelectOption } from "@/components/Select.vue"
+import { Icon } from "@iconify/vue"
 import { computed, ref, watch } from "vue"
 import { getErrorMessage } from "@/utils/stringUtils"
 import { useCardServices } from "../../composables/useCardServices"
@@ -264,6 +293,13 @@ const refsError = ref("")
 const baseRef = ref("")
 const targetRef = ref("")
 const includeWorktree = ref(false)
+/** 标题栏上下文：长项目名 / ref 只省略这一段，标题本身不换行 */
+const headerContext = computed(() => {
+  const base = baseRef.value.trim()
+  const target = targetRef.value.trim()
+  const range = base && target ? `${base} ← ${target}` : ""
+  return [props.project.name, range].filter(Boolean).join(" · ")
+})
 
 const activeFile = ref("")
 const fileLoading = ref(false)

@@ -1,168 +1,195 @@
 <!-- gitPush 本地分支管理弹窗（列出分支并删除非当前分支；未合并分支需二次确认后强制删除） -->
 <template>
-  <Dialog
-    :visible="visible"
-    :header="`${i18n.branchManage} · ${project.name}`"
-    size="small"
-    @update:visible="emit('update:visible', $event)"
-  >
-    <div class="gp-branch-manage">
-      <div class="gp-branch-manage__head">
-        <p class="gp-branch-manage__hint">
-          {{ i18n.branchManageHint }}
-        </p>
+  <!-- Teleport 到 body：卡片内弹窗脱离面板 overflow，避免顶部标题栏被裁切 -->
+  <Teleport to="body">
+    <Dialog
+      :visible="visible"
+      :closable="false"
+      size="small"
+      @update:visible="emit('update:visible', $event)"
+    >
+      <template #header="{ headerId }">
+        <div class="gp-card-dialog__title-row">
+          <Icon
+            icon="mdi:source-branch"
+            height="12"
+          />
+          <span
+            :id="headerId"
+            class="gp-card-dialog__title"
+          >{{ i18n.branchManage }}</span>
+          <span
+            class="gp-card-dialog__context"
+            :title="project.name"
+          >{{ project.name }}</span>
+        </div>
         <Button
-          class="gp-branch-manage__create"
           variant="ghost"
-          text
           size="xsmall"
           dense
-          icon="plus"
-          :title="i18n.branchManageCreate"
-          :aria-label="i18n.branchManageCreate"
-          @click="emit('create')"
+          icon="close"
+          :title="i18n.close"
+          @click="emit('update:visible', false)"
         />
-      </div>
-      <div
-        v-if="!branches.length"
-        class="gp-branch-manage__empty"
-      >
-        {{ i18n.branchManageEmpty }}
-      </div>
-      <div
-        v-for="b in branches"
-        :key="b.name"
-      >
-        <div
-          class="gp-branch-manage__row"
-          :class="{ 'is-current': b.current }"
-        >
-          <Icon
-            :icon="b.current ? 'mdi:check' : 'mdi:source-branch'"
-            height="13"
-            class="gp-branch-manage__icon"
-          />
-          <span
-            class="gp-branch-manage__name"
-            :title="b.name"
-          >{{ b.name }}</span>
-          <!-- 上游短名（未设置时不显示，避免一行全是占位符） -->
-          <span
-            v-if="b.upstream"
-            class="gp-branch-manage__upstream"
-            :title="b.upstream"
-          >→ {{ b.upstream }}</span>
-          <Tag
-            v-if="b.current"
-            size="xsmall"
-            variant="secondary"
-            :content="i18n.branchCurrentBadge"
-          />
-          <span class="gp-branch-manage__actions">
-            <Button
-              variant="ghost"
-              size="xsmall"
-              dense
-              icon="edit"
-              :title="i18n.branchRename"
-              :aria-label="`${i18n.branchRename} ${b.name}`"
-              :disabled="busy || !!deleting"
-              @click="startRename(b.name)"
-            />
-            <Button
-              variant="ghost"
-              size="xsmall"
-              dense
-              icon="linkVariant"
-              :title="i18n.branchUpstream"
-              :aria-label="`${i18n.branchUpstream} ${b.name}`"
-              :disabled="busy || !!deleting"
-              @click="startUpstream(b.name)"
-            />
-            <Button
-              v-if="!b.current"
-              class="gp-branch-manage__delete"
-              variant="ghost"
-              text
-              size="xsmall"
-              dense
-              icon="deleteOutline"
-              :title="i18n.branchDeleteTitle.replace('{0}', b.name)"
-              :aria-label="i18n.branchDeleteTitle.replace('{0}', b.name)"
-              :disabled="busy || !!deleting"
-              @click="askDelete(b.name)"
-            />
-            <Button
-              v-if="!b.current"
-              variant="ghost"
-              size="xsmall"
-              dense
-              icon="merge"
-              :title="i18n.mergeToCurrent"
-              :aria-label="`${i18n.mergeToCurrent} ${b.name}`"
-              :disabled="busy || !!deleting"
-              @click="emit('merge', b.name)"
-            />
-            <Button
-              v-if="!b.current"
-              variant="ghost"
-              size="xsmall"
-              dense
-              icon="textDiff"
-              :title="i18n.compareWithCurrent"
-              :aria-label="`${i18n.compareWithCurrent} ${b.name}`"
-              :disabled="busy || !!deleting"
-              @click="emit('compare', b.name)"
-            />
-          </span>
-        </div>
-        <!-- 行内编辑：重命名 / 设置上游（不另开弹窗，避免遮罩嵌套） -->
-        <div
-          v-if="editing && editing.branch === b.name"
-          class="gp-branch-manage__editor"
-        >
-          <template v-if="editing.kind === 'upstream'">
-            <Select
-              v-model="editing.remote"
-              size="xsmall"
-              :options="remoteOptions"
-            />
-          </template>
-          <Input
-            v-model="editing.value"
-            size="xsmall"
-            :placeholder="editing.kind === 'rename' ? i18n.branchRenamePlaceholder : i18n.branchUpstreamBranchPlaceholder"
-            :disabled="busy"
-            @keydown.enter.prevent="confirmEdit"
-          />
+      </template>
+      <div class="gp-branch-manage">
+        <div class="gp-branch-manage__head">
+          <p class="gp-branch-manage__hint">
+            {{ i18n.branchManageHint }}
+          </p>
           <Button
-            variant="primary"
-            size="xsmall"
-            :disabled="busy || !editing.value.trim() || (editing.kind === 'upstream' && !editing.remote)"
-            @click="confirmEdit"
-          >
-            {{ i18n.branchActionConfirm }}
-          </Button>
-          <Button
+            class="gp-branch-manage__create"
             variant="ghost"
+            text
             size="xsmall"
-            :disabled="busy"
-            @click="cancelEdit"
+            dense
+            icon="plus"
+            :title="i18n.branchManageCreate"
+            :aria-label="i18n.branchManageCreate"
+            @click="emit('create')"
+          />
+        </div>
+        <div
+          v-if="!branches.length"
+          class="gp-branch-manage__empty"
+        >
+          {{ i18n.branchManageEmpty }}
+        </div>
+        <div
+          v-for="b in branches"
+          :key="b.name"
+        >
+          <div
+            class="gp-branch-manage__row"
+            :class="{ 'is-current': b.current }"
           >
-            {{ i18n.cancel }}
-          </Button>
+            <Icon
+              :icon="b.current ? 'mdi:check' : 'mdi:source-branch'"
+              height="13"
+              class="gp-branch-manage__icon"
+            />
+            <span
+              class="gp-branch-manage__name"
+              :title="b.name"
+            >{{ b.name }}</span>
+            <!-- 上游短名（未设置时不显示，避免一行全是占位符） -->
+            <span
+              v-if="b.upstream"
+              class="gp-branch-manage__upstream"
+              :title="b.upstream"
+            >→ {{ b.upstream }}</span>
+            <Tag
+              v-if="b.current"
+              size="xsmall"
+              variant="secondary"
+              :content="i18n.branchCurrentBadge"
+            />
+            <span class="gp-branch-manage__actions">
+              <Button
+                variant="ghost"
+                size="xsmall"
+                dense
+                icon="edit"
+                :title="i18n.branchRename"
+                :aria-label="`${i18n.branchRename} ${b.name}`"
+                :disabled="busy || !!deleting"
+                @click="startRename(b.name)"
+              />
+              <Button
+                variant="ghost"
+                size="xsmall"
+                dense
+                icon="linkVariant"
+                :title="i18n.branchUpstream"
+                :aria-label="`${i18n.branchUpstream} ${b.name}`"
+                :disabled="busy || !!deleting"
+                @click="startUpstream(b.name)"
+              />
+              <Button
+                v-if="!b.current"
+                class="gp-branch-manage__delete"
+                variant="ghost"
+                text
+                size="xsmall"
+                dense
+                icon="deleteOutline"
+                :title="i18n.branchDeleteTitle.replace('{0}', b.name)"
+                :aria-label="i18n.branchDeleteTitle.replace('{0}', b.name)"
+                :disabled="busy || !!deleting"
+                @click="askDelete(b.name)"
+              />
+              <Button
+                v-if="!b.current"
+                variant="ghost"
+                size="xsmall"
+                dense
+                icon="merge"
+                :title="i18n.mergeToCurrent"
+                :aria-label="`${i18n.mergeToCurrent} ${b.name}`"
+                :disabled="busy || !!deleting"
+                @click="emit('merge', b.name)"
+              />
+              <Button
+                v-if="!b.current"
+                variant="ghost"
+                size="xsmall"
+                dense
+                icon="textDiff"
+                :title="i18n.compareWithCurrent"
+                :aria-label="`${i18n.compareWithCurrent} ${b.name}`"
+                :disabled="busy || !!deleting"
+                @click="emit('compare', b.name)"
+              />
+            </span>
+          </div>
+          <!-- 行内编辑：重命名 / 设置上游（不另开弹窗，避免遮罩嵌套） -->
+          <div
+            v-if="editing && editing.branch === b.name"
+            class="gp-branch-manage__editor"
+          >
+            <template v-if="editing.kind === 'upstream'">
+              <Select
+                v-model="editing.remote"
+                size="xsmall"
+                :options="remoteOptions"
+              />
+            </template>
+            <Input
+              v-model="editing.value"
+              size="xsmall"
+              :placeholder="editing.kind === 'rename' ? i18n.branchRenamePlaceholder : i18n.branchUpstreamBranchPlaceholder"
+              :disabled="busy"
+              @keydown.enter.prevent="confirmEdit"
+            />
+            <Button
+              variant="primary"
+              size="xsmall"
+              :disabled="busy || !editing.value.trim() || (editing.kind === 'upstream' && !editing.remote)"
+              @click="confirmEdit"
+            >
+              {{ i18n.branchActionConfirm }}
+            </Button>
+            <Button
+              variant="ghost"
+              size="xsmall"
+              :disabled="busy"
+              @click="cancelEdit"
+            >
+              {{ i18n.cancel }}
+            </Button>
+          </div>
+        </div>
+        <!-- 操作失败信息（分支已不存在 / 非法名 / 上游不存在等） -->
+        <div
+          v-if="error"
+          class="gp-branch-manage__error"
+          role="alert"
+        >
+          {{ error }}
         </div>
       </div>
-      <!-- 操作失败信息（分支已不存在 / 非法名 / 上游不存在等） -->
-      <div
-        v-if="error"
-        class="gp-branch-manage__error"
-        role="alert"
-      >
-        {{ error }}
-      </div>
-    </div>
-  </Dialog>
+    </Dialog>
+  </Teleport>
 
   <ConfirmDialog
     :visible="confirm.visible"

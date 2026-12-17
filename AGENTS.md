@@ -477,6 +477,11 @@ async addItem(item: MyItem): Promise<void> {
 
 > 完整 Token 表、组件模式库、禁止事项见 [AGENTS_STYLE.md § UI 风格：Codex](./AGENTS_STYLE.md#ui-风格codex)
 
+### 卡片内弹窗结构（强制）
+
+- 卡片 / 面板内弹窗必须根包 `<Teleport to="body">`，`Dialog` 设 `:closable="false"`，使用自定义 `#header` 排图标 + 标题 + 关键上下文 + 关闭按钮；标题 `flex-shrink: 0`，上下文 `min-width: 0` + 省略。禁止依赖默认标题栏。
+- 门禁：`pnpm audit:dialogs` 已串进 `pnpm typecheck`，检查全部 `features/gitPush/components/**/*.vue` 的 `<Dialog>`；当前无存量例外，新增或改动必须一次通过。参考 `CompareDialog.vue` / `RebaseDialog.vue`。
+
 ---
 
 ## SCSS 规范

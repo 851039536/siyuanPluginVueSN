@@ -6,7 +6,7 @@
 // 外壳（遮罩 / 定位 / z-index / Esc / 焦点归还）由共享 Dialog 承担；
 // 加宽覆盖 large 档（(0,3,0) 压过组件档位类，与变更目录树弹窗同法）
 
-.git-push-panel .si-dialog.we-dialog {
+.si-dialog.we-dialog {
   // 桌面端固定宽度上限 + 窄窗口自适应（94vw 留出可感知的遮罩边距，98vw 几乎贴边）
   --si-dialog-width: min(94vw, 1360px);
   // 固定高度：内容区是 flex:1，文件区拿满剩余高度。

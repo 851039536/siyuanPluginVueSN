@@ -1,84 +1,113 @@
 <!-- gitPush 合并分支确认弹窗：打开即预览（只读），确认后执行 --no-ff 合并 -->
 <template>
-  <Dialog
-    :visible="visible"
-    :header="`${i18n.mergeDialogTitle} · ${project.name}`"
-    size="small"
-    @update:visible="emit('update:visible', $event)"
-  >
-    <div class="gp-merge">
-      <p class="gp-merge__target">
-        {{ i18n.mergeTargetTip.replace("{0}", branch) }}
-      </p>
-      <div
-        v-if="checking"
-        class="gp-merge__hint"
-      >
-        {{ i18n.mergePreviewChecking }}
-      </div>
-      <template v-else>
-        <!-- 旧版 git 不支持 merge-tree 预览：明确告知「直接合并」，不假装没有冲突 -->
-        <div
-          v-if="!preview || !preview.supported"
-          class="gp-merge__hint"
-        >
-          {{ i18n.mergePreviewUnsupported }}
+  <!-- Teleport 到 body：卡片内弹窗脱离面板 overflow，避免顶部标题栏被裁切 -->
+  <Teleport to="body">
+    <Dialog
+      :visible="visible"
+      :closable="false"
+      size="small"
+      @update:visible="emit('update:visible', $event)"
+    >
+      <template #header="{ headerId }">
+        <div class="gp-card-dialog__title-row">
+          <Icon
+            icon="mdi:source-branch-sync"
+            height="12"
+          />
+          <span
+            :id="headerId"
+            class="gp-card-dialog__title"
+          >{{ i18n.mergeDialogTitle }}</span>
+          <span
+            class="gp-card-dialog__context"
+            :title="project.name"
+          >{{ project.name }}</span>
         </div>
-        <template v-else-if="preview.conflicts.length === 0">
-          <div class="gp-merge__hint">
-            {{ i18n.mergePreviewClean }}
-          </div>
-        </template>
-        <template v-else>
-          <div class="gp-merge__hint gp-merge__hint--warn">
-            {{ i18n.mergePreviewConflicts.replace("{0}", String(preview.conflicts.length)) }}
-          </div>
-          <ul class="gp-merge__conflicts">
-            <li
-              v-for="path in preview.conflicts"
-              :key="path"
-              :title="path"
-            >
-              {{ path }}
-            </li>
-          </ul>
-        </template>
-        <div
-          v-if="error"
-          class="gp-merge__error"
-          role="alert"
-        >
-          {{ error }}
-        </div>
-      </template>
-    </div>
-    <template #footer>
-      <div class="gp-merge__footer">
         <Button
           variant="ghost"
-          size="small"
+          size="xsmall"
+          dense
+          icon="close"
+          :title="i18n.close"
           :disabled="busy"
           @click="close"
+        />
+      </template>
+      <div class="gp-merge">
+        <p class="gp-merge__target">
+          {{ i18n.mergeTargetTip.replace("{0}", branch) }}
+        </p>
+        <div
+          v-if="checking"
+          class="gp-merge__hint"
         >
-          {{ i18n.cancel }}
-        </Button>
-        <Button
-          variant="primary"
-          size="small"
-          :disabled="busy || checking || !branch"
-          @click="submit"
-        >
-          {{ i18n.mergeStart }}
-        </Button>
+          {{ i18n.mergePreviewChecking }}
+        </div>
+        <template v-else>
+          <!-- 旧版 git 不支持 merge-tree 预览：明确告知「直接合并」，不假装没有冲突 -->
+          <div
+            v-if="!preview || !preview.supported"
+            class="gp-merge__hint"
+          >
+            {{ i18n.mergePreviewUnsupported }}
+          </div>
+          <template v-else-if="preview.conflicts.length === 0">
+            <div class="gp-merge__hint">
+              {{ i18n.mergePreviewClean }}
+            </div>
+          </template>
+          <template v-else>
+            <div class="gp-merge__hint gp-merge__hint--warn">
+              {{ i18n.mergePreviewConflicts.replace("{0}", String(preview.conflicts.length)) }}
+            </div>
+            <ul class="gp-merge__conflicts">
+              <li
+                v-for="path in preview.conflicts"
+                :key="path"
+                :title="path"
+              >
+                {{ path }}
+              </li>
+            </ul>
+          </template>
+          <div
+            v-if="error"
+            class="gp-merge__error"
+            role="alert"
+          >
+            {{ error }}
+          </div>
+        </template>
       </div>
-    </template>
-  </Dialog>
+      <template #footer>
+        <div class="gp-merge__footer">
+          <Button
+            variant="ghost"
+            size="small"
+            :disabled="busy"
+            @click="close"
+          >
+            {{ i18n.cancel }}
+          </Button>
+          <Button
+            variant="primary"
+            size="small"
+            :disabled="busy || checking || !branch"
+            @click="submit"
+          >
+            {{ i18n.mergeStart }}
+          </Button>
+        </div>
+      </template>
+    </Dialog>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
 // gitPush 合并确认弹窗：预览与执行全部经 ops（MergeOps 负责校验与命令），
 // 冲突不是失败——开始合并后若产生冲突，关闭弹窗让卡片冲突区接管解决流程。
 import type { GitProject } from "../../types"
+import { Icon } from "@iconify/vue"
 import { ref, watch } from "vue"
 import { showMessage } from "siyuan"
 import { getErrorMessage } from "@/utils/stringUtils"

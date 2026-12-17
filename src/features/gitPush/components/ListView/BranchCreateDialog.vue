@@ -1,75 +1,104 @@
 <!-- gitPush 新建本地分支弹窗：名称 + 可选起始点（分支 / Tag / 提交）+ 创建后切换 -->
 <template>
-  <Dialog
-    :visible="visible"
-    :header="`${i18n.branchCreateTitle} · ${project.name}`"
-    size="small"
-    @update:visible="emit('update:visible', $event)"
-  >
-    <div class="gp-branch-create">
-      <label class="gp-branch-create__field">
-        <span class="gp-branch-create__label">{{ i18n.branchCreateName }}</span>
-        <Input
-          v-model="name"
-          size="small"
-          :placeholder="i18n.branchCreateNamePlaceholder"
-          :disabled="busy"
-          @keydown.enter.prevent="submit"
-        />
-      </label>
-      <label class="gp-branch-create__field">
-        <span class="gp-branch-create__label">{{ i18n.branchCreateStart }}</span>
-        <Input
-          v-model="start"
-          size="small"
-          :placeholder="i18n.branchCreateStartPlaceholder"
-          :disabled="busy"
-          @keydown.enter.prevent="submit"
-        />
-      </label>
-      <Checkbox
-        v-model="checkout"
-        size="xsmall"
-        :disabled="busy"
-      >
-        {{ i18n.branchCreateCheckout }}
-      </Checkbox>
-      <!-- 创建失败信息（非法名 / 已存在 / 脏工作区 / 起始点不存在） -->
-      <div
-        v-if="error"
-        class="gp-branch-create__error"
-        role="alert"
-      >
-        {{ error }}
-      </div>
-    </div>
-    <template #footer>
-      <div class="gp-branch-create__footer">
+  <!-- Teleport 到 body：卡片内弹窗脱离面板 overflow，避免顶部标题栏被裁切 -->
+  <Teleport to="body">
+    <Dialog
+      :visible="visible"
+      :closable="false"
+      size="small"
+      @update:visible="emit('update:visible', $event)"
+    >
+      <template #header="{ headerId }">
+        <div class="gp-card-dialog__title-row">
+          <Icon
+            icon="mdi:source-branch"
+            height="12"
+          />
+          <span
+            :id="headerId"
+            class="gp-card-dialog__title"
+          >{{ i18n.branchCreateTitle }}</span>
+          <span
+            class="gp-card-dialog__context"
+            :title="project.name"
+          >{{ project.name }}</span>
+        </div>
         <Button
           variant="ghost"
-          size="small"
+          size="xsmall"
+          dense
+          icon="close"
+          :title="i18n.close"
           :disabled="busy"
           @click="close"
+        />
+      </template>
+      <div class="gp-branch-create">
+        <label class="gp-branch-create__field">
+          <span class="gp-branch-create__label">{{ i18n.branchCreateName }}</span>
+          <Input
+            v-model="name"
+            size="small"
+            :placeholder="i18n.branchCreateNamePlaceholder"
+            :disabled="busy"
+            @keydown.enter.prevent="submit"
+          />
+        </label>
+        <label class="gp-branch-create__field">
+          <span class="gp-branch-create__label">{{ i18n.branchCreateStart }}</span>
+          <Input
+            v-model="start"
+            size="small"
+            :placeholder="i18n.branchCreateStartPlaceholder"
+            :disabled="busy"
+            @keydown.enter.prevent="submit"
+          />
+        </label>
+        <Checkbox
+          v-model="checkout"
+          size="xsmall"
+          :disabled="busy"
         >
-          {{ i18n.cancel }}
-        </Button>
-        <Button
-          variant="primary"
-          size="small"
-          :disabled="!name.trim() || busy"
-          @click="submit"
+          {{ i18n.branchCreateCheckout }}
+        </Checkbox>
+        <!-- 创建失败信息（非法名 / 已存在 / 脏工作区 / 起始点不存在） -->
+        <div
+          v-if="error"
+          class="gp-branch-create__error"
+          role="alert"
         >
-          {{ i18n.branchCreateSubmit }}
-        </Button>
+          {{ error }}
+        </div>
       </div>
-    </template>
-  </Dialog>
+      <template #footer>
+        <div class="gp-branch-create__footer">
+          <Button
+            variant="ghost"
+            size="small"
+            :disabled="busy"
+            @click="close"
+          >
+            {{ i18n.cancel }}
+          </Button>
+          <Button
+            variant="primary"
+            size="small"
+            :disabled="!name.trim() || busy"
+            @click="submit"
+          >
+            {{ i18n.branchCreateSubmit }}
+          </Button>
+        </div>
+      </template>
+    </Dialog>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
 // gitPush 新建分支弹窗：校验与写操作全在 BranchOps（合法名 / 重名 / 起始点 / 脏工作区），
 // 这里只收集输入与呈现错误；创建成功由卡片的分支列表脏标记自动重载。
 import type { GitProject } from "../../types"
+import { Icon } from "@iconify/vue"
 import { ref, watch } from "vue"
 import { getErrorMessage } from "@/utils/stringUtils"
 import { useCardServices } from "../../composables/useCardServices"

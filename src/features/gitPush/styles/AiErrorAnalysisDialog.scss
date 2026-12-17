@@ -3,10 +3,10 @@
 
 // ── AI 错误分析弹窗 ──
 // 外壳（遮罩 / 定位 / z-index / 过渡 / Esc / 焦点归还）与页脚容器由共享 Dialog 承担；
-// 弹窗不再 Teleport，位于 .git-push-panel 内，字号与着色变量直接继承面板定义
+// 弹窗 Teleport 到 body 后由 .gp-ai-dialog 自身限定内容区与头部样式
 
 // 内容区改为纵向 flex 并去掉 Dialog 内边距：折叠区固定、正文自行滚动
-.git-push-panel .gp-ai-dialog .si-dialog__content {
+.gp-ai-dialog .si-dialog__content {
   display: flex;
   flex-direction: column;
   padding: 0;
@@ -14,7 +14,7 @@
 }
 
 // 头部改用 Dialog 的 header 插槽，压回紧凑内边距（Dialog large 档默认 12px 20px）
-.git-push-panel .gp-ai-dialog .si-dialog__header {
+.gp-ai-dialog .si-dialog__header {
   padding: $s-2 $s-3;
 }
 
@@ -60,7 +60,7 @@
 }
 
 // ── 失败日志折叠摘要（外壳由共享 Panel 承担，压成贴顶贴底的通栏）──
-.git-push-panel .gp-ai-dialog .gp-ai-errors.si-panel {
+.gp-ai-dialog .gp-ai-errors.si-panel {
   border: none;
   border-bottom: 1px solid var(--b3-border-color);
   border-radius: 0;
@@ -69,7 +69,7 @@
 }
 
 // Panel 内容区去掉默认内边距，由 .gp-ai-errors-text 自身的 margin 控制留白
-.git-push-panel .gp-ai-dialog .gp-ai-errors .si-panel__content {
+.gp-ai-dialog .gp-ai-errors .si-panel__content {
   padding: 0;
 }
 

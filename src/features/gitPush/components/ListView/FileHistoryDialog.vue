@@ -1,225 +1,228 @@
 <!-- gitPush 文件历史弹窗：左侧提交历史（--follow 跟随重命名），右侧可切换「逐行归属 / 提交改动」 -->
 <template>
-  <Dialog
-    :visible="visible"
-    :closable="false"
-    size="large"
-    :style="dialogStyle"
-    @update:visible="emit('update:visible', $event)"
-  >
-    <!-- 自定义标题栏：图标 + 标题 + 完整路径 + 关闭（默认标题容不下长路径，且与工作区弹窗顶栏观感一致） -->
-    <template #header="{ headerId }">
-      <div class="gp-fh__title-row">
-        <Icon
-          icon="mdi:history"
-          height="12"
-        />
-        <span
-          :id="headerId"
-          class="gp-fh__title"
-        >{{ i18n.fileHistoryTitle.replace("{0}", fileName) }}</span>
-        <span
-          class="gp-fh__title-path"
-          :title="filePath"
-        >{{ filePath }}</span>
-      </div>
-      <Button
-        variant="ghost"
-        size="xsmall"
-        dense
-        icon="close"
-        :title="i18n.close"
-        @click="emit('update:visible', false)"
-      />
-    </template>
-    <div class="gp-fh">
-      <!-- 左栏：路径 + 提交历史（点击查看该提交对文件的改动） -->
-      <div class="gp-fh__side">
-        <div
-          class="gp-fh__path"
-          :title="filePath"
-        >
-          {{ filePath }}
-        </div>
-        <div
-          v-if="historyLoading"
-          class="gp-fh__hint"
-        >
-          {{ i18n.loading }}
-        </div>
-        <div
-          v-else-if="historyError"
-          class="gp-fh__error"
-          role="alert"
-        >
-          {{ historyError }}
-        </div>
-        <div
-          v-else-if="history.length === 0"
-          class="gp-fh__hint"
-        >
-          {{ i18n.fileHistoryEmpty }}
-        </div>
-        <template v-else>
-          <div class="gp-fh__section-title">
-            {{ i18n.fileHistoryCommits.replace("{0}", String(history.length)) }}
-          </div>
-          <ul class="gp-fh__commits">
-            <li
-              v-for="entry in history"
-              :key="entry.hash"
-              role="button"
-              tabindex="0"
-              :class="{ 'is-active': selected?.hash === entry.hash }"
-              :title="`${entry.hash}\n${entry.author} · ${entry.date}`"
-              @click="selectCommit(entry)"
-              @keydown.enter.prevent="selectCommit(entry)"
-              @keydown.space.prevent="selectCommit(entry)"
-            >
-              <code>{{ entry.hash.slice(0, 7) }}</code>
-              <span class="gp-fh__subject">{{ entry.subject }}</span>
-              <span class="gp-fh__meta">{{ relativeTime(entry.date, i18n) }}</span>
-            </li>
-          </ul>
-          <div
-            v-if="historyTruncated"
-            class="gp-fh__hint"
-          >
-            {{ i18n.fileHistoryTruncated.replace("{0}", String(history.length)) }}
-          </div>
-        </template>
-      </div>
-
-      <!-- 右栏：逐行归属 / 选中提交的改动 -->
-      <div class="gp-fh__main">
-        <div class="gp-fh__main-head">
-          <div class="gp-fh__tabs">
-            <Button
-              size="xsmall"
-              :variant="mode === 'blame' ? 'primary' : 'ghost'"
-              @click="showBlame"
-            >
-              {{ i18n.blameTitle }}
-            </Button>
-            <Button
-              size="xsmall"
-              :variant="mode === 'diff' ? 'primary' : 'ghost'"
-              :disabled="!selected"
-              @click="showDiff"
-            >
-              {{ i18n.fileHistoryCommitDiff }}
-            </Button>
-          </div>
+  <!-- Teleport 到 body：卡片内弹窗脱离面板 overflow，避免顶部标题栏被裁切 -->
+  <Teleport to="body">
+    <Dialog
+      :visible="visible"
+      :closable="false"
+      size="large"
+      :style="dialogStyle"
+      @update:visible="emit('update:visible', $event)"
+    >
+      <!-- 自定义标题栏：图标 + 标题 + 完整路径 + 关闭（默认标题容不下长路径，且与工作区弹窗顶栏观感一致） -->
+      <template #header="{ headerId }">
+        <div class="gp-fh__title-row">
+          <Icon
+            icon="mdi:history"
+            height="12"
+          />
           <span
-            v-if="selected"
-            class="gp-fh__selected"
-            :title="`${selected.hash}\n${selected.subject}`"
-          >{{ selected.hash.slice(0, 7) }} · {{ selected.subject }}</span>
+            :id="headerId"
+            class="gp-fh__title"
+          >{{ i18n.fileHistoryTitle.replace("{0}", fileName) }}</span>
+          <span
+            class="gp-fh__title-path"
+            :title="filePath"
+          >{{ filePath }}</span>
         </div>
-
-        <!-- 逐行归属 -->
-        <template v-if="mode === 'blame'">
-          <div
-            v-if="blameLoading"
-            class="gp-fh__hint"
-          >
-            {{ i18n.loading }}
-          </div>
-          <div
-            v-else-if="blameError"
-            class="gp-fh__error"
-            role="alert"
-          >
-            {{ blameError }}
-          </div>
-          <div
-            v-else-if="blameLines.length === 0"
-            class="gp-fh__hint"
-          >
-            {{ i18n.blameEmpty }}
-          </div>
-          <template v-else>
-            <ol class="gp-blame">
-              <li
-                v-for="line in blameLines"
-                :key="line.lineNumber"
-                :title="lineTitle(line)"
-              >
-                <span
-                  class="gp-blame__hash"
-                  :class="{ 'is-dirty': isDirty(line.hash) }"
-                >{{ isDirty(line.hash) ? i18n.blameUncommitted : line.hash.slice(0, 7) }}</span>
-                <span class="gp-blame__no">{{ line.lineNumber }}</span>
-                <pre class="gp-blame__text">{{ line.text || " " }}</pre>
-              </li>
-            </ol>
-            <div
-              v-if="blameTruncated"
-              class="gp-fh__hint"
-            >
-              {{ i18n.blameTruncated.replace("{0}", String(blameLines.length)) }}
-            </div>
-          </template>
-        </template>
-
-        <!-- 选中提交的改动 -->
-        <template v-else>
-          <div
-            v-if="patchLoading"
-            class="gp-fh__hint"
-          >
-            {{ i18n.loading }}
-          </div>
-          <div
-            v-else-if="patchError"
-            class="gp-fh__error"
-            role="alert"
-          >
-            {{ patchError }}
-          </div>
-          <div
-            v-else-if="patchStatus === 'binary'"
-            class="gp-fh__hint"
-          >
-            {{ i18n.diffBinaryNotice }}
-          </div>
-          <div
-            v-else-if="patchStatus === 'tooLarge'"
-            class="gp-fh__hint"
-          >
-            {{ i18n.diffTooLargeNotice }}
-          </div>
-          <div
-            v-else-if="patchStatus === 'empty'"
-            class="gp-fh__hint"
-          >
-            {{ i18n.diffEmpty }}
-          </div>
-          <div
-            v-else
-            class="gp-fh__diff"
-          >
-            <DiffLines
-              :i18n="i18n"
-              :lines="diffLines"
-              :line-link="lineLink"
-            />
-          </div>
-        </template>
-      </div>
-    </div>
-    <template #footer>
-      <div class="gp-fh__footer">
         <Button
           variant="ghost"
-          size="small"
+          size="xsmall"
+          dense
+          icon="close"
+          :title="i18n.close"
           @click="emit('update:visible', false)"
-        >
-          {{ i18n.close }}
-        </Button>
+        />
+      </template>
+      <div class="gp-fh">
+        <!-- 左栏：路径 + 提交历史（点击查看该提交对文件的改动） -->
+        <div class="gp-fh__side">
+          <div
+            class="gp-fh__path"
+            :title="filePath"
+          >
+            {{ filePath }}
+          </div>
+          <div
+            v-if="historyLoading"
+            class="gp-fh__hint"
+          >
+            {{ i18n.loading }}
+          </div>
+          <div
+            v-else-if="historyError"
+            class="gp-fh__error"
+            role="alert"
+          >
+            {{ historyError }}
+          </div>
+          <div
+            v-else-if="history.length === 0"
+            class="gp-fh__hint"
+          >
+            {{ i18n.fileHistoryEmpty }}
+          </div>
+          <template v-else>
+            <div class="gp-fh__section-title">
+              {{ i18n.fileHistoryCommits.replace("{0}", String(history.length)) }}
+            </div>
+            <ul class="gp-fh__commits">
+              <li
+                v-for="entry in history"
+                :key="entry.hash"
+                role="button"
+                tabindex="0"
+                :class="{ 'is-active': selected?.hash === entry.hash }"
+                :title="`${entry.hash}\n${entry.author} · ${entry.date}`"
+                @click="selectCommit(entry)"
+                @keydown.enter.prevent="selectCommit(entry)"
+                @keydown.space.prevent="selectCommit(entry)"
+              >
+                <code>{{ entry.hash.slice(0, 7) }}</code>
+                <span class="gp-fh__subject">{{ entry.subject }}</span>
+                <span class="gp-fh__meta">{{ relativeTime(entry.date, i18n) }}</span>
+              </li>
+            </ul>
+            <div
+              v-if="historyTruncated"
+              class="gp-fh__hint"
+            >
+              {{ i18n.fileHistoryTruncated.replace("{0}", String(history.length)) }}
+            </div>
+          </template>
+        </div>
+
+        <!-- 右栏：逐行归属 / 选中提交的改动 -->
+        <div class="gp-fh__main">
+          <div class="gp-fh__main-head">
+            <div class="gp-fh__tabs">
+              <Button
+                size="xsmall"
+                :variant="mode === 'blame' ? 'primary' : 'ghost'"
+                @click="showBlame"
+              >
+                {{ i18n.blameTitle }}
+              </Button>
+              <Button
+                size="xsmall"
+                :variant="mode === 'diff' ? 'primary' : 'ghost'"
+                :disabled="!selected"
+                @click="showDiff"
+              >
+                {{ i18n.fileHistoryCommitDiff }}
+              </Button>
+            </div>
+            <span
+              v-if="selected"
+              class="gp-fh__selected"
+              :title="`${selected.hash}\n${selected.subject}`"
+            >{{ selected.hash.slice(0, 7) }} · {{ selected.subject }}</span>
+          </div>
+
+          <!-- 逐行归属 -->
+          <template v-if="mode === 'blame'">
+            <div
+              v-if="blameLoading"
+              class="gp-fh__hint"
+            >
+              {{ i18n.loading }}
+            </div>
+            <div
+              v-else-if="blameError"
+              class="gp-fh__error"
+              role="alert"
+            >
+              {{ blameError }}
+            </div>
+            <div
+              v-else-if="blameLines.length === 0"
+              class="gp-fh__hint"
+            >
+              {{ i18n.blameEmpty }}
+            </div>
+            <template v-else>
+              <ol class="gp-blame">
+                <li
+                  v-for="line in blameLines"
+                  :key="line.lineNumber"
+                  :title="lineTitle(line)"
+                >
+                  <span
+                    class="gp-blame__hash"
+                    :class="{ 'is-dirty': isDirty(line.hash) }"
+                  >{{ isDirty(line.hash) ? i18n.blameUncommitted : line.hash.slice(0, 7) }}</span>
+                  <span class="gp-blame__no">{{ line.lineNumber }}</span>
+                  <pre class="gp-blame__text">{{ line.text || " " }}</pre>
+                </li>
+              </ol>
+              <div
+                v-if="blameTruncated"
+                class="gp-fh__hint"
+              >
+                {{ i18n.blameTruncated.replace("{0}", String(blameLines.length)) }}
+              </div>
+            </template>
+          </template>
+
+          <!-- 选中提交的改动 -->
+          <template v-else>
+            <div
+              v-if="patchLoading"
+              class="gp-fh__hint"
+            >
+              {{ i18n.loading }}
+            </div>
+            <div
+              v-else-if="patchError"
+              class="gp-fh__error"
+              role="alert"
+            >
+              {{ patchError }}
+            </div>
+            <div
+              v-else-if="patchStatus === 'binary'"
+              class="gp-fh__hint"
+            >
+              {{ i18n.diffBinaryNotice }}
+            </div>
+            <div
+              v-else-if="patchStatus === 'tooLarge'"
+              class="gp-fh__hint"
+            >
+              {{ i18n.diffTooLargeNotice }}
+            </div>
+            <div
+              v-else-if="patchStatus === 'empty'"
+              class="gp-fh__hint"
+            >
+              {{ i18n.diffEmpty }}
+            </div>
+            <div
+              v-else
+              class="gp-fh__diff"
+            >
+              <DiffLines
+                :i18n="i18n"
+                :lines="diffLines"
+                :line-link="lineLink"
+              />
+            </div>
+          </template>
+        </div>
       </div>
-    </template>
-  </Dialog>
+      <template #footer>
+        <div class="gp-fh__footer">
+          <Button
+            variant="ghost"
+            size="small"
+            @click="emit('update:visible', false)"
+          >
+            {{ i18n.close }}
+          </Button>
+        </div>
+      </template>
+    </Dialog>
+  </Teleport>
 </template>
 
 <script setup lang="ts">

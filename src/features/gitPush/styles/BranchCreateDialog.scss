@@ -1,8 +1,9 @@
 @use "@/variables.scss" as *;
+@use "./CardDialogHeader";
 
 // gitPush 新建分支弹窗（名称 / 起始点 / 创建后切换）
 
-.git-push-panel .gp-branch-create {
+.gp-branch-create {
   display: flex;
   flex-direction: column;
   gap: $s-3;

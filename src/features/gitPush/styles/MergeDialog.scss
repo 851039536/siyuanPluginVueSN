@@ -1,8 +1,9 @@
 @use "@/variables.scss" as *;
+@use "./CardDialogHeader";
 
 // gitPush 合并分支弹窗（预览结果 + 冲突清单 + 确认合并）
 
-.git-push-panel .gp-merge {
+.gp-merge {
   display: flex;
   flex-direction: column;
   gap: $s-2;

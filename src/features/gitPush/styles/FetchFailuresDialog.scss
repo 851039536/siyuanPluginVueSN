@@ -1,5 +1,6 @@
 @use "@/variables.scss" as *;
 @use "./mixins" as *;
+@use "./CardDialogHeader";
 
 // 失败明细弹窗内容区：说明 + 明细列表
 .gff-hint {

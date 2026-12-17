@@ -1,292 +1,289 @@
 <!-- gitPush 工作区文件浏览器（只读 Explorer：整库文件树 + 路径筛选 + 类型预览 + 变更角标 + 底部项目脚本面板） -->
 <template>
   <!-- 外壳（遮罩 / 定位 / 层级 / Esc / 焦点归还 / 过渡）由共享 Dialog 承担 -->
-  <Dialog
-    class="we-dialog"
-    :visible="true"
-    size="large"
-    :draggable="true"
-    :closable="false"
-    :aria-label="i18n.workspaceFilesTitle"
-    @update:visible="emit('close')"
-  >
-    <!-- 标题行：图标 + 标题 + 项目名 + 关闭 -->
-    <template #header="{ headerId }">
-      <div class="we-header">
-        <div class="we-title-row">
-          <!-- 拖拽提示（tooltip："按住标题栏拖动窗口"；标题栏任意空白处均可拖动） -->
-          <Icon
-            icon="mdi:drag-vertical"
-            height="12"
-            class="we-drag-grip"
-            :title="i18n.workspaceFilesDragHint"
-          />
-          <Icon
-            icon="mdi:file-tree-outline"
-            height="12"
-          />
-          <span
-            :id="headerId"
-            class="we-title"
-          >{{ i18n.workspaceFilesTitle }}</span>
-          <span
-            class="we-subtitle"
-            :title="projectPath"
-          >{{ project.name }}</span>
-        </div>
-        <Button
-          variant="ghost"
-          size="xsmall"
-          dense
-          icon="close"
-          :title="i18n.close"
-          @click="emit('close')"
-        />
-      </div>
-    </template>
-
-    <!-- 工具栏：模式切换 +（文件）路径筛选 /（内容）关键词 + 计数 + 刷新 -->
-    <div class="we-toolbar">
-      <div
-        class="we-mode"
-        role="group"
-        :aria-label="i18n.workspaceSearchModeLabel"
-      >
-        <Button
-          variant="ghost"
-          size="xsmall"
-          dense
-          icon="fileTree"
-          :aria-pressed="mode === 'files'"
-          :title="i18n.workspaceFilesTitle"
-          @click="mode = 'files'"
-        >
-          {{ i18n.workspaceSearchModeFiles }}
-        </Button>
-        <Button
-          variant="ghost"
-          size="xsmall"
-          dense
-          icon="search"
-          :aria-pressed="mode === 'content'"
-          :title="i18n.workspaceSearchTitle"
-          @click="mode = 'content'"
-        >
-          {{ i18n.workspaceSearchModeContent }}
-        </Button>
-      </div>
-      <template v-if="mode === 'files'">
-        <!-- 筛选输入框（placeholder："筛选文件路径..."） -->
-        <Input
-          v-model="query"
-          class="we-search"
-          size="xsmall"
-          :placeholder="i18n.workspaceFilesSearchPlaceholder"
-          prefix-icon="search"
-          clearable
-          autocomplete="off"
-        />
-        <!-- 文件计数："共 N 个文件"（筛选时显示命中数） -->
-        <span class="we-toolbar-count">{{ countText }}</span>
-        <!-- 全部收起（有展开目录时才可用；tooltip："全部收起"） -->
-        <Button
-          variant="ghost"
-          size="xsmall"
-          dense
-          icon="chevronRight"
-          :disabled="query.trim().length > 0 || expandedDirs.size === 0"
-          :title="i18n.workspaceFilesCollapseAll"
-          @click="collapseAll"
-        />
-      </template>
-      <template v-else>
-        <!-- 内容搜索框（placeholder："搜索文件内容..."） -->
-        <Input
-          v-model="contentQuery"
-          class="we-search"
-          size="xsmall"
-          :placeholder="i18n.workspaceSearchPlaceholder"
-          prefix-icon="search"
-          clearable
-          autocomplete="off"
-        />
-        <span class="we-toolbar-count">{{ searchCountText }}</span>
-      </template>
-      <!-- 刷新文件列表（git ls-files，一次进程调用；tooltip："刷新文件列表"） -->
-      <Button
-        variant="ghost"
-        size="xsmall"
-        dense
-        icon="refresh"
-        :loading="loading"
-        :title="i18n.workspaceFilesRefresh"
-        @click="refresh"
-      />
-    </div>
-
-    <!-- 内容搜索选项：大小写 / 全词 / 正则 + 路径过滤 -->
-    <div
-      v-if="mode === 'content'"
-      class="we-search-options"
-    >
-      <Button
-        variant="ghost"
-        text
-        size="xsmall"
-        :aria-pressed="searchCaseSensitive"
-        :aria-label="i18n.workspaceSearchCaseSensitive"
-        :title="i18n.workspaceSearchCaseSensitive"
-        @click="searchCaseSensitive = !searchCaseSensitive"
-      >
-        Aa
-      </Button>
-      <Button
-        variant="ghost"
-        text
-        size="xsmall"
-        :aria-pressed="searchWholeWord"
-        :aria-label="i18n.workspaceSearchWholeWord"
-        :title="i18n.workspaceSearchWholeWord"
-        @click="searchWholeWord = !searchWholeWord"
-      >
-        {{ i18n.workspaceSearchWholeWord }}
-      </Button>
-      <Button
-        variant="ghost"
-        size="xsmall"
-        dense
-        icon="regex"
-        :aria-pressed="searchRegex"
-        :aria-label="i18n.workspaceSearchRegex"
-        :title="i18n.workspaceSearchRegex"
-        @click="searchRegex = !searchRegex"
-      />
-      <Input
-        v-model="searchPathFilter"
-        class="we-path-filter"
-        size="xsmall"
-        :placeholder="i18n.workspaceSearchPathFilter"
-        :aria-label="i18n.workspaceSearchPathFilter"
-        prefix-icon="filter"
-        clearable
-        autocomplete="off"
-      />
-    </div>
-
-    <!-- 内容搜索提示：命中截断 / 文件数上限 / 已跳过文件 -->
-    <div
-      v-if="searchNotice"
-      class="we-notice"
-    >
-      <Icon
-        icon="mdi:alert-circle-outline"
-        height="12"
-      />
-      {{ searchNotice }}
-    </div>
-
-    <!-- 文件数超出上限提示："文件过多，仅显示前 N 个" -->
-    <div
-      v-if="mode === 'files' && truncatedNotice"
-      class="we-notice"
-    >
-      <Icon
-        icon="mdi:alert-circle-outline"
-        height="12"
-      />
-      {{ truncatedNotice }}
-    </div>
-
-    <!-- 刷新失败但仍有缓存内容：横幅提示，不清空已展示的树（"读取文件列表失败"） -->
-    <div
-      v-if="error && files.length > 0"
-      class="we-notice we-notice--error"
-    >
-      <Icon
-        icon="mdi:alert-circle-outline"
-        height="12"
-      />
-      {{ `${i18n.workspaceFilesLoadFailed}: ${error}` }}
-    </div>
-
-    <!-- 主体：上方文件区 + 底部项目脚本面板（展开时纵向分栏可拖高；收起时只留面板头） -->
-    <div class="we-body">
-      <template v-if="scriptsOpen">
-        <Splitter
-          class="we-body-split"
-          layout="vertical"
-          :gutter-size="8"
-          state-key="gitpush-workspace-explorer-vertical"
-          state-storage="local"
-        >
-          <SplitterPanel
-            :size="72"
-            :min-size="35"
-          >
-            <div class="we-main">
-              <WorkspaceExplorerMain
-                v-bind="mainProps"
-                @select="selectFile"
-                @navigate="selectFile"
-                @toggle-dir="toggleDir"
-                @open-changes="(path) => emit('openChanges', path)"
-                @history="openHistory"
-                @search-open="openSearchResult"
-                @refresh="refresh"
-              />
-            </div>
-          </SplitterPanel>
-          <SplitterPanel
-            :size="28"
-            :min-size="14"
-          >
-            <ScriptRunnerPanel
-              :project="project"
-              :i18n="i18n"
-              :expanded="true"
-              @toggle="scriptsOpen = false"
-              @open-file="openSearchResult"
-            />
-          </SplitterPanel>
-        </Splitter>
-      </template>
-      <template v-else>
-        <div class="we-main">
-          <WorkspaceExplorerMain
-            v-bind="mainProps"
-            @select="selectFile"
-            @navigate="selectFile"
-            @toggle-dir="toggleDir"
-            @open-changes="(path) => emit('openChanges', path)"
-            @history="openHistory"
-            @search-open="openSearchResult"
-            @refresh="refresh"
-          />
-        </div>
-        <ScriptRunnerPanel
-          :project="project"
-          :i18n="i18n"
-          :expanded="false"
-          @toggle="scriptsOpen = true"
-          @open-file="openSearchResult"
-        />
-      </template>
-    </div>
-  </Dialog>
-
-  <!--
-    文件历史挂到 body：
-    ① 与工作区弹窗平级，避免嵌在 Dialog 内容区被层叠上下文/裁剪影响；
-    ② Teleport 让遮罩真正相对视口定位，卡片若有 transform 也不会把弹窗缩进卡片宽度。
-  -->
+  <!-- Teleport 到 body：卡片内弹窗脱离面板 overflow，避免顶部标题栏被裁切 -->
   <Teleport to="body">
-    <FileHistoryDialog
-      v-if="historyVisible"
-      v-model:visible="historyVisible"
-      :project="project"
-      :file-path="historyPath"
-    />
+    <Dialog
+      class="we-dialog"
+      :visible="true"
+      size="large"
+      :draggable="true"
+      :closable="false"
+      :aria-label="i18n.workspaceFilesTitle"
+      @update:visible="emit('close')"
+    >
+      <!-- 标题行：图标 + 标题 + 项目名 + 关闭 -->
+      <template #header="{ headerId }">
+        <div class="we-header">
+          <div class="we-title-row">
+            <!-- 拖拽提示（tooltip："按住标题栏拖动窗口"；标题栏任意空白处均可拖动） -->
+            <Icon
+              icon="mdi:drag-vertical"
+              height="12"
+              class="we-drag-grip"
+              :title="i18n.workspaceFilesDragHint"
+            />
+            <Icon
+              icon="mdi:file-tree-outline"
+              height="12"
+            />
+            <span
+              :id="headerId"
+              class="we-title"
+            >{{ i18n.workspaceFilesTitle }}</span>
+            <span
+              class="we-subtitle"
+              :title="projectPath"
+            >{{ project.name }}</span>
+          </div>
+          <Button
+            variant="ghost"
+            size="xsmall"
+            dense
+            icon="close"
+            :title="i18n.close"
+            @click="emit('close')"
+          />
+        </div>
+      </template>
+
+      <!-- 工具栏：模式切换 +（文件）路径筛选 /（内容）关键词 + 计数 + 刷新 -->
+      <div class="we-toolbar">
+        <div
+          class="we-mode"
+          role="group"
+          :aria-label="i18n.workspaceSearchModeLabel"
+        >
+          <Button
+            variant="ghost"
+            size="xsmall"
+            dense
+            icon="fileTree"
+            :aria-pressed="mode === 'files'"
+            :title="i18n.workspaceFilesTitle"
+            @click="mode = 'files'"
+          >
+            {{ i18n.workspaceSearchModeFiles }}
+          </Button>
+          <Button
+            variant="ghost"
+            size="xsmall"
+            dense
+            icon="search"
+            :aria-pressed="mode === 'content'"
+            :title="i18n.workspaceSearchTitle"
+            @click="mode = 'content'"
+          >
+            {{ i18n.workspaceSearchModeContent }}
+          </Button>
+        </div>
+        <template v-if="mode === 'files'">
+          <!-- 筛选输入框（placeholder："筛选文件路径..."） -->
+          <Input
+            v-model="query"
+            class="we-search"
+            size="xsmall"
+            :placeholder="i18n.workspaceFilesSearchPlaceholder"
+            prefix-icon="search"
+            clearable
+            autocomplete="off"
+          />
+          <!-- 文件计数："共 N 个文件"（筛选时显示命中数） -->
+          <span class="we-toolbar-count">{{ countText }}</span>
+          <!-- 全部收起（有展开目录时才可用；tooltip："全部收起"） -->
+          <Button
+            variant="ghost"
+            size="xsmall"
+            dense
+            icon="chevronRight"
+            :disabled="query.trim().length > 0 || expandedDirs.size === 0"
+            :title="i18n.workspaceFilesCollapseAll"
+            @click="collapseAll"
+          />
+        </template>
+        <template v-else>
+          <!-- 内容搜索框（placeholder："搜索文件内容..."） -->
+          <Input
+            v-model="contentQuery"
+            class="we-search"
+            size="xsmall"
+            :placeholder="i18n.workspaceSearchPlaceholder"
+            prefix-icon="search"
+            clearable
+            autocomplete="off"
+          />
+          <span class="we-toolbar-count">{{ searchCountText }}</span>
+        </template>
+        <!-- 刷新文件列表（git ls-files，一次进程调用；tooltip："刷新文件列表"） -->
+        <Button
+          variant="ghost"
+          size="xsmall"
+          dense
+          icon="refresh"
+          :loading="loading"
+          :title="i18n.workspaceFilesRefresh"
+          @click="refresh"
+        />
+      </div>
+
+      <!-- 内容搜索选项：大小写 / 全词 / 正则 + 路径过滤 -->
+      <div
+        v-if="mode === 'content'"
+        class="we-search-options"
+      >
+        <Button
+          variant="ghost"
+          text
+          size="xsmall"
+          :aria-pressed="searchCaseSensitive"
+          :aria-label="i18n.workspaceSearchCaseSensitive"
+          :title="i18n.workspaceSearchCaseSensitive"
+          @click="searchCaseSensitive = !searchCaseSensitive"
+        >
+          Aa
+        </Button>
+        <Button
+          variant="ghost"
+          text
+          size="xsmall"
+          :aria-pressed="searchWholeWord"
+          :aria-label="i18n.workspaceSearchWholeWord"
+          :title="i18n.workspaceSearchWholeWord"
+          @click="searchWholeWord = !searchWholeWord"
+        >
+          {{ i18n.workspaceSearchWholeWord }}
+        </Button>
+        <Button
+          variant="ghost"
+          size="xsmall"
+          dense
+          icon="regex"
+          :aria-pressed="searchRegex"
+          :aria-label="i18n.workspaceSearchRegex"
+          :title="i18n.workspaceSearchRegex"
+          @click="searchRegex = !searchRegex"
+        />
+        <Input
+          v-model="searchPathFilter"
+          class="we-path-filter"
+          size="xsmall"
+          :placeholder="i18n.workspaceSearchPathFilter"
+          :aria-label="i18n.workspaceSearchPathFilter"
+          prefix-icon="filter"
+          clearable
+          autocomplete="off"
+        />
+      </div>
+
+      <!-- 内容搜索提示：命中截断 / 文件数上限 / 已跳过文件 -->
+      <div
+        v-if="searchNotice"
+        class="we-notice"
+      >
+        <Icon
+          icon="mdi:alert-circle-outline"
+          height="12"
+        />
+        {{ searchNotice }}
+      </div>
+
+      <!-- 文件数超出上限提示："文件过多，仅显示前 N 个" -->
+      <div
+        v-if="mode === 'files' && truncatedNotice"
+        class="we-notice"
+      >
+        <Icon
+          icon="mdi:alert-circle-outline"
+          height="12"
+        />
+        {{ truncatedNotice }}
+      </div>
+
+      <!-- 刷新失败但仍有缓存内容：横幅提示，不清空已展示的树（"读取文件列表失败"） -->
+      <div
+        v-if="error && files.length > 0"
+        class="we-notice we-notice--error"
+      >
+        <Icon
+          icon="mdi:alert-circle-outline"
+          height="12"
+        />
+        {{ `${i18n.workspaceFilesLoadFailed}: ${error}` }}
+      </div>
+
+      <!-- 主体：上方文件区 + 底部项目脚本面板（展开时纵向分栏可拖高；收起时只留面板头） -->
+      <div class="we-body">
+        <template v-if="scriptsOpen">
+          <Splitter
+            class="we-body-split"
+            layout="vertical"
+            :gutter-size="8"
+            state-key="gitpush-workspace-explorer-vertical"
+            state-storage="local"
+          >
+            <SplitterPanel
+              :size="72"
+              :min-size="35"
+            >
+              <div class="we-main">
+                <WorkspaceExplorerMain
+                  v-bind="mainProps"
+                  @select="selectFile"
+                  @navigate="selectFile"
+                  @toggle-dir="toggleDir"
+                  @open-changes="(path) => emit('openChanges', path)"
+                  @history="openHistory"
+                  @search-open="openSearchResult"
+                  @refresh="refresh"
+                />
+              </div>
+            </SplitterPanel>
+            <SplitterPanel
+              :size="28"
+              :min-size="14"
+            >
+              <ScriptRunnerPanel
+                :project="project"
+                :i18n="i18n"
+                :expanded="true"
+                @toggle="scriptsOpen = false"
+                @open-file="openSearchResult"
+              />
+            </SplitterPanel>
+          </Splitter>
+        </template>
+        <template v-else>
+          <div class="we-main">
+            <WorkspaceExplorerMain
+              v-bind="mainProps"
+              @select="selectFile"
+              @navigate="selectFile"
+              @toggle-dir="toggleDir"
+              @open-changes="(path) => emit('openChanges', path)"
+              @history="openHistory"
+              @search-open="openSearchResult"
+              @refresh="refresh"
+            />
+          </div>
+          <ScriptRunnerPanel
+            :project="project"
+            :i18n="i18n"
+            :expanded="false"
+            @toggle="scriptsOpen = true"
+            @open-file="openSearchResult"
+          />
+        </template>
+      </div>
+    </Dialog>
   </Teleport>
+
+  <!-- FileHistoryDialog 自行 Teleport 到 body：与工作区弹窗平级，避免被 Dialog 内容区裁剪 -->
+  <FileHistoryDialog
+    v-if="historyVisible"
+    v-model:visible="historyVisible"
+    :project="project"
+    :file-path="historyPath"
+  />
 </template>
 
 <script setup lang="ts">

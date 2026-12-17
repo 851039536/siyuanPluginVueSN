@@ -4,6 +4,8 @@
 // gitPush 文件历史弹窗（左：提交历史；右：逐行归属）
 
 .gp-fh {
+  // Teleport 后不再继承面板上的 diff 着色变量，DiffLines 需要这里自行注入
+  @include gp-diff-color-vars;
   display: grid;
   grid-template-columns: minmax(240px, 300px) 1fr;
   gap: $s-2;

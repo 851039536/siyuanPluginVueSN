@@ -1,0 +1,25 @@
+@use "@/variables.scss" as *;
+@use "./mixins" as *;
+
+// 卡内弹窗自定义标题栏（通用）：标题固定，项目 / 区间等上下文占剩余宽度并省略
+.gp-card-dialog__title-row {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  flex: 1;
+  min-width: 0;
+}
+
+.gp-card-dialog__title {
+  flex-shrink: 0;
+  font-weight: $fw-semibold;
+}
+
+.gp-card-dialog__context {
+  min-width: 0;
+  font-family: $ff-mono;
+  font-size: $t-2xs;
+  font-weight: normal;
+  opacity: 0.55;
+  @include text-ellipsis;
+}

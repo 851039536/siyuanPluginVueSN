@@ -4,195 +4,198 @@
   替代原「单文件差异弹窗 + 变更目录树弹窗」两处入口 —— 树不再是独立功能，而是这条流的索引。
 -->
 <template>
-  <Dialog
-    class="wt-stream-dialog"
-    :visible="true"
-    size="large"
-    :dismissable-mask="true"
-    :closable="false"
-    :aria-label="i18n.diffStreamTitle"
-    @update:visible="$emit('close')"
-  >
-    <template #header="{ headerId }">
-      <div
-        ref="rootEl"
-        class="wt-stream-header"
-      >
-        <div class="wt-diff-title-row">
-          <Icon
-            icon="mdi:file-compare"
-            height="12"
-          />
-          <span
-            :id="headerId"
-            class="wt-diff-title"
-          >{{ i18n.diffStreamTitle }}</span>
-          <!-- 项目名副标题（与工作区文件窗的标题层级一致，便于区分同开多个项目） -->
-          <span
-            class="wt-stream-project"
-            :title="projectPath"
-          >{{ projectName }}</span>
-          <!-- 变更文件总数 + 暂存/未暂存分布（色点 + 文字，避免只用颜色传达状态） -->
-          <span
-            class="wt-stream-total"
-            :title="i18n.commitFilesCount.replace('{0}', String(files.length))"
-          >{{ files.length }}</span>
-          <span
-            v-if="stagedCount"
-            class="wt-stream-count wt-stream-count--staged"
-            :title="i18n.staged"
-          >{{ i18n.staged }} {{ stagedCount }}</span>
-          <span
-            v-if="unstagedCount"
-            class="wt-stream-count wt-stream-count--unstaged"
-            :title="i18n.unstaged"
-          >{{ i18n.unstaged }} {{ unstagedCount }}</span>
+  <!-- Teleport 到 body：卡片内弹窗脱离面板 overflow，避免顶部标题栏被裁切 -->
+  <Teleport to="body">
+    <Dialog
+      class="wt-stream-dialog"
+      :visible="true"
+      size="large"
+      :dismissable-mask="true"
+      :closable="false"
+      :aria-label="i18n.diffStreamTitle"
+      @update:visible="$emit('close')"
+    >
+      <template #header="{ headerId }">
+        <div
+          ref="rootEl"
+          class="wt-stream-header"
+        >
+          <div class="wt-diff-title-row">
+            <Icon
+              icon="mdi:file-compare"
+              height="12"
+            />
+            <span
+              :id="headerId"
+              class="wt-diff-title"
+            >{{ i18n.diffStreamTitle }}</span>
+            <!-- 项目名副标题（与工作区文件窗的标题层级一致，便于区分同开多个项目） -->
+            <span
+              class="wt-stream-project"
+              :title="projectPath"
+            >{{ projectName }}</span>
+            <!-- 变更文件总数 + 暂存/未暂存分布（色点 + 文字，避免只用颜色传达状态） -->
+            <span
+              class="wt-stream-total"
+              :title="i18n.commitFilesCount.replace('{0}', String(files.length))"
+            >{{ files.length }}</span>
+            <span
+              v-if="stagedCount"
+              class="wt-stream-count wt-stream-count--staged"
+              :title="i18n.staged"
+            >{{ i18n.staged }} {{ stagedCount }}</span>
+            <span
+              v-if="unstagedCount"
+              class="wt-stream-count wt-stream-count--unstaged"
+              :title="i18n.unstaged"
+            >{{ i18n.unstaged }} {{ unstagedCount }}</span>
+          </div>
+          <div class="wt-diff-header-actions">
+            <!-- 上一个 / 下一个文件（与 ← → 同义） -->
+            <Button
+              variant="ghost"
+              size="xsmall"
+              dense
+              icon="chevronLeft"
+              :disabled="activeIndex <= 0"
+              :title="i18n.prevFile"
+              @click="stepFile(-1)"
+            />
+            <span class="wt-diff-pos">{{ activeIndex < 0 ? 0 : activeIndex + 1 }} / {{ streamFiles.length }}</span>
+            <Button
+              variant="ghost"
+              size="xsmall"
+              dense
+              icon="chevronRight"
+              :disabled="activeIndex >= streamFiles.length - 1"
+              :title="i18n.nextFile"
+              @click="stepFile(1)"
+            />
+            <Divider
+              class="wt-diff-header-sep"
+              layout="vertical"
+            />
+            <Button
+              variant="ghost"
+              size="xsmall"
+              dense
+              icon="close"
+              :title="i18n.close"
+              @click="$emit('close')"
+            />
+          </div>
         </div>
-        <div class="wt-diff-header-actions">
-          <!-- 上一个 / 下一个文件（与 ← → 同义） -->
-          <Button
-            variant="ghost"
-            size="xsmall"
-            dense
-            icon="chevronLeft"
-            :disabled="activeIndex <= 0"
-            :title="i18n.prevFile"
-            @click="stepFile(-1)"
-          />
-          <span class="wt-diff-pos">{{ activeIndex < 0 ? 0 : activeIndex + 1 }} / {{ streamFiles.length }}</span>
-          <Button
-            variant="ghost"
-            size="xsmall"
-            dense
-            icon="chevronRight"
-            :disabled="activeIndex >= streamFiles.length - 1"
-            :title="i18n.nextFile"
-            @click="stepFile(1)"
-          />
-          <Divider
-            class="wt-diff-header-sep"
-            layout="vertical"
-          />
-          <Button
-            variant="ghost"
-            size="xsmall"
-            dense
-            icon="close"
-            :title="i18n.close"
-            @click="$emit('close')"
-          />
-        </div>
-      </div>
-    </template>
+      </template>
 
-    <!-- 左侧目录树索引 -->
-    <DiffStreamSidebar
-      :i18n="i18n"
-      :files="files"
-      :active-path="activePath"
-      :stats="changesetStats"
-      :git-op-loading="gitOpLoading"
-      @focus="gotoFile"
-      @stage-file="(path: string) => $emit('stageFile', path)"
-      @unstage-file="(path: string) => $emit('unstageFile', path)"
-      @stage-all="$emit('stageAll')"
-      @unstage-all="$emit('unstageAll')"
-    />
-
-    <!-- 右侧连续流 -->
-    <div class="wt-stream-main">
-      <!-- 全局视图开关：一条工具条控制所有文件段（文件段自身不再各带一条） -->
-      <DiffViewBar
-        v-model:layout="layout"
-        v-model:show-line-numbers="showLineNumbers"
-        v-model:only-changes="onlyChanges"
-        v-model:wrap="wrap"
+      <!-- 左侧目录树索引 -->
+      <DiffStreamSidebar
         :i18n="i18n"
+        :files="files"
+        :active-path="activePath"
+        :stats="changesetStats"
+        :git-op-loading="gitOpLoading"
+        @focus="gotoFile"
+        @stage-file="(path: string) => $emit('stageFile', path)"
+        @unstage-file="(path: string) => $emit('unstageFile', path)"
+        @stage-all="$emit('stageAll')"
+        @unstage-all="$emit('unstageAll')"
       />
 
-      <!-- 变更集不可用：已退化为逐文件取数，给出可见原因（否则只是"变慢"且无从解释） -->
-      <div
-        v-if="changesetFailed"
-        class="wt-stream-notice"
-        role="status"
-      >
-        <Icon
-          icon="mdi:alert-circle-outline"
-          height="12"
+      <!-- 右侧连续流 -->
+      <div class="wt-stream-main">
+        <!-- 全局视图开关：一条工具条控制所有文件段（文件段自身不再各带一条） -->
+        <DiffViewBar
+          v-model:layout="layout"
+          v-model:show-line-numbers="showLineNumbers"
+          v-model:only-changes="onlyChanges"
+          v-model:wrap="wrap"
+          :i18n="i18n"
         />
-        <span>{{ i18n.diffChangesetUnavailable }}</span>
-        <Button
-          variant="ghost"
-          size="xsmall"
-          dense
-          @click="refreshChangesets(true)"
-        >
-          {{ i18n.diffRetry }}
-        </Button>
-      </div>
 
-      <div
-        ref="scrollEl"
-        class="wt-stream-scroll"
-        @scroll.passive="handleScroll"
-      >
-        <!-- 变更集取数中（首屏一次性取全部 tracked 文件，未跟踪文件随后按段回退） -->
+        <!-- 变更集不可用：已退化为逐文件取数，给出可见原因（否则只是"变慢"且无从解释） -->
         <div
-          v-if="changesetLoading && !hasAnyContent"
-          class="wt-diff-content wt-diff-loading"
+          v-if="changesetFailed"
+          class="wt-stream-notice"
+          role="status"
         >
           <Icon
-            icon="mdi:loading"
+            icon="mdi:alert-circle-outline"
             height="12"
-            class="gp-spin"
           />
-          <span>{{ i18n.loading }}</span>
+          <span>{{ i18n.diffChangesetUnavailable }}</span>
+          <Button
+            variant="ghost"
+            size="xsmall"
+            dense
+            @click="refreshChangesets(true)"
+          >
+            {{ i18n.diffRetry }}
+          </Button>
         </div>
 
         <div
-          v-else-if="!streamFiles.length"
-          class="wt-diff-content wt-diff-empty"
+          ref="scrollEl"
+          class="wt-stream-scroll"
+          @scroll.passive="handleScroll"
         >
-          {{ i18n.diffEmpty }}
-        </div>
+          <!-- 变更集取数中（首屏一次性取全部 tracked 文件，未跟踪文件随后按段回退） -->
+          <div
+            v-if="changesetLoading && !hasAnyContent"
+            class="wt-diff-content wt-diff-loading"
+          >
+            <Icon
+              icon="mdi:loading"
+              height="12"
+              class="gp-spin"
+            />
+            <span>{{ i18n.loading }}</span>
+          </div>
 
-        <template v-else>
-          <DiffFileSection
-            v-for="file in visibleStreamFiles"
-            :key="file.path"
-            v-model:layout="layout"
-            v-model:show-line-numbers="showLineNumbers"
-            v-model:only-changes="onlyChanges"
-            v-model:wrap="wrap"
-            :i18n="i18n"
-            :file="file"
-            :scope="scopeOf(file)"
-            :context="contextOf(file)"
-            :diff-text="diffOf(file)"
-            :loading="loadingOf(file)"
-            :git-op-loading="gitOpLoading"
-            :project-path="projectPath"
-            :status="statusOf(file)"
-            :auto-load="shouldAutoLoad(file)"
-            @stage-toggle="handleSectionStageToggle"
-            @discard="handleSectionDiscard"
-            @hunk-action="handleSectionHunkAction"
-            @scope-change="handleScopeChange"
-            @expand-context="expandContext(file)"
-            @retry="handleSectionRetry(file)"
-          />
-          <!-- 文件数分页：一次只挂前 N 个文件段，避免上百个文件同时建 DOM -->
-          <LoadMoreButton
-            v-if="streamHasMore"
-            :i18n="i18n"
-            :visible="visibleStreamFiles.length"
-            :total="streamFiles.length"
-            @load-more="loadMoreFiles"
-          />
-        </template>
+          <div
+            v-else-if="!streamFiles.length"
+            class="wt-diff-content wt-diff-empty"
+          >
+            {{ i18n.diffEmpty }}
+          </div>
+
+          <template v-else>
+            <DiffFileSection
+              v-for="file in visibleStreamFiles"
+              :key="file.path"
+              v-model:layout="layout"
+              v-model:show-line-numbers="showLineNumbers"
+              v-model:only-changes="onlyChanges"
+              v-model:wrap="wrap"
+              :i18n="i18n"
+              :file="file"
+              :scope="scopeOf(file)"
+              :context="contextOf(file)"
+              :diff-text="diffOf(file)"
+              :loading="loadingOf(file)"
+              :git-op-loading="gitOpLoading"
+              :project-path="projectPath"
+              :status="statusOf(file)"
+              :auto-load="shouldAutoLoad(file)"
+              @stage-toggle="handleSectionStageToggle"
+              @discard="handleSectionDiscard"
+              @hunk-action="handleSectionHunkAction"
+              @scope-change="handleScopeChange"
+              @expand-context="expandContext(file)"
+              @retry="handleSectionRetry(file)"
+            />
+            <!-- 文件数分页：一次只挂前 N 个文件段，避免上百个文件同时建 DOM -->
+            <LoadMoreButton
+              v-if="streamHasMore"
+              :i18n="i18n"
+              :visible="visibleStreamFiles.length"
+              :total="streamFiles.length"
+              @load-more="loadMoreFiles"
+            />
+          </template>
+        </div>
       </div>
-    </div>
-  </Dialog>
+    </Dialog>
+  </Teleport>
 </template>
 
 <script setup lang="ts">

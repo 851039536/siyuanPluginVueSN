@@ -1,8 +1,9 @@
 @use "@/variables.scss" as *;
+@use "./CardDialogHeader";
 
 // gitPush 分支管理弹窗（分支行 + 删除入口）
 
-.git-push-panel .gp-branch-manage {
+.gp-branch-manage {
   min-width: 18rem;
   max-height: 50vh;
   overflow-y: auto;
@@ -36,7 +37,7 @@
   opacity: 0.6;
 }
 
-.git-push-panel .gp-branch-manage__row {
+.gp-branch-manage__row {
   display: flex;
   align-items: center;
   gap: $s-2;

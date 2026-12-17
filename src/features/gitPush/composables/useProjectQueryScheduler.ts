@@ -8,7 +8,10 @@ import type {
   ProjectQueryKind,
   ProjectQueryScheduler,
   PushStatusInfo,
+  RemoteRefreshDetail,
   RemoteRefreshOptions,
+  RepoStateDomain,
+  RepoStateRevisions,
   RunQueryOptions,
   WorkingTreeInfo,
 } from "../types"
@@ -70,6 +73,46 @@ export function useProjectQueryScheduler(
   const workingTreeEpoch = ref<Record<string, number>>({})
   /** 响应式脏信号：任何 invalidate 递增（卡片只 watch 此单值） */
   const epoch = ref(0)
+  /** 成功加载版本：`lastLoadedAt` 是普通 Map，页面派生覆盖度/时间时订阅本值 */
+  const queryVersion = ref(0)
+  /**
+   * 仓库事实版本：与 `dirty` 不同，这里只能读、不取走。
+   * 页面按输入版本判断自己的快照是否过期，因此写入方只需发布一次，读取方之间不会互相消费。
+   */
+  const revisions = ref<Record<string, RepoStateRevisions>>({})
+
+  function revisionOf(id: string, domain: RepoStateDomain): number {
+    return revisions.value[id]?.[domain] ?? 0
+  }
+
+  /** 发布仓库事实变更；版本只增不减，项目删除后也保留旧版本供迟到结果比对 */
+  function recordRepoChange(id: string, domains: readonly RepoStateDomain[]): void {
+    if (domains.length === 0) return
+    const current = revisions.value[id]
+    const next = { ...(current ?? {} as RepoStateRevisions) }
+    for (const domain of domains) next[domain] = (next[domain] ?? 0) + 1
+    revisions.value = {
+      ...revisions.value,
+      [id]: next,
+    }
+  }
+
+  /**
+   * 查询域 → 仓库事实域。
+   *
+   * `workingTree` 在写操作里通常已由 markWrite 发布过 workspace，这里重复递增没有副作用；
+   * 关键价值是覆盖不经过 markWrite 的入口（如外部 git 监听直接 invalidate 卡片域）。
+   * log 类查询可能是“切分支后刷新装饰”，故这里只用于兜底，不追求版本号等于写操作次数。
+   */
+  const QUERY_KIND_REPO_DOMAINS: Partial<Record<ProjectQueryKind, RepoStateDomain>> = {
+    workingTree: "workspace",
+    conflicts: "workspace",
+    log: "history",
+    logStats: "history",
+    graph: "history",
+    reflog: "history",
+    branchCompare: "history",
+  }
 
   /** 在飞查询：键 `${id}:${kind}` → task + 是否 force（同键并发时按 force 语义决定共享或穿透）+ 发起时的写代数 */
   const inflight = new Map<string, { task: Promise<unknown>, force: boolean, writeGen: number }>()
@@ -142,6 +185,9 @@ export function useProjectQueryScheduler(
    */
   function markWrite(id: string): void {
     writeGenerations.set(id, writeGenerationOf(id) + 1)
+    // markWrite 的契约是“本地写已成功”。即使调用方只重载工作区、没再标卡片脏，
+    // 行数统计等依赖工作区内容的快照也必须能看见这次变化。
+    recordRepoChange(id, ["workspace"])
   }
 
   // ── ① 单飞原语 ──
@@ -174,7 +220,10 @@ export function useProjectQueryScheduler(
       const gen = generationOf(id)
       const result = await load(isLatest)
       // 查询期间被 clearProject 或被更新的同域查询抢占：不写新鲜度，后续 ensure 仍会重试
-      if (isLatest() && isCurrentGeneration(id, gen)) lastLoadedAt.set(key, Date.now())
+      if (isLatest() && isCurrentGeneration(id, gen)) {
+        lastLoadedAt.set(key, Date.now())
+        queryVersion.value++
+      }
       return result
     })()
     inflight.set(key, {
@@ -192,6 +241,10 @@ export function useProjectQueryScheduler(
 
   function has(id: string, kind: ProjectQueryKind): boolean {
     return lastLoadedAt.has(queryKey(id, kind))
+  }
+
+  function loadedAt(id: string, kind: ProjectQueryKind): number | undefined {
+    return lastLoadedAt.get(queryKey(id, kind))
   }
 
   function isFresh(id: string, kind: ProjectQueryKind, withinMs: number): boolean {
@@ -225,6 +278,12 @@ export function useProjectQueryScheduler(
       dirty.set(id, set)
     }
     for (const k of kinds) set.add(k)
+    const domains = new Set<RepoStateDomain>()
+    for (const kind of kinds) {
+      const domain = QUERY_KIND_REPO_DOMAINS[kind]
+      if (domain) domains.add(domain)
+    }
+    recordRepoChange(id, [...domains])
     // 单值信号：卡片只需比较 epoch，无需 O(卡片数 × 域数) 的 getter 求值
     epoch.value++
   }
@@ -392,7 +451,7 @@ export function useProjectQueryScheduler(
   async function refreshRemoteNames(
     id: string,
     opts: RemoteRefreshOptions & { remotes: string[] },
-  ): Promise<{ failures: number, unknown: number } | null> {
+  ): Promise<RemoteRefreshDetail | null> {
     const names = [...new Set(opts.remotes)]
     const pending = platformRefreshPending.get(id)
     const fresh = names.filter((name) => !pending?.has(name))
@@ -424,6 +483,7 @@ export function useProjectQueryScheduler(
           signal: opts.signal,
           remotes: fresh,
         })
+        if (fetched.updated) recordRepoChange(id, ["remoteRefs"])
         if (opts.signal?.aborted) throw new Error("操作已取消")
         if (!isCurrentGeneration(id, gen)) return null
         // fetch 不改 HEAD：手动路径（force）重解析一次（用户可能在终端切过分支）；
@@ -443,7 +503,14 @@ export function useProjectQueryScheduler(
         if (fetched.fetched.length === 0) {
           throw new Error(`未找到远程 ${fresh.join(" / ")}`)
         }
-        return null
+        return {
+          failures: fetched.failures,
+          unknown: 0,
+          errors: fetched.errors,
+          fetchErrors: fetched.errorEntries ?? [],
+          fetched: fetched.fetched,
+          updated: fetched.updated,
+        }
       } finally {
         const set = platformRefreshPending.get(id)
         if (set) {
@@ -482,10 +549,10 @@ export function useProjectQueryScheduler(
    *   逐远程 behind 不在这里算，由 fetch 后的 `loadPushStatus` 一次 `for-each-ref` 统一算完。
    * @param opts.signal 取消信号；中止后抛错，使 `run` 不写新鲜度（下次进入仍会重试）。
    */
-  async function refreshRemote(
+  async function refreshRemoteDetailed(
     id: string,
     opts?: RemoteRefreshOptions,
-  ): Promise<{ failures: number, unknown: number } | null> {
+  ): Promise<RemoteRefreshDetail | null> {
     /** 中止即抛错：`run` 只在 load 正常返回后写 lastLoadedAt，抛错可避免把「没查完」记成「已查」 */
     const throwIfAborted = (): void => {
       if (opts?.signal?.aborted) throw new Error("操作已取消")
@@ -542,14 +609,23 @@ export function useProjectQueryScheduler(
         signal: opts?.signal,
         ...(knownBranch ? { branch: knownBranch } : {}),
       }
-      let outcome: { failures: number, unknown: number } | null = null
+      let outcome: RemoteRefreshDetail | null = null
       /** 本轮 fetch 确认没动任何 ref，且已有状态缓存：跳过下面的状态重算 */
       let skipStatusReload = false
       if (opts?.branchOnly) {
         // 后台「需同步」：逐个远程 fetch 当前分支（不传 --prune、不拉 tag/子模块）；
         // behind 由下方 loadPushStatus 的一次 for-each-ref 统一算完。
         const result = await manager.fetchCurrentBranchForProject(id, { ...fetchOpts })
-        outcome = { failures: result.failures, unknown: result.unknown }
+        outcome = {
+          failures: result.failures,
+          unknown: result.unknown,
+          errors: [],
+          fetchErrors: [],
+          fetched: [],
+          updated: result.updated ?? false,
+        }
+        // 只有 ref 真被更新才发布事实版本；“检查了但远程没变”不能把清理结果误标过期
+        if (result.updated) recordRepoChange(id, ["remoteRefs"])
       } else {
         // 完整刷新：一次网络 fetch 更新全部跟踪分支。
         // 失败不再吞掉——把「失败的远程数」带回调用方，批量「刷新远程」的
@@ -558,7 +634,15 @@ export function useProjectQueryScheduler(
           timeoutMs: opts?.timeoutMs,
           signal: opts?.signal,
         })
-        outcome = { failures: result.failures, unknown: 0 }
+        outcome = {
+          failures: result.failures,
+          unknown: 0,
+          errors: result.errors,
+          fetchErrors: result.errorEntries ?? [],
+          fetched: result.fetched,
+          updated: result.updated,
+        }
+        if (result.updated) recordRepoChange(id, ["remoteRefs"])
         // fetch 一条 ref 都没动且已有状态缓存：跳过这次 for-each-ref。
         // 只对非 force（批量 / 后台）生效；且必须确认缓存状态就是按当前分支算的 ——
         // 分支缓存可能已过期（终端切分支而监听/轮询都关），此时宁可多付一次进程，
@@ -601,9 +685,26 @@ export function useProjectQueryScheduler(
     return task
   }
 
+  /**
+   * 兼容旧调用方的摘要返回：批量汇总只需要失败数，单平台入口原本成功返回 null。
+   * 明细由 refreshRemoteDetailed 提供，两者共享完全相同的在飞任务。
+   */
+  async function refreshRemote(
+    id: string,
+    opts?: RemoteRefreshOptions,
+  ): Promise<{ failures: number, unknown: number } | null> {
+    const detail = await refreshRemoteDetailed(id, opts)
+    if (!detail) return null
+    if (opts?.remotes?.length) return null
+    return { failures: detail.failures, unknown: detail.unknown }
+  }
+
   // ── 缓存清理 ──
 
   function clearProject(id: string): void {
+    // 项目 id 不变但路径/远程可能已经换掉：派生快照必须把“同名项目”视为新输入。
+    // 删除也走这里，让仍持有旧结果的页面能通过版本差异发现它已不是当前项目。
+    recordRepoChange(id, ["config"])
     delete pushStatuses.value[id]
     delete workingTrees.value[id]
     delete workingTreeEpoch.value[id]
@@ -631,11 +732,16 @@ export function useProjectQueryScheduler(
 
   return {
     epoch,
+    revisions,
+    revisionOf,
+    recordRepoChange,
     pushStatuses,
     workingTrees,
     workingTreeEpoch,
     run,
     has,
+    loadedAt,
+    queryVersion,
     isFresh,
     markRemoteCheckFailed,
     clearRemoteCheckFailure,
@@ -649,6 +755,7 @@ export function useProjectQueryScheduler(
     loadWorkingTree,
     loadStatus,
     refreshRemote,
+    refreshRemoteDetailed,
     clearProject,
   }
 }

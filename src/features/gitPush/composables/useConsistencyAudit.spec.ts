@@ -217,4 +217,41 @@ describe("useConsistencyAudit —— 进程预算", () => {
     expect(detectRemotes).toHaveBeenCalledTimes(1)
     expect(fetchRemoteAt).not.toHaveBeenCalled()
   })
+
+  it("直接 fetch 成功后发布 remoteRefs 并重算共享推送状态", async () => {
+    const { manager } = makeManager({
+      snapshots: {
+        "/repo/p1": snapshot([["main", "aaa", true]], [["origin", "main", "aaa"]]),
+      },
+    })
+    const stateLink = {
+      recordRepoChange: vi.fn(),
+      loadPushStatus: vi.fn(async () => {}),
+    }
+    const audit = useConsistencyAudit(manager as never, stateLink)
+    await audit.runAudit()
+
+    expect(stateLink.recordRepoChange).toHaveBeenCalledWith("P1", ["remoteRefs"])
+    expect(stateLink.loadPushStatus).toHaveBeenCalledWith("P1", { force: true })
+  })
+
+  it("fetch 全失败不发布 remoteRefs 版本", async () => {
+    const { manager } = makeManager({
+      snapshots: {
+        "/repo/p1": snapshot([["main", "aaa", true]], [["origin", "main", "aaa"]]),
+      },
+    })
+    manager.fetchRemoteAt = vi.fn(async () => {
+      throw new Error("network down")
+    })
+    const stateLink = {
+      recordRepoChange: vi.fn(),
+      loadPushStatus: vi.fn(async () => {}),
+    }
+    const audit = useConsistencyAudit(manager as never, stateLink)
+    await audit.runAudit()
+
+    expect(stateLink.recordRepoChange).not.toHaveBeenCalled()
+    expect(stateLink.loadPushStatus).not.toHaveBeenCalled()
+  })
 })

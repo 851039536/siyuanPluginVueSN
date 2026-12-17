@@ -134,6 +134,8 @@ const props = defineProps<{
   loadingProgress: { done: number, total: number }
   /** 是否已由用户触发过加载（false = 进入页面后的未加载空态） */
   loaded: boolean
+  /** 共享状态缓存覆盖度；部分项目有数据时页面仍可展示，但必须标出未知范围 */
+  coverage: { ready: number, total: number }
   /** 上次状态快照刷新完成时间（ISO，空串 = 尚未手动刷新过） */
   refreshedAt: string
   /** 手动刷新中的真实流水线（首次加载为空） */
@@ -162,6 +164,17 @@ const statusText = computed(() => {
     return props.i18n.loadingLabel
   }
   if (!props.loaded) return props.i18n.statsNotLoadedShort
+  if (
+    !props.refreshing
+    && props.coverage.total > 0
+    && props.coverage.ready < props.coverage.total
+  ) {
+    return fmtTemplate(
+      props.i18n.statsPartialCoverage,
+      String(props.coverage.ready),
+      String(props.coverage.total),
+    )
+  }
   return statsStatusText({
     refreshing: props.refreshing,
     refreshedAt: props.refreshedAt,

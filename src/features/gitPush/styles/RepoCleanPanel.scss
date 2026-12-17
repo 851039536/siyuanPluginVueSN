@@ -41,6 +41,24 @@
   min-width: 0;
 }
 
+// 共享仓库版本前进后，旧体检结果仍然可看，但必须先提示过期并给出重新体检入口
+.grcp-stale-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $s-2;
+  margin-bottom: $s-2;
+  padding: $s-1 $s-2;
+  border: 1px solid $c-warning;
+  border-radius: $r-sm;
+  color: var(--b3-theme-on-surface);
+  font-size: $t-xs;
+
+  > span {
+    min-width: 0;
+  }
+}
+
 // 当前项目概览 + 大文件明细：下钻后的滚动锚点；两块之间同样用 gap 分隔
 .grcp-detail {
   display: flex;

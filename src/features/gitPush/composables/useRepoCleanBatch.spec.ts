@@ -100,11 +100,16 @@ function scanResult(oversizedCount: number, oversizedBytes: number, top = "big.b
   }
 }
 
-function run(manager: GitPushManager, projects: GitProject[], thresholdMb = 10) {
+function run(
+  manager: GitPushManager,
+  projects: GitProject[],
+  thresholdMb = 10,
+  revisionSource?: Parameters<typeof useRepoCleanBatch>[3],
+) {
   const projectsRef = ref(projects)
   const thresholdRef = ref(thresholdMb)
   const scope = effectScope()
-  const batch = scope.run(() => useRepoCleanBatch(manager, projectsRef, thresholdRef))!
+  const batch = scope.run(() => useRepoCleanBatch(manager, projectsRef, thresholdRef, revisionSource))!
   return { batch, projects: projectsRef, threshold: thresholdRef, scope }
 }
 
@@ -218,7 +223,7 @@ describe("useRepoCleanBatch", () => {
     }
   })
 
-  it("阈值变化后标记 stale，缓存恢复的摘要按 objectCount 还原状态", async () => {
+  it("缓存恢复先标待复核，阈值对齐且本轮全量扫描完成才清 stale", async () => {
     const cache: RepoBatchScanCache = {
       scannedAt: "2026-01-01T00:00:00.000Z",
       thresholdMb: 5,
@@ -250,6 +255,9 @@ describe("useRepoCleanBatch", () => {
       expect(batch.stale.value).toBe(true)
 
       threshold.value = 5
+      // 跨会话缓存没有输入基线，不能仅凭阈值相同就当作本轮已验证
+      expect(batch.stale.value).toBe(true)
+      await batch.runAll("quick")
       expect(batch.stale.value).toBe(false)
     } finally {
       scope.stop()
@@ -470,6 +478,29 @@ describe("useRepoCleanBatch", () => {
     } finally {
       scope.stop()
       rmSync(altRoot, { recursive: true, force: true })
+    }
+  })
+
+  it("扫描开始后仓库版本前进：结果立即标过期，不把旧摘要当新版本", async () => {
+    const history = ref(0)
+    const revisionSource = {
+      revisionOf: (_id: string, domain: "config" | "history" | "remoteRefs" | "objects") =>
+        domain === "history" ? history.value : 0,
+    }
+    const { manager } = makeManager(async () => scanResult(1, 100))
+    const { batch, scope } = run(manager, [project("a")], 10, revisionSource)
+    try {
+      await batch.runAll("deep")
+      expect(batch.stale.value).toBe(false)
+
+      history.value++
+      await nextTick()
+      expect(batch.stale.value).toBe(true)
+
+      await batch.runAll("deep")
+      expect(batch.stale.value).toBe(false)
+    } finally {
+      scope.stop()
     }
   })
 })

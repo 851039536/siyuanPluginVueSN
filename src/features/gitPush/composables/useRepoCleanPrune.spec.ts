@@ -15,16 +15,32 @@ const I18N = {
   repoCleanRefreshRemoteNoTracking: "没有远程跟踪分支",
 }
 
-function managerWith(
-  refresh: GitPushManager["refreshRemoteTrackingRefs"],
-  coverage?: GitPushManager["getBfgRemoteCoverage"],
-): GitPushManager {
-  return {
-    refreshRemoteTrackingRefs: refresh,
-    getBfgRemoteCoverage: coverage ?? (async () => {
+type RefreshFn = (projectId: string, signal: AbortSignal) => Promise<{
+  fetchErrors: { remote: string, error: string }[]
+}>
+
+function pruneStateWith(
+  refresh: RefreshFn,
+  coverageOf?: GitPushManager["getBfgRemoteCoverage"],
+) {
+  const manager = {
+    getBfgRemoteCoverage: coverageOf ?? (async () => {
       throw new Error("not stubbed")
     }),
   } as unknown as GitPushManager
+  return useRepoCleanPrune(manager, I18N, {
+    refreshRemote: async (projectId, signal) => {
+      const result = await refresh(projectId, signal!)
+      return {
+        failures: result.fetchErrors.length,
+        unknown: 0,
+        errors: result.fetchErrors.map((e) => `${e.remote}: ${e.error}`),
+        fetchErrors: result.fetchErrors,
+        fetched: [],
+        updated: false,
+      }
+    },
+  })
 }
 
 /** 构造一条远端引用 */
@@ -49,13 +65,13 @@ beforeEach(() => {
 describe("useRepoCleanPrune", () => {
   it("复核成功：执行 onDone，错误清空", async () => {
     const refresh = vi.fn(async () => ({ fetchErrors: [] }))
-    const state = useRepoCleanPrune(managerWith(refresh), I18N)
+    const state = pruneStateWith(refresh)
     const onDone = vi.fn()
 
-    const ok = await state.run("/repo", onDone, { silentSuccess: true })
+    const ok = await state.run("P1", "/repo", onDone, { silentSuccess: true })
 
     expect(ok).toBe(true)
-    expect(refresh).toHaveBeenCalledWith("/repo", expect.any(AbortSignal))
+    expect(refresh).toHaveBeenCalledWith("P1", expect.any(AbortSignal))
     expect(onDone).toHaveBeenCalledTimes(1)
     expect(state.pruning.value).toBe(false)
     expect(state.pruneError.value).toBe("")
@@ -67,10 +83,10 @@ describe("useRepoCleanPrune", () => {
     const refresh = vi.fn(async () => ({
       fetchErrors: [{ remote: "origin", error: "unreachable" }],
     }))
-    const state = useRepoCleanPrune(managerWith(refresh), I18N)
+    const state = pruneStateWith(refresh)
     const onDone = vi.fn()
 
-    await state.run("/repo", onDone, { silentSuccess: true })
+    await state.run("P1", "/repo", onDone, { silentSuccess: true })
 
     expect(state.pruneError.value).toContain("origin: unreachable")
     expect(onDone).toHaveBeenCalledTimes(1)
@@ -78,10 +94,10 @@ describe("useRepoCleanPrune", () => {
 
   it("复核抛错：记录原因，离线扫描仍继续", async () => {
     const refresh = vi.fn(async () => { throw new Error("network down") })
-    const state = useRepoCleanPrune(managerWith(refresh), I18N)
+    const state = pruneStateWith(refresh)
     const onDone = vi.fn()
 
-    await state.run("/repo", onDone, { silentSuccess: true })
+    await state.run("P1", "/repo", onDone, { silentSuccess: true })
 
     expect(state.pruneError.value).toBe("network down")
     expect(onDone).toHaveBeenCalledTimes(1)
@@ -92,10 +108,10 @@ describe("useRepoCleanPrune", () => {
     const refresh = vi.fn(() => new Promise<{ fetchErrors: never[] }>((resolve) => {
       holder.resolve = resolve
     }))
-    const state = useRepoCleanPrune(managerWith(refresh), I18N)
+    const state = pruneStateWith(refresh)
     const onDone = vi.fn()
 
-    const pending = state.run("/repo", onDone)
+    const pending = state.run("P1", "/repo", onDone)
     expect(state.pruning.value).toBe(true)
     state.cancel()
     holder.resolve?.({ fetchErrors: [] })
@@ -108,10 +124,10 @@ describe("useRepoCleanPrune", () => {
 
   it("复核进行中重复调用直接拒绝", async () => {
     const refresh = vi.fn(() => new Promise<{ fetchErrors: never[] }>(() => {}))
-    const state = useRepoCleanPrune(managerWith(refresh), I18N)
+    const state = pruneStateWith(refresh)
 
-    void state.run("/repo", vi.fn())
-    const second = await state.run("/repo", vi.fn())
+    void state.run("P1", "/repo", vi.fn())
+    const second = await state.run("P1", "/repo", vi.fn())
 
     expect(second).toBe(false)
     expect(refresh).toHaveBeenCalledTimes(1)
@@ -124,9 +140,9 @@ describe("useRepoCleanPrune", () => {
       ref("github", "main", "ahead"),
       ref("github", "dev", "diverged"),
     ]))
-    const state = useRepoCleanPrune(managerWith(refresh, coverageOf), I18N)
+    const state = pruneStateWith(refresh, coverageOf)
 
-    await state.run("/repo", vi.fn(), { silentSuccess: false })
+    await state.run("P1", "/repo", vi.fn(), { silentSuccess: false })
 
     expect(showMessage).toHaveBeenCalledWith(
       "本地落后 1 个分支：github/main",
@@ -137,9 +153,9 @@ describe("useRepoCleanPrune", () => {
 
   it("手动刷新且没有远程跟踪分支：提示没有跟踪分支而不是「已同步」", async () => {
     const refresh = vi.fn(async () => ({ fetchErrors: [] }))
-    const state = useRepoCleanPrune(managerWith(refresh, async () => coverage([])), I18N)
+    const state = pruneStateWith(refresh, async () => coverage([]))
 
-    await state.run("/repo", vi.fn(), { silentSuccess: false })
+    await state.run("P1", "/repo", vi.fn(), { silentSuccess: false })
 
     expect(showMessage).toHaveBeenCalledWith("没有远程跟踪分支", 4000, "info")
   })
@@ -147,9 +163,9 @@ describe("useRepoCleanPrune", () => {
   it("手动刷新但覆盖度读取失败：退回「已刷新、无法确认」，不谎报已同步", async () => {
     const refresh = vi.fn(async () => ({ fetchErrors: [] }))
     const coverageOf = vi.fn(async () => { throw new Error("git failed") })
-    const state = useRepoCleanPrune(managerWith(refresh, coverageOf), I18N)
+    const state = pruneStateWith(refresh, coverageOf)
 
-    await state.run("/repo", vi.fn(), { silentSuccess: false })
+    await state.run("P1", "/repo", vi.fn(), { silentSuccess: false })
 
     expect(showMessage).toHaveBeenCalledWith("已刷新，但无法确认远端状态", 4000, "info")
   })

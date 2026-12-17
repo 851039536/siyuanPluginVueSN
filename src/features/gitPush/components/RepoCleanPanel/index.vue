@@ -59,6 +59,24 @@
         />
       </div>
 
+      <!-- 其他页面 fetch/prune、提交或清理改写历史后：保留旧结果供对照，但明确标过期 -->
+      <div
+        v-if="resultStale"
+        class="grcp-stale-banner"
+        role="status"
+      >
+        <span>{{ i18n.repoCleanResultStale }}</span>
+        <Button
+          variant="ghost"
+          size="xsmall"
+          icon="refresh"
+          :disabled="panelBusy"
+          @click="rescanStaleResult"
+        >
+          {{ i18n.repoCleanRescan }}
+        </Button>
+      </div>
+
       <div
         v-show="activeTab === 'blobs'"
         class="grcp-tabpanel"
@@ -203,6 +221,7 @@
       :key="currentProject.id"
       :i18n="i18n"
       :manager="manager"
+      :scheduler="scheduler"
       :project="currentProject"
       :threshold-mb="thresholdMb"
       :preset="wizardPreset"
@@ -233,6 +252,7 @@
 import type { SecretCleanDraft } from "../../utils/secretCleanPlan"
 import type { GitProject, RepoBlobItem, RepoCleanWizardPreset, RepoScanResult, SecretFinding, SecretResolutionKind, SecretScanScope, FileChange } from "../../types"
 import type { GitPushManager } from "../../GitPushManager"
+import type { ProjectQueryScheduler } from "../../types/queryScheduler"
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue"
 import CleanWizardDialog from "./CleanWizardDialog.vue"
 import CommitFileDiffDialog from "../common/CommitFileDiffDialog.vue"
@@ -264,12 +284,15 @@ import RepoCleanScanBar from "./RepoCleanScanBar.vue"
 import RepoCleanSummary from "./RepoCleanSummary.vue"
 import { getErrorMessage } from "@/utils/stringUtils"
 import { showMessage } from "siyuan"
+import Button from "@/components/Button.vue"
 
 const props = defineProps<{
   i18n: Record<string, any>
   manager: GitPushManager
   /** 项目列表（供工具栏项目选择与全部项目体检） */
   projects: GitProject[]
+  /** 项目查询调度器：远程刷新必须走它，才能与列表/统计共享单飞与失效 */
+  scheduler: ProjectQueryScheduler
   /** 跨视图「当前项目」：列表里展开的项目 / 从统计跳转的项目（空串 = 无上下文） */
   contextProjectId?: string
 }>()
@@ -290,12 +313,47 @@ const pipelineLanes = computed(() =>
 const result = ref<RepoScanResult | null>(null)
 /** 当前结果来自哪条本机路径（空串 = 无结果）：路径变了旧结果口径就不成立 */
 const resultPath = ref("")
+/** 产出当前结果时捕获的仓库输入版本；之后任何相关版本前进都会让结果标过期 */
+const resultInputKey = ref("")
+/** 敏感扫描独立记录输入版本（与大文件结果不同源，不能共用一份） */
+const secretInputKey = ref("")
 const scanning = ref(false)
 /** 扫描失败原因（非空时展示错误条，替代原 alert —— Electron 下原生 alert 会阻塞渲染进程） */
 const scanError = ref("")
 /** 是否已跑过体检（成功或失败都算）。派生而非独立 ref：避免与 result/scanError 三态重复。
  *  刻意不把 scanning 算进来：重扫期间保留上一轮结果，避免整块闪成 loading。 */
 const hasRun = computed(() => !!result.value || !!scanError.value)
+
+/** 仓库清理快照依赖的对象、引用、历史与项目配置版本（工作区未提交编辑不改变 git 对象） */
+function repoCleanInputSignature(id: string): string {
+  return [
+    props.scheduler.revisionOf(id, "config"),
+    props.scheduler.revisionOf(id, "history"),
+    props.scheduler.revisionOf(id, "remoteRefs"),
+    props.scheduler.revisionOf(id, "objects"),
+  ].join(":")
+}
+const blobResultStale = computed(() => {
+  if (!result.value) return false
+  const project = currentProject.value
+  if (!project) return false
+  return resultInputKey.value !== repoCleanInputSignature(project.id)
+})
+const secretResultStale = computed(() => {
+  if (!secretResult.value || secretStaleAfterClean.value) return false
+  const project = currentProject.value
+  if (!project) return false
+  return secretInputKey.value !== repoCleanInputSignature(project.id)
+})
+/** 当前 Tab 展示的结果是否已被共享仓库版本推进甩在后面 */
+const resultStale = computed(() =>
+  activeTab.value === "blobs" ? blobResultStale.value : secretResultStale.value,
+)
+
+function rescanStaleResult(): void {
+  if (activeTab.value === "secrets") runSecretScan(secretBatchScope.value)
+  else runScan({ skipAutoPrune: true })
+}
 /** 不可达对象构成：决定说明行是否出现，并给卡片/说明提供数字 */
 const unreachableStats = computed(() => unreachableObjectStats(result.value))
 /** 清理向导弹窗开关 */
@@ -359,7 +417,7 @@ const {
   cancel: cancelBatch,
   whenIdle: waitForBatchIdle,
   recordResult: recordBatchResult,
-} = useRepoCleanBatch(props.manager, computed(() => props.projects), thresholdMb)
+} = useRepoCleanBatch(props.manager, computed(() => props.projects), thresholdMb, props.scheduler)
 
 /**
  * 敏感信息扫描（独立状态）：结果只驻留本视图内存，切项目/卸载即丢弃。
@@ -534,11 +592,23 @@ function resetViewState() {
   closeDiff()
   result.value = null
   resultPath.value = ""
+  resultInputKey.value = ""
+  secretInputKey.value = ""
   scanError.value = ""
 }
 
 /** 远端引用复核（fetch --prune）：大文件体检与单项目敏感扫描共用 */
-const { pruning, pruneError, run: runPrune, cancel: cancelPrune } = useRepoCleanPrune(props.manager, props.i18n)
+const { pruning, pruneError, run: runPrune, cancel: cancelPrune } = useRepoCleanPrune(
+  props.manager,
+  props.i18n,
+  {
+    refreshRemote: (projectId, signal) => props.scheduler.refreshRemoteDetailed(projectId, {
+      force: true,
+      skipRemoteDetection: true,
+      signal,
+    }),
+  },
+)
 
 /**
  * 回收旧历史对象（reflog 过期 + gc）：体检的「打包体积」包含仅被 reflog/悬空持有的旧历史，
@@ -576,7 +646,10 @@ const panelBusy = computed(() => blobBusy.value || secretBusy.value)
 function reclaimOrphanObjects() {
   const project = currentProject.value
   if (!project || panelBusy.value) return
-  void runReclaim(resolveValidPath(project), () => runScan({ skipAutoPrune: true }))
+  void runReclaim(resolveValidPath(project), () => {
+    props.scheduler.recordRepoChange(project.id, ["objects"])
+    runScan({ skipAutoPrune: true })
+  })
 }
 
 function updateProject(id: string) {
@@ -674,6 +747,25 @@ function onWizardClose(cleaned: boolean) {
   showWizard.value = false
   wizardPreset.value = null
   if (cleaned) {
+    // BFG 已重写历史并执行收尾 fetch/prune：把这次变化发布给所有页面。
+    // 顺序在重扫之前；版本只增不减，正在等待的旧结果会因基线不同而失配。
+    const rewritten = currentProject.value
+    if (rewritten) {
+      props.scheduler.recordRepoChange(
+        rewritten.id,
+        ["history", "workspace", "remoteRefs", "objects"],
+      )
+      props.scheduler.invalidate(
+        rewritten.id,
+        "log",
+        "logStats",
+        "branches",
+        "conflicts",
+        "graph",
+        "reflog",
+        "branchCompare",
+      )
+    }
     // 历史已重写：大文件体检立即重扫；敏感信息扫描代价高，只提示用户手动复查。
     // 收尾阶段已执行过 fetch --prune，跳过自动复核避免重复联网
     secretStaleAfterClean.value = true
@@ -724,6 +816,7 @@ async function openProjectFromBatch(id: string) {
   if (row.result && !batchStale.value && samePath && sameThreshold) {
     result.value = row.result
     resultPath.value = row.path
+    resultInputKey.value = repoCleanInputSignature(id)
     scanError.value = ""
     scrollToDetail()
     return
@@ -739,6 +832,7 @@ function startScan(project: GitProject, repoPath: string) {
   // 前奏（fetch/prune）在调用前已复位 pruning，故 panelBusy 带上它也不影响正常链路
   if (panelBusy.value) return
   const token = ++scanToken
+  const inputSignature = repoCleanInputSignature(project.id)
   const controller = new AbortController()
   scanController = controller
   scanning.value = true
@@ -763,8 +857,9 @@ function startScan(project: GitProject, repoPath: string) {
         }
         result.value = scanned
         resultPath.value = repoPath
+        resultInputKey.value = inputSignature
         // 排行已存在时同步这一行，避免「单项目刚扫完、排行还是旧数」
-        if (batchHasResult.value) recordBatchResult(project, scanned)
+        if (batchHasResult.value) recordBatchResult(project, scanned, inputSignature)
       } catch (e: unknown) {
         if (token !== scanToken || controller.signal.aborted) {
           stepper.skip()
@@ -799,7 +894,7 @@ function runScan(opts: { skipAutoPrune?: boolean } = {}) {
     return
   }
   // 自动复核失败不阻断体检：结果仍按本地缓存口径展示，失败原因已提示
-  withAutoPrune(repoPath, () => {
+  withAutoPrune(project.id, repoPath, () => {
     const current = currentProject.value
     if (current) startScan(current, resolveValidPath(current))
   }, { silentSuccess: true })
@@ -816,12 +911,12 @@ function runScan(opts: { skipAutoPrune?: boolean } = {}) {
  * @param action 复核结束后要执行的动作
  * @param options.silentSuccess 自动前奏不弹成功提示，避免每次体检都冒一条 toast
  */
-function withAutoPrune(repoPath: string, action: () => void, options: { silentSuccess?: boolean } = {}) {
+function withAutoPrune(projectId: string, repoPath: string, action: () => void, options: { silentSuccess?: boolean } = {}) {
   if (!repoPath) {
     action()
     return
   }
-  void runPrune(repoPath, action, options)
+  void runPrune(projectId, repoPath, action, options)
 }
 
 /**
@@ -836,7 +931,7 @@ function runPruneRemotes() {
   if (!project || panelBusy.value) return
   const repoPath = resolveValidPath(project)
   // 空路径先走扫描让错误可见（withAutoPrune 负责这条分支）
-  withAutoPrune(repoPath, () => {
+  withAutoPrune(project.id, repoPath, () => {
     const current = currentProject.value
     if (current) startScan(current, resolveValidPath(current))
   })
@@ -858,7 +953,7 @@ function refreshRemotes() {
     startScan(project, repoPath)
     return
   }
-  void runPrune(repoPath, () => {
+  void runPrune(project.id, repoPath, () => {
     const current = currentProject.value
     if (current && hasRun.value) startScan(current, resolveValidPath(current))
   })
@@ -894,7 +989,14 @@ async function startSecretScan(scope: SecretScanScope) {
   const markerKey = await secretResolutions.ensureMarkerKey()
   // 等密钥的间隙可能切了项目、开了别的扫描或已卸载：旧请求不能落到新状态上。
   if (disposed || panelBusy.value || resolveValidPath(currentProject.value ?? project) !== repoPath) return
-  void runSecretScanTask(repoPath, scope, markerKey)
+  const requestProjectId = project.id
+  // 与大文件体检同口径：记录发起时的仓库版本，不把扫描期间发生的变化算成新结果
+  const inputSignature = repoCleanInputSignature(requestProjectId)
+  void runSecretScanTask(repoPath, scope, markerKey).then((scanned) => {
+    if (scanned && currentProject.value?.id === requestProjectId) {
+      secretInputKey.value = inputSignature
+    }
+  })
 }
 
 /**
@@ -910,7 +1012,7 @@ function runSecretScan(scope: SecretScanScope) {
     startSecretScan(scope)
     return
   }
-  withAutoPrune(repoPath, () => startSecretScan(scope), { silentSuccess: true })
+  withAutoPrune(project.id, repoPath, () => startSecretScan(scope), { silentSuccess: true })
 }
 
 /** 手动「校验远程并重扫」：仅在自动校验关闭时由敏感区块触发 */
@@ -919,7 +1021,7 @@ function runSecretPrune(scope: SecretScanScope) {
   if (!project || panelBusy.value) return
   const repoPath = resolveValidPath(project)
   // 空路径直接扫（startSecretScan 会把「路径不可用」报出来）
-  withAutoPrune(repoPath, () => startSecretScan(scope))
+  withAutoPrune(project.id, repoPath, () => startSecretScan(scope))
 }
 
 /** 启动全部项目扫描（与单项目扫描/大文件体检互斥）；模式只决定展示口径，扫描始终返回全部命中 */
@@ -1054,7 +1156,8 @@ async function openProjectFromSecretBatch(id: string) {
   runSecretScan(secretBatchScope.value)
 }
 
-// 视图卸载（切走）时取消在飞扫描：否则 4 条 120s 超时的 git 命令还会继续跑，结果却已无处安放
+// 面板用 v-show 保活，切去看板其他页面不会触发这里；只有主面板真正卸载（应用关闭）才取消在飞扫描，
+// 避免 4 条 120s 超时的 git 命令在结果已无处安放后继续跑。
 onBeforeUnmount(() => {
   disposed = true
   resetViewState()

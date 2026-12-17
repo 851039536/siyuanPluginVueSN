@@ -241,6 +241,7 @@ import type {
   ConsistencyState,
   GitPushManager,
   ProjectLimit,
+  ProjectQueryScheduler,
 } from "../../types"
 import { Icon } from "@iconify/vue"
 import { computed } from "vue"
@@ -257,6 +258,8 @@ import {
 const props = defineProps<{
   i18n: Record<string, any>
   manager: GitPushManager
+  /** 可选：分析内直接 fetch 后发布 remoteRefs 变化并重算共享状态 */
+  scheduler: ProjectQueryScheduler
 }>()
 
 const emit = defineEmits<{
@@ -276,7 +279,7 @@ const {
   projectCount,
   summary,
   runAudit,
-} = useConsistencyAudit(props.manager)
+} = useConsistencyAudit(props.manager, props.scheduler)
 
 /** 选项显示文案："all" 显示"全部项目"，数字直显 */
 function limitLabel(opt: ProjectLimit): string {

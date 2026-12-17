@@ -67,6 +67,7 @@ export function useRepoCleanBatch(
   manager: GitPushManager,
   projects: Ref<GitProject[]>,
   thresholdMb: Ref<number>,
+  revisionSource?: { revisionOf: (id: string, domain: "config" | "history" | "remoteRefs" | "objects") => number },
 ) {
   /** 运行时行（含 result 明细；displayRows 负责过滤已删项目与排序） */
   const rows = ref<RepoBatchScanRow[]>([])
@@ -76,6 +77,19 @@ export function useRepoCleanBatch(
   const progress = ref({ done: 0, total: 0 })
   /** 缓存里那一轮的完成时间 */
   const cachedAt = ref("")
+  /** 本轮会话内每个成功摘要对应的输入版本（跨会话缓存没有基线，交给过期策略单独提示） */
+  const rowSignatures = ref<Record<string, string>>({})
+  /** 从磁盘恢复的旧排行没有会话基线：先明确标待复核，直到本会话完成一轮全量扫描 */
+  const cacheRestored = ref(false)
+
+  function scanInputSignature(id: string): string {
+    return [
+      revisionSource?.revisionOf(id, "config") ?? 0,
+      revisionSource?.revisionOf(id, "history") ?? 0,
+      revisionSource?.revisionOf(id, "remoteRefs") ?? 0,
+      revisionSource?.revisionOf(id, "objects") ?? 0,
+    ].join(":")
+  }
   let controller: AbortController | null = null
   let cacheLoaded = false
   /** 等待「当前轮次真正停下」的调用方（下钻时要先取消批量，再启动单项目扫描） */
@@ -103,9 +117,14 @@ export function useRepoCleanBatch(
    */
   const stale = computed(() => {
     if (running.value) return false
+    if (cacheRestored.value) return true
     const existing = new Set(projects.value.map((project) => project.id))
-    return rows.value.some((row) =>
-      existing.has(row.projectId) && !!row.summary && row.summary.thresholdMb !== thresholdMb.value)
+    return rows.value.some((row) => {
+      if (!existing.has(row.projectId)) return false
+      const baseline = rowSignatures.value[row.projectId]
+      if (baseline !== undefined && baseline !== scanInputSignature(row.projectId)) return true
+      return !!row.summary && row.summary.thresholdMb !== thresholdMb.value
+    })
   })
 
   /** 展示行：过滤已删除项目 + 排序（按仓库占用降序，异常/取消排在最后） */
@@ -163,6 +182,7 @@ export function useRepoCleanBatch(
         })
       rows.value = restored
       cachedAt.value = cache.scannedAt
+      cacheRestored.value = true
     } catch (e: unknown) {
       // 缓存只是「上次结果」，读失败不该影响本次使用
       console.warn("[gitPush] 全部项目体检：加载缓存失败", getErrorMessage(e))
@@ -220,6 +240,8 @@ export function useRepoCleanBatch(
 
     const concurrency = scanMode === "quick" ? QUICK_SCAN_CONCURRENCY : BATCH_SCAN_CONCURRENCY
     const results: RepoBatchScanRow[] = new Array(snapshot.length)
+    /** 本轮每行在扫描开始前捕获的版本，完成后才登记，避免扫描期间的变化被吞掉 */
+    const signatures: Record<string, string> = {}
     // 同一公共对象库只测一次：worktree/共享克隆的 count-objects 返回同一份 pack，
     // 逐项目重复测量既浪费命令，也会让排行与合计重复计数。
     const footprintByStore = new Map<string, Promise<RepoFootprint>>()
@@ -234,6 +256,7 @@ export function useRepoCleanBatch(
           return
         }
         rows.value[index] = rowOf(project, repoPath, "scanning")
+        const inputSignature = scanInputSignature(project.id)
         const prior = previous.get(project.id)
         // 路径变了就不能沿用上一轮数据（同一项目可能被改过路径/换了备选路径）
         const keepPrior = prior && prior.path === repoPath ? prior : undefined
@@ -258,6 +281,7 @@ export function useRepoCleanBatch(
               summary: keepPrior?.summary,
               result: keepPrior?.result,
             }
+            signatures[project.id] = inputSignature
           } else {
             const result = await manager.scanRepoObjects(repoPath, threshold, undefined, signal)
             results[index] = {
@@ -267,6 +291,7 @@ export function useRepoCleanBatch(
               footprint: keepPrior?.footprint,
               commonDir: keepPrior?.commonDir,
             }
+            signatures[project.id] = inputSignature
           }
         } catch (e: unknown) {
           const canceled = signal.aborted || (e instanceof Error && e.message === "操作已取消")
@@ -274,16 +299,26 @@ export function useRepoCleanBatch(
             ...rowOf(project, repoPath, canceled ? "canceled" : "error"),
             error: canceled ? undefined : getErrorMessage(e) || String(e),
           }
+          delete signatures[project.id]
         } finally {
           progress.value.done++
           rows.value[index] = results[index]
         }
       })
       rows.value = results.filter((row): row is RepoBatchScanRow => !!row)
+      const nextSignatures = {
+        ...rowSignatures.value,
+        ...signatures,
+      }
+      for (const project of snapshot) {
+        if (!(project.id in signatures)) delete nextSignatures[project.id]
+      }
+      rowSignatures.value = nextSignatures
       // 取消过的轮次是「半轮」：已完成行的明细可以留下供下钻，但绝不刷新缓存，
       // 否则下一会话会把「3/20 个项目」当成上次完整体检。
       if (!signal.aborted) {
         cachedAt.value = new Date().toISOString()
+        cacheRestored.value = false
         await saveCache()
       }
     } catch (e: unknown) {
@@ -310,7 +345,11 @@ export function useRepoCleanBatch(
    * 让「全部项目」排行与本轮单项目结果保持一致，而不是等下一次全量；
    * 同一路径时保留快筛占用，排序口径不会因为做完详情而突变。
    */
-  function recordResult(project: Pick<GitProject, "id" | "name" | "path">, result: RepoScanResult): void {
+  function recordResult(
+    project: Pick<GitProject, "id" | "name" | "path">,
+    result: RepoScanResult,
+    inputSignature = scanInputSignature(project.id),
+  ): void {
     // 与 runAll 同口径：行里存本机实际扫描路径，路径不同就不沿用上一轮占用
     const repoPath = resolveValidPath(project)
     const index = rows.value.findIndex((row) => row.projectId === project.id)
@@ -325,6 +364,10 @@ export function useRepoCleanBatch(
     }
     if (index >= 0) rows.value[index] = next
     else rows.value = [...rows.value, next]
+    rowSignatures.value = {
+      ...rowSignatures.value,
+      [project.id]: inputSignature,
+    }
     cachedAt.value = new Date().toISOString()
     void saveCache()
   }

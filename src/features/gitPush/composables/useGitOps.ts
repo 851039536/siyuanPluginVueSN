@@ -339,6 +339,9 @@ export function useGitOps(manager: GitPushManager, projects: Ref<GitProject[]>, 
         manager.invalidatePushStatusCache(id)
         // 写完成：写后重载必须基于提交之后的状态，不得复用提交之前发起的在飞查询
         scheduler.markWrite(id)
+        // doCommit 不经过卡片 log 脏标记（卡片工作区刷新由这里直接驱动），
+        // 但提交分析/报告等历史快照必须收到明确的历史版本变化。
+        scheduler.recordRepoChange(id, ["history"])
         // 强制重查推送状态：提交改变了 ahead 计数，ensure 语义会因已有缓存而跳过；
         // 工作区与分支名未变，复用缓存分支名避免再次 rev-parse
         const branch = workingTrees.value[id]?.branch

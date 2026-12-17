@@ -1121,26 +1121,29 @@ export class RemoteOps {
   async fetchCurrentBranchForProject(
     id: string,
     opts?: { timeoutMs?: number, signal?: AbortSignal, branch?: string },
-  ): Promise<{ failures: number, unknown: number }> {
+  ): Promise<{ failures: number, unknown: number, updated: boolean }> {
     const project = await this.store.getProjectById(id)
-    if (!project) return { failures: 0, unknown: 0 }
+    if (!project) return { failures: 0, unknown: 0, updated: false }
 
     const { cwd } = createPathWarningContext(project)
     // 国内直连平台优先：60s 预算内先完成 gitee/cnb，github 最慢，放最后（所有平台仍都会 fetch）
     const remotes = orderRemotesForBackgroundCheck(project)
-    if (remotes.length === 0) return { failures: 0, unknown: 0 }
+    if (remotes.length === 0) return { failures: 0, unknown: 0, updated: false }
 
     // 分支名优先用调用方缓存值（调度器已解析过）；否则解析一次
     const branch = opts?.branch ?? await this.executor.getCurrentBranch(cwd)
     // 单分支模式必须先知道分支：detached / unborn 无法构造 refspec，直接按「无法判定」上报
-    if (!branch) return { failures: 0, unknown: 1 }
+    if (!branch) return { failures: 0, unknown: 1, updated: false }
     let failures = 0
     let unknown = 0
+    const refUpdates = createRefUpdateTracker()
     for (const { name } of remotes) {
       if (opts?.signal?.aborted) break
       try {
         // 短超时 fetch：不可达远程快速失败，不拖住整批
-        await this.fetchCurrentBranchOnly(cwd, name, branch, opts)
+        await this.fetchCurrentBranchOnly(cwd, name, branch, opts, (chunk, stream) => {
+          if (stream === "stderr") refUpdates.push(name, chunk)
+        })
       } catch (e: unknown) {
         // 首次推送：远端还没有该分支，fetch 必然报错；这是已知状态，不是检查失败
         if (isMissingRemoteRefError(getErrorMessage(e))) {
@@ -1151,7 +1154,7 @@ export class RemoteOps {
         }
       }
     }
-    return { failures, unknown }
+    return { failures, unknown, updated: refUpdates.updated }
   }
 
   /**
@@ -1168,6 +1171,7 @@ export class RemoteOps {
     remoteName: string,
     branch: string,
     opts?: { timeoutMs?: number, signal?: AbortSignal },
+    capture?: (chunk: string, stream: "stdout" | "stderr") => void,
   ): Promise<void> {
     const withOptional = !this.branchFetchOptionalUnsupported
     try {
@@ -1176,6 +1180,7 @@ export class RemoteOps {
         buildBranchFetchArgs(remoteName, branch, { optionalFlags: withOptional }),
         opts?.signal,
         opts?.timeoutMs,
+        capture,
       )
     } catch (e) {
       if (!withOptional || !isUnknownOptionError(getErrorMessage(e))) throw e
@@ -1185,6 +1190,7 @@ export class RemoteOps {
         buildBranchFetchArgs(remoteName, branch, { optionalFlags: false }),
         opts?.signal,
         opts?.timeoutMs,
+        capture,
       )
     }
   }
@@ -1205,9 +1211,15 @@ export class RemoteOps {
   async fetchAllForProject(
     id: string,
     opts?: { timeoutMs?: number, signal?: AbortSignal, remotes?: string[] },
-  ): Promise<{ fetched: string[], errors: string[], failures: number, updated: boolean }> {
+  ): Promise<{
+    fetched: string[]
+    errors: string[]
+    failures: number
+    updated: boolean
+    errorEntries: { remote: string, error: string }[]
+  }> {
     const project = await this.store.getProjectById(id)
-    if (!project) return { fetched: [], errors: [], failures: 0, updated: false }
+    if (!project) return { fetched: [], errors: [], failures: 0, updated: false, errorEntries: [] }
 
     // 路径回退告警前置到错误列表（fetch 失败时用户先看到路径配置问题，而非底层 ENOENT）
     const { cwd, warning } = createPathWarningContext(project)
@@ -1217,11 +1229,12 @@ export class RemoteOps {
     const remotesToFetch = requested ? configured.filter((name) => requested.has(name)) : configured
 
     if (remotesToFetch.length === 0) {
-      return { fetched: [], errors: [], failures: 0, updated: false }
+      return { fetched: [], errors: [], failures: 0, updated: false, errorEntries: [] }
     }
 
     const fetched: string[] = []
     const errors: string[] = []
+    const errorEntries: { remote: string, error: string }[] = []
     /**
      * 本轮是否有 ref 真正变动：git 用 `<old>..<new> ... -> ...` 行报告（含 [new branch]/[deleted]）。
      * 判定按远程分桶（`createRefUpdateTracker`）：多远程并行 fetch 的 chunk 会交错，
@@ -1261,15 +1274,20 @@ export class RemoteOps {
       }),
     )
 
-    for (const r of results) {
+    for (let i = 0; i < results.length; i++) {
+      const r = results[i]
       if (r.status === "fulfilled") { fetched.push(r.value) }
-      else { errors.push(r.reason?.message || String(r.reason)) }
+      else {
+        const message = r.reason?.message || String(r.reason)
+        errors.push(message)
+        errorEntries.push({ remote: remotesToFetch[i], error: message })
+      }
     }
 
     // 失败数取 Promise 结果而不是 errors.length：errors 里可能被插入一条路径回退告警
     const failures = results.filter((r) => r.status === "rejected").length
     if (warning && errors.length > 0) { errors.unshift(warning) }
-    return { fetched, errors, failures, updated: refUpdates.updated }
+    return { fetched, errors, failures, updated: refUpdates.updated, errorEntries }
   }
 
   /**

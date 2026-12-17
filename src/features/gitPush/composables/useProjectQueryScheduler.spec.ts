@@ -1061,3 +1061,99 @@ describe("useProjectQueryScheduler —— 写代数（markWrite）", () => {
     expect(scheduler.workingTrees.value.P1?.hasChanges).toBe(false)
   })
 })
+
+describe("useProjectQueryScheduler —— 仓库事实版本账本", () => {
+  it("版本可被多个读取方读取，不会像脏集一样被消费掉", () => {
+    const projects = ref<GitProject[]>([makeProject()])
+    const scheduler = useProjectQueryScheduler({} as any, projects)
+
+    scheduler.recordRepoChange("P1", ["history", "objects"])
+    const firstRead = scheduler.revisionOf("P1", "history")
+    const secondRead = scheduler.revisionOf("P1", "history")
+
+    expect(firstRead).toBe(1)
+    expect(secondRead).toBe(firstRead)
+    expect(scheduler.revisionOf("P1", "objects")).toBe(1)
+    expect(scheduler.revisionOf("P1", "remoteRefs")).toBe(0)
+    scheduler.invalidate("P1", "log")
+    scheduler.consumeDirty("P1")
+    expect(scheduler.revisionOf("P1", "history")).toBe(2)
+  })
+
+  it("markWrite 只推进 workspace；log 脏信号推进 history；clearProject 推进 config", () => {
+    const projects = ref<GitProject[]>([makeProject()])
+    const scheduler = useProjectQueryScheduler({} as any, projects)
+
+    scheduler.markWrite("P1")
+    expect(scheduler.revisionOf("P1", "workspace")).toBe(1)
+    expect(scheduler.revisionOf("P1", "history")).toBe(0)
+
+    scheduler.invalidate("P1", "log", "logStats")
+    expect(scheduler.revisionOf("P1", "history")).toBe(1)
+    expect(scheduler.revisionOf("P1", "workspace")).toBe(1)
+
+    scheduler.invalidate("P1", "workingTree")
+    expect(scheduler.revisionOf("P1", "workspace")).toBe(2)
+
+    scheduler.clearProject("P1")
+    expect(scheduler.revisionOf("P1", "config")).toBe(1)
+  })
+
+  it("详细刷新返回逐远程错误并只在引用更新时发布 remoteRefs", async () => {
+    const projects = ref<GitProject[]>([makeProject()])
+    const manager = {
+      getBranch: vi.fn(async () => "main"),
+      getWorkingTreeStatus: vi.fn(),
+      checkPushStatus: vi.fn(async () => ({ branch: "main", remotes: {}, needsPush: false })),
+      refreshRemotes: vi.fn(async () => makeProject()),
+      fetchAllForProject: vi.fn(async () => ({
+        fetched: ["origin"],
+        errors: ["origin: rejected"],
+        failures: 1,
+        updated: true,
+      })),
+    }
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    const detail = await scheduler.refreshRemoteDetailed("P1", {
+      force: true,
+      skipRemoteDetection: true,
+    })
+
+    expect(detail).toEqual({
+      failures: 1,
+      unknown: 0,
+      errors: ["origin: rejected"],
+      fetchErrors: [],
+      fetched: ["origin"],
+      updated: true,
+    })
+    expect(scheduler.revisionOf("P1", "remoteRefs")).toBe(1)
+    expect(scheduler.revisionOf("P1", "history")).toBe(0)
+  })
+
+  it("兼容摘要接口不暴露明细字段，单平台刷新成功仍返回 null", async () => {
+    const projects = ref<GitProject[]>([makeProject()])
+    const manager = {
+      getBranch: vi.fn(async () => "main"),
+      getWorkingTreeStatus: vi.fn(),
+      checkPushStatus: vi.fn(async () => ({ branch: "main", remotes: {}, needsPush: false })),
+      refreshRemotes: vi.fn(async () => makeProject()),
+      fetchAllForProject: vi.fn(async () => ({
+        fetched: ["origin"],
+        errors: [],
+        failures: 0,
+        updated: false,
+      })),
+    }
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    await expect(scheduler.refreshRemote("P1", { skipRemoteDetection: true }))
+      .resolves.toEqual({ failures: 0, unknown: 0 })
+    await expect(scheduler.refreshRemote("P1", {
+      force: true,
+      remotes: ["origin"],
+    })).resolves.toBeNull()
+    expect(scheduler.revisionOf("P1", "remoteRefs")).toBe(0)
+  })
+})

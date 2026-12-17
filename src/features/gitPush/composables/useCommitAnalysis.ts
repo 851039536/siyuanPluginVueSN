@@ -12,6 +12,7 @@ import type {
   LineStatsSummary,
   ProjectFetchFailure,
   ProjectLineRankItem,
+  RepoStateDomain,
 } from "../types"
 import {
   computed,
@@ -92,7 +93,16 @@ function deriveSummary(ranking: ProjectLineRankItem[]): LineStatsSummary {
   }
 }
 
-export function useCommitAnalysis(manager: GitPushManager, projects: Ref<GitProject[]>) {
+/** 仓库事实版本源（调度器实现）；缺省时退化为不参与会话内失效的旧行为（仅测试兼容） */
+export interface CommitAnalysisRevisionSource {
+  revisionOf: (id: string, domain: RepoStateDomain) => number
+}
+
+export function useCommitAnalysis(
+  manager: GitPushManager,
+  projects: Ref<GitProject[]>,
+  revisions?: CommitAnalysisRevisionSource,
+) {
   // ── 提交分析状态（提交分析 / 规则检查两视图共用）──
   /** 分析中标记（并发去重） */
   const analyzing = ref(false)
@@ -161,8 +171,76 @@ export function useCommitAnalysis(manager: GitPushManager, projects: Ref<GitProj
   /** 提交规则配置（最短描述阈值 + 可选规则开关；从规则偏好恢复，设置弹窗可修改） */
   const ruleConfig = ref<CommitRuleConfig>({ ...DEFAULT_COMMIT_RULE_CONFIG })
 
+  // ── 输入版本基线（仅会话内；跨重启仍由 HEAD 探测与持久缓存兜底）──
+  /**
+   * 记录每个成功抓取项目“抓取开始那一刻”的输入版本。
+   * 不记抓取结束时的版本：扫描期间发生的提交会让结束版本等于新值，
+   * 从而把旧结果误标成最新；开始版本不同，结果就会一直显示过期直到重跑。
+   */
+  const commitBaselines = ref<Record<string, string>>({})
+  const lineBaselines = ref<Record<string, string>>({})
+  /** 产出当前行数全量快照时的项目集合：项目增删后排行/汇总覆盖范围已不成立 */
+  const lineScannedProjectSet = ref("")
+
+  function commitInputSignature(id: string): string {
+    return `${revisions?.revisionOf(id, "config") ?? 0}:${revisions?.revisionOf(id, "history") ?? 0}`
+  }
+
+  /** 行数统计读工作区已跟踪文件内容 + 首末次提交 + 扩展名筛选 */
+  function lineInputSignature(id: string): string {
+    return `${revisions?.revisionOf(id, "config") ?? 0}:${revisions?.revisionOf(id, "workspace") ?? 0}:${revisions?.revisionOf(id, "history") ?? 0}:${selectedExtensions.value.join(",")}`
+  }
+
+  const staleCommitProjectIds = computed(() => {
+    const stale: string[] = []
+    for (const p of projects.value) {
+      const baseline = commitBaselines.value[p.id]
+      if (!analyzedProjectIds.value.has(p.id)) {
+        // 新增项目既未成功也未失败：快照集合已不完整，需要补抓（通过失败计数不重复报）
+        if (!failedProjectIds.value.has(p.id)) stale.push(p.id)
+        continue
+      }
+      if (baseline === undefined) continue
+      if (baseline !== commitInputSignature(p.id)) stale.push(p.id)
+    }
+    return stale
+  })
+
+  const staleLineProjectIds = computed(() => {
+    const stale: string[] = []
+    const rankedIds = new Set(projectLineRanking.value.map((r) => r.id))
+    const failedIds = new Set(fetchFailures.value.map((f) => f.projectId))
+    for (const p of projects.value) {
+      const baseline = lineBaselines.value[p.id]
+      if (!lineAnalyzed.value) continue
+      if (!rankedIds.has(p.id)) {
+        // 排行既没有它、失败明细也没有它：新增项目尚未进入本轮快照
+        if (!failedIds.has(p.id)) stale.push(p.id)
+        continue
+      }
+      if (baseline === undefined) continue
+      if (baseline !== lineInputSignature(p.id)) stale.push(p.id)
+    }
+    return stale
+  })
+
+  /** 行数统计整体是否过期（含项目集合增删；缓存刚恢复时基线未知也按待复核处理） */
+  const lineStatsStale = computed(() => {
+    if (!lineAnalyzed.value) return false
+    const currentSet = projects.value.map((p) => p.id).sort().join("|")
+    if (lineScannedProjectSet.value !== currentSet) return true
+    return staleLineProjectIds.value.length > 0
+  })
+
+  /** 上次 HEAD 探测时的项目集合：集合变了必须立即复核，不能被 60s 节流吞掉新增项目 */
+  let lastProbeProjectSet = ""
+
   /** 有效项目 id 集合（项目删除后缓存/内存中的残留数据统一按此过滤，避免各处重复构建 Set） */
   const validProjectIds = computed(() => new Set(projects.value.map((p) => p.id)))
+  /** 已删除项目不再出现在排行中（汇总数字在重扫前由过期提示兜底） */
+  const visibleProjectLineRanking = computed(() =>
+    projectLineRanking.value.filter((r) => validProjectIds.value.has(r.id)),
+  )
   /** 是否已从存储载入提交规则检查偏好（防重复读盘） */
   let ruleCheckPrefsLoaded = false
 
@@ -298,7 +376,7 @@ export function useCommitAnalysis(manager: GitPushManager, projects: Ref<GitProj
 
       /** 单项目抓取结果（含失败标记，供池外统一归类） */
       type ProjectResult =
-        | { ok: true, projectId: string, entries: CommitAnalysisEntry[], truncated: boolean, headOid: string, totalLines: number, fileCount: number, firstCommit: string, lastCommit: string, fileLines: Map<string, number | null> }
+        | { ok: true, projectId: string, entries: CommitAnalysisEntry[], truncated: boolean, headOid: string, totalLines: number, fileCount: number, firstCommit: string, lastCommit: string, fileLines: Map<string, number | null>, inputSignature: string }
         | { ok: false, reason: unknown }
 
       // 结果按 targets 下标写入（poolProcess 乱序完成，不能用 push）
@@ -308,6 +386,8 @@ export function useCommitAnalysis(manager: GitPushManager, projects: Ref<GitProj
       /** 单项目抓取（路径预检 + 按域取数据），失败抛出由调用方捕获 */
       const fetchOne = async (p: GitProject) => {
         const path = resolveValidPath(p)
+        // 必须在第一次 git 调用前捕获：扫描期间的提交/编辑不能让本轮旧结果登记成新版本
+        const inputSignature = needNumstat ? lineInputSignature(p.id) : commitInputSignature(p.id)
         // 路径无效的项目直接 throw 计入失败
         // （先做路径预检是为了给出 pathMissing 这种可读原因；getCommitLog 现在失败也会抛出，
         //   两者不冲突：预检命中就省掉一次注定失败的 git 进程）
@@ -334,6 +414,7 @@ export function useCommitAnalysis(manager: GitPushManager, projects: Ref<GitProj
             firstCommit,
             lastCommit,
             fileLines,
+            inputSignature,
           }
         }
         // 提交分析：走 getCommitLog（读失败会抛出，由本函数上方的调用方计入 failedCount，
@@ -361,6 +442,7 @@ export function useCommitAnalysis(manager: GitPushManager, projects: Ref<GitProj
           firstCommit: "",
           lastCommit: "",
           fileLines: new Map<string, number | null>(),
+          inputSignature,
         }
       }
 
@@ -394,6 +476,8 @@ export function useCommitAnalysis(manager: GitPushManager, projects: Ref<GitProj
       const runTruncated: string[] = []
       // 本次运行的失败明细：与 targets 下标一一对应，失败项据此回填项目名与本次实际使用的路径
       const runFailures: ProjectFetchFailure[] = []
+      /** 本轮每个成功项目对应的开始版本（失败项目不建立基线） */
+      const capturedSignatures: Record<string, string> = {}
       // 用下标 for 循环而非 forEach：forEach 会**跳过稀疏数组的空洞**，
       // 若某个槽位没被写入（任务被跳过/异常逃逸），该项目会同时消失在
       // flat 与 runFailures 里且 fail 不变 —— 静默缺席是最难排查的一类 bug。
@@ -403,6 +487,7 @@ export function useCommitAnalysis(manager: GitPushManager, projects: Ref<GitProj
         const r = results[i]
         if (r?.ok) {
           flat.push(...r.entries)
+          capturedSignatures[target.id] = r.inputSignature
           if (!needNumstat) {
             headUpdates[target.id] = r.headOid
             if (r.truncated) runTruncated.push(target.id)
@@ -516,6 +601,18 @@ export function useCommitAnalysis(manager: GitPushManager, projects: Ref<GitProj
         }
         analyzedAt.value = stamp
         analyzed.value = true
+      }
+      if (needNumstat) {
+        // 全量行数扫描：以本轮成功项目的新基线整体替换，失败项目不再持有有效快照
+        lineBaselines.value = { ...capturedSignatures }
+        lineScannedProjectSet.value = targets.map((p) => p.id).sort().join("|")
+      } else if (projectIds?.length) {
+        // 局部刷新：目标项目整体换基线（失败即移除），未涉及项目保留旧基线
+        const nextBaselines = { ...commitBaselines.value }
+        for (const id of projectIds) delete nextBaselines[id]
+        commitBaselines.value = { ...nextBaselines, ...capturedSignatures }
+      } else {
+        commitBaselines.value = { ...capturedSignatures }
       }
       // 两个域共写同一份提交分析缓存（行数排行字段随需更新；提交分析分支沿用旧缓存的行数排行，避免覆盖行数视图已分析的数据）
       const oldCache = await manager.storage.commitAnalysisCache.loadOrDefault()
@@ -647,9 +744,22 @@ export function useCommitAnalysis(manager: GitPushManager, projects: Ref<GitProj
    * 探测失败/旧缓存无快照一律不判定（不阻断缓存展示）；60s 内重复进入视图直接跳过。
    */
   async function refreshStaleProjects() {
-    if (runBusy || !analyzed.value || entries.value.length === 0) return
-    if (Date.now() - lastHeadProbeAt < HEAD_PROBE_MIN_INTERVAL_MS) return
+    if (runBusy || !analyzed.value) return
+    // 会话内已经知道哪次提交/历史重写/配置变更让输入版本前进：优先局部重抓，
+    // 不受 HEAD 探测的 60s 节流限制（否则刚提交后立刻回到本页会继续展示旧统计）。
+    const revisionStale = staleCommitProjectIds.value
+    if (revisionStale.length > 0) {
+      console.info(`[gitPush] 仓库输入版本已变化，局部重抓 ${revisionStale.length} 个项目`)
+      await runAnalysis(revisionStale)
+    }
+    if (entries.value.length === 0) return
+    const projectSet = projects.value.map((p) => p.id).join("|")
+    if (
+      Date.now() - lastHeadProbeAt < HEAD_PROBE_MIN_INTERVAL_MS
+      && projectSet === lastProbeProjectSet
+    ) return
     lastHeadProbeAt = Date.now()
+    lastProbeProjectSet = projectSet
     const heads: Record<string, string> = {}
     await poolProcess(projects.value, manager.getGitConcurrency(), async (p) => {
       heads[p.id] = await manager.getHeadOid(resolveValidPath(p)).catch(() => "")
@@ -729,6 +839,8 @@ export function useCommitAnalysis(manager: GitPushManager, projects: Ref<GitProj
     if (lineDetailRefreshing.value || runBusy) return false
     const p = projects.value.find((x) => x.id === projectId)
     if (!p) return false
+    // 与全量扫描同口径：记录开始抓取时的输入版本，扫描期间输入若变则完成后仍显示过期
+    const inputSignature = lineInputSignature(projectId)
     lineDetailRefreshing.value = true
     try {
       const path = resolveValidPath(p)
@@ -776,6 +888,10 @@ export function useCommitAnalysis(manager: GitPushManager, projects: Ref<GitProj
         projectLineRanking: projectLineRanking.value,
         summary: lineStatsSummary.value,
       })
+      lineBaselines.value = {
+        ...lineBaselines.value,
+        [projectId]: inputSignature,
+      }
       return true
     } catch (e) {
       // 刷新失败仅控制台告警：不改全局 failedCount 口径（详情弹窗局部操作，重试成本低）
@@ -874,9 +990,11 @@ export function useCommitAnalysis(manager: GitPushManager, projects: Ref<GitProj
     analyzing,
     analyzed,
     analyzedAt,
+    staleCommitProjectIds,
     lineAnalyzing,
     lineAnalyzed,
     lineAnalyzedAt,
+    staleLineProjectIds,
     lineFailedCount,
     fetchFailures,
     truncatedProjectIds,
@@ -888,7 +1006,8 @@ export function useCommitAnalysis(manager: GitPushManager, projects: Ref<GitProj
     viewSettings,
     loadViewSettings,
     updateViewSettings,
-    projectLineRanking,
+    lineStatsStale,
+    projectLineRanking: visibleProjectLineRanking,
     lineStatsSummary,
     selectedExtensions,
     updateSelectedExtensions,

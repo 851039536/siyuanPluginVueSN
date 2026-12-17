@@ -776,6 +776,7 @@
 // gitPush BFG 历史清理向导弹窗（策略表单 → 前置检查 → 执行 → 结果，自包含调 manager）
 import type { GitProject, BfgCleanPlan, BfgCleanResult, RepoCleanWizardPreset, RepoScanResult } from "../../types"
 import type { GitPushManager } from "../../GitPushManager"
+import type { ProjectQueryScheduler } from "../../types/queryScheduler"
 import type { StatCardItem } from "../common/StatCardGrid.vue"
 import { Icon } from "@iconify/vue"
 import { computed, onBeforeUnmount, ref } from "vue"
@@ -804,6 +805,8 @@ type Phase = "plan" | "check" | "running" | "result"
 const props = defineProps<{
   i18n: Record<string, any>
   manager: GitPushManager
+  /** 远程刷新必须走共享调度器，避免向导另起一条 fetch 后其他页面不知道 */
+  scheduler: ProjectQueryScheduler
   /** 目标项目（父面板已选中的当前项目） */
   project: GitProject
   /** 父面板当前阈值（默认选中项） */
@@ -917,6 +920,11 @@ const projectRef = computed(() => props.project)
 
 const checks = useBfgCleanChecks({
   manager: props.manager,
+  refreshRemoteRefs: (projectId, signal) => props.scheduler.refreshRemoteDetailed(projectId, {
+    force: true,
+    skipRemoteDetection: true,
+    signal,
+  }),
   i18n: props.i18n,
   repoPath,
   project: projectRef,

@@ -7,7 +7,7 @@
 // 口径约束：这里的检查项与 `RepoCleanOps.cleanRepo` 执行前的守卫必须同源（都走
 // `manager.preflightBfg`），否则会出现「检查页全绿、开始清理却被拒」的漂移。
 import type { Ref } from "vue"
-import type { GitProject, GitPushManager } from "../types"
+import type { GitProject, GitPushManager, RemoteRefreshDetail } from "../types"
 import type { BfgFetchError, BfgPreflight, BfgRemoteCoverage } from "../types/meta"
 import { computed, onBeforeUnmount, ref } from "vue"
 import { getErrorMessage } from "@/utils/stringUtils"
@@ -46,6 +46,11 @@ export interface BfgCleanChecksDeps {
   project: Readonly<Ref<GitProject>>
   /** 错误提示槽（与向导页脚共用，失败原因就地展示而不是 alert） */
   actionError: Ref<string>
+  /**
+   * 可选：通过共享调度器刷新远程引用。生产入口必须注入，
+   * 否则这里的 fetch 会绕过列表/统计的单飞与 remoteRefs 版本发布。
+   */
+  refreshRemoteRefs?: (projectId: string, signal?: AbortSignal) => Promise<RemoteRefreshDetail | null>
 }
 
 /** 检查项状态 → 图标（loading 用云同步图标，避免转圈依赖动画） */
@@ -212,8 +217,16 @@ export function useBfgCleanChecks(deps: BfgCleanChecksDeps) {
       if (willRefresh) {
         let errors: BfgFetchError[] = []
         try {
-          const res = await manager.refreshRemoteTrackingRefs(repoPath.value, controller.signal)
-          errors = res.fetchErrors
+          if (deps.refreshRemoteRefs) {
+            const detail = await deps.refreshRemoteRefs(project.value.id, controller.signal)
+            errors = detail?.fetchErrors ?? []
+            if (detail && detail.failures > 0 && errors.length === 0) {
+              errors = [{ remote: "-", error: `${detail.failures}` }]
+            }
+          } else {
+            const res = await manager.refreshRemoteTrackingRefs(repoPath.value, controller.signal)
+            errors = res.fetchErrors
+          }
         } catch (e) {
           // 取消优先：关闭弹窗/重进检查时不能再把结果写回旧界面
           if (controller.signal.aborted || my !== checkToken) return

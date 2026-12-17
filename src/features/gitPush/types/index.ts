@@ -137,7 +137,10 @@ export type {
   ProjectQueryKind,
   ProjectQueryScheduler,
   ProjectStatusMode,
+  RemoteRefreshDetail,
   RemoteRefreshOptions,
+  RepoStateDomain,
+  RepoStateRevisions,
   RunQueryOptions,
 } from "./queryScheduler"
 export { REMOTE_CHECK_FRESH_MS } from "./queryScheduler"

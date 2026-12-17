@@ -86,7 +86,11 @@ function fakeManager(options: FakeOptions = {}) {
 }
 
 /** 在 effectScope 里跑 composable（模拟组件作用域；onBeforeUnmount 的 Vue 告警静音） */
-function run(manager: GitPushManager, remote = "") {
+function run(
+  manager: GitPushManager,
+  remote = "",
+  refreshRemoteRefs?: Parameters<typeof useBfgCleanChecks>[0]["refreshRemoteRefs"],
+) {
   const scoped = effectScope()
   const repoPath = ref("/repo")
   const projectRef = ref(project(remote))
@@ -97,6 +101,7 @@ function run(manager: GitPushManager, remote = "") {
     repoPath,
     project: projectRef,
     actionError,
+    refreshRemoteRefs,
   }))!
   return { state, actionError, scoped }
 }
@@ -138,6 +143,28 @@ describe("useBfgCleanChecks", () => {
     expect(remoteItem?.status).toBe("fail")
     expect(remoteItem?.label).toBe("本地落后 1 个分支")
     expect(state.allChecksOk.value).toBe(false)
+  })
+
+  it("注入共享调度器时经它刷新，不再直接调用 manager 的独立 fetch", async () => {
+    const manager = fakeManager({
+      coverage: async () => coverage([refOf("github", "main", "ahead")]),
+    })
+    const refreshRemoteRefs = vi.fn(async () => ({
+      failures: 0,
+      unknown: 0,
+      errors: [],
+      fetchErrors: [],
+      fetched: ["github"],
+      updated: true,
+    }))
+    const { state } = run(manager, "github", refreshRemoteRefs)
+    state.refreshBeforeCheck.value = true
+    await state.run()
+
+    expect(refreshRemoteRefs).toHaveBeenCalledWith("p1", expect.any(AbortSignal))
+    expect(manager.refreshRemoteTrackingRefs).not.toHaveBeenCalled()
+    expect(state.remoteCheck.value.state).toBe("ok")
+    expect(state.checkItems.value.find((item) => item.key === "remote")?.status).toBe("fail")
   })
 
   it("未勾选刷新：只按本地已有引用校验并告警，不阻断", async () => {

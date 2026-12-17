@@ -392,6 +392,8 @@ const props = defineProps<{
   lineStatsSummary: LineStatsSummary
   lineAnalyzing: boolean
   lineAnalyzed: boolean
+  /** 行数统计的输入（工作区/历史/扩展名筛选）已变化 */
+  lineStale: boolean
   /** 行数抓取失败的项目数 */
   lineFailedCount: number
   fetchFailures: ProjectFetchFailure[]
@@ -537,8 +539,13 @@ function onRankLimitChange(limit: AnalysisRankLimit) {
   emit("updateViewSettings", { rankLimit: limit })
 }
 
-/** 缓存过期提示（行数域与提交快照无关，仅提交域两个视角展示） */
-const toolbarStaleHint = computed(() => (activeTab.value === "linestats" ? "" : props.staleHint))
+/** 缓存过期提示：提交分析与行数统计各用自己的依赖版本，不再一律隐藏行数域 */
+const toolbarStaleHint = computed(() => {
+  if (activeTab.value === "linestats") {
+    return props.lineStale ? props.i18n.analysisStaleHint : ""
+  }
+  return props.staleHint
+})
 
 /** 趋势图粒度：多年跨度向季度/年收敛，避免几十根柱挤成一排 */
 const rangeGranularity = computed(() => resolveTrendGranularity(rangeBounds.value.start, rangeBounds.value.end))

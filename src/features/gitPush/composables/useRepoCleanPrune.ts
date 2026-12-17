@@ -8,7 +8,7 @@
 // 手动刷新时额外读一次覆盖度：刷新远程会让 --force-with-lease 的期望值等于远端当前值，
 // 若本地落后，后续清理/强推就会覆盖远端新提交。这里把「本地是否包含远端最新」提前告诉用户。
 // 可取消任务的令牌/中止语义由 utils/abortableTask 统一提供（与 useRepoCleanReclaim 共用）。
-import type { GitPushManager } from "../types"
+import type { GitPushManager, RemoteRefreshDetail } from "../types"
 import { onUnmounted, ref } from "vue"
 import { getErrorMessage } from "@/utils/stringUtils"
 import { showMessage } from "siyuan"
@@ -21,7 +21,19 @@ export interface RepoCleanPruneRunOptions {
   silentSuccess?: boolean
 }
 
-export function useRepoCleanPrune(manager: GitPushManager, i18n: Record<string, any>) {
+export interface RepoCleanPruneDeps {
+  /**
+   * 必须委托给项目查询调度器，而不是另起 fetch：
+   * 这样远程引用的单飞、串行、prune 明细和跨页面失效都只有一条路径。
+   */
+  refreshRemote: (projectId: string, signal?: AbortSignal) => Promise<RemoteRefreshDetail | null>
+}
+
+export function useRepoCleanPrune(
+  manager: GitPushManager,
+  i18n: Record<string, any>,
+  deps: RepoCleanPruneDeps,
+) {
   const pruning = ref(false)
   const pruneError = ref("")
   /** 任务令牌：新任务作废旧任务，切项目/卸载时 cancel */
@@ -70,6 +82,7 @@ export function useRepoCleanPrune(manager: GitPushManager, i18n: Record<string, 
    * 返回是否真正执行了 onDone，便于调用方决定后续状态。
    */
   async function run(
+    projectId: string,
     repoPath: string,
     onDone: () => void,
     options: RepoCleanPruneRunOptions = {},
@@ -79,12 +92,14 @@ export function useRepoCleanPrune(manager: GitPushManager, i18n: Record<string, 
     pruning.value = true
     pruneError.value = ""
     try {
-      const { fetchErrors } = await manager.refreshRemoteTrackingRefs(repoPath, signal)
+      const outcome = await deps.refreshRemote(projectId, signal)
       if (!task.isCurrent(token)) return false
-      if (fetchErrors.length > 0) {
+      if (outcome && (outcome.failures > 0 || outcome.errors.length > 0)) {
+        // 调度器把多远程 fetch 的失败集中放在 errors；部分成功时其余远程仍已 prune，
+        // 所以这里只影响提示，不阻断后续扫描（与旧语义一致）。
         pruneError.value = fmtTemplate(
           i18n.repoCleanPruneFailed,
-          fetchErrors.map((e) => `${e.remote}: ${e.error}`).join("；"),
+          outcome.errors.join("；") || String(outcome.failures),
         )
         showMessage(pruneError.value, 6000, "error")
       } else if (!options.silentSuccess) {

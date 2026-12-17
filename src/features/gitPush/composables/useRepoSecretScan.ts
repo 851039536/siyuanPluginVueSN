@@ -26,8 +26,8 @@ export function useRepoSecretScan(manager: GitPushManager) {
   const findings = computed<SecretFinding[]>(() => result.value?.findings ?? [])
 
   /** 运行扫描；同一时间只允许一轮 */
-  async function run(projectPath: string, scope: SecretScanScope, markerKey = ""): Promise<void> {
-    if (scanning.value || !projectPath) return
+  async function run(projectPath: string, scope: SecretScanScope, markerKey = ""): Promise<SecretScanResult | null> {
+    if (scanning.value || !projectPath) return null
     const my = ++token
     const current = new AbortController()
     controller = current
@@ -46,11 +46,13 @@ export function useRepoSecretScan(manager: GitPushManager) {
         },
         current.signal,
       )
-      if (my !== token) return
+      if (my !== token) return null
       result.value = scanned
+      return scanned
     } catch (e: unknown) {
-      if (my !== token || current.signal.aborted) return
+      if (my !== token || current.signal.aborted) return null
       error.value = getErrorMessage(e) || String(e)
+      return null
     } finally {
       if (my === token) {
         scanning.value = false

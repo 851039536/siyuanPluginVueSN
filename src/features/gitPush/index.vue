@@ -53,6 +53,7 @@
       :loading="statsLoading"
       :loading-progress="statsLoadProgress"
       :loaded="statsLoaded"
+      :coverage="statsCoverage"
       :refreshed-at="statsRefreshedAt"
       :pipeline-lanes="statsPipelineLanes"
       @view-project="onViewProject"
@@ -79,6 +80,7 @@
       :line-stats-summary="lineStatsSummary"
       :line-analyzing="lineAnalyzing"
       :line-analyzed="lineAnalyzed"
+      :line-stale="lineStatsStale"
       :line-failed-count="lineFailedCount"
       :fetch-failures="fetchFailures"
       :truncated-project-ids="truncatedProjectIds"
@@ -122,11 +124,14 @@
     />
 
     <!-- ========== 仓库清理视图 ========== -->
+    <!-- 用 v-show 而非 v-if：切去别的页面不能取消进行中的体检/敏感扫描，也不能丢掉已扫结果。
+         组件自身的 onBeforeUnmount 仍只在主面板卸载时取消，行为边界与“应用关闭才丢”一致。 -->
     <RepoCleanPanel
-      v-if="currentView === 'repoclean'"
+      v-show="currentView === 'repoclean'"
       :i18n="i18n"
       :manager="props.manager"
       :projects="projects"
+      :scheduler="scheduler"
       :context-project-id="activeProjectId"
       @update:project-id="activeProjectId = $event"
     />
@@ -281,6 +286,7 @@
         v-if="showConsistencyDialog"
         :i18n="i18n"
         :manager="props.manager"
+        :scheduler="scheduler"
         @close="showConsistencyDialog = false"
         @view-project="handleViewProjectFromConsistency"
       />
@@ -882,8 +888,43 @@ const statisticsTab = computed<StatisticsTabId>({
   set: (view) => { currentView.value = view },
 })
 
-/** 项目状态是否已由用户手动加载（进入页面不自动加载；同一面板会话内保持） */
-const statsLoaded = ref(false)
+/** 用户是否在本会话主动请求过项目状态加载（只决定“零覆盖时展示加载态还是空态”） */
+const statsLoadRequested = ref(false)
+/**
+ * 统计页状态覆盖度。`pushStatus` 与 `workingTree` 都是共享缓存，不能再用页面本地的
+ * “点过加载”布尔值决定是否展示：列表卡片已加载过的项目，进入统计页应直接可见。
+ */
+const statsCoverage = computed(() => {
+  // 两个查询是普通 Map 的 has/loadedAt，需显式订阅调度器的成功版本
+  void scheduler.queryVersion.value
+  let ready = 0
+  for (const project of projects.value) {
+    if (scheduler.has(project.id, "pushStatus") && scheduler.has(project.id, "workingTree")) ready++
+  }
+  return {
+    ready,
+    total: projects.value.length,
+  }
+})
+/** 至少有一份可展示数据，或用户已发起加载（失败/进行中也保留页面，不闪回空态） */
+const statsLoaded = computed(() =>
+  statsLoadRequested.value || statsCoverage.value.ready > 0,
+)
+/**
+ * 数据新鲜度取共享调度器的成功时间，而不是统计页按钮的完成时间。
+ * 多项目状态分批加载时取最旧的一次成功，避免把“部分新、部分旧”说成整批刚刷新。
+ */
+const statsRefreshedAt = computed(() => {
+  void scheduler.queryVersion.value
+  let oldest = Number.POSITIVE_INFINITY
+  for (const project of projects.value) {
+    const statusAt = scheduler.loadedAt(project.id, "pushStatus")
+    const treeAt = scheduler.loadedAt(project.id, "workingTree")
+    if (statusAt === undefined || treeAt === undefined) continue
+    oldest = Math.min(oldest, statusAt, treeAt)
+  }
+  return Number.isFinite(oldest) ? new Date(oldest).toISOString() : ""
+})
 /** 当前选中的分类 ID（空串 = 用户尚未选择，此时不加载任何项目；每次打开面板均从空串开始） */
 const activeCategory = ref<string>("")
 
@@ -1233,13 +1274,15 @@ const {
   ruleConfig,
   updateCommitRuleConfig,
   projectLineRanking,
+  lineStatsStale,
   lineStatsSummary,
   selectedExtensions,
   updateSelectedExtensions,
   getProjectFileLines,
   refreshLineStatsProject,
   lineDetailRefreshing,
-} = useCommitAnalysis(props.manager, projects)
+  staleCommitProjectIds,
+} = useCommitAnalysis(props.manager, projects, scheduler)
 
 /** 行数统计视图：项目详情弹窗目标项目 id（非空即打开弹窗，关闭时清空） */
 const lineDetailProjectId = ref("")
@@ -1372,16 +1415,23 @@ async function setProjectWithPipeline(projectId: string) {
   }
 }
 
-// 仓库写操作（提交/stash/tag/冲突/历史重写）后使报告缓存失效：
-// 卡片脏标记是这些写操作的统一信号通道，报告数据与之同源（都来自 git 提交历史），
-// 故复用同一信号，避免用户提交后切回报告视图仍看到旧的提交数/行数。
-watch(scheduler.epoch, () => { markReportStale() })
+// 报告只依赖当前项目的本地历史与路径配置；fetch 修改 remoteRefs、只暂存改 workspace
+// 都不应让本地历史报告过期。版本来自共享账本，多个观察方各自比较，不消费任何脏集。
+watch(
+  () => {
+    const id = reportCurrentProject.value?.id ?? ""
+    if (!id) return ""
+    return `${id}|${scheduler.revisionOf(id, "config")}|${scheduler.revisionOf(id, "history")}`
+  },
+  () => { markReportStale() },
+)
 
-// 提交分析数据来自持久化缓存：写操作（scheduler.epoch 脏信号）后只提示「可能过期」，不自动跑 git
-// （新一轮分析落盘后时间戳变化即撤销提示）
-const analysisStale = ref(false)
-watch(scheduler.epoch, () => { if (analysisAnalyzed.value) analysisStale.value = true })
-watch(analysisAnalyzedAt, () => { analysisStale.value = false })
+// 提交分析 / 行数统计：只按各自真实输入版本判断过期，不自动跑昂贵扫描；
+// 行数统计按 workspace + history + 扩展名筛选，提交分析只看 history + config。
+const analysisStale = computed(() =>
+  analysisAnalyzed.value && staleCommitProjectIds.value.length > 0,
+)
+// 行数统计的过期判定由 composable 统一维护（输入版本 + 项目集合 + 跨会话待复核）
 
 // ── 报告导出（单文件 HTML，含内联 SVG 图表）──
 const { exporting: reportExporting, exportHtml: exportReportHtml } = useReportExport({
@@ -1847,8 +1897,7 @@ const statsLoadTimers = new TimerRegistry()
 
 /** 统计视图全量刷新中（工具条刷新按钮转圈禁用） */
 const statsRefreshing = ref(false)
-/** 统计视图上次加载/刷新完成时间（ISO，空串 = 本次会话尚未成功加载过；工具条状态文案数据源） */
-const statsRefreshedAt = ref("")
+// statsRefreshedAt 由共享调度器的成功时间派生（见上方），页面不再单独记账
 
 /** 预算等待器：返回可取消的 Promise，work 先完成时清掉定时器 */
 function createBudgetWaiter(ms: number): { promise: Promise<void>, cancel: () => void } {
@@ -1934,11 +1983,6 @@ async function ensureStatsDataLoadedBudgeted(budgetMs: number): Promise<void> {
     })
     .finally(() => {
       statsLoading.value = false
-      // 仅在真实完成（未暂停/未卸载）时记录刷新时间：纯缓存命中不产生 git，
-      // 不应把「上次刷新」伪装成刚刚；暂停/卸载导致的半途中断同理不记账。
-      if (!gitOpsPaused.value && !statsLoadAborted) {
-        statsRefreshedAt.value = new Date().toISOString()
-      }
       if (statsLoadFull === work) statsLoadFull = null
     })
   statsLoadFull = work
@@ -1997,7 +2041,7 @@ async function loadStatsData() {
     showMessage(props.i18n.gitOpsPausedTip, 3000, "info")
     return
   }
-  statsLoaded.value = true
+  statsLoadRequested.value = true
   await ensureStatsDataLoadedBudgeted(RENDER_BUDGET_MS)
   scheduleStatsAudit()
 }
@@ -2013,7 +2057,7 @@ async function refreshStatsData() {
     showMessage(props.i18n.gitOpsPausedTip, 3000, "info")
     return
   }
-  statsLoaded.value = true
+  statsLoadRequested.value = true
   statsRefreshing.value = true
   try {
     await runGlobalPipeline(
@@ -2040,7 +2084,6 @@ async function refreshStatsData() {
         })
       },
     )
-    statsRefreshedAt.value = new Date().toISOString()
     scheduleStatsAudit()
   } finally {
     statsRefreshing.value = false
@@ -2371,6 +2414,10 @@ async function handleUrlsUpdated() {
  */
 function handleCommitsRewritten(projectIds: string[]) {
   for (const id of projectIds) {
+    // 历史改写不只影响推送 ahead：日志/图/分支装饰等卡片缓存与所有历史快照都要失效。
+    // 这里发布 workspace + history 版本，卡片沿用既有脏域重载路径。
+    scheduler.markWrite(id)
+    scheduler.invalidate(id, "log", "logStats", "branches", "conflicts", "graph", "reflog", "branchCompare")
     void scheduler.loadPushStatus(id, { force: true }).catch(() => {})
   }
 }

@@ -39,6 +39,28 @@ export type ProjectQueryKind =
   /** 分支/提交对比（三点 diff，两侧引用任一推进即失效） */
   | "branchCompare"
 
+/**
+ * 跨页面共享的“仓库事实”版本域。
+ *
+ * 查询域描述卡片要缓存哪一种查询；本类型描述仓库的哪一类输入真的变了。
+ * 同一个查询域可能只用于刷新卡片，不一定代表报告/分析所依赖的仓库事实也变了，
+ * 因此写操作不能只靠 `ProjectQueryKind` 推断派生快照是否过期。
+ */
+export type RepoStateDomain =
+  /** 项目身份、路径、远程配置与上游等输入 */
+  | "config"
+  /** 工作区、索引、冲突等磁盘可见状态 */
+  | "workspace"
+  /** 本地提交、引用与历史重写 */
+  | "history"
+  /** fetch/prune 后的远程跟踪引用 */
+  | "remoteRefs"
+  /** 清理/回收后的对象库 */
+  | "objects"
+
+/** 每个项目各仓库事实域最近一次变更的版本（只增不减，可被多个消费者读取） */
+export type RepoStateRevisions = Record<RepoStateDomain, number>
+
 /** `loadStatus` 的两档语义 */
 export type ProjectStatusMode =
   /** 已有缓存即跳过（视图切换 / 首屏补齐用） */
@@ -124,6 +146,22 @@ export interface RemoteRefreshOptions {
 }
 
 /**
+ * 一次远程刷新真正做了什么，供清理页等调用方显示逐项结果并判断是否过期。
+ *
+ * `errors` 是 fetch 收集到的错误文本；单分支后台检查只关心计数，故该路径为空数组。
+ */
+export interface RemoteRefreshDetail {
+  failures: number
+  unknown: number
+  errors: string[]
+  /** 与 failures 对应的逐远程错误（后台单分支检查无明细时为空） */
+  fetchErrors: { remote: string, error: string }[]
+  fetched: string[]
+  /** 本轮是否有 ref 真正变动（确定服务端情况不可知时为 false） */
+  updated: boolean
+}
+
+/**
  * 项目查询调度器。三档职责：
  *   ① 单飞     — run/branch/pushStatus/workingTree/remoteRefresh 同键共享在飞 Promise
  *   ② 新鲜度   — lastLoadedAt 支撑 ensure 模式与 minIntervalMs 节流
@@ -132,6 +170,12 @@ export interface RemoteRefreshOptions {
 export interface ProjectQueryScheduler {
   /** 单值响应式脏信号：任何 invalidate 递增一次（卡片只 watch 它，避免 O(卡片数×域数) 求值） */
   epoch: Ref<number>
+  /** 各项目仓库事实版本；只增不减，多个页面可同时读取，不负责取走脏集 */
+  revisions: Ref<Record<string, RepoStateRevisions>>
+  /** 读取某项目某事实域的当前版本（从未变更为 0） */
+  revisionOf: (id: string, domain: RepoStateDomain) => number
+  /** 发布一次仓库事实变更；非查询入口（fetch/清理/导入）必须经过这里 */
+  recordRepoChange: (id: string, domains: readonly RepoStateDomain[]) => void
   /** 推送状态缓存（所有权在此，经 useGitOps 重导出保持公共面不变） */
   pushStatuses: Ref<Record<string, PushStatusInfo>>
   /** 工作区状态缓存（所有权在此，经 useGitOps 重导出保持公共面不变） */
@@ -151,6 +195,10 @@ export interface ProjectQueryScheduler {
   run: <T>(id: string, kind: ProjectQueryKind, load: () => Promise<T>, opts?: RunQueryOptions) => Promise<T>
   /** 该域是否已有成功结果（替代卡片 detailsLoaded 布尔） */
   has: (id: string, kind: ProjectQueryKind) => boolean
+  /** 该域最近一次成功加载的时间戳（ms；只读，供其他页面派生“上次刷新/覆盖度”） */
+  loadedAt: (id: string, kind: ProjectQueryKind) => number | undefined
+  /** 成功加载版本：任一域成功写入新鲜度即递增，供依赖 `has/loadedAt` 的 computed 响应 */
+  queryVersion: Ref<number>
   /** 该域结果是否在 withinMs 内加载过（自动刷新节流用） */
   isFresh: (id: string, kind: ProjectQueryKind, withinMs: number) => boolean
 
@@ -206,6 +254,14 @@ export interface ProjectQueryScheduler {
     id: string,
     opts?: RemoteRefreshOptions,
   ) => Promise<{ failures: number, unknown: number } | null>
+  /**
+   * 与 refreshRemote 共用同一条单飞/串行管线，但返回 fetch 明细。
+   * refreshRemote 保留原来的摘要返回契约；需要逐项错误和是否更新引用的调用方用本方法。
+   */
+  refreshRemoteDetailed: (
+    id: string,
+    opts?: RemoteRefreshOptions,
+  ) => Promise<RemoteRefreshDetail | null>
 
   // ── 缓存清理 ──
   /** 删除项目 / 项目路径或远程变更后清空其全部调度状态 */

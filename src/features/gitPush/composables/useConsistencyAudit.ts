@@ -7,6 +7,7 @@ import type {
   GitProject,
   GitPushManager,
   ProjectLimit,
+  ProjectQueryScheduler,
 } from "../types"
 import { computed, onUnmounted, ref } from "vue"
 // 直连纯模块而非 "../utils" 桶：桶会经 platform/meta 拉入运行时 "siyuan"，
@@ -25,7 +26,15 @@ import { getErrorMessage } from "@/utils/stringUtils"
  */
 const AUDIT_PROJECT_CONCURRENCY = 2
 
-export function useConsistencyAudit(manager: GitPushManager) {
+export interface ConsistencyAuditStateLink {
+  recordRepoChange: ProjectQueryScheduler["recordRepoChange"]
+  loadPushStatus: ProjectQueryScheduler["loadPushStatus"]
+}
+
+export function useConsistencyAudit(
+  manager: GitPushManager,
+  stateLink?: ConsistencyAuditStateLink,
+) {
   const rows = ref<ConsistencyProjectRow[]>([])
   /** 是否正在批量分析 */
   const analyzing = ref(false)
@@ -136,16 +145,25 @@ export function useConsistencyAudit(manager: GitPushManager) {
     // 可选先 fetch（--prune 清理已删除远程分支的跟踪引用；失败记录并继续用缓存跟踪 ref）
     if (fetchFirst.value) {
       const signal = abortController?.signal
+      let anyFetched = false
       await Promise.allSettled(remoteNames.map(async (name) => {
         try {
           await manager.fetchRemoteAt(cwd, name, {
             prune: true,
             signal,
           })
+          anyFetched = true
         } catch (e: unknown) {
           row.fetchErrors[name] = getErrorMessage(e) || String(e)
         }
       }))
+      // 一致性分析可按检测出的任意远程名 fetch（含尚未写入项目映射的远程），
+      // 所以不复用 scheduler 的 fetch 过滤器；但成功改写了 refs 后必须把结果发布出去，
+      // 并重算共享推送状态，否则其他页面仍展示 fetch 前的 ahead/behind。
+      if (anyFetched && stateLink && !signal?.aborted) {
+        stateLink.recordRepoChange(p.id, ["remoteRefs"])
+        await stateLink.loadPushStatus(p.id, { force: true }).catch(() => {})
+      }
     }
 
     // 一次进程取齐「本地分支 + 远程跟踪 ref」，两边都带 sha 供相等短路

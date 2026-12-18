@@ -25,3 +25,17 @@
     font-weight: $fw-semibold;
   }
 }
+
+// ========== 连接/操作失败提示 ==========
+
+.s3-backup-connection-notice {
+  margin: $s-2 $s-4 0;
+  flex-shrink: 0;
+}
+
+.s3-backup-connection-detail {
+  margin-top: $s-1;
+  color: var(--b3-theme-on-surface-light);
+  font-size: $t-2xs;
+  word-break: break-all;
+}

@@ -109,7 +109,14 @@
     color: $c-warning;
   }
 
+  .native-sync-error-hint {
+    margin: $s-2 0 0;
+    font-size: $t-2xs;
+    color: var(--b3-theme-on-surface-light);
+  }
+
   .native-sync-error {
+    margin-top: $s-1;
     color: $c-danger;
     word-break: break-all;
   }

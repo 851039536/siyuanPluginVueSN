@@ -38,6 +38,13 @@
 
 .fm-list-error {
   color: var(--b3-theme-error);
+  text-align: center;
+
+  .fm-list-error-detail {
+    color: var(--b3-theme-on-surface-light);
+    font-size: $t-2xs;
+    word-break: break-all;
+  }
 }
 
 // ========== 详细信息视图 ==========

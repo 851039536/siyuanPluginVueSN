@@ -75,12 +75,14 @@
         </p>
       </template>
     </template>
-    <p
-      v-else-if="result?.status === 'failed'"
-      class="native-sync-error"
-    >
-      {{ result.error }}
-    </p>
+    <template v-else-if="result?.status === 'failed'">
+      <p class="native-sync-error-hint">
+        {{ i18n.nativeSyncFailedHint }}
+      </p>
+      <p class="native-sync-error">
+        {{ result.error }}
+      </p>
+    </template>
 
     <div class="backup-actions-row">
       <Button

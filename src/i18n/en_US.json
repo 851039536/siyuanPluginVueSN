@@ -5242,6 +5242,7 @@
   "compareCloudUpToDate": "Cloud Up to Date",
   "compareCloudUpToDateHint": "No backup needed",
   "compareFailed": "Comparison Failed",
+  "compareFailedHint": "Check that the S3 server is running and verify the connection settings, then try again",
   "compareSkipped": "{count} file(s) could not be read",
   "nativeSyncTitle": "SiYuan Sync S3",
   "nativeSyncS3Ready": "S3",
@@ -5276,6 +5277,7 @@
   "nativeSyncEmptyWorkspace": "No Workspace Data",
   "nativeSyncEmptyWorkspaceHint": "No readable files found",
   "nativeSyncFailed": "Check Failed",
+  "nativeSyncFailedHint": "Check that the sync server is running and the network is available, then try again",
   "nativeSyncReadOnlyHint": "Read-only; does not trigger sync",
   "nativeSyncIncrementalHint": "Incremental: checked {count} changed file(s)",
   "nativeSyncWatcherOff": "File watcher unavailable; each check falls back to a full scan of data/",
@@ -5300,6 +5302,7 @@
   "autoCheckNativeSync": "Auto-check on startup",
   "filesCount": "{count} files",
   "s3NotConfigured": "S3 is not configured, please complete the S3 connection configuration first",
+  "s3OperationFailedHint": "S3 operation failed. Check that the server is running and verify the address, port, and connection settings",
   "noFilesToBackup": "No files to backup in workspace",
   "closeWhileBackingUp": "Backup in progress; closing the window will not interrupt it. Hide the window?",
   "autoBackupSkippedBusy": "Another backup task is running, this auto backup was skipped",
@@ -5457,6 +5460,7 @@
     "logsCleared": "Logs cleared",
     "failedList": "Failed list",
     "omittedPrefix": "and more omitted",
+    "s3OperationFailedHint": "S3 operation failed. Check that the server is running and verify the address, port, and connection settings",
     "enableS3FileManager": "Enable S3 File Manager"
   },
   "scriptLauncher": {

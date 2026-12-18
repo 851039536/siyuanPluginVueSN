@@ -154,6 +154,8 @@ export function useS3Transfer(deps: {
 
   const transferring = ref(false)
   const transferProgress = ref<TransferProgress | null>(null)
+  /** 最近一次传输失败的短摘要（供面板内提示条展示，不写控制台） */
+  const transferError = ref("")
   /**
    * 软取消标志：置真后并发池的 worker 在**下一个任务开始前**退出，
    * 在途文件不中断（共享层无 abort 通道，硬中断需 req.destroy 透出，影响面大）。
@@ -211,6 +213,7 @@ export function useS3Transfer(deps: {
     const client = deps.requireClient()
 
     transferring.value = true
+    transferError.value = ""
     cancelRequested = false
     const failed: string[] = []
     let successCount = 0
@@ -256,10 +259,7 @@ export function useS3Transfer(deps: {
       failed.push(...batch.failed)
       successCount += batch.successCount
       if (firstFailure) {
-        console.warn(
-          `[S3文件管理] 上传失败 ${failed.length} 项，首个: ${firstFailure.label}`,
-          summarizeS3ErrorText(firstFailure.error) || "unknown",
-        )
+        transferError.value = summarizeS3ErrorText(firstFailure.error) || "unknown"
       }
 
       // 软取消的批次不算"上传失败"：未开始的任务不计入 failed，成功照常记录
@@ -403,6 +403,7 @@ export function useS3Transfer(deps: {
     if (!destDir) { return }
 
     transferring.value = true
+    transferError.value = ""
     cancelRequested = false
     const failed: string[] = []
     let successCount = 0
@@ -477,10 +478,7 @@ export function useS3Transfer(deps: {
       failed.push(...batch.failed)
       successCount += batch.successCount
       if (firstFailure) {
-        console.warn(
-          `[S3文件管理] 下载失败 ${failed.length} 项，首个: ${firstFailure.label}`,
-          summarizeS3ErrorText(firstFailure.error) || "unknown",
-        )
+        transferError.value = summarizeS3ErrorText(firstFailure.error) || "unknown"
       }
 
       // 软取消的批次不算"下载失败"
@@ -509,14 +507,16 @@ export function useS3Transfer(deps: {
       }
     } catch (err) {
       statusTask.fail(i18n.downloadFailed)
-      showMessage(`${i18n.downloadFailed}: ${getErrorMessage(err)}`, 5000, "error")
+      const detail = summarizeS3ErrorText(getErrorMessage(err)) || "unknown"
+      transferError.value = detail
+      showMessage(`${i18n.downloadFailed}: ${detail}`, 5000, "error")
       // 任务构建失败也要写入操作日志，保持所有文件操作可追溯
       deps.addLog({
         type: "download", action: i18n.actionDownload,
         fileName: entries.length === 1 ? entries[0].name : `${entries.length} ${i18n.itemsUnit}`,
         itemCount: taskCount,
         success: false,
-        message: getErrorMessage(err),
+        message: detail,
       })
     } finally {
       // 下载不改变远端，无需刷新目录
@@ -527,6 +527,7 @@ export function useS3Transfer(deps: {
   return {
     transferring,
     transferProgress,
+    transferError,
     uploadFiles,
     uploadDropped,
     downloadEntries,

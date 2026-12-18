@@ -92,6 +92,12 @@
       >
         {{ orch.latestCompareResult.error }}
       </p>
+      <p
+        v-if="orch.latestCompareResult.status === 'failed'"
+        class="latest-compare-error-hint"
+      >
+        {{ i18n.compareFailedHint }}
+      </p>
     </section>
 
     <!-- 思源内置同步 S3（只读检查，不是插件自己的 S3 备份配置） -->

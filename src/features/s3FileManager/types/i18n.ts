@@ -130,6 +130,7 @@ const I18N_KEYS = [
   "logsCleared",
   "failedList",
   "omittedPrefix",
+  "s3OperationFailedHint",
   "enableS3FileManager",
 ] as const
 

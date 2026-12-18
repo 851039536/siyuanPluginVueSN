@@ -160,6 +160,12 @@
     color: $c-danger;
     word-break: break-all;
   }
+
+  .latest-compare-error-hint {
+    margin: $s-1 0 0;
+    font-size: $t-2xs;
+    color: var(--b3-theme-on-surface-light);
+  }
 }
 
 // ========== 哈希值展示（StoredChecksumsSection / DropVerifySection 共用） ==========

@@ -115,6 +115,7 @@
     "logsCleared": "Logs cleared",
     "failedList": "Failed list",
     "omittedPrefix": "and more omitted",
+    "s3OperationFailedHint": "S3 operation failed. Check that the server is running and verify the address, port, and connection settings",
     "enableS3FileManager": "Enable S3 File Manager"
   }
 }

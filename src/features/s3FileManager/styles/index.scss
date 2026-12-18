@@ -113,3 +113,17 @@
   border: 2px dashed var(--b3-theme-primary);
   border-radius: $r-base;
 }
+
+// ========== 面板内操作失败提示（不依赖会被遮罩盖住的全局 toast） ==========
+
+.fm-operation-notice {
+  flex-shrink: 0;
+  margin: $s-2 $s-4 0;
+}
+
+.fm-operation-notice-detail {
+  margin-top: $s-1;
+  color: var(--b3-theme-on-surface-light);
+  font-size: $t-2xs;
+  word-break: break-all;
+}

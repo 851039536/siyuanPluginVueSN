@@ -17,6 +17,7 @@ import type {
 import { showMessage } from "siyuan"
 import { ref } from "vue"
 import { getNodeModules } from "@/utils/nodeModules"
+import { summarizeS3ErrorText } from "@/utils/s3/errorText"
 import { getErrorMessage } from "@/utils/stringUtils"
 import {
   MAX_LOCAL_BACKUP_COUNT,
@@ -42,6 +43,8 @@ export interface LocalBackupListDeps {
   refreshBackupList: () => Promise<void>
   addLog: (entry: BackupLogInput) => void
   i18n: Record<string, string>
+  /** 云端上传失败：把短摘要交给面板统一提示（不写控制台） */
+  onConnectionError?: (detail: string) => void
 }
 
 export function useLocalBackupList(deps: LocalBackupListDeps) {
@@ -176,14 +179,16 @@ export function useLocalBackupList(deps: LocalBackupListDeps) {
       showMessage(i18n.uploadSuccess, 2000, "info")
       await deps.refreshBackupList()
     } catch (err: unknown) {
+      const detail = summarizeS3ErrorText(getErrorMessage(err)) || i18n.uploadFailed
+      deps.onConnectionError?.(detail)
       deps.addLog({
         type: "s3Upload",
         action: i18n.uploadToS3,
         fileName: backup.name,
         success: false,
-        message: getErrorMessage(err),
+        message: detail,
       })
-      showMessage(`${i18n.uploadFailed}: ${getErrorMessage(err)}`, 5000, "error")
+      showMessage(`${i18n.uploadFailed}: ${detail}`, 5000, "error")
     } finally {
       // 删除键而非置 false，避免 uploadingItems 无限膨胀
       const next = { ...uploadingItems.value }

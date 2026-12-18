@@ -18,6 +18,7 @@ import type { TaskHandle } from "@/features/statusBar/composables/useStatusBarTa
 import { showMessage } from "siyuan"
 import { ref } from "vue"
 import { getNodeModules } from "@/utils/nodeModules"
+import { getErrorMessage } from "@/utils/stringUtils"
 import { MSG_DESKTOP_ONLY } from "../types"
 import {
   localizeBackupError,
@@ -49,6 +50,8 @@ export interface CloudBackupActionsDeps {
   /** 是否有其他备份/还原任务在跑：下载也写 statusTask，必须与备份进度互斥，避免互相覆盖 */
   isAnyTaskRunning: () => boolean
   i18n: Record<string, string>
+  /** 云端下载/删除失败：把短摘要交给面板统一提示（不写控制台） */
+  onConnectionError?: (detail: string) => void
 }
 
 export function useCloudBackupActions(deps: CloudBackupActionsDeps) {
@@ -81,6 +84,7 @@ export function useCloudBackupActions(deps: CloudBackupActionsDeps) {
 
     // 单文件下载重试（与上传/删除共用同一重试语义与次数）
     // 每次尝试都从头重写盘，故把进度重置为「未知」，避免残留上一轮的高百分比
+    let retryError = ""
     const ok = await withRetry(async () => {
       downloadPercent.value = null
       await deps.downloadBackup(backup.key, localPath, (received, total) => {
@@ -96,9 +100,11 @@ export function useCloudBackupActions(deps: CloudBackupActionsDeps) {
           percent,
         })
       })
-    }, `下载失败: ${backup.name}`)
+    }, `下载失败: ${backup.name}`, (error) => {
+      retryError = getErrorMessage(error)
+    })
     if (!ok) {
-      throw new Error(`${i18n.downloadFailed}: ${backup.name}`)
+      throw new Error(`${i18n.downloadFailed}: ${backup.name}${retryError ? ` - ${retryError}` : ""}`)
     }
     // 完成后进度条随 downloadingKey 一并收起（finally 清空），最终态由 statusTask.complete 呈现，
     // 故此处无需再写 100%
@@ -147,6 +153,7 @@ export function useCloudBackupActions(deps: CloudBackupActionsDeps) {
       showMessage(i18n.downloadSuccess, 2000, "info")
     } catch (err: unknown) {
       const reason = localizeBackupError(err, i18n)
+      deps.onConnectionError?.(reason)
       addLog({
         type: "s3Download",
         action: i18n.download,
@@ -185,6 +192,7 @@ export function useCloudBackupActions(deps: CloudBackupActionsDeps) {
       showMessage(i18n.deleteSuccessBackup, 2000, "info")
     } catch (err: unknown) {
       const reason = localizeBackupError(err, i18n)
+      deps.onConnectionError?.(reason)
       addLog({
         type: "s3Delete",
         action: i18n.deleteBackup,

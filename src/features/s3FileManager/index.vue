@@ -15,6 +15,21 @@
       />
     </div>
 
+    <!-- 操作失败提示：面板遮罩会盖住全局 toast，必须在面板内反馈（不写控制台） -->
+    <Message
+      v-if="noticeDetail"
+      class="fm-operation-notice"
+      severity="warn"
+      size="xsmall"
+      closable
+      @close="clearOperationNotice"
+    >
+      <div>{{ i18n.s3OperationFailedHint }}</div>
+      <div class="fm-operation-notice-detail">
+        {{ noticeDetail }}
+      </div>
+    </Message>
+
     <!-- 未配置引导空态 -->
     <div
       v-if="!isConfigured"
@@ -220,6 +235,7 @@ import { showMessage } from "siyuan"
 import Button from "@/components/Button.vue"
 import ConfirmDialog from "@/components/ConfirmDialog.vue"
 import IconWrapper from "@/components/IconWrapper.vue"
+import Message from "@/components/Message.vue"
 import ProgressBar from "@/components/ProgressBar.vue"
 import type { TieredMenuItem } from "@/components/TieredMenu.vue"
 import type { S3FileManagerStorage } from "./types/storage"
@@ -291,7 +307,7 @@ async function afterMutation(): Promise<void> {
   await refresh()
 }
 
-const { opBusy, opProgress, createNewFolder, renameEntry, copyEntries, moveEntries, deleteEntries } = useS3FileOps({
+const { opBusy, opProgress, opError, createNewFolder, renameEntry, copyEntries, moveEntries, deleteEntries } = useS3FileOps({
   requireClient, i18n, addLog, afterMutation,
   isTransferring: () => transferring.value,
 })
@@ -303,7 +319,7 @@ const { opBusy, opProgress, createNewFolder, renameEntry, copyEntries, moveEntri
 let disposed = false
 onUnmounted(() => { disposed = true })
 
-const { transferring, transferProgress, uploadFiles, uploadDropped, downloadEntries, cancelTransfers } = useS3Transfer({
+const { transferring, transferProgress, transferError, uploadFiles, uploadDropped, downloadEntries, cancelTransfers } = useS3Transfer({
   requireClient, i18n,
   currentPrefix,
   getEntries: () => entries.value,
@@ -322,6 +338,14 @@ const showNewFolder = ref(false)
 const showLog = ref(false)
 const renameTarget = ref<S3Entry | null>(null)
 const moveCopyMode = ref<"move" | "copy" | null>(null)
+
+/** 最近一次上传/下载或批量文件操作的失败短摘要 */
+const noticeDetail = computed(() => transferError.value || opError.value)
+
+function clearOperationNotice(): void {
+  transferError.value = ""
+  opError.value = ""
+}
 
 const contextMenu = ref<{ visible: boolean; x: number; y: number; entry: S3Entry | null }>({
   visible: false, x: 0, y: 0, entry: null,

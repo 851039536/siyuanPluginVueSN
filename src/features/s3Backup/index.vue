@@ -13,6 +13,21 @@
       />
     </div>
 
+    <!-- 连接/操作失败提示：面板遮罩会盖住全局 toast，必须在面板内反馈（不写控制台） -->
+    <Message
+      v-if="orch.connectionNotice"
+      class="s3-backup-connection-notice"
+      severity="warn"
+      size="xsmall"
+      closable
+      @close="orch.clearConnectionNotice"
+    >
+      <div>{{ i18n.s3OperationFailedHint }}</div>
+      <div class="s3-backup-connection-detail">
+        {{ orch.connectionNotice }}
+      </div>
+    </Message>
+
     <!-- Tab 栏：元数据驱动渲染；lazy 保持「进入即挂载、离开即卸载」的既有语义 -->
     <Tabs
       v-model:value="activeTab"
@@ -75,6 +90,7 @@ import {
   ref,
 } from "vue"
 import Button from "@/components/Button.vue"
+import Message from "@/components/Message.vue"
 import Tab from "@/components/Tab.vue"
 import TabList from "@/components/TabList.vue"
 import TabPanel from "@/components/TabPanel.vue"

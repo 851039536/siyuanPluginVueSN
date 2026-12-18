@@ -13,7 +13,7 @@ import type { Plugin } from "siyuan"
 import { watch } from "vue"
 import { TimerRegistry } from "@/utils/timerRegistry"
 import type { TimerHandle } from "@/utils/timerRegistry"
-import { createErrorLogGate, summarizeS3ErrorText } from "@/utils/s3/errorText"
+import { summarizeS3ErrorText } from "@/utils/s3/errorText"
 import { getErrorMessage } from "@/utils/stringUtils"
 import {
   backupSettings,
@@ -26,6 +26,7 @@ import {
   securitySettings,
   setVaultChangeListener,
 } from "../../composables/usePasswordVaultData"
+import { vaultBackupError } from "../../composables/useVaultBackup"
 import { performVaultBackup } from "./service"
 import {
   AUTO_BACKUP_DEBOUNCE_MS,
@@ -45,8 +46,6 @@ export class VaultBackupManager {
   private pending = false
   private lastAutoRunAt = 0
   private destroyed = false
-  /** 自动备份持续失败时同一错误只告警一次，成功后再遇到失败会重新记录 */
-  private readonly autoBackupErrorGate = createErrorLogGate()
 
   constructor(plugin: Plugin) {
     this.plugin = plugin
@@ -134,13 +133,12 @@ export class VaultBackupManager {
     this.running = true
     try {
       await performVaultBackup(this.plugin)
-      this.autoBackupErrorGate.reset()
+      // 自动备份恢复成功：清掉面板上的最近错误提示
+      vaultBackupError.value = ""
     } catch (err) {
-      // 无人值守：只记控制台；错误同时已写入 backupState.lastError 供面板展示
-      const detail = summarizeS3ErrorText(getErrorMessage(err)) || "unknown"
-      if (this.autoBackupErrorGate.shouldLog(detail)) {
-        console.warn("[密码箱] 自动备份失败:", detail)
-      }
+      // 无人值守失败不写控制台：错误同时已写入 backupState.lastError，
+      // 面板打开期间由共享的 vaultBackupError 直接展示短摘要，关闭时下次打开回填
+      vaultBackupError.value = summarizeS3ErrorText(getErrorMessage(err)) || "unknown"
     } finally {
       this.running = false
       this.lastAutoRunAt = Date.now()

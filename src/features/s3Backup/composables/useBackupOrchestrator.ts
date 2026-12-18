@@ -70,6 +70,16 @@ export function useBackupOrchestrator(deps: BackupOrchestratorDeps) {
   // ========== 基础状态 ==========
 
   const isZipBackingUp = ref(false)
+  /** 面板顶部的 S3 连接/操作提示（短摘要，经界面内 Message 展示，不写控制台） */
+  const connectionNotice = ref("")
+
+  function reportConnectionError(detail: string): void {
+    connectionNotice.value = detail
+  }
+
+  function clearConnectionNotice(): void {
+    connectionNotice.value = ""
+  }
 
   // 状态栏后台任务：备份进度显示在底部状态栏（自动备份时弹窗隐藏，状态栏是唯一可见反馈）
   const statusTask = useStatusBarTask("s3Backup", "mdi:cloud-upload")
@@ -126,6 +136,8 @@ export function useBackupOrchestrator(deps: BackupOrchestratorDeps) {
   } = useS3Backup({
     i18n,
     getSubPrefix: () => s3SubPrefix.value,
+    onConnectionError: reportConnectionError,
+    onConnectionRestored: clearConnectionNotice,
   })
 
   // ========== S3 配置持久化（加解密读写，存储键与 enc: 格式保持不变） ==========
@@ -247,6 +259,7 @@ export function useBackupOrchestrator(deps: BackupOrchestratorDeps) {
     refreshBackupList,
     addLog,
     i18n,
+    onConnectionError: reportConnectionError,
   })
 
   /** 水合上传来源设备映射（云端备份列表展示用）；失败仅告警 */
@@ -302,6 +315,8 @@ export function useBackupOrchestrator(deps: BackupOrchestratorDeps) {
     recordUploadHosts,
     refreshBackupList,
     i18n,
+    onConnectionError: reportConnectionError,
+    onConnectionRestored: clearConnectionNotice,
   })
 
   const {
@@ -321,6 +336,7 @@ export function useBackupOrchestrator(deps: BackupOrchestratorDeps) {
     // 惰性求值：isAnyTaskRunning 依赖本块解构的运行标志，构造期不可直接读值
     isAnyTaskRunning: () => isAnyTaskRunning.value,
     i18n,
+    onConnectionError: reportConnectionError,
   })
 
   // ========== 工作区 vs 云端最新备份（只读对比） ==========
@@ -406,6 +422,7 @@ export function useBackupOrchestrator(deps: BackupOrchestratorDeps) {
 
     // 备份会改变工作区/云端状态，旧对比结论立即失效
     resetLatestCompare()
+    clearConnectionNotice()
 
     // 进入即置位：目录对话框挂起期间也纳入互斥范围，防止自动备份 tick 穿透空窗并发执行
     isBackingUp.value = true
@@ -443,10 +460,11 @@ export function useBackupOrchestrator(deps: BackupOrchestratorDeps) {
       statusTask.complete(i18n.statusBackupDone)
       return true
     } catch (err: unknown) {
-      console.error("[S3备份] 备份失败:", err)
+      const reason = localizeBackupError(err, i18n)
+      reportConnectionError(reason)
       // 状态栏："备份失败"
       statusTask.fail(i18n.statusBackupFailed)
-      showMessage(`${i18n.backupFailed}: ${localizeBackupError(err, i18n)}`, 5000, "error")
+      showMessage(`${i18n.backupFailed}: ${reason}`, 5000, "error")
       return false
     } finally {
       isBackingUp.value = false
@@ -537,7 +555,9 @@ export function useBackupOrchestrator(deps: BackupOrchestratorDeps) {
     uploadHostMap,
     backupLogs,
     checksums,
+    connectionNotice,
     // 方法
+    clearConnectionNotice,
     testConnection,
     saveS3Config,
     clearLogs,

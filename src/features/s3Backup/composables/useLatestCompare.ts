@@ -13,7 +13,6 @@ import type {
   S3FileInfo,
 } from "../types"
 import { ref } from "vue"
-import { getErrorMessage } from "@/utils/stringUtils"
 import {
   compareLatestWithWorkspace,
   localizeBackupError,
@@ -102,7 +101,6 @@ export function useLatestCompare(deps: LatestCompareDeps) {
         cloud: null,
         error: localizeBackupError(err, deps.i18n),
       }
-      console.warn("[S3备份] 工作区与云端备份对比失败:", getErrorMessage(err))
     } finally {
       isComparing.value = false
     }

@@ -9,6 +9,7 @@ import { showMessage } from "siyuan"
 import type { S3Client } from "@/utils/s3/s3Client"
 import { copyObject, createFolder } from "@/utils/s3/s3ObjectOps"
 import { runWithConcurrency } from "@/utils/s3/concurrency"
+import { summarizeS3ErrorText } from "@/utils/s3/errorText"
 import { getErrorMessage } from "@/utils/stringUtils"
 import type { FileOpLog, FileOpType, S3Entry, S3FileManagerI18n } from "../types"
 import { FILE_OP_CONCURRENCY } from "../types"
@@ -35,6 +36,8 @@ export function useS3FileOps(deps: {
   const opBusy = ref(false)
   /** 批量操作进度（null 表示无进行中操作） */
   const opProgress = ref<{ label: string; done: number; total: number } | null>(null)
+  /** 最近一次文件操作失败的短摘要（供面板内提示条展示，不写控制台） */
+  const opError = ref("")
 
   // ========== 内部工具 ==========
 
@@ -83,11 +86,14 @@ export function useS3FileOps(deps: {
    */
   async function runOp(fn: () => Promise<void>): Promise<void> {
     if (opBusy.value || deps.isTransferring()) { return }
+    opError.value = ""
     opBusy.value = true
     try {
       await fn()
     } catch (err) {
-      showMessage(getErrorMessage(err), 5000, "error")
+      const detail = summarizeS3ErrorText(getErrorMessage(err)) || "unknown"
+      opError.value = detail
+      showMessage(detail, 5000, "error")
     } finally {
       opBusy.value = false
       opProgress.value = null
@@ -125,12 +131,7 @@ export function useS3FileOps(deps: {
   async function runCopies(pairs: CopyPair[], label: string): Promise<string[]> {
     const client = deps.requireClient()
     return runBatch(pairs, label, async (pair) => {
-      try {
-        await copyObject(client, pair.src, pair.dest)
-      } catch (err) {
-        console.warn("[S3文件管理] 复制失败:", pair.src, getErrorMessage(err))
-        throw err
-      }
+      await copyObject(client, pair.src, pair.dest)
     })
   }
 
@@ -138,12 +139,7 @@ export function useS3FileOps(deps: {
   async function runDeletes(keys: string[], label: string): Promise<string[]> {
     const client = deps.requireClient()
     return runBatch(keys, label, async (key) => {
-      try {
-        await client.delete(key)
-      } catch (err) {
-        console.warn("[S3文件管理] 删除失败:", key, getErrorMessage(err))
-        throw err
-      }
+      await client.delete(key)
     })
   }
 
@@ -289,6 +285,7 @@ export function useS3FileOps(deps: {
   return {
     opBusy,
     opProgress,
+    opError,
     createNewFolder,
     renameEntry,
     copyEntries,

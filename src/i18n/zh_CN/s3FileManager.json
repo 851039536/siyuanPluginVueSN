@@ -115,6 +115,7 @@
     "logsCleared": "日志已清空",
     "failedList": "失败清单",
     "omittedPrefix": "另有省略",
+    "s3OperationFailedHint": "S3 操作未成功：请确认服务器已启动，并检查地址、端口与连接配置",
     "enableS3FileManager": "启用 S3 文件管理"
   }
 }

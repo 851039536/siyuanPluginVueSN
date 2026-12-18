@@ -18,7 +18,8 @@
         name="error"
         :size="20"
       />
-      <span>{{ loadError }}</span>
+      <span>{{ i18n.s3OperationFailedHint }}</span>
+      <span class="fm-list-error-detail">{{ loadError }}</span>
     </div>
 
     <!-- 空目录 -->

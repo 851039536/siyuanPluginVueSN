@@ -15,7 +15,7 @@ import {
   computed,
   ref,
 } from "vue"
-import { createErrorLogGate, summarizeS3ErrorText } from "@/utils/s3/errorText"
+import { summarizeS3ErrorText } from "@/utils/s3/errorText"
 import {
   composeS3TestMessage,
   S3Client,
@@ -31,10 +31,19 @@ import { buildS3Key } from "../utils"
  */
 const LEGACY_INCREMENTAL_SUBDIR = "incremental"
 
-export function useS3Backup(options: { i18n: Record<string, string>, getSubPrefix: () => string }) {
+export function useS3Backup(options: {
+  i18n: Record<string, string>
+  getSubPrefix: () => string
+  /** 云端连接/操作失败：把短摘要交给面板统一提示（不写控制台） */
+  onConnectionError?: (detail: string) => void
+  /** 云端列表拉取成功：清空面板提示 */
+  onConnectionRestored?: () => void
+}) {
   const {
     i18n,
     getSubPrefix,
+    onConnectionError,
+    onConnectionRestored,
   } = options
   // ========== 状态 ==========
 
@@ -54,8 +63,6 @@ export function useS3Backup(options: { i18n: Record<string, string>, getSubPrefi
   const backupList = ref<S3FileInfo[]>([])
 
   let s3Client: S3Client | null = null
-  /** 同一列举失败只告警一次；成功列表后重置，避免面板反复刷新刷屏 */
-  const listErrorGate = createErrorLogGate()
 
   // ========== 计算属性 ==========
 
@@ -187,13 +194,10 @@ export function useS3Backup(options: { i18n: Record<string, string>, getSubPrefi
     isLoading.value = true
     try {
       const files = await fetchBackupList()
-      listErrorGate.reset()
+      onConnectionRestored?.()
       return files
     } catch (err: unknown) {
-      const detail = summarizeS3ErrorText(getErrorMessage(err)) || "unknown"
-      if (listErrorGate.shouldLog(detail)) {
-        console.warn("[S3备份] 列举云端备份失败:", detail)
-      }
+      onConnectionError?.(summarizeS3ErrorText(getErrorMessage(err)) || "unknown")
       backupList.value = []
       return []
     } finally {
@@ -208,7 +212,12 @@ export function useS3Backup(options: { i18n: Record<string, string>, getSubPrefi
   async function listBackupsStrict(): Promise<S3FileInfo[]> {
     isLoading.value = true
     try {
-      return await fetchBackupList()
+      const files = await fetchBackupList()
+      onConnectionRestored?.()
+      return files
+    } catch (err: unknown) {
+      onConnectionError?.(summarizeS3ErrorText(getErrorMessage(err)) || "unknown")
+      throw err
     } finally {
       isLoading.value = false
     }

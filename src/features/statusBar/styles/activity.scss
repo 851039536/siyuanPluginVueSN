@@ -49,20 +49,40 @@
 }
 
 .activity-row {
-  display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr);
-  align-items: center;
-  gap: $s-2;
-  padding: $s-2 $s-1;
   border-bottom: 1px solid var(--b3-border-color);
 
   &:last-child {
     border-bottom: none;
   }
+}
+
+.activity-row__button {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: $s-2;
+  width: 100%;
+  padding: $s-2 $s-1;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
 
   &:hover {
     background: var(--b3-theme-surface-lighter);
   }
+
+  &:focus-visible {
+    outline: 2px solid var(--b3-theme-primary);
+    outline-offset: -2px;
+  }
+}
+
+.activity-row__chevron {
+  color: var(--b3-theme-on-surface);
+  opacity: 0.4;
 }
 
 .activity-row__time {

@@ -1419,3 +1419,14 @@ export async function getHistoryItems(
     notebook: options.notebook ?? "",
   })
 }
+
+/**
+ * 读取一条已由内核列出的文档历史内容。仅用于只读预览，不提供回滚。
+ * historyPath 必须原样来自 getHistoryItems，不能由界面或用户拼接。
+ */
+export async function getDocHistoryContent(
+  historyPath: string,
+): Promise<Record<string, unknown> | null> {
+  const url = "/api/history/getDocHistoryContent"
+  return request(url, { historyPath })
+}

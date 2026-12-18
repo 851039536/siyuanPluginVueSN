@@ -441,6 +441,17 @@ describe("事件日志", () => {
     expect(deduped).toHaveLength(1)
   })
 
+  it("连续修改合并后保留新记录的稳定详情键，旧记录不再占位", () => {
+    const merged = mergeActivityLog(
+      [record("a", "modified", 10, { detailId: "stable-detail" })],
+      [record("a", "modified", 20, { detailId: "stable-detail" })],
+      50,
+    )
+    expect(merged).toHaveLength(1)
+    expect(merged[0].at).toBe(20)
+    expect(merged[0].detailId).toBe("stable-detail")
+  })
+
   it("校验持久化日志：跨日/坏数据清空，过滤非法项并截断", () => {
     const today = "2026-12-16"
     expect(normalizeActivityLog(null, today)).toEqual({ day: today, events: [] })

@@ -76,12 +76,75 @@ export interface DocActivity {
 /** 进入动态日志的事件记录：eventId 是唯一键（列表 v-for 用） */
 export interface ActivityRecord extends DocActivity {
   eventId: string
+  /** 连续修改合并后仍保持不变的详情键；旧记录缺省时回退到 eventId */
+  detailId?: string
 }
 
 /** 今日动态持久化结构：仅保留当前本地自然日的事件 */
 export interface StatusBarActivityLog {
   day: string
   events: ActivityRecord[]
+}
+
+/** 改动正文版本的来源：插件抓到的观察版本，或思源只读数据历史 */
+export type ActivityVersionSource = "observed" | "history"
+
+/** 保存下来的一份文档 Markdown 正文 */
+export interface ActivityTextVersion {
+  id: string
+  docId: string
+  text: string
+  capturedAt: number
+  source: ActivityVersionSource
+  /** false 表示因体积上限只保留了完整前缀，不能当作全文 */
+  complete: boolean
+  /** 插件观察到的文档更新时间，用于确认它确实是该次变更的旧版本 */
+  revision?: string
+}
+
+/** 详情某一边的状态；empty 是“确实是空文档”，与 missing 严格区分 */
+export type ActivityVersionSideKind = "version" | "empty" | "missing"
+
+export type ActivityVersionMissingReason =
+  | "pending"
+  | "before-unavailable"
+  | "history-unavailable"
+  | "after-unavailable"
+  | "fetch-failed"
+  | "not-captured"
+  | "unsupported"
+  | "expired"
+
+export type ActivityDetailState = "pending" | "ready" | "partial" | "unavailable" | "expired"
+
+export interface ActivityVersionSide {
+  kind: ActivityVersionSideKind
+  versionId?: string
+  reason?: ActivityVersionMissingReason
+}
+
+/** 一条活动记录背后的版本关系；不把正文本身塞进事件日志 */
+export interface ActivityChangeDetail {
+  detailId: string
+  day: string
+  docId: string
+  action: DocActivityAction
+  state: ActivityDetailState
+  before: ActivityVersionSide
+  after: ActivityVersionSide
+  /** 该修改段开始观察的时间（毫秒） */
+  windowFrom?: number
+  /** 上一轮快照的 updated；据此拒绝拿别的版本充当“改动前” */
+  beforeRevision?: string
+  /** 本次确认的文档 updated；抓到的正文会成为下一轮的旧版本基线 */
+  afterRevision?: string
+}
+
+/** 当天的正文版本与详情引用，容量受限、跨日清空 */
+export interface StatusBarActivityVersionStore {
+  day: string
+  versions: ActivityTextVersion[]
+  details: ActivityChangeDetail[]
 }
 
 /** 动态标签配色（与共享 Tag 的 variant 对齐） */
@@ -163,3 +226,8 @@ export const ACTIVITY_TOAST_DETAIL_LIMIT = 3
 export const ACTIVITY_BULK_CHANGE_MIN = 20
 /** 文档快照分页抓取每页行数（SQL 必须显式 LIMIT，否则会被服务端默认上限截断） */
 export const DOC_SNAPSHOT_PAGE_SIZE = 1000
+
+/** 单份正文保留上限（UTF-8 字节）；超出只保留完整前缀并显式标记 */
+export const ACTIVITY_VERSION_MAX_BYTES = 256 * 1024
+/** 当天全部正文版本的存储上限（UTF-8 字节） */
+export const ACTIVITY_VERSIONS_TOTAL_BYTES = 4 * 1024 * 1024

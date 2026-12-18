@@ -13,11 +13,15 @@
 import type { ToastMessageOptionsPublic } from "@/components/Toast.vue"
 import type { IWebSocketData, Plugin } from "siyuan"
 import type {
+  ActivityChangeDetail,
   ActivityRecord,
   ActivityTagVariant,
+  ActivityTextVersion,
+  ActivityVersionSide,
   DocActivity,
   DocActivityAction,
   StatusBarActivityLog,
+  StatusBarActivityVersionStore,
 } from "../types"
 import type { DocSnapshotItem } from "../utils/activity"
 import type { StatusBarStorage } from "../types/storage"
@@ -36,6 +40,7 @@ import {
   ACTIVITY_RECONCILE_INTERVAL_MS,
   ACTIVITY_REFRESH_DEBOUNCE_MS,
   ACTIVITY_TOAST_DETAIL_LIMIT,
+  ACTIVITY_VERSIONS_TOTAL_BYTES,
   DOC_ACTIVITY_ACTION_META,
   MAX_ACTIVITY_ITEMS,
   STRUCTURAL_ACTIVITY_ACTIONS,
@@ -57,14 +62,34 @@ import {
   shouldRefreshActivityForMessage,
   verifyDocDeletions,
 } from "../utils/activity"
+import { readActivityMarkdown } from "../utils/activityContent"
+import { readHistoricalActivityText } from "../utils/activityHistory"
+import {
+  carryForwardActivityDetail,
+  createPendingActivityDetail,
+  deriveActivityDetailState,
+  emptyActivityVersionStore,
+  findActivityDetail,
+  findObservedActivityBefore,
+  makeActivityTextVersion,
+  normalizeActivityVersionStore,
+  pruneActivityVersionStore,
+  upsertActivityDetail,
+  upsertActivityVersion,
+} from "../utils/activityVersions"
 import { interpolate, type StatusBarI18n } from "./useStatusBar"
 
 export interface ActivityRow {
   key: string
+  /** 连续修改合并后仍稳定的详情键 */
+  detailId: string
   action: DocActivityAction
   time: string
   label: string
   description: string
+  /** 重命名/移动时独立保留旧值与新值，详情不靠解析箭头来拆分 */
+  fromText?: string
+  toText?: string
   hpath?: string
   tagVariant: ActivityTagVariant
 }
@@ -72,6 +97,12 @@ export interface ActivityRow {
 interface NextSnapshot {
   snapshot: Map<string, DocSnapshotItem>
   full: boolean
+}
+
+interface ActivityCaptureContext {
+  windowFrom: number
+  beforeSnapshot: Map<string, DocSnapshotItem> | null
+  afterSnapshot: Map<string, DocSnapshotItem>
 }
 
 export function useDocActivity(
@@ -82,6 +113,7 @@ export function useDocActivity(
   const t = (key: string): string => i18n[key] ?? ""
 
   const activities = ref<ActivityRecord[]>([])
+  const versionStore = ref<StatusBarActivityVersionStore>(emptyActivityVersionStore())
   const toastMessages = ref<ToastMessageOptionsPublic[]>([])
   const queryFailed = ref(false)
   const timerRegistry = new TimerRegistry()
@@ -102,6 +134,11 @@ export function useDocActivity(
   let activeDay = ""
   let storageReady: Promise<void> | null = null
   let persistChain: Promise<void> = Promise.resolve()
+  let versionStoreDirty = false
+  let versionStoreWriting = false
+  let detailCaptureSeq = 0
+  let lastObservedAt = 0
+  const detailGenerations = new Map<string, number>()
 
   function handleNotebookToggle(): void {
     skipPolls = 2
@@ -122,6 +159,47 @@ export function useDocActivity(
       })
   }
 
+  function snapshotVersionStore(value: StatusBarActivityVersionStore): StatusBarActivityVersionStore {
+    return {
+      day: value.day,
+      versions: value.versions.map(version => ({ ...version })),
+      details: value.details.map(detail => ({
+        ...detail,
+        before: { ...detail.before },
+        after: { ...detail.after },
+      })),
+    }
+  }
+
+  /**
+   * 正文块较大，合并短时间内的多次更新；真正写盘仍串行。
+   * 写盘失败不回滚内存态，下一次更新会再次尝试保存最新快照。
+   */
+  function persistActivityVersions(): void {
+    const target = storage
+    versionStoreDirty = true
+    if (!target || versionStoreWriting) return
+    versionStoreWriting = true
+    void (async () => {
+      try {
+        while (versionStoreDirty) {
+          versionStoreDirty = false
+          const ok = await target.activityVersions.save(snapshotVersionStore(versionStore.value))
+          if (!ok) console.warn("[statusBar] 保存改动正文版本失败")
+        }
+      } catch (error) {
+        console.warn("[statusBar] 保存改动正文版本异常:", error)
+      } finally {
+        versionStoreWriting = false
+      }
+    })()
+  }
+
+  function commitVersionStore(next: StatusBarActivityVersionStore): void {
+    versionStore.value = next
+    persistActivityVersions()
+  }
+
   function ensureStorageLoaded(): Promise<void> {
     if (storageReady) return storageReady
     storageReady = (async () => {
@@ -136,6 +214,15 @@ export function useDocActivity(
       } catch (error) {
         console.warn("[statusBar] 读取今日活动日志失败:", error)
       }
+      try {
+        const storedVersions = await storage.activityVersions.loadOrDefault()
+        const normalizedVersions = normalizeActivityVersionStore(storedVersions, today)
+        versionStore.value = normalizedVersions
+        if (storedVersions.day !== today) persistActivityVersions()
+      } catch (error) {
+        console.warn("[statusBar] 读取改动正文版本失败:", error)
+        versionStore.value = emptyActivityVersionStore(today)
+      }
     })()
     return storageReady
   }
@@ -148,6 +235,7 @@ export function useDocActivity(
     activeDay = today
     if (activities.value.length > 0) activities.value = []
     persistActivityLog({ day: today, events: [] })
+    commitVersionStore(emptyActivityVersionStore(today))
   }
 
   function scheduleRefresh(requireFull = false): void {
@@ -204,23 +292,207 @@ export function useDocActivity(
   const rows = computed<ActivityRow[]>(() =>
     activities.value.map(activity => ({
       key: activity.eventId,
+      detailId: activity.detailId || activity.eventId,
       action: activity.action,
       time: formatActivityTime(activity.at),
       label: actionLabel(activity.action),
       description: describe(activity),
+      ...(activity.action === "moved"
+        ? { fromText: activity.fromPath || "?", toText: activity.toPath || "?" }
+        : {}),
+      ...(activity.action === "renamed"
+        ? { fromText: activity.fromTitle || "?", toText: activity.title || "?" }
+        : {}),
       hpath: activity.hpath,
       tagVariant: DOC_ACTIVITY_ACTION_META[activity.action].tagVariant,
     })),
   )
 
-  function applyEvents(events: DocActivity[]): void {
+  function captureIsCurrent(detailId: string, token: number): boolean {
+    return !disposed && detailGenerations.get(detailId) === token
+  }
+
+  function missingSide(reason: NonNullable<ActivityVersionSide["reason"]>): ActivityVersionSide {
+    return { kind: "missing", reason }
+  }
+
+  function commitCapturedSides(
+    detailId: string,
+    token: number,
+    before: ActivityVersionSide,
+    after: ActivityVersionSide,
+    versions: ActivityTextVersion[],
+    afterRevision?: string,
+  ): void {
+    if (!captureIsCurrent(detailId, token)) return
+    let store = versionStore.value
+    for (const version of versions) store = upsertActivityVersion(store, version)
+    const existing = findActivityDetail(store, detailId)
+    if (!existing) return
+    const usable = (side: ActivityVersionSide): ActivityVersionSide => {
+      if (side.kind !== "version") return side
+      return store.versions.some(version => version.id === side.versionId)
+        ? side
+        : missingSide("expired")
+    }
+    const resolvedBefore = usable(existing.before.kind === "version" ? existing.before : before)
+    const resolvedAfter = usable(existing.after.kind === "version" ? existing.after : after)
+    const detail: ActivityChangeDetail = {
+      ...existing,
+      before: resolvedBefore,
+      after: resolvedAfter,
+      ...(afterRevision ? { afterRevision } : {}),
+    }
+    detail.state = deriveActivityDetailState(detail)
+    store = upsertActivityDetail(store, detail)
+    store = pruneActivityVersionStore(store, ACTIVITY_VERSIONS_TOTAL_BYTES, detailId)
+    commitVersionStore(store)
+  }
+
+  async function captureActivityDetail(record: ActivityRecord, detailId: string, token: number): Promise<void> {
+    const initial = findActivityDetail(versionStore.value, detailId)
+    if (!initial || initial.state === "expired") return
+    try {
+      const versions: ActivityTextVersion[] = []
+      let before: ActivityVersionSide = initial.before.kind !== "missing"
+        ? initial.before
+        : missingSide("pending")
+      let after: ActivityVersionSide = initial.after.kind !== "missing"
+        ? initial.after
+        : missingSide("pending")
+      let capturedRevision = initial.afterRevision
+
+      if (initial.action === "created") before = { kind: "empty" }
+      if (initial.action === "deleted") after = { kind: "empty" }
+
+      if (after.kind === "missing" && initial.action !== "deleted") {
+        const captured = await readActivityMarkdown(initial.docId)
+        if (!captureIsCurrent(detailId, token)) return
+        if (captured === null) {
+          after = missingSide("fetch-failed")
+        } else {
+          const revision = captured.revision || initial.afterRevision
+          capturedRevision = revision
+          const version = makeActivityTextVersion({
+            docId: initial.docId,
+            text: captured.text,
+            capturedAt: Date.now(),
+            source: "observed",
+            revision,
+          })
+          versions.push(version)
+          after = { kind: "version", versionId: version.id }
+        }
+      }
+
+      if (before.kind === "missing" && initial.action !== "created") {
+        const cached = findObservedActivityBefore(
+          versionStore.value,
+          initial.docId,
+          initial.beforeRevision,
+          initial.windowFrom,
+        )
+        if (cached) {
+          before = { kind: "version", versionId: cached.id }
+        } else {
+          const historical = await readHistoricalActivityText(
+            initial.docId,
+            initial.windowFrom ?? record.at,
+          )
+          if (!captureIsCurrent(detailId, token)) return
+          if (historical) {
+            const version = makeActivityTextVersion({
+              docId: initial.docId,
+              text: historical.text,
+              capturedAt: historical.capturedAt,
+              source: "history",
+            })
+            versions.push(version)
+            before = { kind: "version", versionId: version.id }
+          } else {
+            before = missingSide("history-unavailable")
+          }
+        }
+      }
+
+      commitCapturedSides(detailId, token, before, after, versions, capturedRevision)
+    } catch (error) {
+      console.warn("[statusBar] 抓取改动正文失败:", error)
+      if (!captureIsCurrent(detailId, token)) return
+      const current = findActivityDetail(versionStore.value, detailId)
+      if (!current || current.state === "expired") return
+      const failedBefore = current.before.kind === "missing"
+        ? missingSide("fetch-failed")
+        : current.before
+      const failedAfter = current.after.kind === "missing"
+        ? missingSide("fetch-failed")
+        : current.after
+      const failed: ActivityChangeDetail = {
+        ...current,
+        before: failedBefore,
+        after: failedAfter,
+      }
+      failed.state = deriveActivityDetailState(failed)
+      commitVersionStore(upsertActivityDetail(versionStore.value, failed))
+    }
+  }
+
+  function startActivityCapture(record: ActivityRecord, detailId: string): void {
+    const token = ++detailCaptureSeq
+    detailGenerations.set(detailId, token)
+    void captureActivityDetail(record, detailId, token)
+  }
+
+  function retryActivityDetail(detailId: string): void {
+    const detail = findActivityDetail(versionStore.value, detailId)
+    const record = activities.value.find(item => (item.detailId || item.eventId) === detailId)
+    if (!detail || !record || detail.state === "pending" || detail.state === "expired") return
+    const reset: ActivityChangeDetail = {
+      ...detail,
+      before: detail.before.kind === "missing" ? missingSide("pending") : { ...detail.before },
+      after: detail.after.kind === "missing" ? missingSide("pending") : { ...detail.after },
+      state: "pending",
+    }
+    commitVersionStore(upsertActivityDetail(versionStore.value, reset))
+    startActivityCapture(record, detailId)
+  }
+
+  function applyEvents(events: DocActivity[], context?: ActivityCaptureContext): void {
     if (!events.length) return
     ensureCurrentLogDay()
     const { records, nextSeq } = assignActivityEventIds(events, eventSeq)
     eventSeq = nextSeq
+    const head = activities.value[0]
+    for (const record of records) {
+      if (record.action === "modified" && head?.action === "modified" && head.docId === record.docId) {
+        // 与列表合并口径一致：连续修改沿用同一详情键，详情不会在下一轮“消失”
+        record.detailId = head.detailId || head.eventId
+      } else {
+        record.detailId = record.eventId
+      }
+    }
+    let store = versionStore.value
+    for (const record of records) {
+      const detailId = record.detailId || record.eventId
+      let detail = createPendingActivityDetail({
+        detailId,
+        day: activeDay,
+        docId: record.docId,
+        action: record.action,
+        windowFrom: context?.windowFrom,
+        beforeRevision: context?.beforeSnapshot?.get(record.docId)?.updated,
+        afterRevision: context?.afterSnapshot.get(record.docId)?.updated,
+      })
+      detail = carryForwardActivityDetail(findActivityDetail(store, detailId), detail)
+      store = upsertActivityDetail(store, detail)
+    }
+    commitVersionStore(store)
     activities.value = mergeActivityLog(activities.value, records, MAX_ACTIVITY_ITEMS)
     persistActivityLog({ day: activeDay, events: activities.value })
     pushStructuralToast(events)
+    for (const record of records) {
+      startActivityCapture(record, record.detailId || record.eventId)
+    }
   }
 
   /** 仅结构变更（新增/删除/移动/重命名）弹 Toast；修改持续发生时不打扰 */
@@ -328,10 +600,13 @@ export function useDocActivity(
         pendingDeletions = new Map()
         forceFull = false
         lastFullAt = Date.now()
+        lastObservedAt = Date.now()
         return
       }
 
       const pendingBefore = pendingDeletions
+      const beforeSnapshot = previous
+      const windowFrom = lastObservedAt || Date.now()
       const advanced = advanceDocSnapshot(previous, pendingBefore, next.snapshot)
       // SQL 索引滞后时，确认删除前再用文件树/块存在性复核；仍存在或无法确认则不提示
       const verified = await verifyDocDeletions(
@@ -348,7 +623,12 @@ export function useDocActivity(
         forceFull = false
         lastFullAt = Date.now()
       }
-      applyEvents(verified.events)
+      applyEvents(verified.events, {
+        windowFrom,
+        beforeSnapshot,
+        afterSnapshot: next.snapshot,
+      })
+      lastObservedAt = Date.now()
     } catch (error) {
       // 查询失败/结果被截断时保持旧基线与待确认队列，绝不能把不完整结果当成「全部删除」
       queryFailed.value = true
@@ -398,8 +678,10 @@ export function useDocActivity(
 
   return {
     rows,
+    versionStore,
     toastMessages,
     queryFailed,
     handleToastUpdate,
+    retryDetail: retryActivityDetail,
   }
 }

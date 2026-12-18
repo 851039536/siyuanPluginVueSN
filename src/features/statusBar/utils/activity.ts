@@ -428,6 +428,7 @@ function toActivityRecord(value: unknown): ActivityRecord | null {
   if (typeof raw.fromTitle === "string") record.fromTitle = raw.fromTitle
   if (typeof raw.fromPath === "string") record.fromPath = raw.fromPath
   if (typeof raw.toPath === "string") record.toPath = raw.toPath
+  if (typeof raw.detailId === "string" && raw.detailId) record.detailId = raw.detailId
   return record
 }
 

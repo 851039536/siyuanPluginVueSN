@@ -9,6 +9,11 @@
 - 上半部分：今日统计（新增/修改及较昨日变化）
 - 下半部分：最近文档动态，由 `blocks` 中 `type='d'` 的 SQL 快照 diff 产出（新增/删除/移动/重命名/修改）；记录的是**当天的观测事件日志**（最多 50 条），按事件保留同文档的不同动作，连续 `modified` 合并为最新一条；跨本地自然日清空
 - 动态日志持久化到 `status-bar-activity`（当天、上限 50、串行整份写），同日重载后恢复；不重建插件启用前的历史
+- 最近动态可点击查看改动详情：修改对比正文旧新版本，新建从空白到初始内容，删除从原内容到空白；重命名、移动单独列出旧新标题或路径。比较的是 Markdown 源文，不是渲染排版
+- 正文版本存于 `status-bar-activity-versions`，只用 `@/api` 的导出/Kramdown 接口读取；不扫描全库建立正文基线，也不因点击重新抓取而改变历史详情。单版本上限 256 KiB、当天总量 4 MiB，超限先清理最旧正文并把该条标为“已清理”，活动行仍保留；跨日同时清空。正文只留本机插件数据，不发给 AI 或网络
+- “改动后”在确认变更时抓取，不能用点击时的现文档替代；“改动前”优先用上一轮观察到的同文档、同 `updated` 版本，没有时尝试只读思源数据历史并标明来源。思源历史关闭、无更早版本或只返回非 Markdown 时显示缺少旧版本；连续修改合并后沿用同一详情键、最早基线和最新结果，不会把两段串成虚假的完整旧新版本
+- 超过单份上限只保留完整 UTF-8 前缀并明确提示“仅比较已截取部分”；空文档、未抓到、已清理是不同状态，不会把缺失正文显示成整篇新增或删除
+- 改动详情复用共享 `DiffViewer`（从 AI 预览抽出），不跨功能直接导入；共享查看器支持统一/分栏及明暗主题
 - 新增/删除/移动/重命名会聚合为一条底部居中 Toast，详情列出最多 3 个受影响文档名（超出显示“等 N 篇”）；普通修改只进抽屉，避免连续编辑刷屏；抽屉行在标题下显示文档路径 `hpath`
 - 快照/探针查询失败或结果被截断时，抽屉显示可见的失败提示，成功查询后自动清除
 - 快照必须取全：每页 SQL 显式写 `LIMIT` 并以 `id` 做 keyset 分页直到空页（思源 `/api/query/sql` 对未写 `LIMIT` 的查询按 `search.limit` 默认截断，默认 64 行；`truncated: true` 的结果直接丢弃，不参与 diff，否则缺席文档会被误报为「删除」）
@@ -55,6 +60,7 @@
 | `categories` | `statusBar-categories` | 自定义分类列表（`{ id, name }`，有序） |
 | `featureCategory` | `statusBar-feature-category` | 功能 → 分类 id 的单一归属映射 |
 | `activity` | `status-bar-activity` | 当天动态事件日志 `{ day, events }`（最多 50 条，跨日清空，事件到达时整份重写） |
+| `activityVersions` | `status-bar-activity-versions` | 当天正文版本与活动详情引用；单版本 256 KiB、总量 4 MiB，合并短时间更新后整份保存；跨日清空 |
 
 ### 固定与开关
 
@@ -109,11 +115,16 @@ statusBar/
 ├── utils/
 │   ├── activity.ts                 # 纯函数：SQL 分页/探针/增量、diff、删除复核、事件日志合并、计数、时间解析
 │   ├── activity.spec.ts            # 上述纯函数的单元测试
+│   ├── activityVersions.ts         # 正文版本、空/缺失状态、连续修改继承、容量清理
+│   ├── activityVersions.spec.ts    # 版本裁剪/清理/历史格式的单元测试
+│   ├── activityContent.ts          # 只在事件确认时读取 Markdown（导出优先，Kramdown 后备）
+│   ├── activityHistory.ts          # 只读思源数据历史的可选补读，不支持的格式返回缺失
 │   ├── stats.ts                    # 状态栏统计 SQL 构造（今日/昨日修改排除当天新建）
 │   └── stats.spec.ts               # 统计 SQL 口径单测
 ├── components/
 │   ├── MonitorItem.vue             # 状态栏项容器（可点击项渲染为真实 button）
 │   ├── TodayActivityPanel.vue      # 今日活动 chip + 详情抽屉（统计 + 最近动态）+ Toast（数据由主入口传入）
+│   ├── ActivityDetail.vue          # 抽屉内旧新版本、来源及缺失原因，返回列表收回焦点
 │   ├── FeatureDrawer.vue           # 功能抽屉（Tab/搜索/分类管理面板）
 │   ├── DrawerFeatureItem.vue       # 抽屉项（pin/分类/开关角标）
 │   └── CategoryAssignMenu.vue      # 分类分配弹出菜单（TieredMenu 薄封装）

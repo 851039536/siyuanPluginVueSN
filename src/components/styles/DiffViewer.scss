@@ -1,7 +1,6 @@
-// Diff 对比预览专属样式（DiffPreview.vue）
+// 共享只读差异查看器（DiffViewer.vue）
 @use "@/variables.scss" as *;
 
-// ============ Diff 对比预览 ============
 .diff-preview {
   display: flex;
   flex-direction: column;
@@ -28,7 +27,6 @@
   gap: $s-2;
 }
 
-// 紧凑模式：确认弹窗内只显示增删统计（单行、无标题/视图切换）
 .diff-toolbar--compact {
   justify-content: flex-end;
   padding: $s-px3 $s-2;
@@ -60,7 +58,6 @@
   align-items: center;
 }
 
-// 子按钮由共享 Button 渲染（text 外观 + variant 表达选中态），此处仅负责分组容器布局
 .diff-mode-toggle {
   display: inline-flex;
   gap: $s-px3;
@@ -75,37 +72,31 @@
   min-height: 0;
   font-size: $t-xs;
 
-  // vue-diff 根容器（类名为 .vue-diff-wrapper，非 .vue-diff）
   :deep(.vue-diff-wrapper) {
     height: 100%;
     font-size: $t-xs;
     background: var(--b3-theme-background) !important;
   }
 
-  // 覆盖 vue-diff 第三方硬编码 font-size: 16px / line-height: 1.5（定义在 .vue-diff-viewer 上）
   :deep(.vue-diff-viewer) {
     font-size: $t-xs !important;
     line-height: $lh-normal !important;
     background: var(--b3-theme-background) !important;
   }
 
-  // 内部所有元素继承内容级 12px 字号（含行号 .lineNum 默认 .9em 相对 16px）
   :deep(.vue-diff-wrapper *),
   :deep(.vue-diff-viewer *) {
     font-size: inherit !important;
   }
 
-  // 行号列降为辅助字号
   :deep(.vue-diff-row .lineNum) {
     font-size: $t-2xs !important;
   }
 
-  // 清除第三方 hljs 硬编码背景，融入 b3 主题
   :deep(.vue-diff-viewer .hljs) {
     background: transparent !important;
   }
 
-  // 覆盖 vue-diff 默认高亮背景以适配明暗主题（类名 .vue-diff-cell-removed/.vue-diff-cell-added）
   &.is-dark {
     :deep(.vue-diff-cell-removed) {
       background: rgba($c-danger, 0.15) !important;

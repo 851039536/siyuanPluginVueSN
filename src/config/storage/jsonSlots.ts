@@ -244,6 +244,10 @@ export const JSON_SLOTS = [
     growth: true,
     notes: "按本地日期保存观测到的动态，最多 50 条；跨日清空，事件到达时整份重写",
   }),
+  jsonSlot("statusBar.activityVersions", ["statusBar"], "status-bar-activity-versions", "今日活动改动正文版本", {
+    growth: true,
+    notes: "当天改动前后的 Markdown 版本与详情引用；单版本最多 256 KiB、总量 4 MiB，超限先清理最旧正文；跨日清空，合并短时间写入后整份保存",
+  }),
 
   // ==================== statistics ====================
   jsonSlot("statistics.history", ["statistics"], "statistics-history", "统计历史快照", {

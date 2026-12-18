@@ -31,6 +31,9 @@ import {
   displayPreviewGroups,
 } from "./display"
 import {
+  diffViewerPreviewGroups,
+} from "./diffViewer"
+import {
   dividerPreviewGroups,
 } from "./divider"
 import {
@@ -139,6 +142,7 @@ export const PREVIEW_GROUPS: PreviewGroup[] = [
   ...tabsPreviewGroups,
   ...toolbarPreviewGroups,
   ...displayPreviewGroups,
+  ...diffViewerPreviewGroups,
   ...dividerPreviewGroups,
   ...confirmDialogPreviewGroups,
   ...confirmPopupPreviewGroups,

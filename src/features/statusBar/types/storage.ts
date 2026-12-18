@@ -9,6 +9,7 @@ import { PluginStorage } from "@/utils/pluginStorage"
 import { TypedStorage } from "@/utils/typedStorage"
 import type {
   StatusBarActivityLog,
+  StatusBarActivityVersionStore,
   StatusBarCategory,
 } from "./index"
 
@@ -25,6 +26,8 @@ const STORAGE_KEYS = {
   FEATURE_CATEGORY: "statusBar-feature-category",
   /** 今日文档动态（当天事件日志，跨日清空） */
   ACTIVITY: "status-bar-activity",
+  /** 当日改动正文版本与活动详情引用（有容量上限，跨日清空） */
+  ACTIVITY_VERSIONS: "status-bar-activity-versions",
 } as const
 
 /** 功能归属映射（功能 id → 分类 id） */
@@ -43,6 +46,8 @@ export class StatusBarStorage {
   readonly featureCategory: TypedStorage<FeatureCategoryMap>
   /** 今日文档动态事件日志 */
   readonly activity: TypedStorage<StatusBarActivityLog>
+  /** 当日改动正文版本与详情引用 */
+  readonly activityVersions: TypedStorage<StatusBarActivityVersionStore>
 
   constructor(plugin: Plugin) {
     const storage = new PluginStorage(plugin)
@@ -54,6 +59,11 @@ export class StatusBarStorage {
       storage,
       STORAGE_KEYS.ACTIVITY,
       { day: "", events: [] },
+    )
+    this.activityVersions = new TypedStorage<StatusBarActivityVersionStore>(
+      storage,
+      STORAGE_KEYS.ACTIVITY_VERSIONS,
+      { day: "", versions: [], details: [] },
     )
   }
 }

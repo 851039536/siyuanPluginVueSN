@@ -24,6 +24,8 @@
   padding: $s-3 $s-2;
   border-right: 1px solid var(--b3-border-color);
   flex-shrink: 0;
+  overflow-y: auto;
+  min-height: 0;
 }
 
 // 导航项按钮（图标 + 文案，激活态主色 + 左侧指示条）

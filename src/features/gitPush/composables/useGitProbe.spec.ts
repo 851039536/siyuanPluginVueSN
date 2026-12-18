@@ -25,6 +25,7 @@ import type { ProbeConfig } from "../types/probeConfig"
 //    git 子进程用假 manager 替代（本机 git 启动约 1s，真实 git 集成测试见
 //    GitDirWatcher.git.spec.ts）。
 import type { ProjectQueryScheduler } from "../types/queryScheduler"
+import type { PlatformKey } from "../types/meta"
 import type { GitProject } from "../types/storage"
 import {
   mkdirSync,
@@ -577,6 +578,8 @@ describe("useGitProbe —— 网络轮询首轮与续排", () => {
         opts?: { timeoutMs?: number, skipRemoteDetection?: boolean },
       ) => Promise<{ failures: number, unknown: number } | null>
       onNetworkResult?: (result: { at: number, checked: number, failed: number }) => void
+      project?: Partial<GitProject>
+      enabledPlatforms?: PlatformKey[]
     },
   ) {
     stubWindow()
@@ -587,6 +590,8 @@ describe("useGitProbe —— 网络轮询首轮与续排", () => {
       loadStatus: vi.fn(async () => {}),
       invalidate: vi.fn(),
       isFresh: vi.fn(() => false),
+      isRemoteFresh: vi.fn(() => false),
+      isRemoteCheckCoolingDown: vi.fn(() => false),
       refreshRemote,
     } as unknown as ProjectQueryScheduler
     const probe = useGitProbe({
@@ -597,11 +602,14 @@ describe("useGitProbe —— 网络轮询首轮与续排", () => {
         path: "/repo/A",
         categoryId: "c1",
         addedAt: 0,
+        githubRemote: "origin",
+        ...options?.project,
       } as GitProject]),
       scheduler,
       getConfig,
       isPaused: () => false,
       isActive: () => true,
+      enabledPlatforms: options?.enabledPlatforms ? () => options.enabledPlatforms! : undefined,
       onNetworkResult: options?.onNetworkResult,
     })
     return { probe, refreshRemote }
@@ -623,6 +631,8 @@ describe("useGitProbe —— 网络轮询首轮与续排", () => {
       })
       expect(Date.now() - started).toBeLessThan(5_000)
       expect(refreshRemote).toHaveBeenCalledWith("A", {
+        branchOnly: true,
+        remotes: ["origin"],
         timeoutMs: 30_000,
         skipRemoteDetection: false,
       })
@@ -669,6 +679,30 @@ describe("useGitProbe —— 网络轮询首轮与续排", () => {
       probe.applyConfig()
       await new Promise((resolve) => setTimeout(resolve, 20))
       expect(refreshRemote).toHaveBeenCalledTimes(1)
+    } finally {
+      probe.destroy()
+    }
+  })
+
+  it("网络轮询只请求勾选平台 + 仍过期的远程，且不再做全量 fetch", async () => {
+    const refreshRemote = vi.fn(async () => ({ failures: 0, unknown: 0 }))
+    const onNetworkResult = vi.fn()
+    const { probe } = makeNetworkProbe(() => makeNetworkConfig(), {
+      refreshRemote,
+      onNetworkResult,
+      project: { githubRemote: "gh", giteeRemote: "ge" },
+      enabledPlatforms: ["gitee"],
+    })
+    try {
+      probe.start()
+      await vi.waitFor(() => expect(refreshRemote).toHaveBeenCalledTimes(1))
+      expect(refreshRemote).toHaveBeenCalledWith("A", {
+        branchOnly: true,
+        remotes: ["ge"],
+        timeoutMs: 30_000,
+        skipRemoteDetection: false,
+      })
+      expect(onNetworkResult).toHaveBeenCalledWith(expect.objectContaining({ checked: 1, failed: 0 }))
     } finally {
       probe.destroy()
     }

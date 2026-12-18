@@ -9,6 +9,7 @@
 //   第 2 层 本模块 poll    —— stat 预筛（0 spawn）→ 未变则跳过；变了才跑一次 git status
 //   第 3 层 本模块 network —— fetch，绝不进短定时器，默认关闭
 import type { Ref } from "vue"
+import type { PlatformKey } from "../types/meta"
 import type { ProbeConfig } from "../types/probeConfig"
 import type { ProjectQueryScheduler } from "../types/queryScheduler"
 import type { GitProject } from "../types/storage"
@@ -23,9 +24,11 @@ import { TimerRegistry } from "@/utils/timerRegistry"
 import { GitDirWatcher } from "../managers/GitDirWatcher"
 import { classifyGitDirChanges, hasGitConfigChange } from "../managers/gitDirDomains"
 import { nextProbeInterval } from "../types/probeConfig"
-import { REMOTE_CHECK_FRESH_MS } from "../types/queryScheduler"
+import { REMOTE_CHECK_FAILURE_BACKOFF_MS, REMOTE_CHECK_FRESH_MS } from "../types/queryScheduler"
 import { resolveValidPath } from "../utils/project"
+import { getProjectRemoteNames } from "../utils/platform"
 import { poolProcess } from "../utils/runtime"
+import { NETWORK_POLL_FETCH_TIMEOUT_MS, planRemoteCheck } from "../utils/remoteCheckPolicy"
 import { useRemoteMappingRefresh } from "./useRemoteMappingRefresh"
 
 /** 单项目轮询运行态 */
@@ -74,6 +77,8 @@ export interface GitProbeDeps {
   isPaused: () => boolean
   /** 视图是否在前台（不在前台不轮询；窗口失焦由 focus/blur 单独处理） */
   isActive: () => boolean
+  /** 后台远程检查平台白名单（缺省 = 全部平台；与「需同步」设置同源） */
+  enabledPlatforms?: () => readonly PlatformKey[]
   /**
    * 该项目是否已在前台展示过（默认「全部视为已展示」）。
    *
@@ -119,14 +124,6 @@ const MAX_SKIPPED_ROUNDS = 2
  * 2s 与卡片自动刷新（AUTO_REFRESH_MIN_INTERVAL_MS）同口径。
  */
 const FOCUS_MIN_INTERVAL_MS = 2000
-
-/**
- * 网络轮询单项目 fetch 超时（ms）。
- *
- * 该轮**串行**遍历全部项目：默认网络超时 240s 时，一台不可达远程就能把整轮拖到小时级。
- * 30s 与手动「刷新远程」同口径（「需同步」后台检查取 20s，比这里更保守）。
- */
-const NETWORK_ROUND_FETCH_TIMEOUT_MS = 30000
 
 /**
  * watcher 直接重载 pushStatus / workingTree 的最小间隔（ms）。
@@ -642,18 +639,34 @@ export function useGitProbe(deps: GitProbeDeps) {
         // 恢复入口（setVisible / applyConfig / 重聚焦）会重新调度，不能在此处空转重排。
         const nowCfg = getConfig()
         if (!nowCfg.network.enabled || isPaused() || !isActive()) return
-        // 「需同步」视图刚查过的项目不再重复 fetch：视图与探测层共用同一个新鲜度窗口。
-        if (scheduler.isFresh?.(project.id, "remoteRefresh", REMOTE_CHECK_FRESH_MS) === true) continue
+        const configured = getProjectRemoteNames(project)
+        if (configured.length === 0) continue
+        const plan = planRemoteCheck({
+          configured,
+          enabledPlatforms: deps.enabledPlatforms?.(),
+          isFresh: (name) => scheduler.isRemoteFresh(project.id, name, REMOTE_CHECK_FRESH_MS),
+          isCoolingDown: (name) => scheduler.isRemoteCheckCoolingDown(project.id, REMOTE_CHECK_FAILURE_BACKOFF_MS, name),
+        })
+        // 未勾选任何该项目的平台，或启用的远程全在新鲜窗口内：不发网络
+        if (!plan.hasEnabledRemotes || plan.allFresh) continue
+        if (plan.requestRemotes.length === 0) {
+          // 仍需检查的远程全在失败冷却中：不 spawn，但本轮如实记失败
+          checked++
+          failed++
+          continue
+        }
         checked++
         try {
-          // 串行 N 个项目：必须给单项目短超时，否则一台不可达远程可达 240s，整轮变成小时级。
-          // 远程配置变更的自动发现交给两层：文件监听开启时由 .git/config watcher 负责
-          // （此时这里跳过 `git remote -v`，省 N 次本地进程）；未开启时仍逐项目探测兜底。
+          // 与「需同步」共用同一条逐远程新鲜度/冷却/平台白名单策略：
+          // 只查当前分支与本次请求的远程，不再整项目全量 fetch。
           const result = await scheduler.refreshRemote(project.id, {
-            timeoutMs: NETWORK_ROUND_FETCH_TIMEOUT_MS,
+            branchOnly: true,
+            remotes: plan.requestRemotes,
+            timeoutMs: NETWORK_POLL_FETCH_TIMEOUT_MS,
             skipRemoteDetection: nowCfg.watch.enabled,
           })
-          if ((result?.failures ?? 0) > 0) failed++
+          if (result?.superseded) continue
+          if ((result?.failures ?? 0) > 0 || plan.coolingCount > 0) failed++
         } catch {
           // 网络失败静默降级：下轮重试（错误呈现由用户主动刷新路径负责）
           failed++

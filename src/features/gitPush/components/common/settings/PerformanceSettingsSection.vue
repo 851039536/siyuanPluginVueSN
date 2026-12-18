@@ -27,7 +27,7 @@
         class="gp-set-label"
         :title="i18n.remoteCheckPlatformsHint"
       >{{ i18n.remoteCheckPlatforms }}</label>
-      <div class="gp-set-input-row">
+      <div class="gp-set-input-row gp-set-platform-checks">
         <Checkbox
           v-for="pm in PLATFORM_META"
           :key="pm.key"

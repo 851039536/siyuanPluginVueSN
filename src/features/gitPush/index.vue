@@ -170,6 +170,7 @@
       :remote-refresh-done="refreshingAllRemotesDone"
       :remote-refresh-targets="remoteRefreshTargets.length"
       :sync-progress="needsSyncProgress"
+      :remote-check-scope-text="remoteCheckScopeText"
       @toggle-tag="toggleTag"
       @clear-tag-filter="clearTags"
       @clear-search="clearSearch"
@@ -328,7 +329,7 @@ import {
   watch,
 } from "vue"
 import { getErrorMessage } from "@/utils/stringUtils"
-import { buildYearOptions, findProject } from "./utils"
+import { buildYearOptions, findProject, platformLabel } from "./utils"
 import { fmtTemplate } from "./utils/i18nFormat"
 import { formatNeedsSyncText } from "./utils/needsSyncText"
 import { ANALYSIS_STAGE_PLAN, isLaneTerminal, REPORT_STAGE_PLAN, STATS_STAGE_PLAN } from "./utils/opPipeline"
@@ -1045,6 +1046,8 @@ const RENDER_BUDGET_MS = 800
 
 /** 「需同步」后台检查平台白名单（持久化；默认全选，保持旧行为） */
 const remoteCheckPlatforms = ref<PlatformKey[]>([...DEFAULT_REMOTE_CHECK_PLATFORMS])
+/** 需同步视图展示当前生效的检查平台范围，避免用户忘记只勾了部分平台 */
+const remoteCheckScopeText = computed(() => remoteCheckPlatforms.value.map((key) => platformLabel(key)).join(" / "))
 
 /**
  * 智能视图补载的令牌与卸载标记。
@@ -1617,6 +1620,7 @@ async function saveRemoteCheckPlatforms(next: PlatformKey[]) {
   } catch {
     // 落盘失败不回滚内存值，保持与其它设置一致的会话内生效语义
   }
+  gitProbe.applyConfig()
   if (changed && currentView.value === "list" && viewMode.value === "needsSync" && panelVisible.value) {
     void ensureNeedsSyncData({ restart: true })
   }
@@ -1750,6 +1754,7 @@ const gitProbe = useGitProbe({
   getConfig: () => probeConfig.value,
   isPaused: () => gitOpsPaused.value,
   isActive: isProbeActive,
+  enabledPlatforms: () => remoteCheckPlatforms.value,
   isProjectDisplayed: (id) => displayedProjectIds.value.has(id),
   onNetworkResult: (result) => {
     probeNetworkStatus.value = { lastAt: result.at, failures: result.failed }

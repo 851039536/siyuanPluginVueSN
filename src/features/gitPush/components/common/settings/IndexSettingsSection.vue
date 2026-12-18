@@ -23,7 +23,7 @@
           size="xsmall"
           dense
           :disabled="indexBusy"
-          @click="refreshIndexStatus"
+          @click="refreshIndexStatus(true)"
         >
           {{ i18n.indexRefreshStatus }}
         </Button>
@@ -86,7 +86,18 @@ const props = defineProps<{
 }>()
 
 /** 索引状态摘要（null = 尚未查询/查询中） */
-const indexStatus = ref<{ dir: string, projects: Array<{ projectId: string, commits: number, complete: boolean, analyzedAt: string }> } | null>(null)
+interface IndexStatusSummary {
+  dir: string
+  projects: Array<{ projectId: string, commits: number, complete: boolean, analyzedAt: string }>
+}
+/**
+ * 极短 TTL 缓存：设置分区来回切换会反复挂载本组件，5 秒内复用上次状态，
+ * 避免每次切页都读索引元数据；手动「查看状态」与开关/清空操作强制刷新。
+ */
+const INDEX_STATUS_CACHE_MS = 5000
+let indexStatusCache: { at: number, enabled: boolean, status: IndexStatusSummary } | null = null
+
+const indexStatus = ref<IndexStatusSummary | null>(null)
 /** 索引开关当前值（关闭时统计回退直接跑 git） */
 const indexEnabled = ref(true)
 /** 索引操作进行中（防并发点击） */
@@ -128,16 +139,25 @@ const indexDirName = computed(() => {
   return parts[parts.length - 1] ?? dir
 })
 
-/** 查询索引状态（打开弹窗时自动调用，也可手动刷新） */
-async function refreshIndexStatus() {
+/** 查询索引状态（打开弹窗时优先用短缓存；force=true 用于手动刷新与变更后） */
+async function refreshIndexStatus(force = false) {
+  if (!force && indexStatusCache && Date.now() - indexStatusCache.at < INDEX_STATUS_CACHE_MS) {
+    indexEnabled.value = indexStatusCache.enabled
+    indexStatus.value = indexStatusCache.status
+    indexError.value = false
+    return
+  }
   beginIndexBusy()
   try {
     indexEnabled.value = await props.manager.isIndexEnabled()
-    indexStatus.value = await props.manager.getIndexStatus()
+    const status = await props.manager.getIndexStatus()
+    indexStatus.value = status
+    indexStatusCache = { at: Date.now(), enabled: indexEnabled.value, status }
     indexError.value = false
   } catch (e) {
     console.warn("[gitPush] 读取索引状态失败", e)
     indexStatus.value = null
+    indexStatusCache = null
     indexError.value = true
   } finally {
     endIndexBusy()
@@ -152,9 +172,10 @@ async function toggleIndexEnabled() {
     const next = !indexEnabled.value
     await props.manager.setIndexEnabled(next)
     indexEnabled.value = next
+    indexStatusCache = null
     showMessage(next ? props.i18n.indexEnabledOn : props.i18n.indexEnabledOff, 3000, "info")
     // 关闭后状态摘要已无意义（索引不再参与统计）；开启则重新查询一次
-    if (next) await refreshIndexStatus()
+    if (next) await refreshIndexStatus(true)
   } catch (e) {
     showMessage(String(e), 3000, "error")
   } finally {
@@ -171,7 +192,8 @@ async function rebuildIndex() {
   beginIndexBusy()
   try {
     await props.manager.clearIndex()
-    await refreshIndexStatus()
+    indexStatusCache = null
+    await refreshIndexStatus(true)
     showMessage(props.i18n.indexRebuilt, 3000, "info")
   } catch (e) {
     showMessage(String(e), 3000, "error")

@@ -234,13 +234,13 @@ export class RemoteOps {
   private branchFetchOptionalUnsupported = false
 
   /**
-   * 所有后台单分支 fetch 共享的全局网络槽位。
+   * 所有远程 fetch（后台单分支 / 手动全量 / 批量刷新）共享的全局网络槽位。
    *
    * 项目内多远程可并行排队，但同时在飞的 fetch 不超过上限：
    *   · 同一仓库的并发只有在 `--no-write-fetch-head`/`--no-auto-gc` 可用时才发起；
    *   · 老 git 不支持时该仓库回退串行，避免抢 FETCH_HEAD 锁。
    */
-  private branchFetchSemaphore = createAsyncSemaphore(6)
+  private remoteFetchSemaphore = createAsyncSemaphore(6)
 
   constructor(executor: GitExecutor, store: ProjectStore, storage: GitPushStorage, writeLock: ProjectWriteLock) {
     this.executor = executor
@@ -1166,7 +1166,7 @@ export class RemoteOps {
 
     /** 槽位等待也计入本次超时：拿到槽位时只剩剩余时间，不在排队后又重新给满超时 */
     const runFetch = async (name: string, optionalFlags: boolean): Promise<void> => {
-      await this.branchFetchSemaphore.run(async () => {
+      await this.remoteFetchSemaphore.run(async () => {
         if (signal?.aborted) throw new Error("操作已取消")
         const remaining = deadline ? deadline - Date.now() : undefined
         if (remaining !== undefined && remaining <= 0) throw new Error("操作超时")
@@ -1239,6 +1239,9 @@ export class RemoteOps {
   /**
    * Fetch 项目所有已配置远程，仅更新跟踪分支不合并代码
    *
+   * 每个远程 fetch 占 RemoteOps 共享的全局网络槽位（与后台单分支检查同一信号量），
+   * 因此外部项目层并发再高也不会放大成 N×M 个同时在飞的 git fetch。
+   *
    * @param timeoutMs 单远程 fetch 超时（ms）；缺省走 GitExecutor 的网络超时设置。
    *   后台检测路径应传短超时，避免不可达远程挂满默认 240s。
    * @param signal 取消信号（暂停 / 卸载时中止在飞 fetch）
@@ -1282,35 +1285,47 @@ export class RemoteOps {
      * 共用一个尾部缓冲会把 `->` 切断漏报，导致「刷新远程后徽章不更新」。
      */
     const refUpdates = createRefUpdateTracker()
+    /** 单项目刷新共用同一 deadline：排队等全局网络槽位的时间也计入超时 */
+    const deadline = opts?.timeoutMs ? Date.now() + opts.timeoutMs : 0
     const results = await Promise.allSettled(
       remotesToFetch.map(async (name) => {
         const capture = (chunk: string, stream: "stdout" | "stderr"): void => {
           if (stream !== "stderr") return
           refUpdates.push(name, chunk)
         }
-        // 状态刷新只要 refs/remotes：不拉 tag、不递归子模块（与后台单分支检查同一组基础开关）。
-        // `--no-write-fetch-head` 让同项目多远程并行刷新不再抢 FETCH_HEAD 锁；
-        // 老版本 git 不认该开关时去掉重试一次，并记住结果。
-        const withOptional = !this.fullFetchOptionalUnsupported
-        try {
-          await this.executor.execGit(
-            cwd,
-            buildFullFetchArgs(name, { optionalFlags: withOptional }),
-            opts?.signal,
-            opts?.timeoutMs,
-            capture,
-          )
-        } catch (e) {
-          if (!withOptional || !isUnknownOptionError(getErrorMessage(e))) throw e
-          this.fullFetchOptionalUnsupported = true
-          await this.executor.execGit(
-            cwd,
-            buildFullFetchArgs(name, { optionalFlags: false }),
-            opts?.signal,
-            opts?.timeoutMs,
-            capture,
-          )
-        }
+        // 手动/批量全量刷新也走共享远程 fetch 信号量：全应用同一时刻不超过全局上限，
+        // 项目内多远程仍可并行排队，但不会被 gitConcurrency 放大成 N×M 个网络进程。
+        await this.remoteFetchSemaphore.run(async () => {
+          // 状态刷新只要 refs/remotes：不拉 tag、不递归子模块（与后台单分支检查同一组基础开关）。
+          // `--no-write-fetch-head` 让同项目多远程并行刷新不再抢 FETCH_HEAD 锁；
+          // 老版本 git 不认该开关时去掉重试一次，并记住结果。
+          const withOptional = !this.fullFetchOptionalUnsupported
+          const remaining = (): number | undefined => {
+            if (!deadline) return undefined
+            const left = deadline - Date.now()
+            if (left <= 0) throw new Error("操作超时")
+            return left
+          }
+          try {
+            await this.executor.execGit(
+              cwd,
+              buildFullFetchArgs(name, { optionalFlags: withOptional }),
+              opts?.signal,
+              remaining(),
+              capture,
+            )
+          } catch (e) {
+            if (!withOptional || !isUnknownOptionError(getErrorMessage(e))) throw e
+            this.fullFetchOptionalUnsupported = true
+            await this.executor.execGit(
+              cwd,
+              buildFullFetchArgs(name, { optionalFlags: false }),
+              opts?.signal,
+              remaining(),
+              capture,
+            )
+          }
+        }, opts?.signal)
         return name
       }),
     )

@@ -8,21 +8,7 @@ import { ref } from "vue"
 import { showMessage } from "siyuan"
 import { getErrorMessage } from "@/utils/stringUtils"
 import { acquireFlag, findProject, getProjectRemoteName, platformLabel, poolProcess, releaseFlag } from "../utils"
-
-/**
- * 批量刷新：N 个项目共享一轮网络预算，单个远程 30s 快速失败（坏的别拖住整批）。
- *
- * 默认网络超时是 240s：一次会上全部项目，只要有几台不可达远程各挂满 4 分钟，
- * 整批就变成十几分钟的假死；30s 足够正常网络完成一次 fetch
- * （「需同步」后台检查取 20s，比这里更保守）。
- */
-const BATCH_REFRESH_TIMEOUT_MS = 30000
-
-/**
- * 单平台刷新：只有一次网络请求，大仓库首次 fetch 正常就可能超过 30s；
- * 给到 120s，既不会挂满默认 240s，也不至于把正常的慢仓库误报为失败。
- */
-const PLATFORM_REFRESH_TIMEOUT_MS = 120000
+import { BATCH_REFRESH_TIMEOUT_MS, PLATFORM_REFRESH_TIMEOUT_MS } from "../utils/remoteCheckPolicy"
 
 export function useRefreshOps(deps: {
   projects: Ref<GitProject[]>
@@ -184,7 +170,8 @@ export function useRefreshOps(deps: {
    *
    * 为什么不用 `useBatchProgress.runBatch`：它的跨批次串行链是全局的，
    * 一批 N × 30s 的网络刷新会把随后「推送全部 / 统计刷新 / 首屏补载」全部堵在队列里。
-   * 这里改用独立并发池（只共享 `refreshingAllRemotes` 这个按钮态）。
+   * 这里改用独立并发池（只共享 `refreshingAllRemotes` 这个按钮态），
+   * 真正发 fetch 的远程任务再由 RemoteOps 全局 6 槽信号量统一限流。
    *
    * @param targets 要刷新的项目（调用方传全量项目；空数组直接忽略）
    * @returns 汇总（总数 / 失败数）；已有批次在跑或目标为空时返回 null

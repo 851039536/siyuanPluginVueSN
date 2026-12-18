@@ -102,4 +102,16 @@ describe("RemoteOps 后台单分支 fetch 算子", () => {
     const refspec = calls[0]?.args[calls[0].args.length - 1]
     expect(refspec).toContain("ge/")
   })
+
+  it("批量全量刷新也受同一全局槽位约束：不被项目并发放大成 N×M 个网络进程", async () => {
+    const projects = Array.from({ length: 8 }, (_, i) => makeProject(`F${i}`))
+    const { ops, peak } = makeHarness({ delayMs: 20, projects })
+
+    const results = await Promise.all(projects.map((p) =>
+      ops.fetchAllForProject(p.id, { timeoutMs: 5000 })))
+
+    expect(results.every((r) => r.failures === 0 && r.fetched.length === 2)).toBe(true)
+    expect(peak()).toBeLessThanOrEqual(6)
+    expect(peak()).toBeGreaterThan(1)
+  })
 })

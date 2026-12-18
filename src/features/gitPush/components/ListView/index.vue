@@ -35,6 +35,10 @@
     :progress="syncProgress"
     @cancel="emit('cancelSyncCheck')"
   />
+  <div
+    v-if="viewMode === 'needsSync' && remoteCheckScopeText"
+    class="gp-needs-sync-scope"
+  >{{ i18n.needsSyncScope ? i18n.needsSyncScope.replace("{0}", remoteCheckScopeText) : remoteCheckScopeText }}</div>
 
   <!-- 全局搜索提示条：说明搜索已忽略当前视图/分类，并给出命中数与清除入口 -->
   <div
@@ -165,6 +169,8 @@ const props = defineProps<{
   remoteRefreshTargets: number
   /** 「需同步」检查进度（idle 时组件不渲染；空态图标据此旋转） */
   syncProgress: NeedsSyncProgressView
+  /** 当前需同步检查的平台范围文案（空 = 不展示） */
+  remoteCheckScopeText?: string
 }>()
 
 const emit = defineEmits<{

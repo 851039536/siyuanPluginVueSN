@@ -22,7 +22,11 @@ import { REMOTE_CHECK_FAILURE_BACKOFF_MS, REMOTE_CHECK_FRESH_MS } from "../types
 import { createNeedsSyncProgress, isNeedsSyncActivePhase } from "../types/syncProgress"
 import { poolProcess } from "../utils/runtime"
 import { getProjectRemoteNames } from "../utils/platform"
-import { ALL_REMOTE_CHECK_PLATFORMS } from "../types/remoteCheckPlatforms"
+import {
+  NEEDS_SYNC_FETCH_TIMEOUT_MS,
+  planRemoteCheck,
+  resolveEnabledCheckRemotes,
+} from "../utils/remoteCheckPolicy"
 
 /**
  * 同时在飞的项目任务上限。
@@ -31,14 +35,6 @@ import { ALL_REMOTE_CHECK_PLATFORMS } from "../types/remoteCheckPlatforms"
  * 是为了避免一个慢远程占住整个项目任务期间，其他项目连排队都进不来。
  */
 const NEEDS_SYNC_FETCH_CONCURRENCY = 12
-
-/**
- * 单项目 fetch 超时（ms）。
- *
- * 用户手动 Fetch 可以等（网络慢是预期）；但后台检测遇到不可达远程（失效地址/防火墙）
- * 用默认 240s 会对每个项目挂满 4 分钟。20s 足够正常网络完成一次 fetch。
- */
-const NEEDS_SYNC_FETCH_TIMEOUT_MS = 20000
 
 /**
  * 本轮时间预算（ms）。
@@ -179,10 +175,7 @@ export function useNeedsSyncCheck(deps: NeedsSyncCheckDeps) {
   /** 计算本轮需要检查的项目（快照 + 跳过新鲜/归档） */
   function buildRemoteQueue(force: boolean): GitProject[] {
     const includeArchived = deps.showArchived()
-    const enabledRequested = deps.enabledPlatforms?.()
-    const enabled = new Set<PlatformKey>(
-      enabledRequested && enabledRequested.length > 0 ? enabledRequested : ALL_REMOTE_CHECK_PLATFORMS,
-    )
+    const enabledPlatforms = deps.enabledPlatforms?.()
     return deps.projects.value.filter((p) => {
       if (!includeArchived && p.archived) return false
       const configured = getProjectRemoteNames(p)
@@ -190,10 +183,14 @@ export function useNeedsSyncCheck(deps: NeedsSyncCheckDeps) {
         // 无远程项目沿用项目级新鲜度（不发网络；仅首次标记已检查）
         return force || !deps.scheduler.isFresh(p.id, "remoteRefresh", ttlMs)
       }
-      const enabledRemotes = configured.filter((r) => enabled.has(r.key))
-      if (enabledRemotes.length === 0) return false
-      if (force) return true
-      return enabledRemotes.some((r) => !deps.scheduler.isRemoteFresh(p.id, r.name, ttlMs))
+      const plan = planRemoteCheck({
+        configured,
+        enabledPlatforms,
+        force,
+        isFresh: (name) => deps.scheduler.isRemoteFresh(p.id, name, ttlMs),
+        isCoolingDown: () => false,
+      })
+      return plan.hasEnabledRemotes && !plan.allFresh
     })
   }
 
@@ -235,32 +232,30 @@ export function useNeedsSyncCheck(deps: NeedsSyncCheckDeps) {
       }
       // 只排队仍需检查的远程：成功且未过期的（按项目级新鲜度已过滤）跳过；失败冷却中的远程
       // 单独剔出，不 spawn、也不阻塞同项目其他健康远程，但项目仍按「没查全」计 failed。
-      const enabledRequested = deps.enabledPlatforms?.()
-      const enabled = new Set<PlatformKey>(
-        enabledRequested && enabledRequested.length > 0 ? enabledRequested : ALL_REMOTE_CHECK_PLATFORMS,
-      )
       const allConfigured = getProjectRemoteNames(project)
-      const configuredNames = allConfigured.filter((r) => enabled.has(r.key)).map((r) => r.name)
+      const enabledPlatforms = deps.enabledPlatforms?.()
+      const enabledNames = resolveEnabledCheckRemotes(allConfigured, enabledPlatforms)
       let requested: string[] | undefined
       let coolingCount = 0
-      if (allConfigured.length > 0 && configuredNames.length === 0) {
+      if (allConfigured.length > 0 && enabledNames.length === 0) {
         // 项目只配置了未勾选的平台：本轮不检查（force 也不越过平台白名单）
         progress.remote.done++
         return
       }
-      if (configuredNames.length > 0) {
-        const stale = force
-          ? configuredNames
-          : configuredNames.filter((name) => !deps.scheduler.isRemoteFresh(project.id, name, ttlMs))
-        if (stale.length === 0) {
+      if (enabledNames.length > 0) {
+        const plan = planRemoteCheck({
+          configured: allConfigured,
+          enabledPlatforms,
+          force,
+          isFresh: (name) => deps.scheduler.isRemoteFresh(project.id, name, ttlMs),
+          isCoolingDown: (name) => deps.scheduler.isRemoteCheckCoolingDown(project.id, failureBackoffMs, name),
+        })
+        coolingCount = plan.coolingCount
+        requested = plan.requestRemotes
+        if (plan.allFresh) {
           progress.remote.done++
           return
         }
-        const cooling = force
-          ? []
-          : stale.filter((name) => deps.scheduler.isRemoteCheckCoolingDown(project.id, failureBackoffMs, name))
-        coolingCount = cooling.length
-        requested = stale.filter((name) => !cooling.includes(name))
         if (requested.length === 0) {
           // 该项目的待查远程全在失败冷却窗口内：不 spawn git，但仍如实计为没查成
           progress.remote.failed++

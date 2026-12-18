@@ -253,6 +253,13 @@
   gap: $s-1;
 }
 
+// 平台多选行：窄 Dock 下换行，避免四个复选框挤出弹窗
+.gp-set-platform-checks {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: $s-1;
+}
+
 // 数字输入框：固定窄宽度（容纳范围上限的位数即可）
 .gp-set-number-input {
   width: 78px;
@@ -348,4 +355,3 @@
 .gp-remote-error {
   margin-top: $s-1;
 }
-

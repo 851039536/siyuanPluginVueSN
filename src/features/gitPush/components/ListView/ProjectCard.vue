@@ -12,6 +12,7 @@
       :project="project"
       :latest-commit-date="latestCommitDate"
       :stash-count="stashList.length"
+      :missing-docs="missingRootDocs"
       @expand="expand"
       @open-scripts="openWorkspaceScripts"
     />
@@ -23,6 +24,7 @@
       :branches="branches"
       :current-branch="pushStatus?.branch || ''"
       :md-files="mdFiles"
+      :missing-docs="missingRootDocs"
       :open-workspace-files="openWorkspaceFiles"
       :collapsible="isAccordion"
       @toggle-collapse="toggle"
@@ -471,6 +473,7 @@ const {
   diffStatus,
   treeVersion,
   mdFiles,
+  missingRootDocs,
   detailsError,
   ensureDetailsLoaded,
   ensureRemoteTags,

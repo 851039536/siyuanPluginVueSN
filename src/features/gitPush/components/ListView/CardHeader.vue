@@ -87,6 +87,11 @@
           {{ relativeTime(project.lastActivity, i18n) }}
         </span>
       </div>
+      <!-- 必需文档缺失提示（独立于 Markdown 徽章行，紧凑密度下仍然保留） -->
+      <ProjectDocWarnings
+        :missing="missingDocs"
+        :i18n="i18n"
+      />
       <!-- Markdown 文件标识（前 3 个直接展示，其余折叠为 "+N" 按钮，点击展开/收起） -->
       <div
         v-if="mdFiles.length"
@@ -272,6 +277,7 @@
 // gitPush 项目卡片顶栏信息区（操作按钮区委托 CardHeaderActions，共享数据经 CARD_SERVICES_KEY 注入）
 import type { BranchInfo, GitProject } from "../../types"
 import { getMdLabel, type MdFileEntry } from "../../composables/useMarkdownFiles"
+import type { RequiredRootDoc } from "../../composables/useMarkdownFiles"
 import { Icon } from "@iconify/vue"
 import { computed, ref } from "vue"
 import { activityLevel, highlightSegments, relativeTime } from "../../utils"
@@ -284,6 +290,7 @@ import BranchCreateDialog from "./BranchCreateDialog.vue"
 import MergeDialog from "./MergeDialog.vue"
 import CompareDialog from "./CompareDialog.vue"
 import CardHeaderActions from "./CardHeaderActions.vue"
+import ProjectDocWarnings from "./ProjectDocWarnings.vue"
 
 const props = defineProps<{
   project: GitProject
@@ -293,6 +300,8 @@ const props = defineProps<{
   currentBranch?: string
   /** 卡内自持 Markdown 文件标识（编排层 useCardData 派生传入） */
   mdFiles: MdFileEntry[]
+  /** 根目录缺失的必需文档（只有扫描成功时才可能非空） */
+  missingDocs: RequiredRootDoc[]
   /** 打开工作区文件浏览器（编排层持有弹窗状态） */
   openWorkspaceFiles: () => void
   /** 手风琴模式下是否显示「收起」按钮（展开态） */

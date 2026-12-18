@@ -23,6 +23,35 @@ export interface MdFileEntry {
   oversized: boolean
 }
 
+/** 根目录必须存在的项目文档 */
+export interface RequiredRootDoc {
+  /** 对应的 Markdown 文件变体 */
+  variant: "readme" | "agents"
+  /** 规范文件名（展示时不受磁盘上的大小写影响） */
+  fileName: "README.md" | "AGENTS.md"
+}
+
+/** 根目录必需文档及其展示顺序 */
+export const REQUIRED_ROOT_DOCS: readonly RequiredRootDoc[] = [
+  { variant: "readme", fileName: "README.md" },
+  { variant: "agents", fileName: "AGENTS.md" },
+]
+
+/** 一次根目录扫描的结果：失败不能伪装成「没有 Markdown 文件」 */
+export type MarkdownScanResult =
+  | { ok: true; entries: MdFileEntry[] }
+  | { ok: false }
+
+/**
+ * 从一次成功的根目录扫描结果中找出缺失的必需文档。
+ * @param entries 当前项目根目录的 Markdown 文件清单
+ * @returns 缺失文档，按 README、AGENTS 的顺序返回
+ */
+export function getMissingRootDocs(entries: readonly Pick<MdFileEntry, "variant">[]): RequiredRootDoc[] {
+  const present = new Set(entries.map((entry) => entry.variant))
+  return REQUIRED_ROOT_DOCS.filter((doc) => !present.has(doc.variant))
+}
+
 /**
  * 生成 Markdown 文件徽章显示标签（约定文件去扩展名大写，其他保留原始文件名）
  * @param name 原始文件名（如 README.md / notes.md）
@@ -81,23 +110,26 @@ function setScanCache(dir: string, value: { dirMtimeMs: number, entries: MdFileE
 /**
  * 扫描指定目录下的所有 Markdown 文件（带目录 mtime 缓存）
  * @param dir 项目根目录绝对路径
- * @returns Markdown 文件元数据数组（按约定排序），fs 不可用时返回空数组
+ * @returns 成功时为按约定排序的文件清单；目录不可读或文件系统不可用时为失败
  */
-export function scanMarkdownFiles(dir: string): MdFileEntry[] {
+export function scanMarkdownFiles(dir: string): MarkdownScanResult {
   const node = getNodeFsPathOs()
-  if (!node) return []
+  if (!node || !dir) return { ok: false }
   const { fs, path } = node
 
   try {
-    if (!fs.existsSync(dir)) return []
-    const dirMtimeMs = fs.statSync(dir).mtimeMs
+    if (!fs.existsSync(dir)) return { ok: false }
+    const dirStat = fs.statSync(dir)
+    if (!dirStat.isDirectory()) return { ok: false }
+    const dirMtimeMs = dirStat.mtimeMs
     const cached = scanCache.get(dir)
-    if (cached && cached.dirMtimeMs === dirMtimeMs) return cached.entries
+    if (cached && cached.dirMtimeMs === dirMtimeMs) return { ok: true, entries: cached.entries }
     const entries = scanMarkdownFilesUncached(dir, fs, path)
+    if (!entries) return { ok: false }
     setScanCache(dir, { dirMtimeMs, entries })
-    return entries
+    return { ok: true, entries }
   } catch {
-    return []
+    return { ok: false }
   }
 }
 
@@ -111,38 +143,51 @@ function scanMarkdownFilesUncached(
   dir: string,
   fs: { readdirSync: typeof import("node:fs").readdirSync, statSync: typeof import("node:fs").statSync },
   path: { join: (...parts: string[]) => string },
-): MdFileEntry[] {
+): MdFileEntry[] | null {
   try {
-    return fs.readdirSync(dir, { withFileTypes: true })
-      .filter(e => e.isFile() && e.name.toLowerCase().endsWith(".md"))
-      .map((e) => {
-        const lowerName = e.name.toLowerCase()
-        const variant = MD_VARIANT_MAP[lowerName] ?? ("other" as MdFileVariant)
-        const filePath = path.join(dir, e.name)
+    const entries: MdFileEntry[] = []
+    for (const dirent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const lowerName = dirent.name.toLowerCase()
+      if (!lowerName.endsWith(".md")) continue
+      const filePath = path.join(dir, dirent.name)
 
-        let size = 0
+      // 普通文件即使拿不到大小也仍是存在的文档；符号链接则必须确认实际指向普通文件。
+      let size = 0
+      if (dirent.isFile()) {
         try {
           size = fs.statSync(filePath).size
         } catch {
           size = 0
         }
+      } else if (dirent.isSymbolicLink()) {
+        try {
+          const target = fs.statSync(filePath)
+          if (!target.isFile()) continue
+          size = target.size
+        } catch {
+          continue
+        }
+      } else {
+        continue
+      }
 
-        return {
-          name: e.name,
-          path: filePath,
-          variant,
-          size,
-          oversized: size > OVERSIZE_THRESHOLD,
-        } satisfies MdFileEntry
+      const variant = MD_VARIANT_MAP[lowerName] ?? ("other" as MdFileVariant)
+      entries.push({
+        name: dirent.name,
+        path: filePath,
+        variant,
+        size,
+        oversized: size > OVERSIZE_THRESHOLD,
       })
-      .sort((a, b) => {
-        const va = VARIANT_ORDER[a.variant]
-        const vb = VARIANT_ORDER[b.variant]
-        if (va !== vb) return va - vb
-        return a.name.localeCompare(b.name)
-      })
+    }
+    return entries.sort((a, b) => {
+      const va = VARIANT_ORDER[a.variant]
+      const vb = VARIANT_ORDER[b.variant]
+      if (va !== vb) return va - vb
+      return a.name.localeCompare(b.name)
+    })
   } catch {
-    return []
+    return null
   }
 }
 

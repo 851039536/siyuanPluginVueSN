@@ -154,8 +154,9 @@ defineEmits<{
 }>()
 
 // ── 状态 ──
-/** 扫描到的所有 md 文件 */
-const files = ref(scanMarkdownFiles(resolveValidPath(props.project)))
+/** 扫描到的所有 md 文件（读取失败与「确实没有文档」同样不展示文件，但不会影响卡片缺失判断） */
+const scanResult = scanMarkdownFiles(resolveValidPath(props.project))
+const files = ref(scanResult.ok ? scanResult.entries : [])
 /** 当前选中的文件 */
 const currentFile = ref(files.value[0] ?? null)
 /** 当前文件原始内容 */

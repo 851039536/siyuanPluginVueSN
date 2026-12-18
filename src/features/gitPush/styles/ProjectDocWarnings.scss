@@ -1,0 +1,22 @@
+// 项目卡片缺失必需文档提示：展开态逐项换行，收起摘要只占一枚不可压缩的徽章
+@use "@/variables.scss" as *;
+
+.gp-doc-warnings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: $s-px3;
+  min-width: 0;
+}
+
+.gp-doc-warnings--detail {
+  margin-top: $s-px6;
+}
+
+.gp-doc-warnings--summary {
+  flex: 0 0 auto;
+}
+
+.gp-doc-warning.si-tag {
+  flex-shrink: 0;
+}

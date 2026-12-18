@@ -47,6 +47,12 @@
       :content="i18n.archivedShort"
       :title="i18n.archivedTitle"
     />
+    <!-- 必需文档缺失：摘要行只显示数量，完整文件名在提示中 -->
+    <ProjectDocWarnings
+      :missing="missingDocs"
+      :i18n="i18n"
+      mode="summary"
+    />
     <!-- 当前分支（tooltip："当前分支"） -->
     <span
       v-if="branchLabel"
@@ -130,6 +136,7 @@
 <script setup lang="ts">
 // gitPush 手风琴模式卡片摘要行（仅收起态渲染；展开后由 ProjectCard 渲染完整卡片）
 import type { GitProject } from "../../types"
+import type { RequiredRootDoc } from "../../composables/useMarkdownFiles"
 import { Icon } from "@iconify/vue"
 import { computed } from "vue"
 import { REMOTES, REMOTE_SYNC_VARIANT } from "../../types"
@@ -140,6 +147,7 @@ import Button from "@/components/Button.vue"
 import Tag from "@/components/Tag.vue"
 import CardPushAllButton from "./CardPushAllButton.vue"
 import ScriptRunningBadge from "./ScriptRunningBadge.vue"
+import ProjectDocWarnings from "./ProjectDocWarnings.vue"
 
 const emit = defineEmits<{
   openScripts: []
@@ -151,6 +159,8 @@ const props = defineProps<{
   latestCommitDate?: string | null
   /** 已缓存的 Stash 数（>0 时展示） */
   stashCount?: number
+  /** 根目录缺失的必需文档（只有扫描成功时才可能非空） */
+  missingDocs: RequiredRootDoc[]
 }>()
 
 const { services, pushStatus, workingTree, changesCount } = useCardServices(() => props.project)

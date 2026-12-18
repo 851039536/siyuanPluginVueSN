@@ -16,7 +16,7 @@ import type {
   TagInfo,
 } from "../types"
 import type { CardTabId } from "../types/cardTab"
-import type { MdFileEntry } from "./useMarkdownFiles"
+import type { MdFileEntry, RequiredRootDoc } from "./useMarkdownFiles"
 import {
   computed,
   inject,
@@ -33,7 +33,7 @@ import {
   pruneRecordCache,
   resolveValidPath,
 } from "../utils"
-import { scanMarkdownFiles } from "./useMarkdownFiles"
+import { getMissingRootDocs, scanMarkdownFiles } from "./useMarkdownFiles"
 
 /** Tag→commit 映射拉取上限（防异常大仓库失控） */
 const TAG_COMMIT_MAP_LIMIT = 500
@@ -105,6 +105,8 @@ interface CardDataState {
   /** 单文件取数状态（与 fileDiffs 同键；二进制 / 超限 / 失败与无差异区分） */
   diffStatus: Ref<Record<string, DiffStatus>>
   mdFiles: Ref<MdFileEntry[]>
+  /** Markdown 根目录扫描状态；只有确认成功时才允许展示「缺失」 */
+  mdScanState: Ref<"pending" | "ready" | "unavailable">
   /** logLoading 引用计数（详情首载与手动刷新可能并发） */
   logLoadingRefCount: number
   /** 日志请求序号守卫（陈旧响应丢弃） */
@@ -166,6 +168,7 @@ function createState(project: () => GitProject): CardDataState {
     diffLoading: ref<Record<string, boolean>>({}),
     diffStatus: ref<Record<string, DiffStatus>>({}),
     mdFiles: ref<MdFileEntry[]>([]),
+    mdScanState: ref<"pending" | "ready" | "unavailable">("pending"),
     logLoadingRefCount: 0,
     logRequestSeq: 0,
     detailsLoaded: false,
@@ -250,6 +253,26 @@ export function useCardData(project: () => GitProject) {
 
   /** 当前项目有效路径（多设备路径解析，实时求值不缓存） */
   const path = () => resolveValidPath(state.project())
+
+  /**
+   * 重扫项目根目录的 Markdown 清单。
+   * 扫描失败时清掉旧徽章并记为不可用 —— 空清单只有在扫描成功时才等于「确实没有文档」。
+   */
+  function refreshMarkdownFiles() {
+    const result = scanMarkdownFiles(path())
+    if (result.ok) {
+      state.mdFiles.value = result.entries
+      state.mdScanState.value = "ready"
+    } else {
+      state.mdFiles.value = []
+      state.mdScanState.value = "unavailable"
+    }
+  }
+
+  /** 当前项目根目录缺少的必需文档（扫描未完成或不可读时不作缺失判断） */
+  const missingRootDocs = computed<RequiredRootDoc[]>(() => (
+    state.mdScanState.value === "ready" ? getMissingRootDocs(state.mdFiles.value) : []
+  ))
 
   /** 卡片自持数据域的统一单飞入口（force 时绕过在飞查询，用于写操作后的强制重载） */
   function runQuery<T>(kind: "branches" | "stash" | "tags" | "remoteTags" | "conflicts", load: () => Promise<T>, force = false) {
@@ -635,10 +658,20 @@ export function useCardData(project: () => GitProject) {
   // 卡片重挂载时补消费：卸载期间父层写入的脏标记不会被 watch 捕获
   onMounted(applyDirty)
 
-  // Markdown 文件标识：每次挂载刷新一次（扫描结果本身带目录 mtime 缓存，命中时为 0 IO）
-  onMounted(() => {
-    state.mdFiles.value = scanMarkdownFiles(path())
-  })
+  // Markdown 文件标识与缺失提示：目录内容变化时目录 mtime 会让缓存自动失效。
+  onMounted(refreshMarkdownFiles)
+  // 工作区刷新可能来自外部补文档 / 删文档；扫描缓存保证目录未变时只有一次 Map 查找。
+  watch(treeVersion, refreshMarkdownFiles)
+  // 组件按项目 id 复用：多设备路径切换后必须丢弃旧路径的徽章与缺失判断。
+  watch(
+    () => resolveValidPath(state.project()),
+    (next, previous) => {
+      if (next === previous) return
+      state.mdFiles.value = []
+      state.mdScanState.value = "pending"
+      refreshMarkdownFiles()
+    },
+  )
 
   return {
     branches: state.branches,
@@ -659,6 +692,7 @@ export function useCardData(project: () => GitProject) {
     /** 工作区代数（diff 缓存失效判据；审阅流按它判断「内容可能已变」） */
     treeVersion,
     mdFiles: state.mdFiles,
+    missingRootDocs,
     detailsError: state.detailsError,
     ensureDetailsLoaded,
     ensureRemoteTags,

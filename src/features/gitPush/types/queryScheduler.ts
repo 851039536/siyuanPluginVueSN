@@ -119,9 +119,10 @@ export interface RemoteRefreshOptions {
    * true 时只 fetch 当前分支（后台「需同步」检查用）：
    * 不传 `--prune`、不拉 tag/子模块，只更新 `refs/remotes/<remote>/<branch>`。
    *
-   * ⚠️ 该模式会**逐个远程执行**：后台检查要的是所有平台的完整状态，
+   * ⚠️ 该模式必须覆盖所有仍需检查的远程：后台检查要的是所有平台的完整状态，
    * 若某个高优先级平台已最新就跳过后续平台，多远程项目的 behind 会漏报。
    * 逐远程的 behind 也不在此计算，由调用方随后一次 `loadPushStatus` 统一算完。
+   * 实际 fetch 可经 `remotes` 只取仍需检查的子集；项目内远程并行，但由全局任务池统一限流。
    */
   branchOnly?: boolean
   /** 已知当前分支名（调用方缓存命中时传入，省掉 fetch 前的一次 rev-parse） */
@@ -129,20 +130,29 @@ export interface RemoteRefreshOptions {
   /** 取消信号（切视图/暂停/卸载时中止在飞 fetch）；中止后不写新鲜度 */
   signal?: AbortSignal
   /**
-   * 只刷新这些远程（git 远程名，如 `origin`）—— 卡片里「只刷新这个平台」的入口。
+   * 只刷新这些远程（git 远程名，如 `origin`）。
+   * 非 branchOnly 时是卡片里「只刷新这个平台」的入口；branchOnly 时是后台检查本次
+   * 仍需重查的远程子集（已新鲜/冷却中的远程由调度层过滤，不传则查全部）。
    *
    * 语义：只对列出的远程执行 fetch，其余平台的 `refs/remotes/*` 保持上次快照；
    * fetch 后仍重算**整个项目**的领先 / 落后（纯本地比对，按远程分别计算，不会串味）。
    *
-   * 两条与全量刷新不同的约定：
-   *   - **不写** `remoteRefresh` 新鲜度：后台检查 5 分钟窗口的含义是「整个项目的远程快照
-   *     都已是最新」，只刷一个平台不能代表其余平台，否则它们会被一起跳过一轮；
+   * 与全量刷新不同的约定：
+   *   - 只标记被列出的远程新鲜；项目级 `remoteRefresh` 新鲜度由全部已配置远程派生，
+   *     所以只刷一个平台时项目整体仍不算新鲜（其余平台不会被跳过一轮）；
    *   - **不跑** `git remote -v`：远程名来自卡片当前映射，在终端里改过远程配置时
    *     应走整卡「刷新远程状态」（它会先重探测再全量 fetch）。
    *
-   * 传空数组按「未指定」处理（仍走全量）；与 `branchOnly` 互斥。
+   * 传空数组按「未指定」处理。非 branchOnly 时走单平台刷新（其余平台保持旧快照）；
+   * branchOnly 时是本次仍需检查的远程子集。
    */
   remotes?: string[]
+}
+
+/** 后台单分支检查的逐远程结论（供调度器记录每远程新鲜度/冷却） */
+export interface RemoteCheckOutcome {
+  name: string
+  status: "ok" | "unknown" | "failed" | "skipped"
 }
 
 /**
@@ -159,6 +169,10 @@ export interface RemoteRefreshDetail {
   fetched: string[]
   /** 本轮是否有 ref 真正变动（确定服务端情况不可知时为 false） */
   updated: boolean
+  /** 后台单分支检查的逐远程结论；其他路径可缺省 */
+  remoteOutcomes?: RemoteCheckOutcome[]
+  /** 被用户手动刷新抢占而中止：不是失败，不写新鲜度、不写冷却、不计失败 */
+  superseded?: boolean
 }
 
 /**
@@ -202,13 +216,15 @@ export interface ProjectQueryScheduler {
   /** 该域结果是否在 withinMs 内加载过（自动刷新节流用） */
   isFresh: (id: string, kind: ProjectQueryKind, withinMs: number) => boolean
 
-  // ── 远程检查失败冷却 ──
-  /** 记录一次后台远程检查失败（不写新鲜度；冷却窗口内不再重试） */
-  markRemoteCheckFailed: (id: string) => void
-  /** 清除失败记录（检查成功 / 手动刷新成功后调用） */
-  clearRemoteCheckFailure: (id: string) => void
-  /** 该项目的远程检查是否仍在失败冷却窗口内（后台路径跳过；force 不读） */
-  isRemoteCheckCoolingDown: (id: string, withinMs: number) => boolean
+  // ── 远程检查新鲜度与失败冷却（每远程为权威，项目级状态由全部已配置远程派生） ──
+  /** 该项目的某个远程最近一次成功检查是否仍在新鲜窗口内 */
+  isRemoteFresh: (id: string, remote: string, withinMs: number) => boolean
+  /** 记录一次后台远程检查失败；不传 remote 为项目级兼容调用，传 remote 只冷却该远程 */
+  markRemoteCheckFailed: (id: string, remote?: string) => void
+  /** 清除失败记录：不传 remote 清整项目（编辑/删除/手动全量成功）；传 remote 只清该远程 */
+  clearRemoteCheckFailure: (id: string, remote?: string) => void
+  /** 该项目（或指定远程）是否仍在失败冷却窗口内（后台路径跳过；force 不读） */
+  isRemoteCheckCoolingDown: (id: string, withinMs: number, remote?: string) => boolean
 
   // ── 脏标记 ──
   /** 标记指定项目的若干域为脏并递增 epoch（原 bumpCardRefresh） */
@@ -246,14 +262,19 @@ export interface ProjectQueryScheduler {
    *  不再每轮付一次本地进程；项目尚无远程名时仍会探测，保证首次发现。远程配置外部变更后
    *  由手动刷新或下次手动路径兜底。
    *  `branchOnly` / `signal` 供后台「需同步」检查使用；中止后不写新鲜度（下次仍会重试）。
-   *  `remotes` 非空时走「单平台刷新」分支：只 fetch 列出的远程，其余平台保持旧快照，
-   *  且**不写** `remoteRefresh` 新鲜度（理由见 RemoteRefreshOptions.remotes）。
+   *  `remotes` 在非 branchOnly 时走「单平台刷新」分支：只 fetch 列出的远程，其余平台保持旧快照；
+   *  只标记这些远程新鲜，项目级新鲜度仍由全部已配置远程派生（见 RemoteRefreshOptions.remotes）。
    *  返回 fetch 失败/无法判定的平台数（供调用方做「部分项目查不到」提示与批量汇总）；
    *  单平台刷新路径在 fetch 失败时**抛错**（调用方要能弹提示），成功返回 null。 */
   refreshRemote: (
     id: string,
     opts?: RemoteRefreshOptions,
-  ) => Promise<{ failures: number, unknown: number } | null>
+  ) => Promise<{
+    failures: number
+    unknown: number
+    remoteOutcomes?: RemoteCheckOutcome[]
+    superseded?: boolean
+  } | null>
   /**
    * 与 refreshRemote 共用同一条单飞/串行管线，但返回 fetch 明细。
    * refreshRemote 保留原来的摘要返回契约；需要逐项错误和是否更新引用的调用方用本方法。

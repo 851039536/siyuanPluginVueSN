@@ -41,25 +41,47 @@ interface HarnessOptions {
   budgetMs?: number
   /** 预置「已在失败冷却窗口内」的项目 */
   cooldown?: (id: string) => boolean
+  /** 预置「已在失败冷却窗口内」的单个远程 */
+  remoteCooldown?: (id: string, remote: string) => boolean
+  /** 预置某个远程已在新鲜窗口内 */
+  remoteFresh?: (id: string, remote: string) => boolean
+  projects?: GitProject[]
   refreshRemote?: (
     id: string,
     opts?: { signal?: AbortSignal },
-  ) => Promise<{ failures: number, unknown: number }>
+  ) => Promise<{ failures: number, unknown: number, superseded?: boolean, remoteOutcomes?: { name: string, status: "ok" | "unknown" | "failed" | "skipped" }[] }>
 }
 
 function makeHarness(opts: HarnessOptions = {}) {
-  const projects = ref<GitProject[]>([makeProject("A"), makeProject("B")])
+  const projects = ref<GitProject[]>(opts.projects ?? [makeProject("A"), makeProject("B")])
   /** 失败冷却集合：mark / clear 会真实增删，供「第二轮跳过」类断言使用 */
   const cooling = new Set<string>()
+  const remoteCooling = new Set<string>()
   if (opts.cooldown) {
     for (const p of projects.value) if (opts.cooldown(p.id)) cooling.add(p.id)
   }
+  if (opts.remoteCooldown) {
+    for (const p of projects.value) {
+      for (const remote of ["gh", "ge", "origin", "mirror"]) {
+        if (opts.remoteCooldown(p.id, remote)) remoteCooling.add(`${p.id}\0${remote}`)
+      }
+    }
+  }
   const refreshRemote = vi.fn(opts.refreshRemote ?? (async () => ({ failures: 0, unknown: 0 })))
-  const markRemoteCheckFailed = vi.fn((id: string) => { cooling.add(id) })
-  const clearRemoteCheckFailure = vi.fn((id: string) => { cooling.delete(id) })
-  const isRemoteCheckCoolingDown = vi.fn((id: string) => cooling.has(id))
+  const markRemoteCheckFailed = vi.fn((id: string, remote?: string) => {
+    if (remote) remoteCooling.add(`${id}\0${remote}`)
+    else cooling.add(id)
+  })
+  const clearRemoteCheckFailure = vi.fn((id: string, remote?: string) => {
+    if (remote) remoteCooling.delete(`${id}\0${remote}`)
+    else cooling.delete(id)
+  })
+  const isRemoteCheckCoolingDown = vi.fn((id: string, _withinMs: number, remote?: string) =>
+    remote ? remoteCooling.has(`${id}\0${remote}`) : cooling.has(id))
+  const isRemoteFresh = vi.fn((id: string, remote: string) => opts.remoteFresh?.(id, remote) ?? false)
   const scheduler = {
     isFresh: vi.fn((id: string) => (opts.fresh ? opts.fresh(id) : false)),
+    isRemoteFresh,
     refreshRemote,
     markRemoteCheckFailed,
     clearRemoteCheckFailure,
@@ -401,6 +423,93 @@ describe("useNeedsSyncCheck —— 归档口径与失败冷却", () => {
     expect(markRemoteCheckFailed).toHaveBeenCalledWith("A")
     expect(clearRemoteCheckFailure).toHaveBeenCalledWith("B")
     expect(refreshRemote).toHaveBeenCalledTimes(2)
+    finishLocal()
+    check.dispose()
+  })
+
+  it("每远程过滤：只把不新鲜且不在冷却中的远程交给 fetch", async () => {
+    const projects = [
+      { ...makeProject("A"), githubRemote: "gh", giteeRemote: "ge" } as GitProject,
+      makeProject("B"),
+    ]
+    const { check, refreshRemote, hooks, finishLocal } = makeHarness({
+      projects,
+      remoteFresh: (id, remote) => id === "A" && remote === "gh",
+    })
+    void check.start()
+    hooks.current?.onSettled?.()
+    await drain()
+
+    const call = refreshRemote.mock.calls.find((c) => c[0] === "A")
+    expect(call?.[1]).toMatchObject({ branchOnly: true, remotes: ["ge"] })
+    expect(check.progress.remote).toMatchObject({ done: 2, total: 2, failed: 0 })
+    finishLocal()
+    check.dispose()
+  })
+
+  it("远程冷却只跳过该远程：同项目其他健康远程照常 fetch，但项目计 failed", async () => {
+    const projects = [
+      { ...makeProject("A"), githubRemote: "gh", giteeRemote: "ge" } as GitProject,
+      makeProject("B"),
+    ]
+    const { check, refreshRemote, hooks, finishLocal, markRemoteCheckFailed } = makeHarness({
+      projects,
+      remoteCooldown: (id, remote) => id === "A" && remote === "gh",
+    })
+    void check.start()
+    hooks.current?.onSettled?.()
+    await drain()
+
+    const call = refreshRemote.mock.calls.find((c) => c[0] === "A")
+    expect(call?.[1]).toMatchObject({ remotes: ["ge"] })
+    expect(markRemoteCheckFailed).not.toHaveBeenCalledWith("A", "gh")
+    expect(check.progress.remote).toMatchObject({ done: 2, total: 2, failed: 1 })
+    finishLocal()
+    check.dispose()
+  })
+
+  it("逐远程结果由调度器落库：编排不再写项目级失败，只汇总一次 failed", async () => {
+    const projects = [
+      { ...makeProject("A"), githubRemote: "gh", giteeRemote: "ge" } as GitProject,
+      makeProject("B"),
+    ]
+    const { check, hooks, finishLocal, markRemoteCheckFailed, clearRemoteCheckFailure } = makeHarness({
+      projects,
+      refreshRemote: async (id) => id === "A"
+        ? {
+            failures: 1,
+            unknown: 0,
+            remoteOutcomes: [
+              { name: "gh", status: "failed" },
+              { name: "ge", status: "ok" },
+            ],
+          }
+        : { failures: 0, unknown: 0 },
+    })
+    void check.start()
+    hooks.current?.onSettled?.()
+    await drain()
+
+    expect(markRemoteCheckFailed).not.toHaveBeenCalled()
+    // B 无远程配置、返回无明细，仍走项目级回退清理
+    expect(clearRemoteCheckFailure).toHaveBeenCalledWith("B")
+    expect(check.progress.remote.failed).toBe(1)
+    finishLocal()
+    check.dispose()
+  })
+
+  it("后台任务被手动刷新抢占（superseded）：计 skipped，不算失败也不清冷却", async () => {
+    const { check, hooks, finishLocal, markRemoteCheckFailed, clearRemoteCheckFailure } = makeHarness({
+      refreshRemote: async () => ({ failures: 0, unknown: 0, superseded: true }),
+    })
+    void check.start()
+    hooks.current?.onSettled?.()
+    await drain()
+
+    expect(check.progress.remote).toMatchObject({ done: 2, skipped: 2, failed: 0 })
+    expect(markRemoteCheckFailed).not.toHaveBeenCalled()
+    expect(clearRemoteCheckFailure).not.toHaveBeenCalled()
+    expect(check.progress.lastCheckedAt).toBe(0)
     finishLocal()
     check.dispose()
   })

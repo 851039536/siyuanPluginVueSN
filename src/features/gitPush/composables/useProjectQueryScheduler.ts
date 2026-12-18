@@ -8,6 +8,7 @@ import type {
   ProjectQueryKind,
   ProjectQueryScheduler,
   PushStatusInfo,
+  RemoteCheckOutcome,
   RemoteRefreshDetail,
   RemoteRefreshOptions,
   RepoStateDomain,
@@ -31,10 +32,19 @@ import {
   isSameWorkingTree,
 } from "../utils/queryStateCompare"
 import { PLATFORM_META } from "../types/meta"
+import { getProjectRemoteNames } from "../utils/platform"
 
 /** 在飞查询 / 新鲜度时间戳的复合键 */
 function queryKey(id: string, kind: ProjectQueryKind): string {
   return `${id}:${kind}`
+}
+
+/**
+ * 调度器内部选项：`shouldCache` 只用于把「命令完成但结果不完整」的查询排除在成功缓存之外。
+ * 不放进公开的 RunQueryOptions，避免调用方误把一次部分失败标记成已检查。
+ */
+interface InternalRunOptions extends RunQueryOptions {
+  shouldCache?: (result: unknown) => boolean
 }
 
 /**
@@ -126,6 +136,12 @@ export function useProjectQueryScheduler(
    * 但仍计入本轮 failed（空态继续如实提示）；手动刷新与项目编辑不受影响。
    */
   const remoteCheckFailedAt = new Map<string, number>()
+  /** 每 (项目, 远程) 最近一次成功检查时间（ms）；项目级 remoteRefresh 新鲜度由它派生 */
+  const remoteFreshAt = new Map<string, number>()
+  /** 每 (项目, 远程) 最近一次失败时间（ms）；只冷却失败的远程，不牵连同项目其他平台 */
+  const remoteFailedAt = new Map<string, number>()
+  /** 每项目在飞的后台单分支 fetch 控制器：用户手动刷新优先时用它中止后台任务 */
+  const branchOnlyControllers = new Map<string, AbortController>()
   /** 每项目最近一次 `git remote -v` 探测时间（ms）；TTL 内跳过重复探测，见 REMOTE_DETECTION_TTL_MS */
   const remoteDetectionAt = new Map<string, number>()
   /** 每项目「本地写操作」代数（markWrite 递增；只用于 run 的在飞复用判据，无 UI 消费者） */
@@ -196,7 +212,7 @@ export function useProjectQueryScheduler(
     id: string,
     kind: ProjectQueryKind,
     load: (isLatest: () => boolean) => Promise<T>,
-    opts?: RunQueryOptions,
+    opts?: InternalRunOptions,
   ): Promise<T> {
     const key = queryKey(id, kind)
     // 非 force 请求共享任意在飞任务；force 请求只在在飞任务本身也是 force 时共享，
@@ -220,7 +236,8 @@ export function useProjectQueryScheduler(
       const gen = generationOf(id)
       const result = await load(isLatest)
       // 查询期间被 clearProject 或被更新的同域查询抢占：不写新鲜度，后续 ensure 仍会重试
-      if (isLatest() && isCurrentGeneration(id, gen)) {
+      // 部分远程失败等「完成了但结果不完整」的查询由 shouldCache 拒绝写入成功时间
+      if (isLatest() && isCurrentGeneration(id, gen) && (opts?.shouldCache?.(result) ?? true)) {
         lastLoadedAt.set(key, Date.now())
         queryVersion.value++
       }
@@ -247,25 +264,84 @@ export function useProjectQueryScheduler(
     return lastLoadedAt.get(queryKey(id, kind))
   }
 
+  function remoteKey(id: string, remote: string): string {
+    return `${id}\0${remote}`
+  }
+
+  function configuredRemoteNames(id: string): string[] {
+    const project = findProject(projects, id)
+    return project ? getProjectRemoteNames(project).map((r) => r.name) : []
+  }
+
+  function forEachRemoteEntry(map: Map<string, number>, id: string, fn: (key: string, value: number) => void): void {
+    const prefix = `${id}\0`
+    for (const [key, value] of [...map.entries()]) {
+      if (key.startsWith(prefix)) fn(key, value)
+    }
+  }
+
+  function isRemoteFresh(id: string, remote: string, withinMs: number): boolean {
+    const at = remoteFreshAt.get(remoteKey(id, remote))
+    return at !== undefined && Date.now() - at < withinMs
+  }
+
+  function markRemoteFresh(id: string, remote: string, at = Date.now()): void {
+    const key = remoteKey(id, remote)
+    remoteFreshAt.set(key, at)
+    remoteFailedAt.delete(key)
+  }
+
+  function markRemoteFailed(id: string, remote: string, at = Date.now()): void {
+    const key = remoteKey(id, remote)
+    remoteFailedAt.set(key, at)
+    remoteFreshAt.delete(key)
+  }
+
   function isFresh(id: string, kind: ProjectQueryKind, withinMs: number): boolean {
+    // remoteRefresh 是项目级聚合：任一已配置远程不新鲜，整个项目就不能算已检查。
+    // 无远程项目仍走原有 lastLoadedAt 口径。
+    if (kind === "remoteRefresh") {
+      const names = configuredRemoteNames(id)
+      if (names.length > 0) return names.every((name) => isRemoteFresh(id, name, withinMs))
+    }
     const at = lastLoadedAt.get(queryKey(id, kind))
     return at !== undefined && Date.now() - at < withinMs
   }
 
-  /** 记录一次后台远程检查失败（冷却窗口内不再重试） */
-  function markRemoteCheckFailed(id: string): void {
-    remoteCheckFailedAt.set(id, Date.now())
+  /** 记录一次后台远程检查失败（冷却窗口内不再重试）；传 remote 只冷却该远程 */
+  function markRemoteCheckFailed(id: string, remote?: string): void {
+    const now = Date.now()
+    if (remote) {
+      markRemoteFailed(id, remote, now)
+      return
+    }
+    remoteCheckFailedAt.set(id, now)
+    forEachRemoteEntry(remoteFreshAt, id, (key) => remoteFreshAt.delete(key))
   }
 
-  /** 清除失败记录：检查成功或手动刷新成功后调用 */
-  function clearRemoteCheckFailure(id: string): void {
+  /** 清除失败记录；不传 remote 清整项目（编辑/删除/手动全量成功），传 remote 只清该远程 */
+  function clearRemoteCheckFailure(id: string, remote?: string): void {
+    if (remote) {
+      remoteFailedAt.delete(remoteKey(id, remote))
+      return
+    }
     remoteCheckFailedAt.delete(id)
+    forEachRemoteEntry(remoteFailedAt, id, (key) => remoteFailedAt.delete(key))
   }
 
-  /** 该项目是否仍在失败冷却窗口内（后台路径据此跳过，避免每轮重付超时） */
-  function isRemoteCheckCoolingDown(id: string, withinMs: number): boolean {
+  /** 该项目（或指定远程）是否仍在失败冷却窗口内（后台路径据此跳过，避免每轮重付超时） */
+  function isRemoteCheckCoolingDown(id: string, withinMs: number, remote?: string): boolean {
+    if (remote) {
+      const at = remoteFailedAt.get(remoteKey(id, remote))
+      return at !== undefined && Date.now() - at < withinMs
+    }
     const at = remoteCheckFailedAt.get(id)
-    return at !== undefined && Date.now() - at < withinMs
+    if (at !== undefined && Date.now() - at < withinMs) return true
+    let anyCooling = false
+    forEachRemoteEntry(remoteFailedAt, id, (_key, value) => {
+      if (Date.now() - value < withinMs) anyCooling = true
+    })
+    return anyCooling
   }
 
   // ── ②+③ 脏标记 ──
@@ -440,12 +516,56 @@ export function useProjectQueryScheduler(
     await Promise.all([workingTreeTask, pushStatusTask])
   }
 
+  /** 后台单分支检查落每远程状态；旧返回无明细时按整体成败回退到全部已配置远程 */
+  function recordBranchOnlyOutcomes(
+    id: string,
+    result: { failures: number, remoteOutcomes?: RemoteCheckOutcome[] },
+  ): void {
+    const now = Date.now()
+    if (result.remoteOutcomes?.length) {
+      for (const item of result.remoteOutcomes) {
+        if (item.status === "ok" || item.status === "unknown") markRemoteFresh(id, item.name, now)
+        else if (item.status === "failed") markRemoteFailed(id, item.name, now)
+      }
+      return
+    }
+    const names = configuredRemoteNames(id)
+    for (const name of names) {
+      if (result.failures === 0) markRemoteFresh(id, name, now)
+      else markRemoteFailed(id, name, now)
+    }
+  }
+
+  /** 全量 / 单平台刷新落每远程状态；fetched 与 errorEntries 均缺失时按整体成败回退 */
+  function recordFetchOutcomes(
+    id: string,
+    requestedNames: string[],
+    fetched: string[],
+    errorEntries: { remote: string, error: string }[] | undefined,
+    failures: number,
+  ): void {
+    const now = Date.now()
+    const targets = requestedNames.length > 0 ? requestedNames : configuredRemoteNames(id)
+    const successSet = new Set(fetched)
+    const errorSet = new Set((errorEntries ?? []).map((e) => e.remote))
+    if (successSet.size === 0 && errorSet.size === 0) {
+      for (const name of targets) {
+        if (failures === 0) markRemoteFresh(id, name, now)
+        else markRemoteFailed(id, name, now)
+      }
+      return
+    }
+    for (const name of successSet) markRemoteFresh(id, name, now)
+    for (const name of errorSet) markRemoteFailed(id, name, now)
+  }
+
   /**
    * 单平台刷新（`refreshRemote` 的 `remotes` 分支）。
    *
    * 与全量刷新共用「fetch → 重算该项目全部远程状态」的收尾，但有三处刻意的不同：
    *   1. 只 fetch 指定远程，其他平台的 `refs/remotes/*` 保持上一次快照；
-   *   2. 不写 `remoteRefresh` 新鲜度（只刷一个平台不能代表整个项目的快照是新的）；
+   *   2. 只标记 *被刷新的远程* 新鲜；项目级 `remoteRefresh` 新鲜度由全部已配置远程派生，
+   *      所以只刷一个平台时项目整体仍不算新鲜（其余平台不会被后台跳过）；
    *   3. 不跑 `git remote -v`（远程名来自卡片当前映射，配置变更走整卡刷新）。
    */
   async function refreshRemoteNames(
@@ -486,6 +606,10 @@ export function useProjectQueryScheduler(
         if (fetched.updated) recordRepoChange(id, ["remoteRefs"])
         if (opts.signal?.aborted) throw new Error("操作已取消")
         if (!isCurrentGeneration(id, gen)) return null
+        const missingRequested = fetched.fetched.length === 0 && fetched.failures === 0 && fetched.errors.length === 0
+        if (!missingRequested) {
+          recordFetchOutcomes(id, fresh, fetched.fetched, fetched.errorEntries, fetched.failures)
+        }
         // fetch 不改 HEAD：手动路径（force）重解析一次（用户可能在终端切过分支）；
         // 非 force 复用缓存，省掉这次 rev-parse
         const branch = opts.force
@@ -545,29 +669,61 @@ export function useProjectQueryScheduler(
    * @returns 远程检查结果摘要（fetch 失败/无法判定的平台数），供调用方累计失败提示。
    *          完整刷新返回 `{ failures: 失败的远程数, unknown: 0 }`（批量「刷新远程」据此汇总）；
    *          单平台刷新成功返回 null、失败直接抛错（调用方要能弹提示）。
-   * @param opts.branchOnly 后台「需同步」检查用：逐个远程只 fetch 当前分支；
+   * @param opts.branchOnly 后台「需同步」检查用：对仍需检查的远程并行单分支 fetch；
    *   逐远程 behind 不在这里算，由 fetch 后的 `loadPushStatus` 一次 `for-each-ref` 统一算完。
+   *   整体失败数 >0 时不写项目级新鲜度，但成功远程仍按逐远程结果写新鲜度。
+   *   被同项目非 branchOnly 刷新抢占时，后台任务主动中止并返回 `superseded`（不写状态）。
    * @param opts.signal 取消信号；中止后抛错，使 `run` 不写新鲜度（下次进入仍会重试）。
    */
   async function refreshRemoteDetailed(
     id: string,
     opts?: RemoteRefreshOptions,
   ): Promise<RemoteRefreshDetail | null> {
+    const externalSignal = opts?.signal
+    // 后台单分支任务用自己的控制器，便于被同项目的手动刷新主动抢占（AbortSignal 组合）
+    let branchController: AbortController | null = null
+    let detachExternalAbort: (() => void) | null = null
+    if (opts?.branchOnly) {
+      branchController = new AbortController()
+      if (externalSignal) {
+        if (externalSignal.aborted) {
+          branchController.abort()
+        } else {
+          const onExternalAbort = (): void => branchController?.abort()
+          externalSignal.addEventListener("abort", onExternalAbort, { once: true })
+          detachExternalAbort = () => externalSignal.removeEventListener("abort", onExternalAbort)
+        }
+      }
+      branchOnlyControllers.set(id, branchController)
+    }
+    const signal = branchController?.signal ?? externalSignal
+    const isSuperseded = (): boolean => !!branchController && branchController.signal.aborted && !externalSignal?.aborted
     /** 中止即抛错：`run` 只在 load 正常返回后写 lastLoadedAt，抛错可避免把「没查完」记成「已查」 */
     const throwIfAborted = (): void => {
-      if (opts?.signal?.aborted) throw new Error("操作已取消")
+      if (signal?.aborted) throw new Error("操作已取消")
     }
     throwIfAborted()
-    // 单平台刷新走独立分支：不进 `run` 的单飞键（否则不同平台会互相吞请求），
-    // 由 `platformRefreshChains` 保证同项目的 fetch 串行、不撞 FETCH_HEAD 锁。
-    if (opts?.remotes?.length) return refreshRemoteNames(id, { ...opts, remotes: opts.remotes })
-    // 手动/全量刷新不得复用后台单分支任务（那会被静默降级为只刷当前分支）；
-    // 先等它收尾，也避免同一 remote 并发 fetch 抢 ref 锁。
+    // 手动/全量刷新不得复用后台单分支任务（否则只刷当前分支）；
+    // 并且要主动中止它而不是等它跑完再二次 fetch（否则用户白等一次超时、网络也重复）。
+    // 中止后仍等它收尾，确保同一仓库同一时刻只有一次 fetch 在写 refs。
     if (!opts?.branchOnly) {
+      branchOnlyControllers.get(id)?.abort()
       const tail = branchOnlyTails.get(id)
       if (tail) await tail.catch(() => {})
     }
-    const task = run(id, "remoteRefresh", async (isLatest) => {
+    // 单平台刷新走独立分支：不进 `run` 的单飞键（否则不同平台会互相吞请求），
+    // 由 `platformRefreshChains` 保证同项目的 fetch 串行、不撞 FETCH_HEAD 锁。
+    if (opts?.remotes?.length && !opts?.branchOnly) return refreshRemoteNames(id, { ...opts, remotes: opts.remotes })
+    const supersededDetail = (): RemoteRefreshDetail => ({
+      failures: 0,
+      unknown: 0,
+      errors: [],
+      fetchErrors: [],
+      fetched: [],
+      updated: false,
+      superseded: true,
+    })
+    const execRefresh = async (isLatest: () => boolean): Promise<RemoteRefreshDetail | null> => {
       const gen = generationOf(id)
       const project = findProject(projects, id)
       if (!project) return null
@@ -606,16 +762,20 @@ export function useProjectQueryScheduler(
 
       const fetchOpts = {
         timeoutMs: opts?.timeoutMs,
-        signal: opts?.signal,
+        signal,
         ...(knownBranch ? { branch: knownBranch } : {}),
       }
       let outcome: RemoteRefreshDetail | null = null
       /** 本轮 fetch 确认没动任何 ref，且已有状态缓存：跳过下面的状态重算 */
       let skipStatusReload = false
       if (opts?.branchOnly) {
-        // 后台「需同步」：逐个远程 fetch 当前分支（不传 --prune、不拉 tag/子模块）；
+        // 后台「需同步」：并行 fetch 仍需检查的远程当前分支（不传 --prune、不拉 tag/子模块）；
         // behind 由下方 loadPushStatus 的一次 for-each-ref 统一算完。
-        const result = await manager.fetchCurrentBranchForProject(id, { ...fetchOpts })
+        const result = await manager.fetchCurrentBranchForProject(id, {
+          ...fetchOpts,
+          ...(opts.remotes?.length ? { remotes: opts.remotes } : {}),
+        })
+        throwIfAborted()
         outcome = {
           failures: result.failures,
           unknown: result.unknown,
@@ -623,17 +783,27 @@ export function useProjectQueryScheduler(
           fetchErrors: [],
           fetched: [],
           updated: result.updated ?? false,
+          remoteOutcomes: result.remoteOutcomes,
         }
+        recordBranchOnlyOutcomes(id, result)
         // 只有 ref 真被更新才发布事实版本；“检查了但远程没变”不能把清理结果误标过期
         if (result.updated) recordRepoChange(id, ["remoteRefs"])
+        // 与全量路径同一口径：fetch 没动任何 ref 且缓存状态就是当前分支时跳过 for-each-ref。
+        // 任一项不确定（分支未知/对不上、updated 非明确 false）都照常重算，避免把旧 ahead/behind 当新结果。
+        const cachedStatus = pushStatuses.value[id]
+        skipStatusReload = !opts?.force
+          && result.updated === false
+          && !!knownBranch
+          && cachedStatus?.branch === knownBranch
       } else {
         // 完整刷新：一次网络 fetch 更新全部跟踪分支。
         // 失败不再吞掉——把「失败的远程数」带回调用方，批量「刷新远程」的
         // 「成功 N / 失败 M」汇总才能如实（此前只统计抛错，表现为永远 0 失败）。
         const result = await manager.fetchAllForProject(id, {
           timeoutMs: opts?.timeoutMs,
-          signal: opts?.signal,
+          signal,
         })
+        throwIfAborted()
         outcome = {
           failures: result.failures,
           unknown: 0,
@@ -642,6 +812,7 @@ export function useProjectQueryScheduler(
           fetched: result.fetched,
           updated: result.updated,
         }
+        recordFetchOutcomes(id, configuredRemoteNames(id), result.fetched, result.errorEntries, result.failures)
         if (result.updated) recordRepoChange(id, ["remoteRefs"])
         // fetch 一条 ref 都没动且已有状态缓存：跳过这次 for-each-ref。
         // 只对非 force（批量 / 后台）生效；且必须确认缓存状态就是按当前分支算的 ——
@@ -674,13 +845,36 @@ export function useProjectQueryScheduler(
       // 收尾再验一次：中止的那一轮不得把项目标成「新鲜」，否则下次进入不会重查
       throwIfAborted()
       return outcome
-    }, opts?.force ? { force: true } : undefined)
+    }
+    const task = run(id, "remoteRefresh", async (isLatest) => {
+      try {
+        const result = await execRefresh(isLatest)
+        // 被同项目的手动刷新抢占（run 序号已前进）：交回 superseded 而不是冒充成功/失败
+        if (branchController && !isLatest() && !externalSignal?.aborted) return supersededDetail()
+        return result
+      } catch (e) {
+        if (isSuperseded()) return supersededDetail()
+        throw e
+      }
+    }, {
+      force: !!opts?.force,
+      shouldCache: (result) => {
+        const detail = result as RemoteRefreshDetail | null
+        return !detail?.superseded && (detail?.failures ?? 0) === 0
+      },
+    })
     // 记录后台单分支任务：后续全量刷新要等它收尾，不能直接 join
     if (opts?.branchOnly) {
       branchOnlyTails.set(id, task)
       void task.catch(() => {}).finally(() => {
         if (branchOnlyTails.get(id) === task) branchOnlyTails.delete(id)
+        detachExternalAbort?.()
+        if (branchController && branchOnlyControllers.get(id) === branchController) {
+          branchOnlyControllers.delete(id)
+        }
       })
+    } else {
+      detachExternalAbort?.()
     }
     return task
   }
@@ -692,11 +886,21 @@ export function useProjectQueryScheduler(
   async function refreshRemote(
     id: string,
     opts?: RemoteRefreshOptions,
-  ): Promise<{ failures: number, unknown: number } | null> {
+  ): Promise<{
+    failures: number
+    unknown: number
+    remoteOutcomes?: RemoteCheckOutcome[]
+    superseded?: boolean
+  } | null> {
     const detail = await refreshRemoteDetailed(id, opts)
     if (!detail) return null
     if (opts?.remotes?.length) return null
-    return { failures: detail.failures, unknown: detail.unknown }
+    return {
+      failures: detail.failures,
+      unknown: detail.unknown,
+      ...(detail.remoteOutcomes ? { remoteOutcomes: detail.remoteOutcomes } : {}),
+      ...(detail.superseded ? { superseded: true } : {}),
+    }
   }
 
   // ── 缓存清理 ──
@@ -709,11 +913,15 @@ export function useProjectQueryScheduler(
     delete workingTrees.value[id]
     delete workingTreeEpoch.value[id]
     branchCache.delete(id)
+    branchOnlyControllers.get(id)?.abort()
+    branchOnlyControllers.delete(id)
     branchOnlyTails.delete(id)
     dirty.delete(id)
     writeGenerations.delete(id)
     // 编辑/删除/导入后必须允许立刻重试：失败冷却随项目状态一起失效
     remoteCheckFailedAt.delete(id)
+    forEachRemoteEntry(remoteFreshAt, id, (key) => remoteFreshAt.delete(key))
+    forEachRemoteEntry(remoteFailedAt, id, (key) => remoteFailedAt.delete(key))
     remoteDetectionAt.delete(id)
     // 递增代数：在飞查询完成时据此丢弃结果，避免旧路径状态回写
     generations.set(id, generationOf(id) + 1)
@@ -743,6 +951,7 @@ export function useProjectQueryScheduler(
     loadedAt,
     queryVersion,
     isFresh,
+    isRemoteFresh,
     markRemoteCheckFailed,
     clearRemoteCheckFailure,
     isRemoteCheckCoolingDown,

@@ -1,10 +1,12 @@
-// 「需同步」视图的检查编排：阶段进度 + 本地→远程串行 + 可取消 + 逐个远程单分支 fetch
+// 「需同步」视图的检查编排：阶段进度 + 本地→远程串行 + 可取消 + 按远程状态补查单分支 fetch
 //
 // 背景（两次事故后固化，勿回退）：
 //   ① 进入视图的 await 链里绝不做全量 fetch —— fetch 是网络往返，N 个项目串下来
 //      会把「切视图」变成分钟级等待；
 //   ② 不得复用 useBatchProgress.runBatch —— 它的全局串行锁会把后续视图切换全部堵住；
 //   ③ 本地状态补载与远程检查必须**串行**：本地池真正结束（不是渲染预算到期）后才开网络。
+//   ④ 远程检查按 (项目, 远程) 记录新鲜度与失败冷却，只排队过期远程；网络并发由 RemoteOps
+//      的全局信号量（6）封顶；被同项目手动刷新抢占的后台任务记 skipped 而非失败。
 //
 // 本 composable 只负责编排，不直接发 git 命令：
 //   本地补载由调用方注入（ensureSmartViewData），远程取消时通过 stopLocal 通知调用方作废本地池；
@@ -18,9 +20,15 @@ import { TimerRegistry } from "@/utils/timerRegistry"
 import { REMOTE_CHECK_FAILURE_BACKOFF_MS, REMOTE_CHECK_FRESH_MS } from "../types/queryScheduler"
 import { createNeedsSyncProgress, isNeedsSyncActivePhase } from "../types/syncProgress"
 import { poolProcess } from "../utils/runtime"
+import { getProjectRemoteNames } from "../utils/platform"
 
-/** 单次远程检查并发上限（网络命令走独立网络池，此处再限一层避免一次性打满远程） */
-const NEEDS_SYNC_FETCH_CONCURRENCY = 4
+/**
+ * 同时在飞的项目任务上限。
+ *
+ * 实际网络并发由 RemoteOps 的全局共享信号量（6 个槽位）封顶；这里放大项目层并发，
+ * 是为了避免一个慢远程占住整个项目任务期间，其他项目连排队都进不来。
+ */
+const NEEDS_SYNC_FETCH_CONCURRENCY = 12
 
 /**
  * 单项目 fetch 超时（ms）。
@@ -174,7 +182,7 @@ export function useNeedsSyncCheck(deps: NeedsSyncCheckDeps) {
     })
   }
 
-  /** 远程阶段：逐项目 fetch（逐个远程、单分支、短超时、可中止） */
+  /** 远程阶段：项目任务并发排队，项目内远程经全局信号量并行 fetch（单分支、短超时、可中止） */
   async function runRemote(runToken: number, force: boolean): Promise<void> {
     if (token !== runToken) return
     // 捕获本轮 signal：controller 变量会被下一轮替换，闭包里必须用本轮的那个
@@ -210,9 +218,32 @@ export function useNeedsSyncCheck(deps: NeedsSyncCheckDeps) {
         progress.remote.done++
         return
       }
-      // 失败冷却窗口内不再重试：不 spawn git，但仍计入 failed（结果仍是「没查成」），
-      // 避免每次切回视图都为同一个不可达远程重新付一次超时。
-      if (!force && deps.scheduler.isRemoteCheckCoolingDown(project.id, failureBackoffMs)) {
+      // 只排队仍需检查的远程：成功且未过期的（按项目级新鲜度已过滤）跳过；失败冷却中的远程
+      // 单独剔出，不 spawn、也不阻塞同项目其他健康远程，但项目仍按「没查全」计 failed。
+      const configuredNames = getProjectRemoteNames(project).map((r) => r.name)
+      let requested: string[] | undefined
+      let coolingCount = 0
+      if (configuredNames.length > 0) {
+        const stale = force
+          ? configuredNames
+          : configuredNames.filter((name) => !deps.scheduler.isRemoteFresh(project.id, name, ttlMs))
+        if (stale.length === 0) {
+          progress.remote.done++
+          return
+        }
+        const cooling = force
+          ? []
+          : stale.filter((name) => deps.scheduler.isRemoteCheckCoolingDown(project.id, failureBackoffMs, name))
+        coolingCount = cooling.length
+        requested = stale.filter((name) => !cooling.includes(name))
+        if (requested.length === 0) {
+          // 该项目的待查远程全在失败冷却窗口内：不 spawn git，但仍如实计为没查成
+          progress.remote.failed++
+          progress.remote.done++
+          return
+        }
+      } else if (!force && deps.scheduler.isRemoteCheckCoolingDown(project.id, failureBackoffMs)) {
+        // 无远程项目仍需尊重项目级冷却（兼容旧状态与首次探测失败）
         progress.remote.failed++
         progress.remote.done++
         return
@@ -227,21 +258,37 @@ export function useNeedsSyncCheck(deps: NeedsSyncCheckDeps) {
           // 多远程项目因此漏掉 behind；这里把完整性交给一次统一的 loadPushStatus。
           branchOnly: true,
           signal,
+          ...(requested ? { remotes: requested } : {}),
         })
         if (token !== runToken) return
+        if (outcome?.superseded) {
+          // 被同项目的手动刷新抢占：跳过不是失败，状态交给手动刷新写
+          progress.remote.skipped++
+          return
+        }
+        const attemptFailures = outcome?.failures ?? 0
+        const outcomes = outcome?.remoteOutcomes
+        // 逐远程结果存在时，新鲜度/冷却已由调度器刷新管线按远程落库（唯一权威）；
+        // 仅旧式无明细结果在这里回退到项目级清理/标记，避免双份写入。
+        if (!outcomes?.length) {
+          if (attemptFailures > 0) deps.scheduler.markRemoteCheckFailed(project.id)
+          else deps.scheduler.clearRemoteCheckFailure(project.id)
+        }
         // 失败计数只取真实 failures：unknown 是 detached / 首次推送尚无远端分支，
         // 不是检查失败，不能计入「N 个检查失败」。
-        if (outcome && outcome.failures > 0) {
-          deps.scheduler.markRemoteCheckFailed(project.id)
+        // 同一项目还有冷却中的远程时，本轮同样不算查全（failed 按项目计一次）。
+        if (attemptFailures > 0 || coolingCount > 0) {
           progress.remote.failed++
-        } else {
-          deps.scheduler.clearRemoteCheckFailure(project.id)
         }
       } catch {
         if (token !== runToken) return
         if (signal?.aborted) progress.remote.skipped++
         else {
-          deps.scheduler.markRemoteCheckFailed(project.id)
+          if (requested?.length) {
+            for (const name of requested) deps.scheduler.markRemoteCheckFailed(project.id, name)
+          } else {
+            deps.scheduler.markRemoteCheckFailed(project.id)
+          }
           progress.remote.failed++
         }
       } finally {

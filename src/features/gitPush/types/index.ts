@@ -137,6 +137,7 @@ export type {
   ProjectQueryKind,
   ProjectQueryScheduler,
   ProjectStatusMode,
+  RemoteCheckOutcome,
   RemoteRefreshDetail,
   RemoteRefreshOptions,
   RepoStateDomain,

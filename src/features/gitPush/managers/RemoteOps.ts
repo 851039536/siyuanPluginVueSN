@@ -14,6 +14,7 @@ import type { GitExecutor } from "./GitExecutor"
 import type { ProjectStore } from "./ProjectStore"
 import type { ProjectWriteLock } from "./ProjectWriteLock"
 import type { RemoteOpOptions, RemoteProgressEvent } from "../types/pipeline"
+import type { RemoteCheckOutcome } from "../types/queryScheduler"
 import { createGitProgressParser } from "../utils/gitProgress"
 import { redactUrlCredentials } from "../utils/redact"
 // 直连纯模块而非 "../utils" 桶：桶会转出依赖运行时 "siyuan" 的模块，
@@ -25,6 +26,7 @@ import { buildBranchFetchArgs, buildFullFetchArgs, isMissingRemoteRefError, isUn
 import { attachCommitStats, markContentEquivalence, splitDivergedFiles } from "../utils/remoteCompare"
 import { enhanceRemoteError } from "../utils/pushError"
 import { createRefUpdateTracker } from "../utils/refUpdateDetector"
+import { createAsyncSemaphore } from "../utils/asyncSemaphore"
 import { resolveValidPathWithSource } from "../utils/project"
 import { getErrorMessage } from "@/utils/stringUtils"
 
@@ -230,6 +232,15 @@ export class RemoteOps {
 
   /** 后台单分支检查是否不支持可选开关（`--no-write-fetch-head` + `--no-auto-gc`） */
   private branchFetchOptionalUnsupported = false
+
+  /**
+   * 所有后台单分支 fetch 共享的全局网络槽位。
+   *
+   * 项目内多远程可并行排队，但同时在飞的 fetch 不超过上限：
+   *   · 同一仓库的并发只有在 `--no-write-fetch-head`/`--no-auto-gc` 可用时才发起；
+   *   · 老 git 不支持时该仓库回退串行，避免抢 FETCH_HEAD 锁。
+   */
+  private branchFetchSemaphore = createAsyncSemaphore(6)
 
   constructor(executor: GitExecutor, store: ProjectStore, storage: GitPushStorage, writeLock: ProjectWriteLock) {
     this.executor = executor
@@ -1106,92 +1117,122 @@ export class RemoteOps {
   }
 
   /**
-   * 后台「需同步」检查：逐个远程只 fetch 当前分支，返回失败/无法判定计数。
+   * 后台「需同步」检查：项目内远程并行（受共享信号量限流）只 fetch 当前分支。
    *
    * 为什么逐个远程都 fetch：检查面对的是「所有已配置平台」的完整状态，任一平台都不能跳过
    * （某平台已最新不代表镜像平台也最新）。单分支 + 不传 `--prune`、不拉 tag/子模块，
    * 把网络体积压到只更新 `refs/remotes/<remote>/<branch>`。
    * 逐远程 behind 不在这里算：调用方随后一次 `loadPushStatus`（for-each-ref）统一算完，
-   * 避免每个平台各付一次进程。
+   * 避免每个平台各付一次进程；`remoteOutcomes` 供调度层按远程记录新鲜度/冷却。
    *
    * @returns `failures` fetch 失败（网络/权限/非空 ref 等）的平台数；
    *          `unknown` 无法判定（detached / 首次推送远端尚无该分支）的平台数——**不是失败**。
    * @param opts.branch 已知当前分支（调度器缓存命中时传入，省一次 rev-parse）
+   * @param opts.remotes 只检查这些远程（已新鲜/冷却中的远程由调度层过滤）
    */
   async fetchCurrentBranchForProject(
     id: string,
-    opts?: { timeoutMs?: number, signal?: AbortSignal, branch?: string },
-  ): Promise<{ failures: number, unknown: number, updated: boolean }> {
+    opts?: { timeoutMs?: number, signal?: AbortSignal, branch?: string, remotes?: string[] },
+  ): Promise<{ failures: number, unknown: number, updated: boolean, remoteOutcomes: RemoteCheckOutcome[] }> {
     const project = await this.store.getProjectById(id)
-    if (!project) return { failures: 0, unknown: 0, updated: false }
+    if (!project) return { failures: 0, unknown: 0, updated: false, remoteOutcomes: [] }
 
     const { cwd } = createPathWarningContext(project)
     // 国内直连平台优先：60s 预算内先完成 gitee/cnb，github 最慢，放最后（所有平台仍都会 fetch）
-    const remotes = orderRemotesForBackgroundCheck(project)
-    if (remotes.length === 0) return { failures: 0, unknown: 0, updated: false }
+    const requested = opts?.remotes?.length ? new Set(opts.remotes) : null
+    const remotes = orderRemotesForBackgroundCheck(project).filter(({ name }) => !requested || requested.has(name))
+    if (remotes.length === 0) return { failures: 0, unknown: 0, updated: false, remoteOutcomes: [] }
 
     // 分支名优先用调用方缓存值（调度器已解析过）；否则解析一次
     const branch = opts?.branch ?? await this.executor.getCurrentBranch(cwd)
     // 单分支模式必须先知道分支：detached / unborn 无法构造 refspec，直接按「无法判定」上报
-    if (!branch) return { failures: 0, unknown: 1, updated: false }
-    let failures = 0
-    let unknown = 0
-    const refUpdates = createRefUpdateTracker()
-    for (const { name } of remotes) {
-      if (opts?.signal?.aborted) break
-      try {
-        // 短超时 fetch：不可达远程快速失败，不拖住整批
-        await this.fetchCurrentBranchOnly(cwd, name, branch, opts, (chunk, stream) => {
-          if (stream === "stderr") refUpdates.push(name, chunk)
-        })
-      } catch (e: unknown) {
-        // 首次推送：远端还没有该分支，fetch 必然报错；这是已知状态，不是检查失败
-        if (isMissingRemoteRefError(getErrorMessage(e))) {
-          unknown++
-        } else {
-          // 该平台不可用（已失效/网络不通/无权限）：计失败，继续尝试下一个平台
-          failures++
-        }
+    if (!branch) {
+      return {
+        failures: 0,
+        unknown: remotes.length,
+        updated: false,
+        remoteOutcomes: remotes.map(({ name }) => ({ name, status: "unknown" })),
       }
     }
-    return { failures, unknown, updated: refUpdates.updated }
-  }
+    const signal = opts?.signal
+    const deadline = opts?.timeoutMs ? Date.now() + opts.timeoutMs : 0
+    const refUpdates = createRefUpdateTracker()
+    const outcomes = new Map<string, RemoteCheckOutcome["status"]>()
 
-  /**
-   * 单分支 fetch（后台「需同步」检查专用）。
-   *
-   * 只更新 `refs/remotes/<remote>/<branch>`：其他远程分支的跟踪 ref 保持旧值，
-   * 由手动「刷新远程」或探测层全量更新。这是本轮刻意取舍（见计划文档 §5.2）。
-   *
-   * 可选开关在首次失败（unknown option）时回退到基础参数并记住结果，
-   * 兼容老版本 git（`--no-write-fetch-head` 需 2.29+、`--no-auto-gc` 需 2.23+）。
-   */
-  private async fetchCurrentBranchOnly(
-    cwd: string,
-    remoteName: string,
-    branch: string,
-    opts?: { timeoutMs?: number, signal?: AbortSignal },
-    capture?: (chunk: string, stream: "stdout" | "stderr") => void,
-  ): Promise<void> {
-    const withOptional = !this.branchFetchOptionalUnsupported
-    try {
-      await this.executor.execGit(
-        cwd,
-        buildBranchFetchArgs(remoteName, branch, { optionalFlags: withOptional }),
-        opts?.signal,
-        opts?.timeoutMs,
-        capture,
-      )
-    } catch (e) {
-      if (!withOptional || !isUnknownOptionError(getErrorMessage(e))) throw e
-      this.branchFetchOptionalUnsupported = true
-      await this.executor.execGit(
-        cwd,
-        buildBranchFetchArgs(remoteName, branch, { optionalFlags: false }),
-        opts?.signal,
-        opts?.timeoutMs,
-        capture,
-      )
+    const classify = (e: unknown): RemoteCheckOutcome["status"] => {
+      if (signal?.aborted) return "skipped"
+      return isMissingRemoteRefError(getErrorMessage(e)) ? "unknown" : "failed"
+    }
+
+    /** 槽位等待也计入本次超时：拿到槽位时只剩剩余时间，不在排队后又重新给满超时 */
+    const runFetch = async (name: string, optionalFlags: boolean): Promise<void> => {
+      await this.branchFetchSemaphore.run(async () => {
+        if (signal?.aborted) throw new Error("操作已取消")
+        const remaining = deadline ? deadline - Date.now() : undefined
+        if (remaining !== undefined && remaining <= 0) throw new Error("操作超时")
+        await this.executor.execGit(
+          cwd,
+          buildBranchFetchArgs(name, branch, { optionalFlags }),
+          signal,
+          remaining,
+          (chunk, stream) => {
+            if (stream === "stderr") refUpdates.push(name, chunk)
+          },
+        )
+      }, signal)
+    }
+
+    const fetchOne = async (name: string, optionalFlags: boolean): Promise<void> => {
+      try {
+        await runFetch(name, optionalFlags)
+        outcomes.set(name, "ok")
+      } catch (e: unknown) {
+        outcomes.set(name, classify(e))
+      }
+    }
+
+    if (this.branchFetchOptionalUnsupported) {
+      // 老 git 回退：同仓库多远程串行，避免并发 fetch 抢 FETCH_HEAD
+      for (const { name } of remotes) {
+        if (signal?.aborted) outcomes.set(name, "skipped")
+        else await fetchOne(name, false)
+      }
+    } else {
+      const fallback: string[] = []
+      await Promise.all(remotes.map(async ({ name }) => {
+        if (signal?.aborted) {
+          outcomes.set(name, "skipped")
+          return
+        }
+        try {
+          await runFetch(name, true)
+          outcomes.set(name, "ok")
+        } catch (e: unknown) {
+          if (!signal?.aborted && isUnknownOptionError(getErrorMessage(e))) {
+            // 首次发现老 git：先记下，整批并行任务收尾后再串行重试，避免无开关的并发重试抢锁
+            this.branchFetchOptionalUnsupported = true
+            fallback.push(name)
+          } else {
+            outcomes.set(name, classify(e))
+          }
+        }
+      }))
+      for (const { name } of remotes) {
+        if (!fallback.includes(name)) continue
+        if (signal?.aborted) outcomes.set(name, "skipped")
+        else await fetchOne(name, false)
+      }
+    }
+
+    const remoteOutcomes: RemoteCheckOutcome[] = remotes.map(({ name }) => ({
+      name,
+      status: outcomes.get(name) ?? "skipped",
+    }))
+    return {
+      failures: remoteOutcomes.filter((o) => o.status === "failed").length,
+      unknown: remoteOutcomes.filter((o) => o.status === "unknown").length,
+      updated: refUpdates.updated,
+      remoteOutcomes,
     }
   }
 

@@ -1023,12 +1023,13 @@ const { compareBaseBranch, loadCompareBaseBranch, setCompareBaseBranch } = useCo
  *      同时并发，等于 3N 级进程（每项目 status + for-each-ref + rev-parse）同时起飞，
  *      正是「一进视图 CPU 打满」的直接原因。
  *
- * 现在的策略（严格串行、每项目一次）：
+ * 现在的策略（本地池收尾后进入远程阶段；每个项目只重算一次 pushStatus）：
  *   ① 本地 ensure（有缓存立即返回，无缓存按渲染预算等）→ 渲染；
- *   ② 远程检查（后台、独立池、单飞）→ 每个项目做一轮 fetch 并顺带回填 pushStatus；
+ *   ② 远程检查（后台、全局远程任务池限 6 并发、单飞）→ 只补查过期远程；
+ *     项目内远程并行 fetch，全部远程 settle 后回填一次 pushStatus；手动刷新优先并抢占后台任务；
  *   ③ 全程不并行跑第 ①② 步的全量。
  *
- * 编排细节（阶段进度、取消、预算、单分支 fetch、5min 新鲜度）已下沉到
+ * 编排细节（阶段进度、取消、预算、单分支 fetch、每远程 5min 新鲜度）已下沉到
  * `useNeedsSyncCheck`；本文件只负责把本地补载与视图生命周期接进去。
  */
 /**

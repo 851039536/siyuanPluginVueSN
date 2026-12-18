@@ -762,7 +762,7 @@ describe("useProjectQueryScheduler —— 后台单分支检查（branchOnly / s
       getWorkingTreeStatus: vi.fn(),
       checkPushStatus: vi.fn(async () => ({ branch: "main", remotes: {}, needsPush: false })),
       refreshRemotes: vi.fn(async () => makeProject()),
-      fetchCurrentBranchForProject: vi.fn(async () => ({ failures: 0, unknown: 0 })),
+      fetchCurrentBranchForProject: vi.fn(async (_id?: string, _opts?: any) => ({ failures: 0, unknown: 0 })),
     }
     return { manager }
   }
@@ -779,10 +779,11 @@ describe("useProjectQueryScheduler —— 后台单分支检查（branchOnly / s
       signal: controller.signal,
     })
 
-    expect(manager.fetchCurrentBranchForProject).toHaveBeenCalledWith("P1", {
-      timeoutMs: 20000,
-      signal: controller.signal,
-    })
+    const passed = manager.fetchCurrentBranchForProject.mock.calls[0]?.[1]
+    expect(passed).toMatchObject({ timeoutMs: 20000 })
+    // 后台任务用自己的组合控制器，外部 signal 中止会联动到它
+    expect(passed?.signal).toBeInstanceOf(AbortSignal)
+    expect(passed?.signal?.aborted).toBe(false)
     expect(outcome).toEqual({ failures: 0, unknown: 0 })
   })
 
@@ -860,6 +861,139 @@ describe("useProjectQueryScheduler —— 后台单分支检查（branchOnly / s
 
     scheduler.clearProject("P1")
     expect(scheduler.isFresh("P1", "remoteRefresh", 5 * 60 * 1000)).toBe(false)
+  })
+
+  it("部分远程失败不写新鲜度：失败冷却结束后后台仍能再次重试", async () => {
+    const manager = {
+      ...makeBranchOnlyManager().manager,
+      fetchCurrentBranchForProject: vi.fn(async () => ({ failures: 1, unknown: 0, updated: false })),
+    }
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    const outcome = await scheduler.refreshRemote("P1", { branchOnly: true, skipRemoteDetection: true })
+
+    expect(outcome).toEqual({ failures: 1, unknown: 0 })
+    // 失败不是「已检查」：否则下一次进入会在 5 分钟 TTL 内直接跳过，冷却永远等不到
+    expect(scheduler.isFresh("P1", "remoteRefresh", 5 * 60 * 1000)).toBe(false)
+  })
+
+  it("branchOnly 未动任何 ref 且缓存分支一致：跳过 fetch 后的状态重算", async () => {
+    const fetch = vi.fn(async () => ({ failures: 0, unknown: 0, updated: false }))
+    const manager = {
+      ...makeBranchOnlyManager().manager,
+      fetchCurrentBranchForProject: fetch,
+    }
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    scheduler.setBranch("P1", "main")
+    await scheduler.loadPushStatus("P1", { branch: "main" })
+    expect(manager.checkPushStatus).toHaveBeenCalledTimes(1)
+
+    await scheduler.refreshRemote("P1", { branchOnly: true, skipRemoteDetection: true })
+
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(manager.checkPushStatus).toHaveBeenCalledTimes(1)
+  })
+
+  it("branchOnly 更新了 ref 或缓存分支对不上：照常重算状态", async () => {
+    const fetch = vi.fn(async () => ({ failures: 0, unknown: 0, updated: true }))
+    const manager = {
+      ...makeBranchOnlyManager().manager,
+      fetchCurrentBranchForProject: fetch,
+    }
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    scheduler.setBranch("P1", "main")
+    await scheduler.loadPushStatus("P1", { branch: "main" })
+    await scheduler.refreshRemote("P1", { branchOnly: true, skipRemoteDetection: true })
+    expect(manager.checkPushStatus).toHaveBeenCalledTimes(2)
+
+    fetch.mockResolvedValue({ failures: 0, unknown: 0, updated: false })
+    scheduler.setBranch("P1", "dev")
+    await scheduler.refreshRemote("P1", { branchOnly: true, skipRemoteDetection: true })
+    // 缓存状态仍是按 main 算的，不能当成 dev 的结果
+    expect(manager.checkPushStatus).toHaveBeenCalledTimes(3)
+  })
+
+  it("每远程新鲜度：只补查过期远程，单平台刷新只标记该远程", async () => {
+    projects.value = [{ ...makeProject(), githubRemote: "gh", giteeRemote: "ge" } as GitProject]
+    const manager = {
+      ...makeBranchOnlyManager().manager,
+      fetchAllForProject: vi.fn(async (_id?: string, opts?: any) => ({
+        fetched: opts?.remotes ?? [],
+        errors: [],
+        failures: 0,
+        errorEntries: [],
+      })),
+      fetchCurrentBranchForProject: vi.fn(async (_id?: string, opts?: any) => ({
+        failures: 0,
+        unknown: 0,
+        updated: false,
+        remoteOutcomes: (opts?.remotes ?? []).map((name: string) => ({ name, status: "ok" as const })),
+      })),
+    }
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    await scheduler.refreshRemote("P1", { remotes: ["gh"] })
+    expect(scheduler.isRemoteFresh("P1", "gh", 60_000)).toBe(true)
+    expect(scheduler.isRemoteFresh("P1", "ge", 60_000)).toBe(false)
+    // 只刷一个平台不代表整个项目新鲜
+    expect(scheduler.isFresh("P1", "remoteRefresh", 60_000)).toBe(false)
+
+    await scheduler.refreshRemote("P1", { branchOnly: true, skipRemoteDetection: true, remotes: ["ge"] })
+    expect(scheduler.isRemoteFresh("P1", "ge", 60_000)).toBe(true)
+    expect(scheduler.isFresh("P1", "remoteRefresh", 60_000)).toBe(true)
+  })
+
+  it("每远程失败：失败远程不新鲜且只冷却它，同项目健康远程仍新鲜", async () => {
+    projects.value = [{ ...makeProject(), githubRemote: "gh", giteeRemote: "ge" } as GitProject]
+    const manager = {
+      ...makeBranchOnlyManager().manager,
+      fetchCurrentBranchForProject: vi.fn(async () => ({
+        failures: 1,
+        unknown: 0,
+        updated: false,
+        remoteOutcomes: [
+          { name: "gh", status: "failed" as const },
+          { name: "ge", status: "ok" as const },
+        ],
+      })),
+    }
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    await scheduler.refreshRemote("P1", { branchOnly: true, skipRemoteDetection: true })
+
+    expect(scheduler.isRemoteFresh("P1", "gh", 60_000)).toBe(false)
+    expect(scheduler.isRemoteFresh("P1", "ge", 60_000)).toBe(true)
+    expect(scheduler.isFresh("P1", "remoteRefresh", 60_000)).toBe(false)
+    expect(scheduler.isRemoteCheckCoolingDown("P1", 120_000, "gh")).toBe(true)
+    expect(scheduler.isRemoteCheckCoolingDown("P1", 120_000, "ge")).toBe(false)
+  })
+
+  it("手动刷新抢占后台单分支 fetch：中止并等其收尾，只发一轮完整 fetch", async () => {
+    let capturedSignal: AbortSignal | undefined
+    const manager = {
+      getBranch: vi.fn(async () => "main"),
+      getWorkingTreeStatus: vi.fn(),
+      checkPushStatus: vi.fn(async () => ({ branch: "main", remotes: {}, needsPush: false })),
+      refreshRemotes: vi.fn(async () => makeProject()),
+      fetchAllForProject: vi.fn(async () => ({ fetched: ["origin"], errors: [], failures: 0, errorEntries: [] })),
+      fetchCurrentBranchForProject: vi.fn((_id: string, opts?: { signal?: AbortSignal }) => {
+        capturedSignal = opts?.signal
+        return new Promise<never>((_, reject) => {
+          opts?.signal?.addEventListener("abort", () => reject(new Error("操作已取消")), { once: true })
+        })
+      }),
+    }
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    const background = scheduler.refreshRemote("P1", { branchOnly: true, skipRemoteDetection: true })
+    await Promise.resolve()
+    await scheduler.refreshRemote("P1", { force: true, skipRemoteDetection: true })
+
+    expect(capturedSignal?.aborted).toBe(true)
+    expect(manager.fetchAllForProject).toHaveBeenCalledTimes(1)
+    await expect(background).resolves.toMatchObject({ superseded: true })
   })
 })
 

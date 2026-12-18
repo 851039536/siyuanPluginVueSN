@@ -114,6 +114,7 @@ import {
   INDEX_META_VERSION,
 } from "./types/indexCache"
 import { clampProbeConfig } from "./types/probeConfig"
+import { clampRemoteCheckPlatforms } from "./types/remoteCheckPlatforms"
 import { GitPushStorage } from "./types/storage"
 import {
   buildDesktopTransferPayload,
@@ -837,6 +838,16 @@ export class GitPushManager {
   /** 保存实时探测配置（归一化后落盘，保证内存与磁盘口径一致） */
   async setProbeConfig(config: Partial<ProbeConfig>): Promise<void> {
     await this.storage.probeConfig.save(clampProbeConfig(config))
+  }
+
+  /** 读取「需同步」后台检查的平台白名单（缺省/非法回落全部平台） */
+  async getRemoteCheckPlatforms(): Promise<PlatformKey[]> {
+    return clampRemoteCheckPlatforms(await this.storage.remoteCheckPlatforms.loadOrDefault())
+  }
+
+  /** 保存「需同步」后台检查的平台白名单（归一化后落盘） */
+  async setRemoteCheckPlatforms(platforms: PlatformKey[]): Promise<void> {
+    await this.storage.remoteCheckPlatforms.save(clampRemoteCheckPlatforms(platforms))
   }
 
   cancelOp(id: string, action?: "push" | "pull"): void { return this.executor.cancelOp(id, action) }

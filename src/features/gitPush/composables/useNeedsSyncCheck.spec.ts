@@ -10,6 +10,7 @@
 // 用假 scheduler / 假 loadLocal，不启动任何 git 子进程。
 import type { ProjectQueryScheduler } from "../types/queryScheduler"
 import type { GitProject } from "../types/storage"
+import type { PlatformKey } from "../types/meta"
 import {
   afterEach,
   describe,
@@ -46,6 +47,7 @@ interface HarnessOptions {
   /** 预置某个远程已在新鲜窗口内 */
   remoteFresh?: (id: string, remote: string) => boolean
   projects?: GitProject[]
+  enabledPlatforms?: PlatformKey[]
   refreshRemote?: (
     id: string,
     opts?: { signal?: AbortSignal },
@@ -106,6 +108,7 @@ function makeHarness(opts: HarnessOptions = {}) {
     showArchived: () => includeArchived,
     loadLocal,
     stopLocal,
+    enabledPlatforms: opts.enabledPlatforms ? () => opts.enabledPlatforms! : undefined,
     concurrency: 2,
     budgetMs: opts.budgetMs ?? 60000,
     doneVisibleMs: 3000,
@@ -510,6 +513,44 @@ describe("useNeedsSyncCheck —— 归档口径与失败冷却", () => {
     expect(markRemoteCheckFailed).not.toHaveBeenCalled()
     expect(clearRemoteCheckFailure).not.toHaveBeenCalled()
     expect(check.progress.lastCheckedAt).toBe(0)
+    finishLocal()
+    check.dispose()
+  })
+
+  it("平台白名单：只检查勾选平台，跳过只配置了未勾选平台的项目", async () => {
+    const projects = [
+      { ...makeProject("A"), githubRemote: "gh", giteeRemote: "ge" } as GitProject,
+      { ...makeProject("B"), githubRemote: "only-gh" } as GitProject,
+    ]
+    const { check, refreshRemote, hooks, finishLocal } = makeHarness({
+      projects,
+      enabledPlatforms: ["gitee"],
+    })
+    void check.start()
+    hooks.current?.onSettled?.()
+    await drain()
+
+    // B 只配置 GitHub（未勾选）→ 整项目排除；A 只把 Gitee 远程交给 fetch
+    expect(refreshRemote.mock.calls.map((c) => c[0])).toEqual(["A"])
+    expect(refreshRemote.mock.calls[0]?.[1]).toMatchObject({ remotes: ["ge"] })
+    expect(check.progress.remote).toMatchObject({ done: 1, total: 1, failed: 0 })
+    finishLocal()
+    check.dispose()
+  })
+
+  it("混合项目只按勾选远程算新鲜度：勾选远程都新鲜则不再入队", async () => {
+    const projects = [{ ...makeProject("A"), githubRemote: "gh", giteeRemote: "ge" } as GitProject]
+    const { check, refreshRemote, hooks, finishLocal } = makeHarness({
+      projects,
+      enabledPlatforms: ["gitee"],
+      remoteFresh: (id, remote) => id === "A" && remote === "ge",
+    })
+    void check.start()
+    hooks.current?.onSettled?.()
+    await drain()
+
+    expect(refreshRemote).not.toHaveBeenCalled()
+    expect(check.progress.phase).toBe("idle")
     finishLocal()
     check.dispose()
   })

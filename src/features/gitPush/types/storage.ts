@@ -10,6 +10,7 @@ import type { CodeReportData, CodeReportPrefs } from "./report"
 import { DEFAULT_REPORT_PREFS } from "./report"
 import type { ProbeConfig } from "./probeConfig"
 import { DEFAULT_PROBE_CONFIG } from "./probeConfig"
+import { DEFAULT_REMOTE_CHECK_PLATFORMS } from "./remoteCheckPlatforms"
 import type { PushProfile } from "./pushProfile"
 import { PluginStorage } from "@/utils/pluginStorage"
 import { TypedStorage } from "@/utils/typedStorage"
@@ -790,6 +791,8 @@ export class GitPushStorage {
   readonly scanDir: TypedStorage<string>
   /** 实时探测配置（文件监听 / 工作区轮询 / 网络轮询三层，持久化） */
   readonly probeConfig: TypedStorage<ProbeConfig>
+  /** 「需同步」后台远程检查只查哪些平台（默认全部；空/非法回落全部） */
+  readonly remoteCheckPlatforms: TypedStorage<PlatformKey[]>
   /** 推送账号列表（令牌密文落盘，明文只在运行时内存中） */
   readonly pushProfiles: TypedStorage<PushProfile[]>
   /** 全局默认推送账号 ID（空串 = 不套用任何账号，使用系统 Git 配置） */
@@ -833,6 +836,11 @@ export class GitPushStorage {
     this.indexMaxCommits = new TypedStorage(storage, "git-push-index-max-commits", DEFAULT_INDEX_MAX_COMMITS)
     this.scanDir = new TypedStorage(storage, "git-push-scan-dir", "")
     this.probeConfig = new TypedStorage(storage, "git-push-probe-config", DEFAULT_PROBE_CONFIG)
+    this.remoteCheckPlatforms = new TypedStorage<PlatformKey[]>(
+      storage,
+      "git-push-remote-check-platforms",
+      DEFAULT_REMOTE_CHECK_PLATFORMS,
+    )
     this.pushProfiles = new TypedStorage(storage, "git-push-profiles", DEFAULT_PUSH_PROFILES)
     this.defaultPushProfileId = new TypedStorage(storage, "git-push-default-profile", "")
   }

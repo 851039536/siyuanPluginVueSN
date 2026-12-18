@@ -64,9 +64,11 @@
               :concurrency="concurrency"
               :network-timeout="networkTimeout"
               :local-timeout="localTimeout"
+              :remote-check-platforms="remoteCheckPlatforms"
               @save="$emit('save', $event)"
               @save-network-timeout="$emit('saveNetworkTimeout', $event)"
               @save-local-timeout="$emit('saveLocalTimeout', $event)"
+              @save-remote-check-platforms="$emit('saveRemoteCheckPlatforms', $event)"
             />
             <IndexSettingsSection
               :i18n="i18n"
@@ -138,6 +140,7 @@ import type {
   CommitAnalysisViewSettings,
   CommitRuleConfig,
   GitPushManager,
+  PlatformKey,
   ProbeConfig,
   ProjectCategory,
 } from "../../types"
@@ -165,6 +168,8 @@ defineProps<{
   networkTimeout: number
   /** 本地命令超时（秒） */
   localTimeout: number
+  /** 「需同步」后台远程检查平台白名单（默认全部） */
+  remoteCheckPlatforms: PlatformKey[]
   /** 提交规则配置（最短描述阈值 + 可选规则开关） */
   ruleConfig: CommitRuleConfig
   pushBranchMode: "all" | "head"
@@ -191,6 +196,7 @@ const emit = defineEmits<{
   save: [value: number]
   saveNetworkTimeout: [value: number]
   saveLocalTimeout: [value: number]
+  saveRemoteCheckPlatforms: [platforms: PlatformKey[]]
   /** 提交规则配置局部更新（阈值提交与开关即时保存共用） */
   saveRuleConfig: [patch: Partial<CommitRuleConfig>]
   saveBranchMode: [mode: "all" | "head"]

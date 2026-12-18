@@ -145,6 +145,11 @@ export type {
   RunQueryOptions,
 } from "./queryScheduler"
 export { REMOTE_CHECK_FRESH_MS } from "./queryScheduler"
+export {
+  ALL_REMOTE_CHECK_PLATFORMS,
+  clampRemoteCheckPlatforms,
+  DEFAULT_REMOTE_CHECK_PLATFORMS,
+} from "./remoteCheckPlatforms"
 
 // ── 重导出撤销 / reset / reflog 类型（undo.ts / reflog.ts）──
 export type { ResetMode, UndoOutcome, UndoResult } from "./undo"

@@ -13,6 +13,7 @@
 //   网络检查走 scheduler.refreshRemote（单飞 / 新鲜度 / 迟到结果丢弃仍由调度器唯一权威）。
 import type { Ref } from "vue"
 import type { ProjectQueryScheduler } from "../types/queryScheduler"
+import type { PlatformKey } from "../types/meta"
 import type { GitProject } from "../types/storage"
 import type { NeedsSyncProgressView } from "../types/syncProgress"
 import { reactive } from "vue"
@@ -21,6 +22,7 @@ import { REMOTE_CHECK_FAILURE_BACKOFF_MS, REMOTE_CHECK_FRESH_MS } from "../types
 import { createNeedsSyncProgress, isNeedsSyncActivePhase } from "../types/syncProgress"
 import { poolProcess } from "../utils/runtime"
 import { getProjectRemoteNames } from "../utils/platform"
+import { ALL_REMOTE_CHECK_PLATFORMS } from "../types/remoteCheckPlatforms"
 
 /**
  * 同时在飞的项目任务上限。
@@ -65,6 +67,8 @@ export interface NeedsSyncCheckDeps {
   isPaused: () => boolean
   /** 是否包含归档项目（false 时跳过 archived） */
   showArchived: () => boolean
+  /** 只检查这些平台的后台远程（缺省 = 全部平台；空数组同样按全部处理） */
+  enabledPlatforms?: () => readonly PlatformKey[]
   /** 本地状态补载（调用方注入 ensureSmartViewData 等；只在 budget 内 await） */
   loadLocal: (list: GitProject[], hooks: NeedsSyncLocalHooks) => Promise<void>
   /**
@@ -175,10 +179,21 @@ export function useNeedsSyncCheck(deps: NeedsSyncCheckDeps) {
   /** 计算本轮需要检查的项目（快照 + 跳过新鲜/归档） */
   function buildRemoteQueue(force: boolean): GitProject[] {
     const includeArchived = deps.showArchived()
+    const enabledRequested = deps.enabledPlatforms?.()
+    const enabled = new Set<PlatformKey>(
+      enabledRequested && enabledRequested.length > 0 ? enabledRequested : ALL_REMOTE_CHECK_PLATFORMS,
+    )
     return deps.projects.value.filter((p) => {
       if (!includeArchived && p.archived) return false
+      const configured = getProjectRemoteNames(p)
+      if (configured.length === 0) {
+        // 无远程项目沿用项目级新鲜度（不发网络；仅首次标记已检查）
+        return force || !deps.scheduler.isFresh(p.id, "remoteRefresh", ttlMs)
+      }
+      const enabledRemotes = configured.filter((r) => enabled.has(r.key))
+      if (enabledRemotes.length === 0) return false
       if (force) return true
-      return !deps.scheduler.isFresh(p.id, "remoteRefresh", ttlMs)
+      return enabledRemotes.some((r) => !deps.scheduler.isRemoteFresh(p.id, r.name, ttlMs))
     })
   }
 
@@ -220,9 +235,19 @@ export function useNeedsSyncCheck(deps: NeedsSyncCheckDeps) {
       }
       // 只排队仍需检查的远程：成功且未过期的（按项目级新鲜度已过滤）跳过；失败冷却中的远程
       // 单独剔出，不 spawn、也不阻塞同项目其他健康远程，但项目仍按「没查全」计 failed。
-      const configuredNames = getProjectRemoteNames(project).map((r) => r.name)
+      const enabledRequested = deps.enabledPlatforms?.()
+      const enabled = new Set<PlatformKey>(
+        enabledRequested && enabledRequested.length > 0 ? enabledRequested : ALL_REMOTE_CHECK_PLATFORMS,
+      )
+      const allConfigured = getProjectRemoteNames(project)
+      const configuredNames = allConfigured.filter((r) => enabled.has(r.key)).map((r) => r.name)
       let requested: string[] | undefined
       let coolingCount = 0
+      if (allConfigured.length > 0 && configuredNames.length === 0) {
+        // 项目只配置了未勾选的平台：本轮不检查（force 也不越过平台白名单）
+        progress.remote.done++
+        return
+      }
       if (configuredNames.length > 0) {
         const stale = force
           ? configuredNames

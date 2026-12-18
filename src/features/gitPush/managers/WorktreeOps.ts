@@ -832,15 +832,65 @@ export class WorktreeOps {
     }
   }
 
+  /**
+   * 一次取回整次提交的补丁并按文件路径切分（提交审阅流用；单进程覆盖全部文件）。
+   *
+   * 与工作区 `getChangesetDiff` 同口径：失败 / 超 maxBuffer 返回 `null`，与「该提交没有文件改动」
+   * 区分；调用方对缺失路径回退 `getCommitFilePatchResult`。合并提交不在此列——当前文件清单
+   * 对 merge 就是空数组，且 `DiffLines` 不支持 `@@@` 合并补丁格式。
+   */
+  async getCommitChangesetDiff(projectPath: string, hash: string): Promise<Record<string, string> | null> {
+    try {
+      const raw = await this.executor.execGit(projectPath, buildShowPatchArgs({ hash }))
+      return Object.fromEntries(parseChangesetDiff(raw))
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * 提交变更集规模概览（git show --numstat -z）。
+   * 仅在整包补丁取数失败后用于判断哪些文件可以自动加载；失败返回 null（按规模未知处理）。
+   */
+  async getCommitChangesetOverview(projectPath: string, hash: string): Promise<Record<string, NumstatEntry> | null> {
+    try {
+      const raw = await this.executor.execGit(projectPath, [
+        "show",
+        "--numstat",
+        "-z",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--format=",
+        hash,
+      ])
+      return parseNumstatZ(raw)
+    } catch {
+      return null
+    }
+  }
+
   /** 获取某次提交对指定文件的补丁（git show --format= <hash> -- <path>），无内容/失败返回空串 */
   async getCommitFilePatch(projectPath: string, hash: string, filePath: string): Promise<string> {
     return (await this.getCommitFilePatchResult(projectPath, hash, filePath)).text
   }
 
-  /** 提交内单文件补丁及状态（二进制 / 超限 / 失败与无差异分开） */
-  async getCommitFilePatchResult(projectPath: string, hash: string, filePath: string): Promise<FileDiffResult> {
+  /**
+   * 提交内单文件补丁及状态（二进制 / 超限 / 失败与无差异分开）。
+   * `context` 为展开折叠条时的上下文行数（`-U<n>`，缺省 3 行）。
+   * 重命名 / 复制的文件必须同时传 `oldPath`：`git show <hash> -- <新路径>` 只会把它当成新文件，
+   * 只有同时给出旧、新路径，git 才会输出 rename 补丁（与整包变更集的口径一致）。
+   */
+  async getCommitFilePatchResult(
+    projectPath: string,
+    hash: string,
+    filePath: string,
+    context = 0,
+    oldPath = "",
+  ): Promise<FileDiffResult> {
     try {
-      const text = await this.executor.execGit(projectPath, buildShowPatchArgs({ hash, filePath }))
+      const paths = oldPath && oldPath !== filePath ? [oldPath, filePath] : [filePath]
+      const text = await this.executor.execGit(projectPath, buildShowPatchArgs({ hash, paths, context }))
       return this.classifyPatch(text)
     } catch (e: unknown) {
       return this.failureResult(e)

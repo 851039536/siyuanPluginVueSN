@@ -229,17 +229,16 @@
       @close="onWizardClose"
     />
 
-    <!-- 敏感信息「查看该提交 diff」：复用提交内文件 diff 弹窗 -->
-    <CommitFileDiffDialog
+    <!-- 敏感信息「查看该提交 diff」：复用只读提交审阅流（多文件连续浏览，定位到命中文件） -->
+    <CommitDiffReviewDialog
       v-if="diffFile && currentProject"
-      :key="`${currentProject.id}\0${diffHash}\0${diffFile.path}`"
+      :key="`${currentProject.id}\0${diffHash}`"
       :i18n="i18n"
       :project="currentProject"
       :hash="diffHash"
-      :file="diffFile"
       :files="diffFiles"
+      :focus-file="diffFile"
       @close="diffFile = null"
-      @navigate="diffFile = $event"
     />
   </div>
 </template>
@@ -255,7 +254,7 @@ import type { GitPushManager } from "../../GitPushManager"
 import type { ProjectQueryScheduler } from "../../types/queryScheduler"
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue"
 import CleanWizardDialog from "./CleanWizardDialog.vue"
-import CommitFileDiffDialog from "../common/CommitFileDiffDialog.vue"
+import CommitDiffReviewDialog from "../ListView/CommitDiffReviewDialog.vue"
 import EmptyState from "../common/EmptyState.vue"
 import OpPipeline from "../ListView/OpPipeline.vue"
 import SectionTabs from "../common/SectionTabs.vue"

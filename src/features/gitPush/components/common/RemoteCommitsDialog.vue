@@ -5,12 +5,39 @@
       class="gp-mask"
       @click.self="onMaskClick"
     >
-      <div class="gp-dialog rcd-dialog">
+      <div
+        class="gp-dialog rcd-dialog"
+        :class="{ 'rcd-dialog--wide': contentTab === 'diff' }"
+      >
         <div class="gp-dialog-header">
-          <span class="gp-dialog-title">
-            {{ i18n.remoteCommitsTitle }}
-            <span class="rcd-title-remote">{{ remoteLabel }}</span>
-          </span>
+          <!-- 同一窗体两个页签：远程差异提交 / 改动审阅（不再叠第二层弹窗） -->
+          <div
+            class="gp-review-tabs"
+            role="tablist"
+          >
+            <button
+              type="button"
+              role="tab"
+              class="gp-review-tab"
+              :class="{ 'is-active': contentTab === 'compare' }"
+              :aria-selected="contentTab === 'compare'"
+              @click="contentTab = 'compare'"
+            >
+              {{ i18n.remoteCommitsTitle }}
+              <span class="rcd-title-remote">{{ remoteLabel }}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="gp-review-tab"
+              :class="{ 'is-active': contentTab === 'diff' }"
+              :aria-selected="contentTab === 'diff'"
+              :disabled="!reviewHash"
+              @click="contentTab = 'diff'"
+            >
+              {{ i18n.diffStreamTitle }}
+            </button>
+          </div>
           <button
             class="vp-btn vp-btn--ghost vp-btn--xs"
             :disabled="merging"
@@ -23,7 +50,40 @@
           </button>
         </div>
 
-        <div class="gp-dialog-body">
+        <div
+          class="gp-dialog-body"
+          :class="{ 'rcd-body--review': contentTab === 'diff' }"
+        >
+          <!-- 同一窗体内的改动审阅页（从某个提交的文件清单下钻进来） -->
+          <template v-if="contentTab === 'diff'">
+            <div
+              v-if="reviewLoading"
+              class="gp-loading"
+            >
+              <Loader />
+            </div>
+            <div
+              v-else-if="reviewError"
+              class="rcd-error"
+            >
+              <Icon
+                icon="mdi:alert-circle-outline"
+                height="12"
+              />
+              <span>{{ reviewError }}</span>
+            </div>
+            <CommitDiffReviewDialog
+              v-else-if="project && reviewHash"
+              embedded
+              :i18n="i18n"
+              :project="project"
+              :hash="reviewHash"
+              :files="reviewFiles"
+              :focus-file="reviewFocus"
+            />
+          </template>
+
+          <template v-else>
           <p class="rcd-hint">{{ i18n.remoteCommitsHint }}</p>
 
           <div
@@ -309,6 +369,8 @@
                     :hash="expandedHash"
                     :heading-text="i18n.commitFilesTitle"
                     :list-height="180"
+                    :auto-open-diff="false"
+                    @open-diff="openCommitReview"
                   />
                 </div>
               </div>
@@ -331,11 +393,12 @@
               class="rcd-empty"
             >{{ i18n.remoteCommitsEmpty }}</div>
           </template>
+          </template>
         </div>
 
         <!-- 分叉才有合并入口：仅一侧有提交时快进拉取/推送即可，不需要 merge 提交 -->
         <div
-          v-if="canMerge"
+          v-if="canMerge && contentTab !== 'diff'"
           class="gp-dialog-footer rcd-footer"
         >
           <p class="rcd-merge-hint">{{ i18n.mergeRemoteHint }}</p>
@@ -377,6 +440,7 @@ import type {
   DivergedCommitEntry,
   DivergedCommitsInfo,
   DivergedFileChange,
+  FileChange,
   GitProject,
   PlatformKey,
 } from "../../types"
@@ -387,6 +451,7 @@ import Button from "@/components/Button.vue"
 import Loader from "@/components/Loader.vue"
 import { getErrorMessage } from "@/utils/stringUtils"
 import { useDialogClose } from "../../composables/useDialogClose"
+import { useCommitReviewFiles } from "../../composables/useCommitReviewFiles"
 import { CARD_SERVICES_KEY } from "../../types"
 import {
   buildRemoteDiffAdvice,
@@ -395,6 +460,7 @@ import {
 } from "../../utils"
 import { fmtTemplate } from "../../utils/i18nFormat"
 import CommitFilesList from "./CommitFilesList.vue"
+import CommitDiffReviewDialog from "../ListView/CommitDiffReviewDialog.vue"
 import RemoteCommitCell from "./RemoteCommitCell.vue"
 
 const props = defineProps<{
@@ -415,6 +481,17 @@ const { manager } = services
 
 const info = ref<DivergedCommitsInfo | null>(null)
 const loading = ref(true)
+/** 当前页签：远程差异列表 / 同一窗体里的改动审阅下钻页 */
+const contentTab = ref<"compare" | "diff">("compare")
+/** 审阅页的对象（从展开提交的文件清单点入）；空串 = 尚未选过任何提交 */
+const reviewHash = ref("")
+const reviewFocus = ref<FileChange | null>(null)
+const {
+  files: reviewFiles,
+  loading: reviewLoading,
+  error: reviewError,
+  ensure: ensureReviewFiles,
+} = useCommitReviewFiles(manager, () => props.project, () => reviewHash.value)
 /** 读取失败（路径失效 / git 报错）；与「确实没有差异」区分开 */
 const loadError = ref("")
 /** 当前展开文件清单的提交 hash（空串 = 全部收起；同时只展开一条，避免叠出一屏文件列表） */
@@ -653,6 +730,18 @@ async function load() {
 
 function toggleExpand(hash: string) {
   expandedHash.value = expandedHash.value === hash ? "" : hash
+}
+
+/** 点当前展开提交的文件：在同一窗体切到只读审阅页并定位到该文件 */
+function openCommitReview(file: FileChange) {
+  const hash = expandedHash.value
+  if (!hash) return
+  if (reviewHash.value !== hash) {
+    reviewHash.value = hash
+  }
+  reviewFocus.value = file
+  contentTab.value = "diff"
+  void ensureReviewFiles()
 }
 
 function handleMergeClick() {

@@ -1,0 +1,47 @@
+@use "@/variables.scss" as *;
+@use "./mixins" as *;
+
+// 提交类宿主动窗体的「改动审阅」页签：修正信息 / 删除提交 / 远程差异提交共用
+// （窗体宽度与正文容器由各宿主按自身基线定义，这里只收敛页签与审阅面板布局）
+.gp-review-tabs {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  min-width: 0;
+}
+
+// 页签用下划线表达当前页（与窗体的关闭按钮同一行）
+.gp-review-tab {
+  @include btn-reset;
+
+  padding: $s-1 $s-2;
+  font-size: $t-xs;
+  line-height: $lh-normal;
+  color: var(--b3-theme-on-surface);
+  opacity: 0.6;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: opacity 0.12s, border-color 0.12s;
+
+  &:hover { opacity: 0.95; }
+
+  &.is-active {
+    opacity: 1;
+    font-weight: $fw-semibold;
+    border-bottom-color: var(--b3-theme-primary);
+  }
+
+  &:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+}
+
+// 嵌入的改动审阅面板：占满宿主正文区
+.gp-review-pane {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}

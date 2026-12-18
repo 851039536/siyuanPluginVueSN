@@ -3,8 +3,8 @@
 // 历史问题：模块内多个弹窗各自手写「keydown Esc → emit("close") + onMounted/onUnmounted
 // 注册注销」样板，busy 守卫与 capture 与否的差异散落各处易漏。本 composable 收敛为单一入口。
 // 两种接入形态：常驻组件按 visible 开关注销（FileDetailModal）；v-if 控制的弹窗省略 visible，
-// 挂载即视为可见。需要 capture 阶段拦截或处理 Esc 以外按键的弹窗（CommitFileDiffDialog）
-// 不适用本 composable，仍保留自写监听。
+// 挂载即视为可见。需要 capture 阶段拦截或处理 Esc 以外按键的弹窗不适用本 composable，
+// 仍保留自写监听。
 //
 // 与 useDialogKeyboard 的分工：那个只管根节点聚焦（让 @keydown 能捕获），本 composable 管
 // document 层监听的关闭行为（Teleport 到 body 的弹窗事件不在根节点冒泡路径上）。

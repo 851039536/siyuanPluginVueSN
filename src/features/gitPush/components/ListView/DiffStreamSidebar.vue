@@ -75,6 +75,7 @@
           <span class="we-count">{{ row.count }}</span>
           <!-- 分区级批量操作（hover 显现，复用工作区树的悬停按钮显隐规则） -->
           <Button
+            v-if="!readOnly"
             class="we-copy-btn wt-sb-section-btn"
             variant="ghost"
             size="xsmall"
@@ -150,6 +151,7 @@
               class="wt-sb-stats"
             ><span class="wt-stat-add">+{{ statsOf(row.file)?.add }}</span><span class="wt-stat-del">−{{ statsOf(row.file)?.del }}</span></span>
             <Button
+              v-if="!readOnly"
               class="we-copy-btn wt-sb-stage"
               variant="ghost"
               size="xsmall"
@@ -214,6 +216,10 @@ const props = defineProps<{
   /** 每个文件的增删行数（键 = diffCacheKey(path, staged)，由弹窗按变更集预先算好） */
   stats: Record<string, { add: number, del: number }>
   gitOpLoading: boolean
+  /** 只读（历史提交审阅）：不按暂存态分区，不显示暂存 / 分区批量操作 */
+  readOnly?: boolean
+  /** 统计键；缺省按「路径 + 暂存态」取名（提交模式由宿主按路径传入） */
+  statsKey?: (file: FileChange) => string
 }>()
 
 const emit = defineEmits<{
@@ -231,9 +237,19 @@ const query = ref("")
 /** 已折叠节点的键集合（键空间：目录最深路径 / "section:staged" / "section:unstaged"） */
 const collapsedDirs = ref<ReadonlySet<string>>(new Set())
 
-/** 按暂存状态拆分两分区（部分暂存文件归入已暂存区） */
+/**
+ * 按暂存状态拆分两分区（部分暂存文件归入已暂存区）。
+ * 提交历史只有一个范围：所有文件放在同一分区，分区名沿用「修改的文件」。
+ */
 const sectionedFiles = computed(() => {
   const filtered = filterFilesByQuery(props.files, query.value)
+  if (props.readOnly) {
+    return [{
+      section: "unstaged" as const,
+      name: props.i18n.commitFilesTitle,
+      files: filtered,
+    }]
+  }
   return [
     {
       section: "staged" as const,
@@ -310,6 +326,10 @@ function indentStyle(depth: number): Record<string, string> {
 
 /** 该文件在当前暂存态下的增删统计（该侧没有时回退到另一侧的数字） */
 function statsOf(file: FileChange): { add: number, del: number } | undefined {
+  if (props.statsKey) {
+    const keyed = props.stats[props.statsKey(file)]
+    if (keyed) return keyed
+  }
   return props.stats[diffCacheKey(file.path, file.staged)]
     ?? props.stats[diffCacheKey(file.path, !file.staged)]
 }
@@ -322,6 +342,7 @@ function hasStats(file: FileChange): boolean {
 
 /** 暂存勾选翻转（与面板列表行同语义） */
 function toggleStage(file: FileChange) {
+  if (props.readOnly) return
   if (file.staged) emit("unstageFile", file.path)
   else emit("stageFile", file.path)
 }

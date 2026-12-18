@@ -1,6 +1,7 @@
 // 「远程差异提交」弹窗：提交明细列表 + 分叉时的合并入口
 @use "@/variables.scss" as *;
 @use "./mixins" as *;
+@use "./ReviewHost.scss";
 
 .gp-dialog.rcd-dialog {
   // 720px 是两侧共用值：新增的文件面板/总览在该宽度下仍能容纳路径 + 两侧行数，
@@ -17,6 +18,23 @@
     min-height: 0;
     overflow-y: auto;
   }
+}
+
+// 同一窗体切到「改动审阅」下钻页时变宽变高：左侧目录树 + 右侧连续流需要横向空间
+.gp-dialog.rcd-dialog.rcd-dialog--wide {
+  width: min(1280px, 96vw);
+  max-width: 96vw;
+  height: min(900px, 90vh);
+  max-height: 90vh;
+}
+
+.gp-dialog.rcd-dialog.rcd-dialog--wide .gp-dialog-body.rcd-body--review {
+  display: flex;
+  flex: 1;
+  gap: $s-2;
+  min-height: 0;
+  padding: $s-2;
+  overflow: hidden;
 }
 
 // 标题里的远程名（如 origin），与标题文案区分开

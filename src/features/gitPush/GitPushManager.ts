@@ -1420,14 +1420,33 @@ export class GitPushManager {
     return this.worktreeOps.getCommitFiles(projectPath, hash)
   }
 
+  /** 一次取回整次提交的补丁并按文件切分（提交审阅流用；失败 / 超限返回 null） */
+  async getCommitChangesetDiff(projectPath: string, hash: string): Promise<Record<string, string> | null> {
+    return this.worktreeOps.getCommitChangesetDiff(projectPath, hash)
+  }
+
+  /** 提交变更集规模概览（整包补丁取数失败后决定按文件加载门槛） */
+  async getCommitChangesetOverview(projectPath: string, hash: string) {
+    return this.worktreeOps.getCommitChangesetOverview(projectPath, hash)
+  }
+
   /** 获取某次提交对指定文件的补丁（提交文件弹窗内点击查看修改差异用） */
   async getCommitFilePatch(projectPath: string, hash: string, filePath: string) {
     return this.worktreeOps.getCommitFilePatch(projectPath, hash, filePath)
   }
 
-  /** 提交内单文件补丁及状态（二进制 / 超限 / 失败与无差异区分） */
-  async getCommitFilePatchResult(projectPath: string, hash: string, filePath: string): Promise<FileDiffResult> {
-    return this.worktreeOps.getCommitFilePatchResult(projectPath, hash, filePath)
+  /**
+   * 提交内单文件补丁及状态（二进制 / 超限 / 失败与无差异区分）。
+   * context = 展开折叠条的上下文行数；oldPath 仅重命名 / 复制时传（git 需同时拿旧、新路径才输出 rename）。
+   */
+  async getCommitFilePatchResult(
+    projectPath: string,
+    hash: string,
+    filePath: string,
+    context = 0,
+    oldPath = "",
+  ): Promise<FileDiffResult> {
+    return this.worktreeOps.getCommitFilePatchResult(projectPath, hash, filePath, context, oldPath)
   }
 
   async getBranches(projectPath: string): Promise<BranchInfo[]> { return this.worktreeOps.getBranches(projectPath) }

@@ -57,7 +57,7 @@
         v-for="file in files"
         :key="`${file.status}:${file.path}`"
         class="gcl-row"
-        :class="{ 'is-active': diffFile === file }"
+        :class="{ 'is-active': reviewFile === file }"
         :title="i18n.commitFilesOpenDiff"
         @click="openDiff(file)"
       >
@@ -88,21 +88,20 @@
     </div>
   </div>
 
-  <!-- 文件修改差异弹窗（点击文件行打开，复用工作区 diff 着色渲染） -->
-  <CommitFileDiffDialog
-    v-if="diffFile"
+  <!-- 提交改动审阅流（点击文件行打开整次提交的只读多文件审阅，并定位到该文件） -->
+  <CommitDiffReviewDialog
+    v-if="autoOpenDiff !== false && reviewFile"
     :i18n="i18n"
     :project="project"
     :hash="hash"
-    :file="diffFile"
     :files="files"
-    @close="diffFile = null"
-    @navigate="navigateDiff"
+    :focus-file="reviewFile"
+    @close="reviewFile = null"
   />
 </template>
 
 <script setup lang="ts">
-// gitPush 提交内文件清单面板（自包含：拉取 git show --name-status 清单；点击行打开提交内 diff 弹窗）
+// gitPush 提交内文件清单面板（自包含：拉取 git show --name-status 清单；点击行打开整次提交的只读审阅流）
 import type { FileChange, GitProject } from "../../types"
 import { Icon } from "@iconify/vue"
 import { inject, onMounted, ref } from "vue"
@@ -110,7 +109,7 @@ import { CARD_SERVICES_KEY } from "../../types"
 import { fileStatusIcon, fileStatusIconKey, fileStatusTitle, isIconFileStatus, resolveValidPath } from "../../utils"
 import { getErrorMessage } from "@/utils/stringUtils"
 import IconWrapper from "@/components/IconWrapper.vue"
-import CommitFileDiffDialog from "./CommitFileDiffDialog.vue"
+import CommitDiffReviewDialog from "../ListView/CommitDiffReviewDialog.vue"
 
 const props = defineProps<{
   i18n: Record<string, any>
@@ -124,26 +123,33 @@ const props = defineProps<{
   emptyText?: string
   /** 列表滚动区高度（px），宿主按弹窗空间控制；缺省 240 */
   listHeight?: number
+  /**
+   * 点击文件是否由本组件直接弹审阅流。提交信息修正弹窗把审阅页签嵌在自己窗体里，
+   * 传 false 后只发 `openDiff`，由宿主切换页签并用 focusFile 定位。
+   */
+  autoOpenDiff?: boolean
 }>()
 
 const services = inject(CARD_SERVICES_KEY)!
 const { manager } = services
 
+const emit = defineEmits<{
+  /** 点击文件：宿主可据此把嵌入的审阅页签切到该文件 */
+  openDiff: [file: FileChange]
+}>()
+
 const files = ref<FileChange[]>([])
 const loading = ref(true)
 /** 加载失败信息 */
 const error = ref("")
-/** 当前正在查看修改差异的文件（null = 未打开差异弹窗） */
-const diffFile = ref<FileChange | null>(null)
+/** 当前审阅流要定位到的文件（null = 未打开审阅流） */
+const reviewFile = ref<FileChange | null>(null)
 
-/** 点击文件行：打开该文件在本次提交中的差异弹窗 */
+/** 点击文件行：打开本次提交的只读审阅流，并定位到该文件 */
 function openDiff(file: FileChange) {
-  diffFile.value = file
-}
-
-/** 差异弹窗内上下文件导航（更新当前查看目标） */
-function navigateDiff(file: FileChange) {
-  diffFile.value = file
+  emit("openDiff", file)
+  if (props.autoOpenDiff === false) return
+  reviewFile.value = file
 }
 
 /** 拉取该提交涉及的文件清单（merge/空提交返回空数组，交由空态展示） */

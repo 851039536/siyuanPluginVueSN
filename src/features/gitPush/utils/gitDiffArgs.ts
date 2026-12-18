@@ -44,14 +44,21 @@ export interface ShowPatchArgsOptions {
   hash: string
   /** 限定单个文件；缺省输出整次提交 */
   filePath?: string
+  /** 限定多个路径（重命名需同时给旧、新路径，git 才会输出 rename 而不是新文件） */
+  paths?: readonly string[]
   /** 提交信息头格式；默认 `--format=`（不输出信息头） */
   format?: string
+  /** 上下文行数；0/缺省保持 git 默认 3 行（审阅流展开折叠条时按档位重取） */
+  context?: number
 }
 
 /** 提交补丁参数（git show） */
 export function buildShowPatchArgs(opts: ShowPatchArgsOptions): string[] {
-  const args = ["show", ...DIFF_SAFE_ARGS, opts.format ?? "--format=", opts.hash]
-  if (opts.filePath) args.push("--", opts.filePath)
+  const args = ["show", ...DIFF_SAFE_ARGS]
+  if ((opts.context ?? 0) > 0) args.push(`-U${opts.context}`)
+  args.push(opts.format ?? "--format=", opts.hash)
+  if (opts.paths?.length) args.push("--", ...opts.paths)
+  else if (opts.filePath) args.push("--", opts.filePath)
   return args
 }
 

@@ -5,10 +5,38 @@
       class="gp-mask"
       @click.self="onMaskClick"
     >
-      <div class="gp-dialog gp-drop-dialog">
+      <div
+        class="gp-dialog gp-drop-dialog"
+        :class="{ 'gp-drop-dialog--wide': contentTab === 'diff' }"
+      >
         <div class="gp-dialog-header">
-          <!-- 弹窗标题："删除历史提交" -->
-          <span class="gp-dialog-title">{{ i18n.dropCommitTitle }}</span>
+          <!-- 同一窗体两个页签：删除历史提交 / 改动审阅（不再叠第二层弹窗） -->
+          <div
+            class="gp-review-tabs"
+            role="tablist"
+          >
+            <button
+              type="button"
+              role="tab"
+              class="gp-review-tab"
+              :class="{ 'is-active': contentTab === 'drop' }"
+              :aria-selected="contentTab === 'drop'"
+              @click="contentTab = 'drop'"
+            >
+              {{ i18n.dropCommitTitle }}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="gp-review-tab"
+              :class="{ 'is-active': contentTab === 'diff' }"
+              :aria-selected="contentTab === 'diff'"
+              :disabled="loading || !project"
+              @click="openReviewTab"
+            >
+              {{ i18n.diffStreamTitle }}
+            </button>
+          </div>
           <button
             class="vp-btn vp-btn--ghost vp-btn--xs"
             :disabled="busy"
@@ -21,16 +49,19 @@
           </button>
         </div>
 
-        <div class="gp-dialog-body">
+        <div
+          class="gp-dialog-body"
+          :class="{ 'gp-drop-body--review': contentTab === 'diff' }"
+        >
           <!-- 加载中 -->
           <div
-            v-if="loading"
+            v-if="contentTab === 'drop' && loading"
             class="gp-loading"
           >
             <Loader />
           </div>
 
-          <template v-else>
+          <template v-else-if="contentTab === 'drop'">
             <!-- 项目信息 + 提交 hash（完整 40 位，word-break 防溢出；悬停复制） -->
             <div class="gp-drop-meta">
               <span class="gp-drop-project">{{ project?.name || target.projectName }}</span>
@@ -62,6 +93,8 @@
                 :hash="target.hash"
                 :heading-text="i18n.commitFilesTitle"
                 :list-height="170"
+                :auto-open-diff="false"
+                @open-diff="openReviewAt"
               />
             </div>
 
@@ -230,9 +263,44 @@
               <span>{{ i18n.dropCommitBackupCleaned.replace("{0}", String(backupCleanedCount)) }}</span>
             </div>
           </template>
+
+          <!-- 同一窗体内的改动审阅页：左侧目录树 + 右侧多文件连续流，只读 -->
+          <div
+            v-else
+            class="gp-review-pane"
+          >
+            <div
+              v-if="reviewLoading"
+              class="gp-loading"
+            >
+              <Loader />
+            </div>
+            <div
+              v-else-if="reviewError"
+              class="gp-drop-warning gp-drop-warning--error"
+            >
+              <Icon
+                icon="mdi:alert-circle-outline"
+                height="12"
+              />
+              <span>{{ reviewError }}</span>
+            </div>
+            <CommitDiffReviewDialog
+              v-else-if="project"
+              embedded
+              :i18n="i18n"
+              :project="project"
+              :hash="target.hash"
+              :files="reviewFiles"
+              :focus-file="reviewFocus"
+            />
+          </div>
         </div>
 
-        <div class="gp-dialog-footer">
+        <div
+          v-if="contentTab === 'drop'"
+          class="gp-dialog-footer"
+        >
           <!-- 底部提示：随备份开关切换（开=已自动备份，关=仅 reflog 可恢复） -->
           <span class="gp-drop-hint">{{ autoBackup ? i18n.dropCommitRecoverHint : i18n.dropCommitAutoBackupTip }}</span>
           <div class="gp-grow" />
@@ -281,6 +349,7 @@
 // gitPush 删除历史提交弹窗（自包含：校验 HEAD/merge/祖先/rebase 四态，备份后执行 commit-tree 删除）
 import type {
   CommitFixTarget,
+  FileChange,
   GitProject,
 } from "../../types"
 import { Icon } from "@iconify/vue"
@@ -296,12 +365,14 @@ import { getNodeFsPathOs } from "@/utils/nodeModules"
 import { getErrorMessage } from "@/utils/stringUtils"
 import { useCopyFeedback } from "../../composables/useCopyFeedback"
 import { useDialogClose } from "../../composables/useDialogClose"
+import { useCommitReviewFiles } from "../../composables/useCommitReviewFiles"
 import { CARD_SERVICES_KEY } from "../../types"
 import {
   openLocalPath,
   resolveValidPath,
 } from "../../utils"
 import CommitFilesList from "./CommitFilesList.vue"
+import CommitDiffReviewDialog from "../ListView/CommitDiffReviewDialog.vue"
 
 const props = defineProps<{
   i18n: Record<string, any>
@@ -318,6 +389,10 @@ const { manager } = services
 
 const project = ref<GitProject | null>(null)
 const loading = ref(true)
+/** 当前页签：删除历史提交 / 同一窗体里的改动审阅 */
+const contentTab = ref<"drop" | "diff">("drop")
+/** 改动审阅页的数据（懒加载，仅首次切到该页时取一次） */
+const reviewFocus = ref<FileChange | null>(null)
 /** 备份中（bundle create --all） */
 const backingUp = ref(false)
 /** 删除执行中（历史重写） */
@@ -350,6 +425,12 @@ const autoBackup = ref(true)
 const busy = computed(() => backingUp.value || dropping.value || cleaningBackup.value)
 
 const projectPath = computed(() => project.value ? resolveValidPath(project.value) : "")
+const {
+  files: reviewFiles,
+  loading: reviewLoading,
+  error: reviewError,
+  ensure: ensureReviewFiles,
+} = useCommitReviewFiles(manager, () => project.value, () => props.target.hash)
 
 /** hash 徽章复制反馈（2s「已复制」文案；定时器清理由 composable 承担） */
 const {
@@ -424,6 +505,19 @@ async function init() {
   } finally {
     loading.value = false
   }
+}
+
+/** 点「改动审阅」页签：切页并准备该提交的文件清单 */
+function openReviewTab() {
+  if (loading.value || !project.value) return
+  contentTab.value = "diff"
+  void ensureReviewFiles()
+}
+
+/** 点删除页里的文件：直接切到同一窗体的审阅页并定位到该文件 */
+function openReviewAt(file: FileChange) {
+  reviewFocus.value = file
+  openReviewTab()
 }
 
 /** 切换删除前自动备份：更新状态并即时持久化（下次打开弹窗恢复该选择） */

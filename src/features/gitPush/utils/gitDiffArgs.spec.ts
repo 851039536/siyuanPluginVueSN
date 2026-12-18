@@ -56,6 +56,26 @@ describe("gitDiffArgs", () => {
     expect(args.slice(-2)).toEqual(["--", "a.ts"])
   })
 
+  it("提交补丁：展开上下文的 -U 在 revision 之前，0 不生成 -U0", () => {
+    const args = buildShowPatchArgs({
+      hash: "abc",
+      filePath: "a.ts",
+      context: 20,
+    })
+    expect(args).toContain("-U20")
+    expect(args.indexOf("-U20")).toBeLessThan(args.indexOf("--format="))
+    expect(buildShowPatchArgs({ hash: "abc", context: 0 })).not.toContain("-U0")
+  })
+
+  it("提交补丁：重命名可同时限定旧、新路径（git 才输出 rename 而不是新文件）", () => {
+    const args = buildShowPatchArgs({
+      hash: "abc",
+      paths: ["old name.txt", "新 名字.txt"],
+      context: 20,
+    })
+    expect(args.slice(-3)).toEqual(["--", "old name.txt", "新 名字.txt"])
+  })
+
   it("历史补丁：-p + max-count/since/路径", () => {
     const args = buildLogPatchArgs({
       maxCount: 5,

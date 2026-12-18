@@ -1,10 +1,33 @@
 @use "@/variables.scss" as *;
 @use "./mixins" as *;
+@use "./ReviewHost.scss";
 
 // 提交信息修正弹窗（组合选择器提升优先级：.gp-dialog 基础规则经 index.scss 后置加载会覆盖单类宽度）
 .gp-dialog.gp-fix-dialog {
   width: 692px;
   max-width: 92vw;
+}
+
+// 同一窗体切到「改动审阅」页时变宽变高：左侧目录树 + 右侧连续流需要横向空间
+.gp-dialog.gp-fix-dialog--wide {
+  display: flex;
+  flex-direction: column;
+  width: min(1280px, 96vw);
+  max-width: 96vw;
+  height: min(900px, 90vh);
+}
+
+.gp-fix-dialog--wide .gp-dialog-header {
+  flex-shrink: 0;
+}
+
+.gp-fix-dialog--wide .gp-dialog-body.gp-fix-body--review {
+  display: flex;
+  flex: 1;
+  gap: $s-2;
+  min-height: 0;
+  padding: $s-2;
+  overflow: hidden;
 }
 
 .gp-fix-meta {

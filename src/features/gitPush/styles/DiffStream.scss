@@ -21,6 +21,33 @@
   min-height: 0;
 }
 
+// 侧栏 + 流的骨架：独立弹窗里作为 Dialog 内容区的唯一子项，嵌入宿主动窗体时作为纵向布局的第二行
+.wt-stream-body {
+  display: flex;
+  flex: 1;
+  gap: $s-2;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+// 嵌入宿主动窗体（如提交信息修正弹窗的「改动审阅」页）：不套 Dialog 遮罩，占满宿主内容区
+.wt-stream-embedded {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: $s-2;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+
+  > .wt-stream-header {
+    flex: 0 0 auto;
+  }
+}
+
 // ── 标题行 ──
 .wt-stream-header {
   display: flex;
@@ -44,6 +71,18 @@
   max-width: 220px;
   font-size: $t-2xs;
   opacity: 0.6;
+}
+
+// 提交审阅的副标题是短 hash：可点击复制完整值，等宽字体便于辨认
+.wt-stream-subtitle-copy {
+  cursor: pointer;
+  font-family: $ff-mono;
+  user-select: none;
+
+  &:focus-visible {
+    outline: 1px solid var(--b3-theme-primary);
+    outline-offset: 1px;
+  }
 }
 
 // 暂存 / 未暂存分布：色点 + 文字（避免只靠颜色传达状态；数字与工作区窗保持等宽观感）

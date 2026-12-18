@@ -1,14 +1,42 @@
-<!-- gitPush 提交信息修正弹窗（自包含：校验 HEAD/工作区、AI 生成、amend 保存） -->
+<!-- gitPush 提交审阅 / 提交信息修正弹窗（同一窗体两页签：修正提交信息 / 改动审阅） -->
 <template>
   <Teleport to="body">
     <div
       class="gp-mask"
       @click.self="$emit('close')"
     >
-      <div class="gp-dialog gp-fix-dialog">
+      <div
+        class="gp-dialog gp-fix-dialog"
+        :class="{ 'gp-fix-dialog--wide': contentTab === 'diff' }"
+      >
         <div class="gp-dialog-header">
-          <!-- 弹窗标题："修正提交信息" -->
-          <span class="gp-dialog-title">{{ i18n.ruleFixTitle }}</span>
+          <!-- 同一窗体两个页签：修正提交信息 / 改动审阅（不再叠第二层弹窗） -->
+          <div
+            class="gp-review-tabs"
+            role="tablist"
+          >
+            <button
+              type="button"
+              role="tab"
+              class="gp-review-tab"
+              :class="{ 'is-active': contentTab === 'fix' }"
+              :aria-selected="contentTab === 'fix'"
+              @click="contentTab = 'fix'"
+            >
+              {{ i18n.ruleFixTitle }}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              class="gp-review-tab"
+              :class="{ 'is-active': contentTab === 'diff' }"
+              :aria-selected="contentTab === 'diff'"
+              :disabled="loading || !project"
+              @click="openReviewTab"
+            >
+              {{ i18n.diffStreamTitle }}
+            </button>
+          </div>
           <button
             class="vp-btn vp-btn--ghost vp-btn--xs"
             @click="$emit('close')"
@@ -20,16 +48,19 @@
           </button>
         </div>
 
-        <div class="gp-dialog-body">
+        <div
+          class="gp-dialog-body"
+          :class="{ 'gp-fix-body--review': contentTab === 'diff' }"
+        >
           <!-- 加载中 -->
           <div
-            v-if="loading"
+            v-if="contentTab === 'fix' && loading"
             class="gp-loading"
           >
             <Loader />
           </div>
 
-          <template v-else>
+          <template v-else-if="contentTab === 'fix'">
             <!-- 项目信息 + 提交 hash（完整 40 位，word-break 防溢出；悬停复制） -->
             <div class="gp-fix-meta">
               <span class="gp-fix-project">{{ project?.name || target.projectName }}</span>
@@ -95,6 +126,8 @@
                 :hash="target.hash"
                 :heading-text="i18n.commitFilesTitle"
                 :list-height="170"
+                :auto-open-diff="false"
+                @open-diff="openReviewAt"
               />
             </div>
 
@@ -192,9 +225,44 @@
               <span>{{ aiNote }}</span>
             </div>
           </template>
+
+          <!-- 同一窗体内的改动审阅页：左侧目录树 + 右侧多文件连续流，只读 -->
+          <div
+            v-else
+            class="gp-review-pane"
+          >
+            <div
+              v-if="reviewLoading"
+              class="gp-loading"
+            >
+              <Loader />
+            </div>
+            <div
+              v-else-if="reviewError"
+              class="gp-fix-warning gp-fix-warning--error"
+            >
+              <Icon
+                icon="mdi:alert-circle-outline"
+                height="12"
+              />
+              <span>{{ reviewError }}</span>
+            </div>
+            <CommitDiffReviewDialog
+              v-else-if="project"
+              embedded
+              :i18n="i18n"
+              :project="project"
+              :hash="target.hash"
+              :files="reviewFiles"
+              :focus-file="reviewFocus"
+            />
+          </div>
         </div>
 
-        <div class="gp-dialog-footer">
+        <div
+          v-if="contentTab === 'fix'"
+          class="gp-dialog-footer"
+        >
           <!-- 底部提示："AI 生成结果仅供参考" -->
           <span class="gp-fix-hint">{{ i18n.aiAnalyzeFooterHint }}</span>
           <div class="gp-grow" />
@@ -248,6 +316,7 @@
 import type {
   CommitStat,
   CommitFixTarget,
+  FileChange,
   GitProject,
 } from "../../types"
 import { Icon } from "@iconify/vue"
@@ -263,6 +332,7 @@ import { copyToClipboard } from "@/utils/domUtils"
 import { getErrorMessage } from "@/utils/stringUtils"
 import { checkCommitRule } from "../../commitRuleChecker"
 import { useCommitFixCommon, computeCommitBlockedReason } from "../../composables/useCommitFixCommon"
+import { useCommitReviewFiles } from "../../composables/useCommitReviewFiles"
 import { useCopyFeedback } from "../../composables/useCopyFeedback"
 import { describeAiFallback, fmtTemplate } from "../../utils/i18nFormat"
 import { CARD_SERVICES_KEY } from "../../types"
@@ -273,6 +343,7 @@ import {
   ruleReasonText,
 } from "../../utils"
 import CommitFilesList from "./CommitFilesList.vue"
+import CommitDiffReviewDialog from "../ListView/CommitDiffReviewDialog.vue"
 
 const props = defineProps<{
   i18n: Record<string, any>
@@ -294,6 +365,10 @@ const { manager } = services
 
 const project = ref<GitProject | null>(null)
 const loading = ref(true)
+/** 当前页签：修正提交信息 / 同一窗体里的改动审阅 */
+const contentTab = ref<"fix" | "diff">("fix")
+/** 改动审阅页的数据（懒加载，仅首次切到该页时取一次） */
+const reviewFocus = ref<FileChange | null>(null)
 const newMessage = ref(props.target.message)
 /** 完整原始提交信息（%B 多行原文；target.message 来自提交日志 %s，多行会被折叠成单行） */
 const fullMessage = ref("")
@@ -322,6 +397,12 @@ const {
 } = useCommitFixCommon(manager, () => emit("close"))
 
 const projectPath = computed(() => project.value ? resolveValidPath(project.value) : "")
+const {
+  files: reviewFiles,
+  loading: reviewLoading,
+  error: reviewError,
+  ensure: ensureReviewFiles,
+} = useCommitReviewFiles(manager, () => project.value, () => props.target.hash)
 
 /** hash 徽章复制反馈（2s 对勾/「已复制」文案；定时器清理由 composable 承担） */
 const {
@@ -384,6 +465,19 @@ async function init() {
   } finally {
     loading.value = false
   }
+}
+
+/** 点「改动审阅」页签：切页并准备该提交的文件清单 */
+function openReviewTab() {
+  if (loading.value || !project.value) return
+  contentTab.value = "diff"
+  void ensureReviewFiles()
+}
+
+/** 点修正信息页里的文件：直接切到同一窗体的审阅页并定位到该文件 */
+function openReviewAt(file: FileChange) {
+  reviewFocus.value = file
+  openReviewTab()
 }
 
 /** AI 生成修正建议（失败时提示，可重试） */

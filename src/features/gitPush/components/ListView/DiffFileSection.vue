@@ -83,27 +83,30 @@
             layout="vertical"
           />
         </template>
-        <!-- 暂存 / 取消暂存 -->
-        <Button
-          variant="ghost"
-          size="xsmall"
-          dense
-          :icon="file.staged ? 'minusBoxOutline' : 'plusBoxOutline'"
-          :disabled="gitOpLoading"
-          :title="file.staged ? i18n.unstageFile : i18n.stageFile"
-          @click.stop="emit('stageToggle', file)"
-        />
-        <!-- 丢弃更改 -->
-        <Button
-          variant="ghost"
-          size="xsmall"
-          dense
-          severity="danger"
-          icon="undoVariant"
-          :disabled="gitOpLoading"
-          :title="discardTitle"
-          @click.stop="emit('discard', file)"
-        />
+        <!-- 工作区写操作：提交历史审阅只读，整组隐藏（写入口不应存在，而不是禁用后仍可到达） -->
+        <template v-if="!readOnly">
+          <!-- 暂存 / 取消暂存 -->
+          <Button
+            variant="ghost"
+            size="xsmall"
+            dense
+            :icon="file.staged ? 'minusBoxOutline' : 'plusBoxOutline'"
+            :disabled="gitOpLoading"
+            :title="file.staged ? i18n.unstageFile : i18n.stageFile"
+            @click.stop="emit('stageToggle', file)"
+          />
+          <!-- 丢弃更改 -->
+          <Button
+            variant="ghost"
+            size="xsmall"
+            dense
+            severity="danger"
+            icon="undoVariant"
+            :disabled="gitOpLoading"
+            :title="discardTitle"
+            @click.stop="emit('discard', file)"
+          />
+        </template>
         <!-- 复制本文件差异全文 -->
         <Button
           variant="ghost"
@@ -196,7 +199,7 @@
           :gaps-expandable="canExpandGap"
           :line-selection="selectableLineIds"
           :selected-lines="lineSelected"
-          :line-link="lineLink"
+          :line-link="resolvedLineLink"
           @expand="emit('expandContext')"
           @toggle-line="toggleLine"
         >
@@ -365,6 +368,10 @@ const props = defineProps<{
   status?: DiffStatus
   /** 是否允许自动取数（变更集失败后的超大/二进制文件为 false，等用户点击加载） */
   autoLoad?: boolean
+  /** 只读（历史提交审阅）：隐藏暂存/丢弃/hunk/行选择 */
+  readOnly?: boolean
+  /** 行链接上下文覆盖；不传沿用工作区语义（无稳定版本，只给纯文本引用） */
+  lineLink?: DiffLineLinkContext | null
 }>()
 
 const emit = defineEmits<{
@@ -390,11 +397,12 @@ const showLineNumbers = defineModel<boolean>("showLineNumbers", { default: true 
 const onlyChanges = defineModel<boolean>("onlyChanges", { default: false })
 const wrap = defineModel<boolean>("wrap", { default: true })
 
-/** 工作区 diff 没有可引用的稳定版本，只启用纯文本行引用 */
-const lineLink = computed<DiffLineLinkContext>(() => ({
+/** 工作区 diff 没有可引用的稳定版本，只启用纯文本行引用；提交审阅由宿主传入 hash 上下文 */
+const fallbackLineLink = computed<DiffLineLinkContext>(() => ({
   path: props.file.path,
   oldPath: props.file.oldPath,
 }))
+const resolvedLineLink = computed<DiffLineLinkContext>(() => props.lineLink ?? fallbackLineLink.value)
 
 /** 本段折叠态（大文件默认折叠；用户手动切换后不再被自动折叠覆盖） */
 const collapsed = ref(false)
@@ -408,8 +416,8 @@ function toggleCollapsed() {
   if (opening && !props.diffText && !props.loading) emit("retry", props.file)
 }
 
-/** 仅「已暂存 + 工作区又改动」的文件有两份差异可切 */
-const canSwitchScope = computed(() => !!(props.file.staged && props.file.unstaged))
+/** 仅「已暂存 + 工作区又改动」的文件有两份差异可切；只读审阅不提供范围切换 */
+const canSwitchScope = computed(() => !props.readOnly && !!(props.file.staged && props.file.unstaged))
 
 /** 还有更大的上下文档位可请求时，折叠条才显示展开入口 */
 const canExpandGap = computed(() => nextDiffContext(props.context) !== null)
@@ -506,6 +514,7 @@ const noticeText = computed(() => {
  * 出现多块时按块序号定位容易错，宁可不开入口。
  */
 const filePatch = computed(() => {
+  if (props.readOnly) return null
   const patches = parsePatch(props.diffText)
   return patches.length === 1 ? patches[0] : null
 })

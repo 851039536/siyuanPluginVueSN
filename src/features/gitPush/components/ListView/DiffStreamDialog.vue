@@ -1,230 +1,59 @@
 <!--
-  gitPush 改动审阅弹窗（多文件连续流）：
-  左侧目录树索引 + 右侧全部文件自上而下连续排列，文件头 sticky 固定在顶部。
-  替代原「单文件差异弹窗 + 变更目录树弹窗」两处入口 —— 树不再是独立功能，而是这条流的索引。
+  gitPush 改动审阅弹窗（工作区适配器）：
+  把工作区 changeset / 逐文件缓存 / 暂存与丢弃事件接到共享审阅流；
+  展示壳（侧栏 + 多文件连续流 + 键盘导航）在 DiffReviewStream.vue。
 -->
 <template>
-  <!-- Teleport 到 body：卡片内弹窗脱离面板 overflow，避免顶部标题栏被裁切 -->
-  <Teleport to="body">
-    <Dialog
-      class="wt-stream-dialog"
-      :visible="true"
-      size="large"
-      :dismissable-mask="true"
-      :closable="false"
-      :aria-label="i18n.diffStreamTitle"
-      @update:visible="$emit('close')"
-    >
-      <template #header="{ headerId }">
-        <div
-          ref="rootEl"
-          class="wt-stream-header"
-        >
-          <div class="wt-diff-title-row">
-            <Icon
-              icon="mdi:file-compare"
-              height="12"
-            />
-            <span
-              :id="headerId"
-              class="wt-diff-title"
-            >{{ i18n.diffStreamTitle }}</span>
-            <!-- 项目名副标题（与工作区文件窗的标题层级一致，便于区分同开多个项目） -->
-            <span
-              class="wt-stream-project"
-              :title="projectPath"
-            >{{ projectName }}</span>
-            <!-- 变更文件总数 + 暂存/未暂存分布（色点 + 文字，避免只用颜色传达状态） -->
-            <span
-              class="wt-stream-total"
-              :title="i18n.commitFilesCount.replace('{0}', String(files.length))"
-            >{{ files.length }}</span>
-            <span
-              v-if="stagedCount"
-              class="wt-stream-count wt-stream-count--staged"
-              :title="i18n.staged"
-            >{{ i18n.staged }} {{ stagedCount }}</span>
-            <span
-              v-if="unstagedCount"
-              class="wt-stream-count wt-stream-count--unstaged"
-              :title="i18n.unstaged"
-            >{{ i18n.unstaged }} {{ unstagedCount }}</span>
-          </div>
-          <div class="wt-diff-header-actions">
-            <!-- 上一个 / 下一个文件（与 ← → 同义） -->
-            <Button
-              variant="ghost"
-              size="xsmall"
-              dense
-              icon="chevronLeft"
-              :disabled="activeIndex <= 0"
-              :title="i18n.prevFile"
-              @click="stepFile(-1)"
-            />
-            <span class="wt-diff-pos">{{ activeIndex < 0 ? 0 : activeIndex + 1 }} / {{ streamFiles.length }}</span>
-            <Button
-              variant="ghost"
-              size="xsmall"
-              dense
-              icon="chevronRight"
-              :disabled="activeIndex >= streamFiles.length - 1"
-              :title="i18n.nextFile"
-              @click="stepFile(1)"
-            />
-            <Divider
-              class="wt-diff-header-sep"
-              layout="vertical"
-            />
-            <Button
-              variant="ghost"
-              size="xsmall"
-              dense
-              icon="close"
-              :title="i18n.close"
-              @click="$emit('close')"
-            />
-          </div>
-        </div>
-      </template>
-
-      <!-- 左侧目录树索引 -->
-      <DiffStreamSidebar
-        :i18n="i18n"
-        :files="files"
-        :active-path="activePath"
-        :stats="changesetStats"
-        :git-op-loading="gitOpLoading"
-        @focus="gotoFile"
-        @stage-file="(path: string) => $emit('stageFile', path)"
-        @unstage-file="(path: string) => $emit('unstageFile', path)"
-        @stage-all="$emit('stageAll')"
-        @unstage-all="$emit('unstageAll')"
-      />
-
-      <!-- 右侧连续流 -->
-      <div class="wt-stream-main">
-        <!-- 全局视图开关：一条工具条控制所有文件段（文件段自身不再各带一条） -->
-        <DiffViewBar
-          v-model:layout="layout"
-          v-model:show-line-numbers="showLineNumbers"
-          v-model:only-changes="onlyChanges"
-          v-model:wrap="wrap"
-          :i18n="i18n"
-        />
-
-        <!-- 变更集不可用：已退化为逐文件取数，给出可见原因（否则只是"变慢"且无从解释） -->
-        <div
-          v-if="changesetFailed"
-          class="wt-stream-notice"
-          role="status"
-        >
-          <Icon
-            icon="mdi:alert-circle-outline"
-            height="12"
-          />
-          <span>{{ i18n.diffChangesetUnavailable }}</span>
-          <Button
-            variant="ghost"
-            size="xsmall"
-            dense
-            @click="refreshChangesets(true)"
-          >
-            {{ i18n.diffRetry }}
-          </Button>
-        </div>
-
-        <div
-          ref="scrollEl"
-          class="wt-stream-scroll"
-          @scroll.passive="handleScroll"
-        >
-          <!-- 变更集取数中（首屏一次性取全部 tracked 文件，未跟踪文件随后按段回退） -->
-          <div
-            v-if="changesetLoading && !hasAnyContent"
-            class="wt-diff-content wt-diff-loading"
-          >
-            <Icon
-              icon="mdi:loading"
-              height="12"
-              class="gp-spin"
-            />
-            <span>{{ i18n.loading }}</span>
-          </div>
-
-          <div
-            v-else-if="!streamFiles.length"
-            class="wt-diff-content wt-diff-empty"
-          >
-            {{ i18n.diffEmpty }}
-          </div>
-
-          <template v-else>
-            <DiffFileSection
-              v-for="file in visibleStreamFiles"
-              :key="file.path"
-              v-model:layout="layout"
-              v-model:show-line-numbers="showLineNumbers"
-              v-model:only-changes="onlyChanges"
-              v-model:wrap="wrap"
-              :i18n="i18n"
-              :file="file"
-              :scope="scopeOf(file)"
-              :context="contextOf(file)"
-              :diff-text="diffOf(file)"
-              :loading="loadingOf(file)"
-              :git-op-loading="gitOpLoading"
-              :project-path="projectPath"
-              :status="statusOf(file)"
-              :auto-load="shouldAutoLoad(file)"
-              @stage-toggle="handleSectionStageToggle"
-              @discard="handleSectionDiscard"
-              @hunk-action="handleSectionHunkAction"
-              @scope-change="handleScopeChange"
-              @expand-context="expandContext(file)"
-              @retry="handleSectionRetry(file)"
-            />
-            <!-- 文件数分页：一次只挂前 N 个文件段，避免上百个文件同时建 DOM -->
-            <LoadMoreButton
-              v-if="streamHasMore"
-              :i18n="i18n"
-              :visible="visibleStreamFiles.length"
-              :total="streamFiles.length"
-              @load-more="loadMoreFiles"
-            />
-          </template>
-        </div>
-      </div>
-    </Dialog>
-  </Teleport>
+  <DiffReviewStream
+    :i18n="i18n"
+    :project-path="projectPath"
+    :subtitle="projectName"
+    :subtitle-title="projectPath"
+    :counts="{ total: files.length, staged: stagedCount, unstaged: unstagedCount }"
+    :files="files"
+    :stats="changesetStats"
+    :focus-file="focusFile"
+    :git-op-loading="gitOpLoading"
+    :initial-loading="changesetLoading && !hasAnyContent"
+    :notice="changesetNotice"
+    :empty-text="i18n.diffEmpty"
+    :diff-of="diffOf"
+    :loading-of="loadingOf"
+    :status-of="statusOf"
+    :scope-of="scopeOf"
+    :context-of="contextOf"
+    :auto-load-of="shouldAutoLoad"
+    @close="$emit('close')"
+    @stage-file="(path: string) => $emit('stageFile', path)"
+    @unstage-file="(path: string) => $emit('unstageFile', path)"
+    @stage-all="$emit('stageAll')"
+    @unstage-all="$emit('unstageAll')"
+    @stage-toggle="handleSectionStageToggle"
+    @discard="handleSectionDiscard"
+    @hunk-action="handleSectionHunkAction"
+    @scope-change="handleScopeChange"
+    @expand-context="expandContext"
+    @retry="handleSectionRetry"
+    @visible-change="handleVisibleChange"
+  />
 </template>
 
 <script setup lang="ts">
-// gitPush 改动审阅流（自含：changeset 取数、侧栏联动、滚动定位、关键字导航；
-// 单文件操作仍 emit 回工作区面板，复用既有的暂存/丢弃确认链路）
+// gitPush 改动审阅流（工作区数据源）：changeset 取数、侧栏联动、关键字导航；
+// 单文件操作仍 emit 回工作区面板，复用既有的暂存/丢弃确认链路。
 import type { DiffHunkAction, DiffStatus, FileChange } from "../../types"
-import type { DiffLayout } from "../../utils"
-import { Icon } from "@iconify/vue"
 import {
   computed,
   inject,
-  nextTick,
   onMounted,
-  onUnmounted,
   ref,
   shallowRef,
   watch,
 } from "vue"
-import Button from "@/components/Button.vue"
-import Dialog from "@/components/Dialog.vue"
-import Divider from "@/components/Divider.vue"
-import { diffViewPrefs } from "../../composables/useDiffViewPrefs"
 import { CARD_SERVICES_KEY } from "../../types"
 import type { NumstatEntry } from "../../utils"
-import { buildSectionedTreeRows, countRawDiffLines, diffCacheKey, isSamePatchMap, nextDiffContext, shouldAutoLoadDiff } from "../../utils"
-import DiffViewBar from "../common/DiffViewBar.vue"
-import LoadMoreButton from "../common/LoadMoreButton.vue"
-import DiffFileSection from "./DiffFileSection.vue"
-import DiffStreamSidebar from "./DiffStreamSidebar.vue"
+import { countRawDiffLines, diffCacheKey, isSamePatchMap, nextDiffContext, shouldAutoLoadDiff } from "../../utils"
+import DiffReviewStream from "./DiffReviewStream.vue"
 
 const props = defineProps<{
   i18n: Record<string, any>
@@ -271,29 +100,6 @@ const emit = defineEmits<{
   loadDiff: [file: string, staged: boolean, opts?: { force?: boolean, status?: string, context?: number }]
 }>()
 
-/** 一次挂载的文件段数量 / 每次「加载更多」的步长 */
-const STREAM_FILE_INITIAL = 20
-const STREAM_FILE_STEP = 20
-
-/** 视图偏好（模块级单例，重开弹窗保持上次选择） */
-const prefs = diffViewPrefs()
-const layout = computed<DiffLayout>({
-  get: () => prefs.layout,
-  set: (v) => { prefs.layout = v },
-})
-const showLineNumbers = computed<boolean>({
-  get: () => prefs.showLineNumbers,
-  set: (v) => { prefs.showLineNumbers = v },
-})
-const onlyChanges = computed<boolean>({
-  get: () => prefs.onlyChanges,
-  set: (v) => { prefs.onlyChanges = v },
-})
-const wrap = computed<boolean>({
-  get: () => prefs.wrap,
-  set: (v) => { prefs.wrap = v },
-})
-
 /**
  * 变更集不可用时的占位空映射。
  * 模块级常量（引用稳定）：refreshChangesets 靠引用相等判断「内容没变」，
@@ -301,10 +107,6 @@ const wrap = computed<boolean>({
  */
 const EMPTY_CHANGESET: Record<string, string> = {}
 
-/** 当前所在文件（滚动联动侧栏高亮，也是 ←/→ 的基准） */
-const activePath = ref("")
-/** 已挂载的文件段数量（分页） */
-const streamLimit = ref(STREAM_FILE_INITIAL)
 /**
  * 变更集补丁：两个范围各取一份，范围切换与首屏渲染都命中内存。
  *
@@ -364,13 +166,11 @@ function shouldAutoLoad(file: FileChange): boolean {
   const map = overview.value[scopeOf(file) === "staged" ? "staged" : "unstaged"]
   return shouldAutoLoadDiff(map[file.path])
 }
+
 /** 用户手动切过范围的文件（path → 是否暂存区），未记录时按文件自身暂存态决定 */
 const scopeOverride = ref<Record<string, boolean>>({})
 /** 已展开上下文的文件（path → 上下文行数），缺省 = git 默认 3 行 */
 const contextByPath = ref<Record<string, number>>({})
-
-const rootEl = ref<HTMLElement | null>(null)
-const scrollEl = ref<HTMLElement | null>(null)
 
 /** 变更文件总数分布（标题栏展示） */
 const stagedCount = computed(() => props.files.filter((f) => f.staged).length)
@@ -379,30 +179,14 @@ const unstagedCount = computed(() => props.files.filter((f) => !f.staged).length
 /** 项目名副标题（取项目路径最后一段；与工作区文件窗的头部层级一致） */
 const projectName = computed(() => props.projectPath.split(/[\\/]/).filter(Boolean).pop() ?? "")
 
-/**
- * 流的文件顺序 = 侧栏树的行顺序（已暂存区在前、目录分组与收纳顺序一致）。
- * 用空折叠集构建：侧栏折叠只影响索引，不影响右侧流的完整性。
- */
-const streamFiles = computed<FileChange[]>(() => {
-  const sectioned = [
-    {
-      section: "staged" as const,
-      name: "",
-      files: props.files.filter((f) => f.staged),
-    },
-    {
-      section: "unstaged" as const,
-      name: "",
-      files: props.files.filter((f) => !f.staged),
-    },
-  ]
-  return buildSectionedTreeRows(sectioned, new Set())
-    .filter((row) => row.type === "file")
-    .map((row) => (row as { file: FileChange }).file)
-})
-
-const visibleStreamFiles = computed(() => streamFiles.value.slice(0, streamLimit.value))
-const streamHasMore = computed(() => streamLimit.value < streamFiles.value.length)
+/** 变更集失败后的可见提示（可重试） */
+const changesetNotice = computed(() => changesetFailed.value
+  ? {
+    text: props.i18n.diffChangesetUnavailable,
+    actionText: props.i18n.diffRetry,
+    onAction: () => { void refreshChangesets(true) },
+  }
+  : null)
 
 /**
  * 每个文件的增删行数（侧栏右侧那列 +N −N）。
@@ -424,9 +208,6 @@ const changesetStats = computed<Record<string, { add: number, del: number }>>(()
 const hasAnyContent = computed(() => Object.keys(changesets.value.staged).length > 0
   || Object.keys(changesets.value.unstaged).length > 0
   || Object.keys(props.fileDiffs).length > 0)
-
-/** 当前文件在流中的下标（用于标题栏位置指示与 ←/→ 边界） */
-const activeIndex = computed(() => streamFiles.value.findIndex((f) => f.path === activePath.value))
 
 /** 文件当前查看的范围：手动切换优先，否则按文件自身暂存态 */
 function scopeOf(file: FileChange): "staged" | "unstaged" {
@@ -530,59 +311,6 @@ async function refreshChangesets(force = false) {
   }
 }
 
-/**
- * 视图内滚动到指定文件：目标尚未挂载（超出分页）时先抬高上限再定位。
- * 侧栏点击、打开弹窗时的定位请求、←/→ 都走这里。
- */
-async function gotoFile(file: FileChange) {
-  const index = streamFiles.value.findIndex((f) => f.path === file.path)
-  if (index < 0) return
-  activePath.value = file.path
-  if (index >= streamLimit.value) {
-    streamLimit.value = index + 1
-    await nextTick()
-  }
-  const target = findSectionEl(file.path)
-  target?.scrollIntoView({ block: "start" })
-}
-
-/** 按 data-path 精确查找文件段（路径含特殊字符，不做选择器拼接） */
-function findSectionEl(path: string): HTMLElement | null {
-  const container = scrollEl.value
-  if (!container) return null
-  for (const node of container.querySelectorAll<HTMLElement>("[data-path]")) {
-    if (node.dataset.path === path) return node
-  }
-  return null
-}
-
-/** ←/→ 切换到相邻文件（越过可视区就滚过去） */
-function stepFile(delta: number) {
-  const list = streamFiles.value
-  if (!list.length) return
-  const current = activeIndex.value < 0 ? (delta > 0 ? -1 : list.length) : activeIndex.value
-  const next = Math.min(list.length - 1, Math.max(0, current + delta))
-  void gotoFile(list[next])
-}
-
-/** 滚动联动：以「顶部 40px 内最后一个已越过的文件段」为当前文件（侧栏高亮用） */
-let scrollRaf = 0
-function handleScroll() {
-  if (scrollRaf) return
-  scrollRaf = requestAnimationFrame(() => {
-    scrollRaf = 0
-    const container = scrollEl.value
-    if (!container) return
-    const containerTop = container.getBoundingClientRect().top
-    let current = ""
-    for (const node of container.querySelectorAll<HTMLElement>("[data-path]")) {
-      if (node.getBoundingClientRect().top - containerTop <= 40) current = node.dataset.path ?? ""
-      else break
-    }
-    if (current && current !== activePath.value) activePath.value = current
-  })
-}
-
 /** 当前文件段对应的取数状态（键与 fileDiffs 同源，含上下文档位） */
 function statusOf(file: FileChange): DiffStatus | undefined {
   return props.diffStatus[diffCacheKey(file.path, scopeOf(file) === "staged", contextOf(file))]
@@ -636,13 +364,22 @@ function expandContext(file: FileChange) {
 }
 
 /**
+ * 实际挂载（分页后）的文件列表：只对可见文件触发逐文件回退，避免为上百个不可见文件各 spawn 一个 git。
+ * 侧栏的分页 / 折叠只影响索引，不影响这里的可见流。
+ */
+const visibleFiles = ref<FileChange[]>([])
+function handleVisibleChange(files: FileChange[]) {
+  visibleFiles.value = files
+}
+
+/**
  * 未跟踪 / 变更集缺失的文件：挂载即回退单文件取数。
  * ① 变更集尚未到达（首屏还在取）时整批跳过 —— 否则首屏会对每个文件各 spawn 一个 git 进程，
  *    正好抵消「一次取全量」的收益；
  * ② 缓存里已有（含「空串 = 取数失败」的占位）就不再请求，避免渲染期反复 emit。
  */
 function ensureMissingDiffs() {
-  for (const file of visibleStreamFiles.value) {
+  for (const file of visibleFiles.value) {
     const staged = scopeOf(file) === "staged"
     const context = contextOf(file)
     // 展开过上下文的文件：内容只可能来自按档位的单文件取数
@@ -669,7 +406,7 @@ function ensureMissingDiffs() {
 
 // changesetLoading 也要监听：变更集为空/失败时 changesets 可能不发生引用变化，
 // 只靠它无法触发第二轮；「取数结束」这个信号才是让逐文件回退真正启动的那个。
-watch([visibleStreamFiles, changesets, contextByPath, changesetLoading, overview], ensureMissingDiffs)
+watch([visibleFiles, changesets, contextByPath, changesetLoading, overview], ensureMissingDiffs)
 
 // 文件集合变化（暂存 / 丢弃 / 提交 / 外部改动刷新）→ 重取变更集（数据层按版本决定是否真的重跑）；
 // 同时收起已展开的上下文：展开档位的内容是按旧版本取的，回到默认档才能跟着变更集一起刷新
@@ -699,122 +436,9 @@ watch(() => props.treeVersion, () => {
   void refreshChangesets()
 })
 
-/**
- * 打开时的定位请求。
- * 只在「目标路径变了」时才滚动：树刷新会把锚点文件换成新对象（同一路径），
- * 若按对象身份响应，用户刚滚到别处就会被拽回去。
- */
-let lastFocusPath = ""
-watch(
-  () => props.focusFile,
-  (file) => {
-    if (!file || file.path === lastFocusPath) return
-    lastFocusPath = file.path
-    void gotoFile(file)
-  },
-  { immediate: true },
-)
-
-/** 流的分页「加载更多」（模板中不直接给 ref 赋值） */
-function loadMoreFiles() {
-  streamLimit.value += STREAM_FILE_STEP
-}
-
 onMounted(() => {
   void refreshChangesets()
-  // 没有指定定位文件时，标题栏位置指示以第一个文件为基准（不滚动）
-  if (!props.focusFile && streamFiles.value.length) activePath.value = streamFiles.value[0].path
-  window.addEventListener("keydown", handleKeydown, true)
 })
-
-onUnmounted(() => {
-  window.removeEventListener("keydown", handleKeydown, true)
-  if (scrollRaf) cancelAnimationFrame(scrollRaf)
-})
-
-/** 布局快捷键（1 统一 / 2 并排 / 0 自适应） */
-const LAYOUT_BY_KEY: Record<string, DiffLayout> = {
-  1: "unified",
-  2: "split",
-  0: "auto",
-}
-
-/** 改动行游标（整个流内按 DOM 顺序计，-1 = 未定位） */
-let changeCursor = -1
-let cursorEl: HTMLElement | null = null
-
-function resetChangeCursor() {
-  cursorEl?.classList.remove("wt-dl-cursor")
-  cursorEl = null
-  changeCursor = -1
-}
-
-/** `]` / `[` 跳到下一处 / 上一处改动（跨文件段连续，落在当前已挂载的 DOM 上） */
-function jumpChange(delta: number) {
-  const container = scrollEl.value
-  if (!container) return
-  const rows = Array.from(container.querySelectorAll<HTMLElement>(".wt-diff-content [data-chg]"))
-  if (!rows.length) return
-  const next = changeCursor < 0
-    ? (delta > 0 ? 0 : rows.length - 1)
-    : Math.min(rows.length - 1, Math.max(0, changeCursor + delta))
-  const atEdge = next === changeCursor
-  changeCursor = next
-  if (atEdge && cursorEl) return
-  cursorEl?.classList.remove("wt-dl-cursor")
-  cursorEl = rows[next]
-  cursorEl.classList.add("wt-dl-cursor")
-  cursorEl.scrollIntoView({ block: "center" })
-}
-
-/**
- * 非最上层弹窗不抢按键：多张卡片各自打开审阅流时，
- * 多个实例都会挂 window 捕获监听，首个注册者会把键全吞掉。
- * 共享 Dialog 未提供弹窗栈，按「谁的根节点在文档中最后出现」近似判定层级。
- */
-function isTopmostDialog(): boolean {
-  const masks = document.querySelectorAll(".si-dialog-mask")
-  if (masks.length <= 1) return true
-  const mine = rootEl.value?.closest(".si-dialog-mask")
-  return !mine || masks[masks.length - 1] === mine
-}
-
-/**
- * 事件目标是否为可编辑控件（输入框 / 多行文本 / contenteditable）。
- * 这类元素里的按键归它们自己：本弹窗的侧栏筛选框就在同一遮罩内，
- * 若在此处吞掉，输入 `1`/`2`/`0` 会顺手切布局、`←`/`→` 会顺手翻文件。
- */
-function isEditableTarget(target: EventTarget | null): boolean {
-  const el = target as HTMLElement | null
-  if (!el?.tagName) return false
-  if (el.isContentEditable) return true
-  const tag = el.tagName
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT"
-}
-
-function handleKeydown(e: KeyboardEvent) {
-  if (e.ctrlKey || e.metaKey || e.altKey) return
-  if (isEditableTarget(e.target)) return
-  if (!isTopmostDialog()) return
-  if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-    e.stopImmediatePropagation()
-    stepFile(e.key === "ArrowLeft" ? -1 : 1)
-    return
-  }
-  if (e.key === "]" || e.key === "[") {
-    e.stopImmediatePropagation()
-    jumpChange(e.key === "]" ? 1 : -1)
-    return
-  }
-  const preset = LAYOUT_BY_KEY[e.key]
-  if (preset) {
-    e.stopImmediatePropagation()
-    layout.value = preset
-  }
-}
-
-// 布局切换会重建行 DOM（统一与并排结构不同），按下标定位的游标随之失效
-watch(layout, resetChangeCursor)
 
 /** 文件段内操作转发（模板里不写带类型的行内箭头，避免可读性下降） */
 function handleSectionStageToggle(file: FileChange) {
@@ -847,9 +471,3 @@ function handleSectionHunkAction(file: FileChange, action: DiffHunkAction, patch
   emit("hunkAction", file, action, patch, partial)
 }
 </script>
-
-<style lang="scss">
-@use "@/variables.scss" as *;
-@use "../../styles/mixins" as *;
-@use "../../styles/DiffStream.scss";
-</style>

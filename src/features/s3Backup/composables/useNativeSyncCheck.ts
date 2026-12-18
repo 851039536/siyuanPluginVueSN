@@ -30,6 +30,8 @@ import type {
  */
 import type { SnapshotInfo } from "@/api"
 import { getCurrentScope, onScopeDispose, ref } from "vue"
+import { createErrorLogGate, summarizeS3ErrorText } from "@/utils/s3/errorText"
+import { getErrorMessage } from "@/utils/stringUtils"
 import { getS3BackupInstance } from "../instance"
 import { NATIVE_SYNC_PATH_FILTER } from "../modules/nativeSyncScope"
 import { SYNC_PROVIDER_S3 } from "../types"
@@ -88,6 +90,10 @@ export function useNativeSyncCheck(deps: NativeSyncCheckDeps) {
   const nativeSyncConfig = ref<NativeSyncConfig>(readNativeSyncConfig())
   const isCheckingNativeSync = ref(false)
   const nativeSyncCheckResult = ref<NativeSyncCheckResult | null>(null)
+  /** 后台轮询同一失败只记一次控制台警告；成功结论会 reset 闸门 */
+  const failureLogGate = createErrorLogGate()
+  /** 本地快照列表读取失败同样去重（成功读取后恢复） */
+  const localSnapshotLogGate = createErrorLogGate()
 
   /** data/ 变更监听（面板常驻，关闭仅隐藏 ⇒ 监听在插件生命周期内持续有效） */
   let watcher: DataChangeWatcher | null = null
@@ -137,6 +143,7 @@ export function useNativeSyncCheck(deps: NativeSyncCheckDeps) {
     const latestId = await manager.getLatestLocalSnapshotId()
     try {
       const list = await deps.fetchLocalSnapshots()
+      localSnapshotLogGate.reset()
       if (!latestId) {
         const latest = pickLatestByCreated(list)
         return latest
@@ -154,7 +161,10 @@ export function useNativeSyncCheck(deps: NativeSyncCheckDeps) {
         created: matched?.created ?? 0,
       }
     } catch (err: unknown) {
-      console.warn("[S3备份] 读取本地快照列表失败，回退按修改时间判断:", err)
+      const detail = summarizeS3ErrorText(getErrorMessage(err)) || "unknown"
+      if (localSnapshotLogGate.shouldLog(detail)) {
+        console.warn("[S3备份] 读取本地快照列表失败，回退按修改时间判断:", detail)
+      }
       // 列表接口不可用但 refs/latest 可读：仍可用 ID 相等做「已同步」的强判定
       return latestId
         ? {
@@ -177,7 +187,7 @@ export function useNativeSyncCheck(deps: NativeSyncCheckDeps) {
     try {
       return await deps.checkLocalChanged()
     } catch (err: unknown) {
-      console.warn("[S3备份] 检查本地快照差异失败，回退按修改时间判断:", err)
+      console.warn("[S3备份] 检查本地快照差异失败，回退按修改时间判断:", summarizeS3ErrorText(getErrorMessage(err)) || "unknown")
       return null
     }
   }
@@ -185,6 +195,10 @@ export function useNativeSyncCheck(deps: NativeSyncCheckDeps) {
   /** 写回面板状态并同步到思源底部状态栏（结论存插件实例，面板重挂载不丢） */
   function publishResult(result: NativeSyncCheckResult): void {
     nativeSyncCheckResult.value = result
+    // 只有非失败结论才算恢复：清空后下一次失败可以重新记一条控制台警告
+    if (result.status !== "failed") {
+      failureLogGate.reset()
+    }
     getS3BackupInstance()?.updateNativeSyncStatus(result)
   }
 
@@ -330,6 +344,7 @@ export function useNativeSyncCheck(deps: NativeSyncCheckDeps) {
         watcherActive: tracker.active,
       })
     } catch (err: unknown) {
+      const error = localizeBackupError(err, deps.i18n)
       publishResult({
         status: "failed",
         config,
@@ -340,9 +355,13 @@ export function useNativeSyncCheck(deps: NativeSyncCheckDeps) {
         basis: "mtime",
         scan: "full",
         watcherActive: watcher?.active === true,
-        error: localizeBackupError(err, deps.i18n),
+        error,
       })
-      console.warn("[S3备份] 思源同步 S3 检查失败:", err)
+      const detail = summarizeS3ErrorText(getErrorMessage(err) || error)
+      // 手动检查每次都记；后台定时刷新只在失败内容变化/恢复后再失败时记，避免刷屏
+      if (mode === "manual" || failureLogGate.shouldLog(detail)) {
+        console.warn("[S3备份] 思源同步 S3 检查失败:", detail)
+      }
     } finally {
       isCheckingNativeSync.value = false
     }

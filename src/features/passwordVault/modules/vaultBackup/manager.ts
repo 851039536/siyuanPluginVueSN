@@ -13,6 +13,7 @@ import type { Plugin } from "siyuan"
 import { watch } from "vue"
 import { TimerRegistry } from "@/utils/timerRegistry"
 import type { TimerHandle } from "@/utils/timerRegistry"
+import { createErrorLogGate, summarizeS3ErrorText } from "@/utils/s3/errorText"
 import { getErrorMessage } from "@/utils/stringUtils"
 import {
   backupSettings,
@@ -44,6 +45,8 @@ export class VaultBackupManager {
   private pending = false
   private lastAutoRunAt = 0
   private destroyed = false
+  /** 自动备份持续失败时同一错误只告警一次，成功后再遇到失败会重新记录 */
+  private readonly autoBackupErrorGate = createErrorLogGate()
 
   constructor(plugin: Plugin) {
     this.plugin = plugin
@@ -131,9 +134,13 @@ export class VaultBackupManager {
     this.running = true
     try {
       await performVaultBackup(this.plugin)
+      this.autoBackupErrorGate.reset()
     } catch (err) {
       // 无人值守：只记控制台；错误同时已写入 backupState.lastError 供面板展示
-      console.warn("[密码箱] 自动备份失败:", getErrorMessage(err))
+      const detail = summarizeS3ErrorText(getErrorMessage(err)) || "unknown"
+      if (this.autoBackupErrorGate.shouldLog(detail)) {
+        console.warn("[密码箱] 自动备份失败:", detail)
+      }
     } finally {
       this.running = false
       this.lastAutoRunAt = Date.now()

@@ -8,7 +8,7 @@ import type { S3Client } from "./s3Client"
 import { MAX_LIST_PAGES } from "./s3Client"
 import type { NodeResponse } from "./s3Protocol"
 import type { S3FileInfo } from "./types"
-import { parseListDirXml, formatS3Error, S3HttpError } from "./s3Protocol"
+import { parseListDirXml, formatS3Error, parseS3Error, S3HttpError } from "./s3Protocol"
 
 // ========== 目录式列举 ==========
 
@@ -105,7 +105,7 @@ export async function copyObject(client: S3Client, srcKey: string, destKey: stri
   // CopyObject 的错误可能藏在 200 响应体中（AWS 已知行为：连接保活时先回 200 再在 body 报错）
   const text = await response.text()
   if (text && /<Error>/.test(text) && !/<CopyObjectResult/.test(text)) {
-    throw new Error(`S3 copy object failed: ${text.slice(0, 200)}`)
+    throw new Error(`S3 copy object failed: ${parseS3Error(text)}`)
   }
 }
 

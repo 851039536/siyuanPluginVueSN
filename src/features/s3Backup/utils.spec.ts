@@ -6,12 +6,14 @@ import {
 } from "vitest"
 import { getIconHTML } from "@/utils/iconHelper"
 import {
+  BackupError,
   DEFAULT_NATIVE_SYNC_REFRESH_MINUTES,
   NATIVE_SYNC_REFRESH_OPTIONS,
   type S3FileInfo,
 } from "./types"
 import {
   compareLatestWithWorkspace,
+  localizeBackupError,
   nativeSyncStatusIconName,
   nativeSyncStatusLabelKey,
   normalizeNativeSyncRefreshMinutes,
@@ -436,10 +438,30 @@ describe("resolveNativeSyncVerdict", () => {
       lastSyncedAt: 1500,
       workspaceMtime: 9000,
       emptyWorkspace: false,
-    })).toEqual({
+  })).toEqual({
       status: "noCloudSnapshot",
       basis: "snapshot",
     })
+  })
+})
+
+describe("localizeBackupError", () => {
+  const i18n = { errScanDirFailed: "扫描目录失败" }
+
+  it("BackupError 的 i18n 前缀保留，超长 detail 压成一行摘要", () => {
+    const out = localizeBackupError(
+      new BackupError("scanDirFailed", "x".repeat(500)),
+      i18n,
+    )
+    expect(out.startsWith("扫描目录失败: ")).toBe(true)
+    expect(out.endsWith("…")).toBe(true)
+    // 200 个摘要字符 + 省略号；不是「前缀 + 200 个 x」的 208 字
+    expect(Array.from(out).length).toBe(201)
+  })
+
+  it("普通 Error 的整页 HTML 响应只保留标题摘要", () => {
+    const html = "<!DOCTYPE html><html><head><title>502 Bad Gateway</title></head><body><h1>502</h1></body></html>"
+    expect(localizeBackupError(new Error(html), i18n)).toBe("502 Bad Gateway")
   })
 })
 

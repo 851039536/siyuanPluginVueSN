@@ -17,10 +17,12 @@ import type {
 import type { BackupLogInput } from "../types"
 import { showMessage } from "siyuan"
 import { getNodeModules } from "@/utils/nodeModules"
+import { createErrorLogGate, summarizeS3ErrorText } from "@/utils/s3/errorText"
 import { getErrorMessage } from "@/utils/stringUtils"
 import {
   FULL_UPLOAD_CONCURRENCY,
   MSG_DESKTOP_ONLY,
+  TRANSFER_MAX_RETRIES,
 } from "../types"
 import {
   getBaseName,
@@ -56,6 +58,8 @@ export function useFullS3Upload(deps: FullS3UploadDeps) {
     addLog,
     i18n,
   } = deps
+  /** 同一列举失败只告警一次（自动备份反复重试同一离线服务器时不再刷屏） */
+  const listErrorGate = createErrorLogGate()
 
   /** 收集待上传文件：latestZip 存在时仅上传该文件，否则扫描本地备份目录 */
   async function resolveFilesToUpload(
@@ -96,13 +100,17 @@ export function useFullS3Upload(deps: FullS3UploadDeps) {
   }> {
     try {
       const keys = await deps.listExistingKeys()
+      listErrorGate.reset()
       return {
         keys,
         baseNames: new Set([...keys].map((k) => getBaseName(k))),
         listFailed: false,
       }
     } catch (err: unknown) {
-      console.warn("[S3备份] 无法获取 S3 文件列表，将上传全部文件:", err)
+      const detail = summarizeS3ErrorText(getErrorMessage(err)) || "unknown"
+      if (listErrorGate.shouldLog(detail)) {
+        console.warn("[S3备份] 无法获取 S3 文件列表，将上传全部文件:", detail)
+      }
       return {
         keys: new Set(),
         baseNames: new Set(),
@@ -183,6 +191,8 @@ export function useFullS3Upload(deps: FullS3UploadDeps) {
     let failedCount = 0 // 读取失败 + 上传失败
     let processedCount = 0 // 已处理文件数（含跳过 + 上传 + 失败）
     const uploadedNames: string[] = [] // 实际上传成功的文件名（hostMap 只记录这些）
+    let uploadFailedCount = 0
+    let firstUploadFailure: { label: string, error: string } | undefined
 
     // try/catch/finally 兜底：worker 意外抛错时记录失败日志，且保住已成功文件的校验值落盘
     try {
@@ -230,11 +240,18 @@ export function useFullS3Upload(deps: FullS3UploadDeps) {
               }
             }),
             `上传失败: ${file.relativePath}`,
+            (error) => {
+              uploadFailedCount++
+              firstUploadFailure ??= {
+                label: file.relativePath,
+                error: getErrorMessage(error),
+              }
+            },
           ),
           backupManager.computeFileHash(file.fullPath),
         ])
 
-        // withRetry 内部已吞异常并记录警告日志，此处只判返回值（rejected 分支为防御性保留）
+        // withRetry 内部已吞异常，失败原因经 onFailure 收集、批末统一输出；此处只判返回值（rejected 分支为防御性保留）
         if (uploadResult.status === "rejected" || uploadResult.value === false) {
           failedCount++
           processedCount++
@@ -269,6 +286,14 @@ export function useFullS3Upload(deps: FullS3UploadDeps) {
           console.warn("[S3备份] 校验值落盘失败:", getErrorMessage(persistErr))
         })
       }
+    }
+
+    // 同批次的上传失败合并成一条警告（同一离线服务器时避免逐文件刷屏）
+    if (firstUploadFailure) {
+      console.warn(
+        `[S3备份] 上传失败 ${uploadFailedCount} 项（已重试 ${TRANSFER_MAX_RETRIES} 次），首个: ${firstUploadFailure.label}`,
+        summarizeS3ErrorText(firstUploadFailure.error) || "unknown",
+      )
     }
 
     backupProgress.value = {

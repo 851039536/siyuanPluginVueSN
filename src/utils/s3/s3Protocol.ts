@@ -9,6 +9,7 @@
 import type { S3FileInfo } from "./types"
 import { MSG_DESKTOP_ONLY } from "./types"
 import { getNodeCrypto } from "@/utils/nodeModules"
+import { compactS3ErrorText, summarizeS3ErrorBody } from "./errorText"
 
 // ========== 哈希 / HMAC ==========
 
@@ -157,12 +158,16 @@ export function parseListDirXml(xml: string): ListDirPage {
   return { ...base, folders, nextMarker }
 }
 
-/** 解析 S3 错误响应 XML，附带 HTTP 状态码辅助诊断 */
+/**
+ * 解析 S3 错误响应，附带 HTTP 状态码辅助诊断。
+ * 响应体可能是标准 `<Error>` XML，也可能是反代返回的整页 HTML（502 等）；
+ * 没有 `<Message>` 时经 summarizeS3ErrorBody 收成一行短摘要，绝不把整页响应塞进文案。
+ */
 export function parseS3Error(xml: string, httpStatus?: number): string {
-  const codeMatch = /<Code>(.*?)<\/Code>/.exec(xml)
-  const msgMatch = /<Message>(.*?)<\/Message>/.exec(xml)
-  const code = codeMatch ? codeMatch[1] : "Unknown"
-  const msg = msgMatch ? msgMatch[1] : (xml || "(empty body)")
+  const codeMatch = /<Code>([\s\S]*?)<\/Code>/.exec(xml)
+  const msgMatch = /<Message>([\s\S]*?)<\/Message>/.exec(xml)
+  const code = codeMatch ? compactS3ErrorText(codeMatch[1], 80) || "Unknown" : "Unknown"
+  const msg = msgMatch ? compactS3ErrorText(msgMatch[1]) : summarizeS3ErrorBody(xml)
   const prefix = httpStatus !== undefined ? `[HTTP ${httpStatus}] ` : ""
   return `${prefix}${code}: ${msg}`
 }

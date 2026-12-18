@@ -57,6 +57,7 @@
 - **错误本地化**：模块层（`BackupManager` / `backupScanner`）零文案依赖，只抛 `BackupError`（错误码 + 不含文案的技术细节）；视图层经 `utils.localizeBackupError` 按 `BACKUP_ERROR_KEYS` 映射 i18n 键后拼接展示，模块层保持纯净且文案可翻译
 - **工作区路径**：每次初始化以思源 API 返回的当前工作区为准；持久化路径仅作 API 不可用时的兜底，且需通过 `data` 目录存在性校验，避免多机共用同一份插件存储时沿用旧机器路径
 - **日志约定**：本模块所有 `console.*` 输出统一以 `[S3备份]` 前缀开头，便于控制台过滤定位；写入操作日志统一使用 `BackupLogInput`（`id` / `time` / `hostname` 由 `useBackupLogs` 补齐）
+- **错误文本收敛**：S3 错误的响应体可能是反代返回的整页 HTML；`parseS3Error` / `summarizeS3ErrorBody` 只提取 `<title>` 或去掉标签后的正文摘要，所有错误文案统一折叠空白并截断到 200 字符。后台定时检查、自动备份与批量上传的同一失败只记一条控制台警告（成功后重置），避免服务器未启动时刷屏；面板内错误与操作日志仍是短摘要
 - **代码分层**：纯函数集中在 `utils.ts`（`withRetry` / `resolveBackupDir` / `localizeBackupError` / key 构建等），常量与类型在 `types/index.ts`，实例辅助（`persistS3BackupStorage`）在 `instance.ts`，同一规则全模块只有一处定义
 - **同步检查性能**：`DataChangeWatcher`（`modules/dataChangeWatcher.ts`，`fs.watch` recursive）收集变更路径，检查时只 `stat` 这些路径（O(变更数)，零变更时零 IO）；基线 / 对账 / 回退走全量扫描，`SCAN_CONCURRENCY`(8) 路并发 stat，并在命中云端快照时间后早退（`scanLatestData({ threshold })`）。路径安全判定与归一化集中在 `modules/watchPaths.ts`（拒绝 `..` / 盘符 / 绝对路径）
 - **增量检查的已知盲区**：`fs.watch` 只在插件运行期有效 —— 思源关闭期间或另一设备产生的改动看不到，靠「会话首次基线全扫」+「每 10 分钟对账」兜底；`ReadDirectoryChangesW` 缓冲区溢出 / inotify 句柄耗尽可能漏事件，同样靠对账收敛；网络盘可能完全不产生事件 → `start()` 返回 false，面板提示「文件监听不可用」，此后每次检查均为全量扫描

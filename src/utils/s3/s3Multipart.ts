@@ -10,7 +10,7 @@ import type { S3Client } from "./s3Client"
 import { MSG_DESKTOP_ONLY, MULTIPART_MIN_SIZE, MULTIPART_PART_SIZE } from "./types"
 import { getNodeModules } from "@/utils/nodeModules"
 import type { MultipartPart } from "./s3Protocol"
-import { buildCompleteMultipartBody, formatS3Error, parseSingleTag } from "./s3Protocol"
+import { buildCompleteMultipartBody, formatS3Error, parseS3Error, parseSingleTag } from "./s3Protocol"
 
 /** Multipart 协议不被存储端支持的降级信号（initiate 阶段判定，交由调用方回退单 PUT） */
 export class MultipartUnsupportedError extends Error {
@@ -102,7 +102,7 @@ export async function completeMultipartUpload(
     throw new Error(formatS3Error(response, xml, "S3 multipart complete"))
   }
   if (xml && /<Error>/.test(xml) && !/<CompleteMultipartUploadResult/.test(xml)) {
-    throw new Error(`S3 multipart complete failed: ${xml.slice(0, 200)}`)
+    throw new Error(`S3 multipart complete failed: ${parseS3Error(xml)}`)
   }
 }
 

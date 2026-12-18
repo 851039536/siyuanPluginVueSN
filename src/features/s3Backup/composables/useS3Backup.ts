@@ -15,6 +15,7 @@ import {
   computed,
   ref,
 } from "vue"
+import { createErrorLogGate, summarizeS3ErrorText } from "@/utils/s3/errorText"
 import {
   composeS3TestMessage,
   S3Client,
@@ -53,6 +54,8 @@ export function useS3Backup(options: { i18n: Record<string, string>, getSubPrefi
   const backupList = ref<S3FileInfo[]>([])
 
   let s3Client: S3Client | null = null
+  /** 同一列举失败只告警一次；成功列表后重置，避免面板反复刷新刷屏 */
+  const listErrorGate = createErrorLogGate()
 
   // ========== 计算属性 ==========
 
@@ -183,9 +186,14 @@ export function useS3Backup(options: { i18n: Record<string, string>, getSubPrefi
   async function listBackups(): Promise<S3FileInfo[]> {
     isLoading.value = true
     try {
-      return await fetchBackupList()
+      const files = await fetchBackupList()
+      listErrorGate.reset()
+      return files
     } catch (err: unknown) {
-      console.warn("[S3备份] 列举云端备份失败:", getErrorMessage(err))
+      const detail = summarizeS3ErrorText(getErrorMessage(err)) || "unknown"
+      if (listErrorGate.shouldLog(detail)) {
+        console.warn("[S3备份] 列举云端备份失败:", detail)
+      }
       backupList.value = []
       return []
     } finally {

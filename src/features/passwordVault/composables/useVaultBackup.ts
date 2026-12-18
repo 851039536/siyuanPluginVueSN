@@ -12,6 +12,7 @@ import type {
 import type { Plugin } from "siyuan"
 import { ref } from "vue"
 import { isS3ConfigUsable, loadS3ConfigFromSlot } from "@/utils/s3/configStore"
+import { summarizeS3ErrorText } from "@/utils/s3/errorText"
 import { joinS3KeyPath } from "@/utils/s3/keys"
 import { getErrorMessage } from "@/utils/stringUtils"
 import { requireStorage } from "./usePasswordVaultData"
@@ -62,9 +63,9 @@ export function localizeVaultBackupError(
 ): string {
   if (error instanceof VaultBackupError) {
     const key = VAULT_BACKUP_ERROR_KEYS[error.code]
-    return key ? t(key) : error.code
+    return summarizeS3ErrorText(key ? t(key) : error.code)
   }
-  return getErrorMessage(error)
+  return summarizeS3ErrorText(getErrorMessage(error))
 }
 
 export function useVaultBackup(plugin: Plugin) {
@@ -98,7 +99,7 @@ export function useVaultBackup(plugin: Plugin) {
       vaultLastUploadedName.value = state.lastUploadedKey.split("/").pop() || ""
       vaultLastUploadedKey.value = state.lastUploadedKey
       if (state.lastError) {
-        vaultBackupError.value = state.lastError
+        vaultBackupError.value = summarizeS3ErrorText(state.lastError)
       }
     } catch (err) {
       console.warn("[密码箱] 读取备份状态失败:", getErrorMessage(err))

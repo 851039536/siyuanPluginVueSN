@@ -4,6 +4,7 @@
 // S3 XML 响应解析（分页 / delimiter 目录式 / 错误体）、Multipart 请求体构造。
 import { createHash, createHmac } from "node:crypto"
 import { describe, expect, it } from "vitest"
+import { S3_ERROR_SUMMARY_MAX_LENGTH } from "./errorText"
 import {
   amzDate,
   buildCompleteMultipartBody,
@@ -409,6 +410,27 @@ describe("parseS3Error", () => {
 
   it("空响应体回退 \"(empty body)\"", () => {
     expect(parseS3Error("")).toBe("Unknown: (empty body)")
+  })
+
+  it("HTML 错误页只取 title，不把整页标签塞进文案", () => {
+    const html = "<!DOCTYPE html><html><head><title>502 Bad Gateway</title></head><body><h1>502 Bad Gateway</h1><p>nginx</p></body></html>"
+    expect(parseS3Error(html, 502)).toBe("[HTTP 502] Unknown: 502 Bad Gateway")
+  })
+
+  it("无 title 的 HTML 错误页去标签并折叠空白", () => {
+    const html = "<html><body><h1>Service Unavailable</h1>\n<p>Please retry later.</p></body></html>"
+    expect(parseS3Error(html, 503)).toBe("[HTTP 503] Unknown: Service Unavailable Please retry later.")
+  })
+
+  it("超长 Message 截断到摘要上限", () => {
+    const long = "x".repeat(S3_ERROR_SUMMARY_MAX_LENGTH + 20)
+    const out = parseS3Error(`<Error><Code>InternalError</Code><Message>${long}</Message></Error>`, 500)
+    expect(out).toBe(`[HTTP 500] InternalError: ${"x".repeat(S3_ERROR_SUMMARY_MAX_LENGTH)}…`)
+  })
+
+  it("超长纯文本错误体截断到摘要上限", () => {
+    const out = parseS3Error("y".repeat(S3_ERROR_SUMMARY_MAX_LENGTH + 20), 500)
+    expect(out).toBe(`[HTTP 500] Unknown: ${"y".repeat(S3_ERROR_SUMMARY_MAX_LENGTH)}…`)
   })
 })
 

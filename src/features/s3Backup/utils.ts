@@ -20,6 +20,7 @@ import {
   getNodeStream,
 } from "@/utils/nodeModules"
 import { runWithRetries } from "@/utils/s3/concurrency"
+import { summarizeS3ErrorText } from "@/utils/s3/errorText"
 import { joinS3KeyPath } from "@/utils/s3/keys"
 import { getErrorMessage } from "@/utils/stringUtils"
 import {
@@ -49,22 +50,35 @@ export {
 export function localizeBackupError(err: unknown, i18n: Record<string, string>): string {
   if (err instanceof BackupError) {
     const text = i18n[BACKUP_ERROR_KEYS[err.code]] || err.code
-    return err.detail ? `${text}: ${err.detail}` : text
+    return summarizeS3ErrorText(err.detail ? `${text}: ${err.detail}` : text)
   }
-  return getErrorMessage(err)
+  return summarizeS3ErrorText(getErrorMessage(err))
 }
 
 /**
- * 通用重试执行器：任务成功返回 true，重试耗尽后记警告并返回 false（上传/删除/下载共用）
+ * 通用重试执行器：任务成功返回 true，重试耗尽后返回 false（上传/删除/下载共用）。
  *  重试循环本身由共享层 runWithRetries 承担，此处只保留 s3Backup 的「警告 + 布尔出口」语义
+ *  传入 onFailure 时由调用方接管警告输出（批处理场景聚合为一条），不再逐次 console.warn
  */
-export async function withRetry(task: () => Promise<void>, failLabel: string): Promise<boolean> {
+export async function withRetry(
+  task: () => Promise<void>,
+  failLabel: string,
+  onFailure?: (error: unknown) => void,
+): Promise<boolean> {
   const {
     ok,
     error,
   } = await runWithRetries(task)
   if (!ok) {
-    console.warn(`[S3备份] ${failLabel}（已重试 ${TRANSFER_MAX_RETRIES} 次）`, getErrorMessage(error))
+    if (onFailure) {
+      // 批处理场景由调用方聚合后统一输出一行，避免每个文件各记一条
+      onFailure(error)
+    } else {
+      console.warn(
+        `[S3备份] ${failLabel}（已重试 ${TRANSFER_MAX_RETRIES} 次）`,
+        summarizeS3ErrorText(getErrorMessage(error)) || "unknown",
+      )
+    }
   }
   return ok
 }

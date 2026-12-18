@@ -27,6 +27,7 @@ import {
 import { triggerBlobDownload } from "@/utils/domUtils"
 import { getNodeModules } from "@/utils/nodeModules"
 import { backupPluginData } from "@/utils/settingsBackup"
+import { summarizeS3ErrorText } from "@/utils/s3/errorText"
 import { getErrorMessage } from "@/utils/stringUtils"
 import { readWorkspaceDir } from "@/utils/workspaceDir"
 import {
@@ -219,7 +220,7 @@ export async function performVaultBackup(
       createdAt: payload.createdAt,
     }
   } catch (err) {
-    await recordError(getErrorMessage(err))
+    await recordError(summarizeS3ErrorText(getErrorMessage(err)))
     throw err
   }
 }

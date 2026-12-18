@@ -14,6 +14,7 @@ import type { Ref } from "vue"
 import { showMessage } from "siyuan"
 import type { S3Client } from "@/utils/s3/s3Client"
 import { runWithConcurrency, runWithRetries } from "@/utils/s3/concurrency"
+import { summarizeS3ErrorText } from "@/utils/s3/errorText"
 import { uploadFileSmart } from "@/utils/s3/s3Multipart"
 import { createFolder } from "@/utils/s3/s3ObjectOps"
 import { getNodeModules } from "@/utils/nodeModules"
@@ -213,6 +214,8 @@ export function useS3Transfer(deps: {
     cancelRequested = false
     const failed: string[] = []
     let successCount = 0
+    /** 本批次首个失败（批末统一记一条，避免逐文件 + 重试刷屏） */
+    let firstFailure: { label: string, error: string } | undefined
 
     try {
       // 空文件夹没有文件任务，但需要占位对象才能在远端保真（拖入"只有空子文件夹的目录"）
@@ -222,7 +225,7 @@ export function useS3Transfer(deps: {
             await createFolder(client, key)
             successCount++
           } catch (err) {
-            console.warn("[S3文件管理] 创建空文件夹占位失败:", key, getErrorMessage(err))
+            firstFailure ??= { label: key, error: getErrorMessage(err) }
             failed.push(nameFromKey(key))
           }
         })
@@ -243,12 +246,21 @@ export function useS3Transfer(deps: {
           report: reportProgress,
           onTaskError: (task, err) => {
             // 卸载后不再暴露本地路径（可能含用户目录名），退回远端 key 仍具可定位性
-            console.warn("[S3文件管理] 上传失败:", deps.isDisposed() ? task.key : task.context, getErrorMessage(err))
+            firstFailure ??= {
+              label: deps.isDisposed() ? task.key : (task.context ?? task.key),
+              error: getErrorMessage(err),
+            }
           },
         },
       )
       failed.push(...batch.failed)
       successCount += batch.successCount
+      if (firstFailure) {
+        console.warn(
+          `[S3文件管理] 上传失败 ${failed.length} 项，首个: ${firstFailure.label}`,
+          summarizeS3ErrorText(firstFailure.error) || "unknown",
+        )
+      }
 
       // 软取消的批次不算"上传失败"：未开始的任务不计入 failed，成功照常记录
       if (cancelRequested) {
@@ -395,6 +407,8 @@ export function useS3Transfer(deps: {
     const failed: string[] = []
     let successCount = 0
     let taskCount = 0
+    /** 本批次首个失败（批末统一记一条） */
+    let firstFailure: { label: string, error: string } | undefined
     /** 单文件下载且字节数未知时，进度条切不定态（多任务仍可按完成数推进） */
     let byteTotalUnknown = false
 
@@ -455,11 +469,19 @@ export function useS3Transfer(deps: {
           isCancelled: () => cancelRequested,
           report: reportProgress,
           isIndeterminate: (count) => byteTotalUnknown && count === 1,
-          onTaskError: (task, err) => console.warn("[S3文件管理] 下载失败:", task.key, getErrorMessage(err)),
+          onTaskError: (task, err) => {
+            firstFailure ??= { label: task.key, error: getErrorMessage(err) }
+          },
         },
       )
       failed.push(...batch.failed)
       successCount += batch.successCount
+      if (firstFailure) {
+        console.warn(
+          `[S3文件管理] 下载失败 ${failed.length} 项，首个: ${firstFailure.label}`,
+          summarizeS3ErrorText(firstFailure.error) || "unknown",
+        )
+      }
 
       // 软取消的批次不算"下载失败"
       if (cancelRequested) {

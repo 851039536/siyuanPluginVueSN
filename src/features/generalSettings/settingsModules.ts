@@ -110,14 +110,45 @@ export function normalizeGeneralSetting<K extends GeneralSettingModuleId>(
       } as GeneralSettingValues[K]
     case "heading": {
       const heading = data as Partial<HeadingSettings>
+      const colors = record(heading.colors)
+      const fontSizes = record(heading.fontSizes)
+      const allowedMarkers = ["none", "dots", "emoji", "star", "arrow", "custom"]
       return {
         ...cloneDefaults(DEFAULT_HEADING_SETTINGS),
         ...heading,
-        colors: { ...DEFAULT_HEADING_SETTINGS.colors, ...record(heading.colors) },
-        fontSizes: { ...DEFAULT_HEADING_SETTINGS.fontSizes, ...record(heading.fontSizes) },
-        customMarkers: Array.isArray(heading.customMarkers)
-          ? heading.customMarkers
-          : [...DEFAULT_HEADING_SETTINGS.customMarkers],
+        enabled: heading.enabled === true,
+        colors: Object.fromEntries(
+          Object.entries(DEFAULT_HEADING_SETTINGS.colors).map(([level, fallback]) => [
+            level,
+            typeof colors[level] === "string" && !/[;{}<>]/.test(colors[level])
+              ? colors[level]
+              : fallback,
+          ]),
+        ) as HeadingSettings["colors"],
+        fontSizes: Object.fromEntries(
+          Object.entries(DEFAULT_HEADING_SETTINGS.fontSizes).map(([level, fallback]) => [
+            level,
+            numberIn(fontSizes[level], fallback, 8, 96),
+          ]),
+        ) as unknown as HeadingSettings["fontSizes"],
+        levelDisplay: allowedMarkers.includes(String(heading.levelDisplay))
+          ? String(heading.levelDisplay)
+          : "none",
+        customMarkers: Array.from({ length: 6 }, (_, index) =>
+          typeof heading.customMarkers?.[index] === "string"
+            ? heading.customMarkers[index]
+            : DEFAULT_HEADING_SETTINGS.customMarkers[index],
+        ),
+        titleColor: typeof heading.titleColor === "string" && heading.titleColor
+          && !/[;{}<>]/.test(heading.titleColor)
+          ? heading.titleColor
+          : DEFAULT_HEADING_SETTINGS.titleColor,
+        titleFontSize: numberIn(
+          heading.titleFontSize,
+          DEFAULT_HEADING_SETTINGS.titleFontSize,
+          8,
+          96,
+        ),
       } as GeneralSettingValues[K]
     }
     case "listStyle": {

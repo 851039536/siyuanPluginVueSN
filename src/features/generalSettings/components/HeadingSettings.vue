@@ -2,6 +2,20 @@
 <template>
   <div class="heading-settings">
     <div class="settings-container">
+      <!-- 标题配置默认关闭；未启用时不生成任何覆盖原生主题的规则。 -->
+      <div class="setting-row">
+        <div class="setting-item">
+          <label class="setting-label">{{ i18n.enableHeadingSettings }}</label>
+          <div class="toggle-container">
+            <Switch v-model="settings.enabled" />
+            <span class="toggle-description">
+              {{ settings.enabled ? i18n.enabled : i18n.disabled }}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <template v-if="settings.enabled">
       <!-- 标题风格选择 -->
       <div class="setting-row">
         <div class="setting-item">
@@ -207,6 +221,7 @@
           </div>
         </div>
       </div>
+      </template>
     </div>
   </div>
 </template>
@@ -296,22 +311,6 @@ const LEVEL_DISPLAY_OPTIONS = [
     labelKey: "levelDisplayNone",
   },
   {
-    value: "number",
-    labelKey: "levelDisplayNumber",
-  },
-  {
-    value: "roman",
-    labelKey: "levelDisplayRoman",
-  },
-  {
-    value: "chinese",
-    labelKey: "levelDisplayChinese",
-  },
-  {
-    value: "chineseUpper",
-    labelKey: "levelDisplayChineseUpper",
-  },
-  {
     value: "dots",
     labelKey: "levelDisplayDots",
   },
@@ -326,14 +325,6 @@ const LEVEL_DISPLAY_OPTIONS = [
   {
     value: "arrow",
     labelKey: "levelDisplayArrow",
-  },
-  {
-    value: "tag",
-    labelKey: "levelDisplayTag",
-  },
-  {
-    value: "bracket",
-    labelKey: "levelDisplayBracket",
   },
   {
     value: "custom",
@@ -369,6 +360,7 @@ const levelKey = (level: number) => `h${level}` as keyof HeadingColors
 
 function cloneDefaultHeadingSettings(): HeadingSettings {
   return {
+    enabled: DEFAULT_HEADING_SETTINGS.enabled,
     colors: { ...DEFAULT_HEADING_SETTINGS.colors },
     fontSizes: { ...DEFAULT_HEADING_SETTINGS.fontSizes },
     levelDisplay: DEFAULT_HEADING_SETTINGS.levelDisplay,
@@ -431,6 +423,7 @@ async function loadSettings() {
     const loaded = await host.getModule("heading")
     skipWatchOnce = true
     settings.value = {
+      enabled: loaded.enabled,
       colors: {
         ...DEFAULT_HEADING_SETTINGS.colors,
         ...loaded.colors,

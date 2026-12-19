@@ -1523,6 +1523,7 @@
   "generalSettingsDesc": "Font, heading, code block and other general configurations",
   "fontSettings": "Font Settings",
   "headingSettings": "Heading Configuration",
+  "enableHeadingSettings": "Enable custom heading styles",
   "headingStyle": "Heading Style",
   "headingFontSize": "Heading Font Size",
   "heading1Size": "Heading 1 Size",

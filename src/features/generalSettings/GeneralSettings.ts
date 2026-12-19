@@ -266,13 +266,17 @@ export class GeneralSettings {
   }
 
   private applyHeadingStyles(settings: HeadingSettings): void {
+    if (!settings.enabled) {
+      setGeneralSettingsCss("heading", "")
+      return
+    }
     const colors = settings.colors || {}
     const colorCss = Object.entries(colors)
       .map(([level, color]) => `
         .protyle-wysiwyg [data-node-id].${level},
         .protyle-wysiwyg .${level},
         .b3-typography .${level} {
-          color: ${color} !important;
+          color: ${color};
         }`)
       .join("\n")
     const fontSizes = settings.fontSizes || {}
@@ -281,20 +285,20 @@ export class GeneralSettings {
         .protyle-wysiwyg [data-node-id].${level},
         .protyle-wysiwyg .${level},
         .b3-typography .${level} {
-          font-size: ${size}px !important;
+          font-size: ${size}px;
         }`)
       .join("\n")
     const levelCss = settings.levelDisplay && settings.levelDisplay !== "none"
       ? generateLevelDisplayCss(settings.levelDisplay, settings.customMarkers || [])
       : ""
     const centerAlignCss = settings.titleCenterAlign
-      ? `.protyle-title__input { text-align: center !important; }`
+      ? `.protyle-title__input { text-align: center; }`
       : ""
     const titleColorCss = settings.titleColor
-      ? `.protyle-title__input { color: ${settings.titleColor} !important; }`
+      ? `.protyle-title__input { color: ${settings.titleColor}; }`
       : ""
     const titleFontSizeCss = settings.titleFontSize
-      ? `.protyle-title__input { font-size: ${settings.titleFontSize}px !important; }`
+      ? `.protyle-title__input { font-size: ${settings.titleFontSize}px; }`
       : ""
     setGeneralSettingsCss(
       "heading",

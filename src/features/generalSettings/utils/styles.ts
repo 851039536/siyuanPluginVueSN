@@ -14,6 +14,7 @@ import {
   injectStyle,
 } from "@/utils/domUtils"
 import { LEGACY_TABPIN_DEFAULT_BACKGROUND } from "../types/storage"
+import { DEFAULT_HEADING_SETTINGS } from "../types/storage"
 import { setGeneralSettingsCss } from "./ownedStyle"
 
 export const CODEBLOCK_STYLES = [
@@ -38,21 +39,15 @@ export const CODEBLOCK_STYLE_META: CodeBlockStyleMeta[] = [
 ]
 
 export const HEADING_LEVEL_MAPPINGS: Record<string, string[]> = {
-  number: ["1", "2", "3", "4", "5", "6"],
-  roman: ["I", "II", "III", "IV", "V", "VI"],
-  chinese: ["一", "二", "三", "四", "五", "六"],
-  chineseUpper: ["壹", "贰", "叁", "肆", "伍", "陆"],
   dots: ["•", "••", "•••", "••••", "•••••", "••••••"],
   emoji: ["😀", "😁", "😂", "🤣", "😊", "😎"],
   star: ["⭐", "⭐⭐", "⭐⭐⭐", "⭐⭐⭐⭐", "⭐⭐⭐⭐⭐", "⭐⭐⭐⭐⭐⭐"],
   arrow: ["→", "→→", "→→→", "→→→→", "→→→→→", "→→→→→→"],
-  tag: ["H1", "H2", "H3", "H4", "H5", "H6"],
-  bracket: ["[1]", "[2]", "[3]", "[4]", "[5]", "[6]"],
 }
 
 /** 标题颜色预设风格调色板（下拉选择后整体套用） */
 export const HEADING_COLOR_STYLES: Record<string, HeadingColors> = {
-  default: { h1: "#F39A94", h2: "#F8D694", h3: "#B1DCB9", h4: "#AAD2FC", h5: "#AC9DC0", h6: "#D7D7D7" },
+  default: DEFAULT_HEADING_SETTINGS.colors,
   github: { h1: "#0969DA", h2: "#1F883D", h3: "#9A6700", h4: "#8250DF", h5: "#CF222E", h6: "#57606A" },
   mac: { h1: "#007AFF", h2: "#34C759", h3: "#FF9500", h4: "#FF3B30", h5: "#AF52DE", h6: "#8E8E93" },
   cartoon: { h1: "#FF6B9D", h2: "#FFA07A", h3: "#FFD700", h4: "#98D8C8", h5: "#87CEFA", h6: "#DDA0DD" },
@@ -134,7 +129,7 @@ export function generateLevelDisplayCss(
   const levels =
     style === "custom"
       ? customMarkers
-      : HEADING_LEVEL_MAPPINGS[style] || HEADING_LEVEL_MAPPINGS.number
+      : HEADING_LEVEL_MAPPINGS[style] || []
 
   return levels
     .map((label, index) => {
@@ -147,7 +142,7 @@ export function generateLevelDisplayCss(
       return `
         .protyle-wysiwyg div[data-subtype="h${level}"][data-node-id]:not([type]) > div[contenteditable]:first-child::after,
         .protyle-wysiwyg div[data-subtype="h${level}"][data-node-id] > div.h${level}[contenteditable]::after {
-          content: "  ${label}";
+          content: "  ${escapeCssString(label)}";
           font-size: 0.7em;
           opacity: 0.4;
           margin-left: 6px;
@@ -157,6 +152,13 @@ export function generateLevelDisplayCss(
       `
     })
     .join("\n")
+}
+
+function escapeCssString(value: string): string {
+  return value
+    .replace(/\\/g, "\\\\")
+    .replace(/"/g, '\\"')
+    .replace(/\r?\n|\r/g, "\\A ")
 }
 
 /**

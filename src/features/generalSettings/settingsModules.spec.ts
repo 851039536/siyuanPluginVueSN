@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { readFileSync } from "node:fs"
-import { generateTabPinCSS } from "./utils/styles"
+import { generateLevelDisplayCss, generateTabPinCSS } from "./utils/styles"
 import { normalizeGeneralSetting } from "./settingsModules"
 import { DEFAULT_CODEBLOCK_SETTINGS, DEFAULT_DOC_COUNT_SETTINGS } from "./types/storage"
 
@@ -56,5 +56,21 @@ describe("通用设置归一化", () => {
     expect(scss).not.toContain("counter-increment")
     expect(scss).not.toContain("protyle-linenumber__rows")
     expect(scss).not.toMatch(/\.hljs\s*\{[^}]*line-height/s)
+  })
+
+  it("标题自定义默认关闭，原生编号方案和脏数据不会进入活动样式", () => {
+    const heading = normalizeGeneralSetting("heading", {
+      levelDisplay: "number",
+      colors: { h1: "red; } body { display:none" },
+    })
+    expect(heading.enabled).toBe(false)
+    expect(heading.levelDisplay).toBe("none")
+    expect(heading.colors.h1).toBe("#F39A94")
+    expect(heading.customMarkers).toHaveLength(6)
+  })
+
+  it("自定义标题装饰作为 CSS 字符串转义", () => {
+    const css = generateLevelDisplayCss("custom", ['a"b\\c', "x", "y", "z", "m", "n"])
+    expect(css).toContain('content: "  a\\"b\\\\c"')
   })
 })

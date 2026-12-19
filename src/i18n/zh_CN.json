@@ -1523,6 +1523,7 @@
   "generalSettingsDesc": "字体、标题、代码块等通用配置",
   "fontSettings": "字体设置",
   "headingSettings": "标题配置",
+  "enableHeadingSettings": "启用标题自定义样式",
   "headingStyle": "标题风格",
   "headingFontSize": "标题字体大小",
   "heading1Size": "一级标题大小",

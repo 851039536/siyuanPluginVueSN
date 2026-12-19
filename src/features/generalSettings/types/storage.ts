@@ -94,6 +94,7 @@ export interface HeadingSizes {
 }
 
 export interface HeadingSettings {
+  enabled: boolean
   colors: HeadingColors
   fontSizes: HeadingSizes
   levelDisplay: string
@@ -152,6 +153,7 @@ export const DEFAULT_CODEBLOCK_SETTINGS: CodeBlockSettings = {
 
 /** 默认标题设置 */
 export const DEFAULT_HEADING_SETTINGS: HeadingSettings = {
+  enabled: false,
   colors: {
     h1: "#F39A94",
     h2: "#F8D694",

@@ -1,0 +1,54 @@
+@use "@/variables.scss" as *;
+@use "./mixins" as *;
+
+// 新增项目弹窗：标题、方式切换与克隆目标提示
+.gp-add-title-row {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  min-width: 0;
+  flex: 1;
+}
+
+.gp-add-title {
+  font-weight: $fw-semibold;
+}
+
+.gp-add-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: $s-3;
+  min-width: 0;
+}
+
+.gp-add-tabs {
+  display: flex;
+  gap: $s-1;
+}
+
+.gp-add-parent-row {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+}
+
+.gp-add-parent-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.gp-add-target {
+  min-width: 0;
+  margin-top: $s-1;
+  font-family: $ff-mono;
+  font-size: $t-2xs;
+  opacity: 0.6;
+  overflow-wrap: anywhere;
+}
+
+.gp-add-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: $s-2;
+  width: 100%;
+}

@@ -2,8 +2,8 @@
 //
 // 两个 composable 各产出一套行（手填链接 / 实测远程），数据源与持久化语义不同不能硬并；
 // 这里只在视图层把它们配对成「一行一个平台」，让用户在同一行看到同一平台的两个位置。
-import type { RemoteRowItem } from "../components/common/EditableRemoteList.vue"
 import type { PlatformKey } from "../types/meta"
+import type { RemoteRowItem } from "../types/remoteLinks"
 import { PLATFORM_META } from "../types/meta"
 
 /** 合并行里的单个位置（手填链接 / 实测远程） */

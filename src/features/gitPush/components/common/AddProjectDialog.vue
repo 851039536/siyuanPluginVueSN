@@ -1,124 +1,424 @@
-<!-- 添加 Git 项目弹窗（多设备路径录入，自行调用目录选择器） -->
+<!-- 添加 Git 项目弹窗：本地目录 / 从仓库链接克隆（两个入口共用一个提交壳） -->
 <template>
-  <div
-    ref="rootRef"
-    tabindex="-1"
-    class="gp-mask"
-    @keydown.escape="$emit('close')"
-    @click.self="$emit('close')"
-  >
-    <div class="gp-dialog">
-      <!-- 弹窗头部 -->
-      <div class="gp-dialog-header">
-        <!-- 弹窗标题："添加" -->
-        <span class="gp-dialog-title">{{ i18n.addProject }}</span>
-        <button
-          class="vp-btn vp-btn--ghost vp-btn--sm"
-          @click="$emit('close')"
+  <Teleport to="body">
+    <Dialog
+      :visible="visible"
+      :closable="false"
+      :close-on-escape="!busy"
+      :dismissable-mask="!busy"
+      @update:visible="onDialogVisible"
+    >
+      <template #header="{ headerId }">
+        <div class="gp-add-title-row">
+          <Icon
+            icon="mdi:plus-circle-outline"
+            height="14"
+          />
+          <span
+            :id="headerId"
+            class="gp-add-title"
+          >{{ i18n.addProjectTitle }}</span>
+        </div>
+        <Button
+          variant="ghost"
+          size="xsmall"
+          dense
+          icon="close"
+          :title="i18n.close"
+          :disabled="busy"
+          @click="requestClose"
+        />
+      </template>
+
+      <div class="gp-add-dialog">
+        <div
+          class="gp-add-tabs"
+          role="tablist"
+          :aria-label="i18n.addProjectTitle"
         >
-          <Icon icon="mdi:close" height="12" />
-        </button>
-      </div>
-      <div class="gp-dialog-body">
-        <!-- 项目名称输入："项目名称" / "输入项目名称..." -->
+          <button
+            class="gp-toggle-chip"
+            :class="{ active: mode === 'local' }"
+            role="tab"
+            :aria-selected="mode === 'local'"
+            :disabled="busy"
+            @click="mode = 'local'"
+          >
+            <Icon
+              icon="mdi:folder-outline"
+              height="10"
+            />
+            {{ i18n.addFromLocalTab }}
+          </button>
+          <button
+            class="gp-toggle-chip"
+            :class="{ active: mode === 'clone' }"
+            role="tab"
+            :aria-selected="mode === 'clone'"
+            :disabled="busy"
+            @click="mode = 'clone'"
+          >
+            <Icon
+              icon="mdi:source-repository"
+              height="10"
+            />
+            {{ i18n.addFromLinkTab }}
+          </button>
+        </div>
+
         <Input
           v-model="name"
           :label="i18n.projectName"
           size="xsmall"
           :placeholder="i18n.namePlaceholder"
-          @keydown="$event.key === 'Enter' && submit()"
+          :disabled="busy"
+          autofocus
+          @keydown.enter="submitCurrent"
         />
-        <!-- 多设备路径行（与编辑弹窗共用 PathRowsEditor） -->
-        <div class="gp-form-group">
-          <!-- 标签："项目路径（跨设备适配）" -->
-          <label class="gp-label">{{ i18n.projectPath }} <span class="gp-label-hint">{{ i18n.crossDeviceHint }}</span></label>
-          <PathRowsEditor
-            :rows="rows"
-            :i18n="i18n"
-            @add="addRow"
-            @remove="removeRow"
-            @pick="pickRow"
-            @submit="submit"
+
+        <template v-if="mode === 'local'">
+          <div class="gp-form-group">
+            <label class="gp-label">{{ i18n.projectPath }} <span class="gp-label-hint">{{ i18n.crossDeviceHint }}</span></label>
+            <PathRowsEditor
+              :rows="rows"
+              :i18n="i18n"
+              :disabled="busy"
+              @add="addRow"
+              @remove="removeRow"
+              @pick="pickRow"
+              @submit="submitCurrent"
+            />
+          </div>
+        </template>
+
+        <template v-else>
+          <Input
+            v-model="url"
+            :label="i18n.cloneUrlLabel"
+            size="xsmall"
+            :placeholder="i18n.cloneUrlPlaceholder"
+            :disabled="busy"
+            @keydown.enter="submitCurrent"
           />
-        </div>
-        <!-- 分类下拉："分类" -->
+          <div class="gp-form-group">
+            <label class="gp-label">{{ i18n.cloneParentDirLabel }}</label>
+            <div class="gp-add-parent-row">
+              <Input
+                v-model="parentDir"
+                class="gp-add-parent-input"
+                size="xsmall"
+                :placeholder="i18n.cloneParentPlaceholder"
+                :disabled="busy"
+                readonly
+                @keydown.enter="submitCurrent"
+              />
+              <button
+                class="vp-btn vp-btn--ghost vp-btn--xs"
+                :title="i18n.selectCloneDir"
+                :disabled="busy"
+                @click="pickParent"
+              >
+                <Icon
+                  icon="mdi:folder-outline"
+                  height="10"
+                />
+              </button>
+            </div>
+            <div
+              v-if="targetPreview"
+              class="gp-add-target"
+              :title="targetPreview"
+            >
+              {{ i18n.cloneTargetHint.replace("{0}", targetPreview) }}
+            </div>
+          </div>
+        </template>
+
         <Select
           v-model="catId"
           :label="i18n.category"
           size="xsmall"
           :options="categoryOptions"
+          :disabled="busy"
         />
-      </div>
-      <!-- 底部操作栏 -->
-      <div class="gp-dialog-footer">
-        <!-- 按钮："取消" -->
-        <button
-          class="vp-btn vp-btn--ghost"
-          @click="$emit('close')"
+
+        <CloneLogPanel
+          v-if="mode === 'clone'"
+          :lines="cloneLines"
+          :running="cloneRunning"
+          :i18n="i18n"
+          @clear="cloneClear"
+        />
+
+        <div
+          v-if="submitError"
+          class="gp-error"
         >
-          {{ i18n.cancel }}
-        </button>
-        <!-- 按钮："添加"（名称与至少一条有效路径齐备才可用） -->
-        <button
-          class="vp-btn vp-btn--primary"
-          :disabled="!name.trim() || !hasValidPath"
-          @click="submit"
-        >
-          {{ i18n.add }}
-        </button>
+          {{ submitError }}
+        </div>
       </div>
-    </div>
-  </div>
+
+      <template #footer>
+        <div class="gp-add-footer">
+          <template v-if="cloneActive">
+            <button
+              v-if="clonePhase === 'cloning'"
+              class="vp-btn vp-btn--ghost vp-btn--sm"
+              @click="cancelClone"
+            >
+              {{ i18n.cloneCancelAction }}
+            </button>
+            <button
+              v-else
+              class="vp-btn vp-btn--primary vp-btn--sm"
+              disabled
+            >
+              {{ i18n.cloneAdding }}
+            </button>
+          </template>
+          <template v-else>
+            <button
+              class="vp-btn vp-btn--ghost vp-btn--sm"
+              :disabled="busy"
+              @click="requestClose"
+            >
+              {{ i18n.cancel }}
+            </button>
+            <button
+              class="vp-btn vp-btn--primary vp-btn--sm"
+              :disabled="busy || !canSubmit"
+              @click="submitCurrent"
+            >
+              {{ mode === "clone" ? i18n.cloneAddAction : i18n.add }}
+            </button>
+          </template>
+        </div>
+      </template>
+    </Dialog>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
-import type { ProjectPathExtras } from "../../types"
+import type { GitProject } from "../../types/storage"
+import type { CloneProjectDraft, ProjectAddPayload, ProjectClonePhase } from "../../types/projectAdd"
+import type { CloneRunContext } from "../../composables/useRepoClone"
 import { Icon } from "@iconify/vue"
-import { computed, ref } from "vue"
+import { computed, onBeforeUnmount, ref, watch } from "vue"
+import Button from "@/components/Button.vue"
+import Dialog from "@/components/Dialog.vue"
 import Input from "@/components/Input.vue"
 import type { SelectOption } from "@/components/Select.vue"
 import Select from "@/components/Select.vue"
+import { pickDirectory } from "@/utils/electronDialog"
+import { getErrorMessage } from "@/utils/stringUtils"
 import { UNGROUPED_ID } from "../../types"
-import { useDialogKeyboard } from "../../composables/useDialogKeyboard"
 import { usePathRows } from "../../composables/usePathRows"
+import { isCloneAbort, useRepoClone } from "../../composables/useRepoClone"
+import { cloneUrlForDisplay, normalizeCloneUrl, repoDirNameFromUrl } from "../../utils/cloneSource"
+import CloneLogPanel from "./CloneLogPanel.vue"
 import PathRowsEditor from "./PathRowsEditor.vue"
 
 const props = defineProps<{
   i18n: Record<string, any>
   categories: { id: string, name: string }[]
+  onAdd: (data: ProjectAddPayload) => Promise<GitProject>
+  onCloneAndAdd: (
+    draft: CloneProjectDraft,
+    ctx: CloneRunContext & { onPhase: (phase: ProjectClonePhase) => void },
+  ) => Promise<GitProject>
 }>()
 
-const categoryOptions = computed<SelectOption[]>(() =>
-  props.categories.map((c) => ({ value: c.id, label: c.name })),
-)
+const visible = defineModel<boolean>("visible", { required: true })
 
-const emit = defineEmits<{
-  "close": []
-  "add": [data: ProjectPathExtras & { name: string, path: string, catId: string }]
-}>()
-
-// 弹窗打开时自动聚焦遮罩，使 Esc 关闭生效
-// ⚠️ `rootRef` 必须保留为本地绑定：模板 `ref="rootRef"` 依赖它把根节点交给 composable 聚焦。
-// TS 看不到「模板里的使用」，故以 void 显式消费，避免 noUnusedLocals 误判（下同各弹窗）。
-const { rootRef } = useDialogKeyboard()
-void rootRef
-
+const mode = ref<"local" | "clone">("local")
 const name = ref("")
 const catId = ref(UNGROUPED_ID)
+const url = ref("")
+const parentDir = ref("")
+const submitError = ref("")
+const submitting = ref(false)
+const clonePhase = ref<ProjectClonePhase>("cloning")
+/** 上一次由链接自动填入的名称；名称仍等于它时，URL 变化可以继续更新 */
+const lastSuggestedName = ref("")
+const busy = computed(() => submitting.value)
 
-// 多设备路径行（初始一行，设备名预填当前电脑名）
+const categoryOptions = computed<SelectOption[]>(() =>
+  props.categories.map(c => ({ value: c.id, label: c.name })),
+)
+
 const { rows, initEmpty, addRow, removeRow, pickRow, hasValidPath, toPayload } = usePathRows(
   () => props.i18n.selectProjectDirTitle,
 )
-initEmpty()
 
-function submit() {
-  const payload = toPayload()
-  if (!name.value.trim() || !payload) { return }
-  emit("add", {
-    name: name.value.trim(),
-    ...payload,
-    catId: catId.value,
-  })
+const {
+  lines: cloneLines,
+  running: cloneRunning,
+  active: cloneActive,
+  run: cloneRun,
+  finish: cloneFinish,
+  cancel: cloneCancel,
+  clear: cloneClear,
+} = useRepoClone()
+
+const targetPreview = computed(() => {
+  const parent = parentDir.value.trim()
+  if (!parent || !url.value.trim()) return ""
+  try {
+    const dirName = repoDirNameFromUrl(url.value)
+    const sep = parent.includes("\\") ? "\\" : "/"
+    return `${parent.replace(/[\\/]+$/, "")}${sep}${dirName}`
+  } catch {
+    return ""
+  }
+})
+
+const canSubmit = computed(() => {
+  if (!name.value.trim()) return false
+  if (mode.value === "local") return hasValidPath.value
+  return !!url.value.trim() && !!parentDir.value.trim()
+})
+
+function resetForm(): void {
+  mode.value = "local"
+  name.value = ""
+  catId.value = UNGROUPED_ID
+  initEmpty()
+  url.value = ""
+  parentDir.value = ""
+  lastSuggestedName.value = ""
+  submitError.value = ""
+  submitting.value = false
+  clonePhase.value = "cloning"
+  cloneClear()
 }
+
+watch(visible, (open) => {
+  if (open) resetForm()
+})
+
+/** URL 是空名时的建议来源；用户手动改过名称后不再覆盖 */
+function suggestNameFromUrl(): void {
+  if (mode.value !== "clone") return
+  let suggested = ""
+  try { suggested = repoDirNameFromUrl(url.value) } catch { return }
+  if (!suggested) return
+  if (!name.value.trim() || name.value === lastSuggestedName.value) name.value = suggested
+  lastSuggestedName.value = suggested
+}
+
+watch(url, suggestNameFromUrl)
+watch(mode, (next) => {
+  submitError.value = ""
+  if (next === "clone") suggestNameFromUrl()
+})
+
+async function pickParent(): Promise<void> {
+  if (busy.value) return
+  const dir = await pickDirectory(props.i18n.selectCloneDir)
+  if (dir) parentDir.value = dir
+}
+
+function onDialogVisible(next: boolean): void {
+  if (!next) requestClose()
+}
+
+function requestClose(): void {
+  if (busy.value) return
+  visible.value = false
+}
+
+function submitCurrent(): void {
+  if (mode.value === "local") void submitLocal()
+  else void submitClone()
+}
+
+async function submitLocal(): Promise<void> {
+  if (busy.value) return
+  submitError.value = ""
+  const trimmedName = name.value.trim()
+  const payload = toPayload()
+  if (!trimmedName) {
+    submitError.value = String(props.i18n.errNeedName)
+    return
+  }
+  if (!payload) {
+    submitError.value = String(props.i18n.errNeedPath)
+    return
+  }
+  submitting.value = true
+  clonePhase.value = "cloning"
+  try {
+    await props.onAdd({ name: trimmedName, ...payload, catId: catId.value })
+    visible.value = false
+  } catch (error: unknown) {
+    submitError.value = getErrorMessage(error) || String(props.i18n.errSaveProject)
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function submitClone(): Promise<void> {
+  if (busy.value) return
+  submitError.value = ""
+  const trimmedName = name.value.trim()
+  if (!trimmedName) {
+    submitError.value = String(props.i18n.errNeedName)
+    return
+  }
+  let normalizedUrl = ""
+  try {
+    normalizedUrl = normalizeCloneUrl(url.value)
+    // 提前校验可由链接推导的目录名，避免等用户选完目录才提示非法字符
+    repoDirNameFromUrl(normalizedUrl)
+  } catch (error: unknown) {
+    submitError.value = getErrorMessage(error)
+    return
+  }
+  const parent = parentDir.value.trim()
+  if (!parent) {
+    submitError.value = String(props.i18n.cloneParentRequired)
+    return
+  }
+  submitting.value = true
+  try {
+    const project = await cloneRun(
+      `$ git clone --progress ${cloneUrlForDisplay(normalizedUrl)}`,
+      ({ signal, onOutput }) => props.onCloneAndAdd({
+        name: trimmedName,
+        categoryId: catId.value,
+        parentDir: parent,
+        url: normalizedUrl,
+      }, {
+        signal,
+        onOutput,
+        onPhase: phase => { clonePhase.value = phase },
+      }),
+    )
+    cloneFinish(String(props.i18n.cloneSuccess).replace("{0}", project.path))
+    visible.value = false
+  } catch (error: unknown) {
+    if (isCloneAbort(error)) {
+      cloneFinish(props.i18n.cloneCanceled)
+      return
+    }
+    const message = getErrorMessage(error) || String(props.i18n.errCloneRepo)
+    submitError.value = message
+    cloneFinish(`${props.i18n.errCloneRepo}: ${message}`)
+  } finally {
+    submitting.value = false
+  }
+}
+
+function cancelClone(): void {
+  if (clonePhase.value !== "cloning") return
+  cloneCancel()
+}
+
+onBeforeUnmount(() => {
+  if (submitting.value) cloneCancel()
+})
 </script>
+
+<style lang="scss">
+@use "../../styles/AddProjectDialog.scss";
+</style>

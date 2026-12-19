@@ -132,7 +132,7 @@ src/features/gitPush/
 │   │   ├── GitConfigDialog.vue      # 项目级 Git 配置弹窗（内嵌 GitConfigSection，可读写；全局配置走设置弹窗分区）
 │   │   ├── ConsistencyAuditDialog.vue # 远程与本地一致性分析弹窗（自包含，内嵌 useConsistencyAudit）
 │   │   ├── SearchBox.vue            # 搜索框
-│   │   ├── EditableRemoteList.vue   # 可编辑远程列表
+│   │   ├── RemoteLinkList.vue       # 仓库链接与 Git 远程合并区块
 │   │   ├── CloneLogPanel.vue        # 克隆日志面板
 │   │   ├── EmptyState.vue           # 空态提示（无项目/无数据）
 │   │   ├── LoadMoreButton.vue       # 加载更多按钮

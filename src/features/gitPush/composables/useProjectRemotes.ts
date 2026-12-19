@@ -1,7 +1,7 @@
 // Git 远程仓库检测与编辑逻辑：读取 .git/config、增删改远程、保存后同步远程映射
-import type { RemoteRowItem } from "../components/common/EditableRemoteList.vue"
 import type { SelectOption } from "@/components/Select.vue"
 import type { GitProject, GitPushManager, GitRemoteInfo } from "../types"
+import type { RemoteRowItem } from "../types/remoteLinks"
 import { computed, onUnmounted, ref, watch } from "vue"
 import { showMessage } from "siyuan"
 import { copyToClipboard } from "@/utils/domUtils"

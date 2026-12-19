@@ -271,7 +271,7 @@
 // 写远程只在链接写入成功后按 planRemoteConfig 的决策执行（绝不覆盖已指向别处的同名远程）
 import type { SelectOption } from "@/components/Select.vue"
 import type { RemoteLinkRowView, RemoteLinkSlot } from "../../utils/remoteLinkRows"
-import type { RemoteRowItem } from "./EditableRemoteList.vue"
+import type { RemoteRowItem } from "../../types/remoteLinks"
 import { Icon } from "@iconify/vue"
 import {
   computed,

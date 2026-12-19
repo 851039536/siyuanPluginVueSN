@@ -14,7 +14,12 @@ import { UNGROUPED_ID } from "../types/storage"
 // "GitPushManager" 拉入运行时 siyuan 包，使 ProjectStore 无法在 Node 单测环境加载
 // （ProjectStore.writeGuard.spec.ts 需要真实实例）。与 WorktreeOps/RemoteOps 同一处理口径。
 import { PLATFORM_FLAG_BY_KEY } from "../utils/platform"
-import { getCurrentDeviceName, resolveValidPath } from "../utils/project"
+import {
+  duplicateProjectMessage,
+  findProjectByAnyPath,
+  getCurrentDeviceName,
+  resolveValidPath,
+} from "../utils/project"
 import { normalizePathKey } from "../utils/pushProfile"
 
 /** 递增计数器（与时间戳组合成唯一 ID，避免同毫秒碰撞） */
@@ -146,6 +151,9 @@ export class ProjectStore {
   async addProject(name: string, path: string, categoryId = UNGROUPED_ID, tags?: string[], extras?: ProjectPathExtras): Promise<GitProject> {
     return this.serializeWrite(async () => {
       const projects = await this.getProjectsForWrite()
+      // 判重必须与写入同处串行区：UI 的预检只能省掉一次网络克隆，不能做最终依据。
+      const duplicate = findProjectByAnyPath(projects, [path, ...(extras?.localPaths || [])])
+      if (duplicate) throw new Error(duplicateProjectMessage(duplicate))
       idCounter++
       // 主路径无设备标注时自动补当前电脑名（与编辑弹窗新增路径行为对称）
       const pathDevices = { ...(extras?.pathDevices || {}) }
@@ -172,6 +180,11 @@ export class ProjectStore {
       if (tags && tags.length > 0) await this.syncGlobalTags()
       return project
     })
+  }
+
+  /** 只读预检：新增或克隆前确认路径没有归属于现有项目 */
+  async findProjectByPaths(paths: readonly string[]): Promise<GitProject | undefined> {
+    return findProjectByAnyPath(await this.getProjects(), paths)
   }
 
   /**

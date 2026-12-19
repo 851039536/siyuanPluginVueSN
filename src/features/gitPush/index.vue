@@ -182,15 +182,13 @@
     />
     <!-- 列表视图结束 -->
 
-    <Transition name="gp-dialog-fade">
-      <AddProjectDialog
-        v-if="showAddDialog"
-        :i18n="i18n"
-        :categories="categories"
-        @close="showAddDialog = false"
-        @add="handleAddFromDialog"
-      />
-    </Transition>
+    <AddProjectDialog
+      v-model:visible="showAddDialog"
+      :i18n="i18n"
+      :categories="categories"
+      :on-add="handleAddFromDialog"
+      :on-clone-and-add="handleAddFromClone"
+    />
     <Transition name="gp-dialog-fade">
       <SettingsDialog
         v-if="showSettings"
@@ -313,8 +311,9 @@ import type {
   PanelView,
   PlatformKey,
   ProbeConfig,
-  ProjectPathExtras,
 } from "./types"
+import type { CloneProjectDraft, ProjectAddPayload, ProjectClonePhase } from "./types/projectAdd"
+import type { CloneRunContext } from "./composables/useRepoClone"
 import type { Plugin } from "siyuan"
 import {
   getFrontend,
@@ -456,6 +455,7 @@ const {
   generateCommitMsg,
   deepGenerateCommitMsg,
   addProject,
+  addClonedProject,
   removeProject,
   pushToAll,
   preflightPush,
@@ -2262,16 +2262,20 @@ watch(gitOpsPaused, async (paused) => {
   await ensureListViewData()
 })
 
-async function handleAddFromDialog(data: ProjectPathExtras & { name: string, path: string, catId: string }) {
-  try {
-    await addProject(data.name, data.path, data.catId, undefined, {
-      localPaths: data.localPaths,
-      pathDevices: data.pathDevices,
-    })
-    showAddDialog.value = false
-  } catch (e: unknown) {
-    showMessage(getErrorMessage(e) || tf("addFailed"), 5000, "error")
-  }
+/** 本地目录新增：失败抛回弹窗展示并保留填写内容 */
+function handleAddFromDialog(data: ProjectAddPayload): Promise<GitProject> {
+  return addProject(data.name, data.path, data.catId, undefined, {
+    localPaths: data.localPaths,
+    pathDevices: data.pathDevices,
+  })
+}
+
+/** 链接克隆新增：信号覆盖克隆阶段，成功后项目由 composable 追加到当前列表 */
+function handleAddFromClone(
+  draft: CloneProjectDraft,
+  ctx: CloneRunContext & { onPhase: (phase: ProjectClonePhase) => void },
+): Promise<GitProject> {
+  return addClonedProject({ ...draft, signal: ctx.signal }, ctx.onOutput, ctx.onPhase)
 }
 
 /** 从统计视图跳转到指定项目 */

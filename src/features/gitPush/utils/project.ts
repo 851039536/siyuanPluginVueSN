@@ -63,6 +63,22 @@ export function getAllProjectPathsForDedup(project: GitProject): string[] {
 }
 
 /**
+ * 在现有项目中查找与给定路径集合重叠的项目（主路径、备选路径都算）。
+ * 新增与克隆预检共用这一处口径，避免 UI 与存储各写一份判重。
+ */
+export function findProjectByAnyPath(projects: readonly GitProject[], paths: readonly string[]): GitProject | undefined {
+  const keys = new Set(paths.map(normalizePathForDedup).filter(Boolean))
+  return projects.find((project) =>
+    getAllProjectPathsForDedup(project).some((key) => keys.has(key)),
+  )
+}
+
+/** 新增项目时的重复路径错误（UI 直接展示；预检与最终写入使用同一句话） */
+export function duplicateProjectMessage(project: GitProject): string {
+  return `项目路径已存在："${project.name}"（${project.path}）`
+}
+
+/**
  * 全局排序：starred 优先 → name。
  * ⚠️ 刻意不用 lastActivity 参与排序：提交/修正/刷新日志等操作会经 recordCommitActivity
  * 回写 lastActivity，若作为排序键会让正在操作的卡片实时跳到分组最前，打断用户位置感；

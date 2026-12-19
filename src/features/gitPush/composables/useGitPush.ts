@@ -38,6 +38,7 @@ export function useGitPush(manager: GitPushManager, i18n: Record<string, any>) {
     allTags: projectCrud.allTags,
     loadProjects: projectCrud.loadProjects,
     addProject: projectCrud.addProject,
+    addClonedProject: projectCrud.addClonedProject,
     removeProject,
     updateProjectMeta: projectCrud.updateProjectMeta,
     toggleStar: projectCrud.toggleStar,

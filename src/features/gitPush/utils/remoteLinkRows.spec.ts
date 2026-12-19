@@ -4,7 +4,7 @@
 //   A. 平台行必须同时携带「手填链接」与「实测远程」两个位置，缺哪个就留空位而不是整行消失；
 //   B. 未被平台认领的远程（origin / 同平台第二条远程）不能被合并吞掉，必须逐条可见；
 //   C. 行顺序按 PLATFORM_META，其余远程按检测顺序追加（UI 顺序稳定，不随对象键序漂移）。
-import type { RemoteRowItem } from "../components/common/EditableRemoteList.vue"
+import type { RemoteRowItem } from "../types/remoteLinks"
 import {
   describe,
   expect,

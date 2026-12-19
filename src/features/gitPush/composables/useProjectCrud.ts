@@ -5,9 +5,11 @@ import type {
   ProjectCategory,
   ProjectPathExtras,
 } from "../types"
+import type { CloneAndAddProjectInput } from "../managers/ProjectCloneOps"
+import type { ProjectClonePhase } from "../types/projectAdd"
 import { ref } from "vue"
 import { showMessage } from "siyuan"
-import { findProject, findProjectIndex, getAllProjectPathsForDedup, normalizePathForDedup } from "../utils"
+import { findProject, findProjectIndex } from "../utils"
 import { UNGROUPED_ID } from "../types"
 import { getErrorMessage } from "@/utils/stringUtils"
 
@@ -23,17 +25,20 @@ export function useProjectCrud(manager: GitPushManager) {
   }
 
   async function addProject(name: string, path: string, categoryId = UNGROUPED_ID, tags?: string[], extras?: ProjectPathExtras) {
-    // 查重覆盖新旧项目的全部路径（主路径 + localPaths），防止跨设备副本重复添加
-    const newPaths = [path, ...(extras?.localPaths || [])].map(normalizePathForDedup)
-    const dup = projects.value.find((p) =>
-      getAllProjectPathsForDedup(p).some((ep) => newPaths.includes(ep)),
-    )
-    if (dup) {
-      throw new Error(`项目路径已存在："${dup.name}"（${dup.path}）`)
-    }
     const project = await manager.addProject(name, path, categoryId, tags, extras)
     projects.value = [...projects.value, project]
     if (tags && tags.length > 0) allTags.value = await manager.getAllTags()
+    return project
+  }
+
+  /** 克隆成功后把项目追加到当前列表；编排、判重和失败清理都在 manager 内 */
+  async function addClonedProject(
+    input: CloneAndAddProjectInput,
+    onOutput?: (chunk: string) => void,
+    onPhase?: (phase: ProjectClonePhase) => void,
+  ) {
+    const project = await manager.cloneAndAddProject(input, onOutput, onPhase)
+    projects.value = [...projects.value, project]
     return project
   }
 
@@ -103,6 +108,7 @@ export function useProjectCrud(manager: GitPushManager) {
     allTags,
     loadProjects,
     addProject,
+    addClonedProject,
     removeProject,
     updateProjectMeta,
     toggleStar,

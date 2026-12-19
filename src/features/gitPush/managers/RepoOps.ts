@@ -7,7 +7,9 @@ import type {
   TagInfo,
 } from "../types/storage"
 import { getNodeFsPathOs } from "@/utils/nodeModules"
+import { getErrorMessage } from "@/utils/stringUtils"
 import type { GitExecutor } from "./GitExecutor"
+import { createCloneAbortError, normalizeCloneUrl, redactCloneOutput, repoDirNameFromUrl } from "../utils/cloneSource"
 import { parseUnmergedFiles } from "../utils/gitOutput"
 
 /** 冲突文本读取上限（超过则要求外部处理，避免把几十 MB 文件读进渲染层） */
@@ -305,33 +307,84 @@ export class RepoOps {
 
   // ── 仓库克隆 ──
 
-  /** 从远程 URL 提取仓库目录名（去尾部 / 与 .git，取最后一段） */
-  private repoNameFromUrl(url: string): string {
-    const trimmed = url.replace(/\/+$/, "").replace(/\.git$/, "")
-    const name = trimmed.split(/[/:]/).pop() || ""
-    if (!name) throw new Error("无法从 URL 解析仓库名")
-    return name
-  }
-
-  /** 克隆仓库到指定父目录下的同名子目录，返回克隆后的完整路径（5 分钟超时，onOutput 实时回传 git 进度输出） */
-  async cloneRepo(parentDir: string, url: string, onOutput?: (chunk: string) => void): Promise<string> {
+  /**
+   * 克隆前的只读预检：父目录可用、链接合法、最终目录尚不存在。
+   * 克隆添加先据此检查项目重复，避免先下载完才发现路径已经归属其他项目。
+   */
+  planClone(parentDir: string, url: string): { url: string, parentDir: string, targetPath: string } {
     const nodeModules = getNodeFsPathOs()
     if (!nodeModules) throw new Error("Node 环境不可用")
     const { fs, path } = nodeModules
-
-    if (!fs.existsSync(parentDir)) throw new Error("路径不存在")
-    // URL 以 "-" 开头会被 git 解析为命令行选项（选项注入面），直接拒绝
-    if (url.trim().startsWith("-")) throw new Error("仓库 URL 不合法：不能以 \"-\" 开头")
+    const normalizedUrl = normalizeCloneUrl(url)
+    const parent = parentDir.trim()
+    if (!parent || !path.isAbsolute(parent) || !fs.existsSync(parent)) throw new Error("路径不存在")
     // statSync 包 try-catch：existsSync 与 statSync 之间存在 TOCTOU 窗口（目录被删除时抛原始 ENOENT）
     let parentIsDir = false
-    try { parentIsDir = fs.statSync(parentDir).isDirectory() } catch { /* 视同不存在 */ }
+    try { parentIsDir = fs.statSync(parent).isDirectory() } catch { /* 视同不存在 */ }
     if (!parentIsDir) throw new Error("路径不存在或不是目录")
-    const target = path.join(parentDir, this.repoNameFromUrl(url))
-    if (fs.existsSync(target)) throw new Error("目标目录已存在")
+    const targetPath = path.join(parent, repoDirNameFromUrl(normalizedUrl))
+    if (fs.existsSync(targetPath)) throw new Error("目标目录已存在")
+    return {
+      url: normalizedUrl,
+      parentDir: parent,
+      targetPath,
+    }
+  }
 
-    // --progress 强制非 TTY 下也输出进度（走 stderr，由 onOutput 流式回传）
-    await this.executor.execGit(parentDir, ["clone", "--progress", url], undefined, 300000, onOutput)
-    return target
+  /**
+   * 放弃一个刚由本次调用完整克隆出的目录（用于克隆完成后、落库前收到取消的窄窗口）。
+   * 只允许传 cloneRepo 返回的路径；普通失败由临时目录清理处理，不调用本方法。
+   */
+  discardClonedRepository(path: string): void {
+    const fs = getNodeFsPathOs()?.fs
+    if (!fs || !path) return
+    try { fs.rmSync(path, { recursive: true, force: true }) } catch { /* 清理失败不遮蔽取消结果 */ }
+  }
+
+  /**
+   * 克隆仓库到指定父目录下的同名子目录，返回克隆后的完整路径（5 分钟超时）。
+   *
+   * 先写入同父目录内的临时目录，成功后才改名为最终目录：失败/取消只清理本次创建的
+   * 临时目录，不会留下占用仓库名的半成品。日志传给调用方前会脱敏 URL 中的凭据。
+   */
+  async cloneRepo(
+    parentDir: string,
+    url: string,
+    onOutput?: (chunk: string) => void,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    const nodeModules = getNodeFsPathOs()
+    if (!nodeModules) throw new Error("Node 环境不可用")
+    const { fs, path } = nodeModules
+    const plan = this.planClone(parentDir, url)
+    if (signal?.aborted) throw createCloneAbortError()
+
+    let stagingPath = ""
+    try {
+      stagingPath = fs.mkdtempSync(path.join(plan.parentDir, ".gitdesk-clone-"))
+      // -- 结束选项解析；临时目录在成功后改名，git clone 写出的最终路径对外保持不变。
+      // --progress 强制非 TTY 下也输出进度（走 stderr，由 onOutput 流式回传）。
+      await this.executor.execGit(
+        plan.parentDir,
+        ["clone", "--progress", "--", plan.url, stagingPath],
+        signal,
+        300000,
+        chunk => onOutput?.(redactCloneOutput(chunk, plan.url).split(stagingPath).join(plan.targetPath)),
+      )
+      if (signal?.aborted) throw createCloneAbortError()
+      if (fs.existsSync(plan.targetPath)) throw new Error("目标目录已存在")
+      fs.renameSync(stagingPath, plan.targetPath)
+      stagingPath = ""
+      return plan.targetPath
+    } catch (error: unknown) {
+      if (stagingPath) {
+        try { fs.rmSync(stagingPath, { recursive: true, force: true }) } catch { /* 不遮蔽原始克隆错误 */ }
+      }
+      const redacted = redactCloneOutput(getErrorMessage(error) || "克隆失败", plan.url)
+      const wrapped = new Error(stagingPath ? redacted.split(stagingPath).join(plan.targetPath) : redacted)
+      if (error instanceof Error && error.name === "AbortError") wrapped.name = "AbortError"
+      throw wrapped
+    }
   }
 
   // ── Git 配置查看 ──

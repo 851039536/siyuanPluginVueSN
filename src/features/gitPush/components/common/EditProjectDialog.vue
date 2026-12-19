@@ -130,8 +130,8 @@
             :remote-error="remoteError"
             :cloning="cloning"
             :i18n="i18n"
-            :clone-log-lines="cloneLog.lines.value"
-            :clone-log-running="cloneLog.running.value"
+            :clone-log-lines="cloneTask.lines.value"
+            :clone-log-running="cloneTask.running.value"
             :on-link-add="upsertRepoLink"
             :on-link-save="upsertRepoLink"
             :on-link-remove="removeRepoLink"
@@ -141,7 +141,7 @@
             :on-remote-save="updateRemoteUrl"
             :on-remote-remove="removeRemote"
             :on-remote-copy="copyRemoteUrl"
-            :on-clone-log-clear="cloneLog.clear"
+            :on-clone-log-clear="cloneTask.clear"
           />
         </div>
       </div>
@@ -179,7 +179,7 @@ import Select from "@/components/Select.vue"
 import Textarea from "@/components/Textarea.vue"
 import { pickDirectory } from "@/utils/electronDialog"
 import { getErrorMessage } from "@/utils/stringUtils"
-import { useCloneLog } from "../../composables/useCloneLog"
+import { isCloneAbort, useRepoClone } from "../../composables/useRepoClone"
 import { useDialogKeyboard } from "../../composables/useDialogKeyboard"
 import { usePathRows } from "../../composables/usePathRows"
 import { useProjectRemotes } from "../../composables/useProjectRemotes"
@@ -189,6 +189,7 @@ import {
   parseProjectTags,
   resolveValidPathFromPaths,
 } from "../../utils"
+import { cloneUrlForDisplay } from "../../utils/cloneSource"
 import HelpPopover from "./HelpPopover.vue"
 import PathRowsEditor from "./PathRowsEditor.vue"
 import RemoteLinkList from "./RemoteLinkList.vue"
@@ -312,8 +313,8 @@ const {
   onApplied: () => emit("urlsUpdated"),
 })
 
-// 克隆实时日志（\r 进度行原地刷新由 composable 解析）
-const cloneLog = useCloneLog()
+// 克隆实时日志与取消信号（\r 进度行原地刷新由 composable 解析）
+const cloneTask = useRepoClone()
 
 /**
  * 下载（克隆）仓库链接：选目录 → 克隆 → 由 manager 按持久化数据并入项目路径。
@@ -329,18 +330,17 @@ async function downloadRepoLink(platform: string): Promise<boolean> {
     return false
   }
   repoLinkError.value = ""
-  cloneLog.start(`$ git clone --progress ${url}`)
   cloning.value = true
   try {
-    const { path: clonedPath, persisted } = await props.manager.cloneRepoToProject(
-      props.projectId,
-      dir,
-      url,
-      (chunk) => {
-        if (alive()) {
-          cloneLog.append(chunk)
-        }
-      },
+    const { path: clonedPath, persisted } = await cloneTask.run(
+      `$ git clone --progress ${cloneUrlForDisplay(url)}`,
+      ({ signal, onOutput }) => props.manager.cloneRepoToProject(
+        props.projectId,
+        dir,
+        url,
+        onOutput,
+        signal,
+      ),
     )
     if (!alive()) {
       // 弹窗已关闭：manager 已完成路径落库，无需再更新 UI
@@ -349,21 +349,25 @@ async function downloadRepoLink(platform: string): Promise<boolean> {
     if (!persisted) {
       const persistErr = props.i18n.errSavePathsFailed
       repoLinkError.value = persistErr
-      cloneLog.finish(`${persistErr}: ${clonedPath}`)
+      cloneTask.finish(`${persistErr}: ${clonedPath}`)
       return false
     }
     // 同步到当前路径行（持久化已由 manager 完成，避免草稿覆盖）
     allPathsList.value.push({ path: clonedPath, device: getCurrentDeviceName() })
     emit("urlsUpdated")
     const doneMsg = props.i18n.cloneSuccess.replace("{0}", clonedPath)
-    cloneLog.finish(doneMsg)
+    cloneTask.finish(doneMsg)
     showMessage(doneMsg, 4000, "info")
     return true
   } catch (e: unknown) {
+    if (isCloneAbort(e)) {
+      cloneTask.finish(props.i18n.cloneCanceled)
+      return false
+    }
     const errMsg = getErrorMessage(e) || props.i18n.errCloneRepo
+    cloneTask.finish(`${props.i18n.errCloneRepo}: ${errMsg}`)
     if (alive()) {
       repoLinkError.value = errMsg
-      cloneLog.finish(`${props.i18n.errCloneRepo}: ${errMsg}`)
     }
     return false
   } finally {

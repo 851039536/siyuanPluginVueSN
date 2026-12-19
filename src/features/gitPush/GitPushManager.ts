@@ -79,7 +79,10 @@ import {
   openLineStatsStore,
 } from "./managers/LineStatsStore"
 import { ProjectStore } from "./managers/ProjectStore"
+import { ProjectCloneOps } from "./managers/ProjectCloneOps"
+import type { CloneAndAddProjectInput } from "./managers/ProjectCloneOps"
 import { ProjectWriteLock } from "./managers/ProjectWriteLock"
+import type { ProjectClonePhase } from "./types/projectAdd"
 import { PushProfileStore } from "./managers/PushProfileStore"
 import { RemoteOps } from "./managers/RemoteOps"
 import { RepoCleanOps } from "./managers/RepoCleanOps"
@@ -143,6 +146,8 @@ export class GitPushManager {
   storage: GitPushStorage
   private executor: GitExecutor
   private store: ProjectStore
+  /** 从链接克隆并首次添加项目（与编辑弹窗「并入已有项目」分开） */
+  private projectCloneOps: ProjectCloneOps
   /** 推送账号（全局默认 + 项目绑定；git 子进程环境解析的数据源） */
   private pushProfiles: PushProfileStore
   /** Git 是否支持 GIT_CONFIG_COUNT（≥2.31）；null = 尚未探测 */
@@ -239,6 +244,7 @@ export class GitPushManager {
     this.compareOps = new CompareOps(this.executor)
     this.fileHistoryOps = new FileHistoryOps(this.executor)
     this.repoOps = new RepoOps(this.executor)
+    this.projectCloneOps = new ProjectCloneOps(this.repoOps, this.store)
     this.commitApplyOps = new CommitApplyOps(this.executor, this.repoOps)
     this.commitSearchOps = new CommitSearchOps(this.executor)
     this.rebaseOps = new RebaseOps(this.executor, this.worktreeOps)
@@ -1698,8 +1704,8 @@ export class GitPushManager {
     return this.writeLock.runExclusive(projectPath, () => this.repoOps.setRemoteUrl(projectPath, name, url))
   }
 
-  async cloneRepo(parentDir: string, url: string, onOutput?: (chunk: string) => void): Promise<string> {
-    return this.repoOps.cloneRepo(parentDir, url, onOutput)
+  async cloneRepo(parentDir: string, url: string, onOutput?: (chunk: string) => void, signal?: AbortSignal): Promise<string> {
+    return this.repoOps.cloneRepo(parentDir, url, onOutput, signal)
   }
 
   /**
@@ -1714,8 +1720,9 @@ export class GitPushManager {
     parentDir: string,
     url: string,
     onOutput?: (chunk: string) => void,
+    signal?: AbortSignal,
   ): Promise<{ path: string, persisted: boolean }> {
-    const path = await this.repoOps.cloneRepo(parentDir, url, onOutput)
+    const path = await this.repoOps.cloneRepo(parentDir, url, onOutput, signal)
     const project = await this.store.getProjectById(projectId)
     if (!project) return { path, persisted: false }
     const existing = [project.path, ...(project.localPaths || [])].filter(Boolean)
@@ -1729,6 +1736,19 @@ export class GitPushManager {
       : { path, pathDevices }
     const updated = await this.updateProjectMeta(projectId, patch)
     return { path, persisted: !!updated }
+  }
+
+  /**
+   * 从仓库链接克隆并新增项目。
+   * 与编辑弹窗的 `cloneRepoToProject` 分开：这里没有现成项目可挂路径，只有克隆完成后
+   * 才创建项目记录；预检、取消清理和落库失败时的提示由 ProjectCloneOps 统一处理。
+   */
+  async cloneAndAddProject(
+    input: CloneAndAddProjectInput,
+    onOutput?: (chunk: string) => void,
+    onPhase?: (phase: ProjectClonePhase) => void,
+  ): Promise<GitProject> {
+    return this.projectCloneOps.cloneAndAddProject(input, onOutput, onPhase)
   }
 
   async getGitGlobalConfig(): Promise<string> { return this.repoOps.getGitGlobalConfig() }

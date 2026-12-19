@@ -48,7 +48,7 @@ export function provideCardMenu(): CardMenuContext {
    *
    * 此前只有 click 监听：键盘用户可以打开菜单（触发按钮是正经 Button），却没有任何
    * 键盘方式关掉它 —— 若不慎 Tab 出菜单，它会一直悬在卡片上，只能再用鼠标点一下别处。
-   * 这与其他手写弹层（TagPanel 创建表单 / EditableRemoteList 编辑态）的既有做法不一致。
+     * 这与其他手写弹层（TagPanel 创建表单 / RemoteLinkList 行内编辑态）的既有做法不一致。
    */
   function closeMenuOnEscape(e: KeyboardEvent) {
     if (e.key !== "Escape") return

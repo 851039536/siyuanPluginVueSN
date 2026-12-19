@@ -1,7 +1,7 @@
 // 仓库链接（手动平台 URL）编辑逻辑：回填、增删改即时持久化、复制（编辑项目弹窗使用）
-import type { RemoteRowItem } from "../components/common/EditableRemoteList.vue"
 import type { SelectOption } from "@/components/Select.vue"
 import type { GitProject, GitPushManager } from "../types"
+import type { RemoteRowItem } from "../types/remoteLinks"
 import { computed, reactive, ref, watch } from "vue"
 import { showMessage } from "siyuan"
 import { copyToClipboard } from "@/utils/domUtils"

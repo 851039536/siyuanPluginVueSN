@@ -4,6 +4,8 @@
 //        search 搜索高亮 / runtime 缓存与并发 / errors 失败分类 / pushProfile 推送账号环境
 
 export {
+  duplicateProjectMessage,
+  findProjectByAnyPath,
   findProject,
   findProjectIndex,
   getAllProjectPathsForDedup,

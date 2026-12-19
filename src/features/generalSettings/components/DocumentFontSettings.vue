@@ -1,4 +1,4 @@
-<!-- 文档字体设置面板：字体族/字号/行高/字间距/段落间距/字重 + 实时预览 -->
+<!-- 文档间距设置面板：字间距/段落间距 + 实时预览；文档字体由思源原生设置负责 -->
 <template>
   <div class="document-font-settings">
     <div class="settings-container">
@@ -11,10 +11,10 @@
               :size="14"
               class="label-icon"
             />
-            <!-- 标题："文档字体设置" -->
+            <!-- 标题："文档间距设置" -->
             {{ i18n.documentFont }}
           </label>
-          <!-- 描述："设置文档内容的字体、字号、行距等样式" -->
+          <!-- 描述："设置文档内容的字间距和段落间距…" -->
           <p class="setting-description">
             {{ i18n.documentFontDesc }}
           </p>
@@ -25,7 +25,7 @@
       <div class="setting-row">
         <div class="setting-item">
           <label class="setting-label">
-            <!-- 标签："启用文档字体设置" -->
+            <!-- 标签："启用文档间距设置" -->
             {{ i18n.enableDocumentFont }}
           </label>
           <div class="toggle-container">
@@ -39,7 +39,7 @@
       </div>
 
       <template v-if="settings.enabled">
-        <!-- 字体族、字号、行高、字重交给思源原生设置；这里只保留额外排版项。 -->
+        <!-- 字体族、字号、行高、字重交给思源原生设置；这里只保留字间距与段落间距。 -->
         <div
           v-for="field in SLIDER_FIELDS"
           :key="field.key"
@@ -52,7 +52,7 @@
                 :size="13"
                 class="label-icon"
               />
-              <!-- 标签："字体大小" / "行高" / "字间距" / "段落间距" -->
+              <!-- 标签："字间距" / "段落间距" -->
               {{ i18n[field.labelKey] }}
             </label>
             <SettingSlider
@@ -62,20 +62,6 @@
               :step="field.step"
               :format-value="(v: number) => `${v}${field.unit}`"
             />
-            <div
-              v-if="field.presets"
-              class="preset-buttons"
-            >
-              <button
-                v-for="preset in field.presets"
-                :key="preset"
-                class="preset-btn"
-                :class="[{ active: Math.abs(settings[field.key] - preset) < 0.01 }]"
-                @click="settings[field.key] = preset"
-              >
-                {{ preset }}{{ field.unit }}
-              </button>
-            </div>
           </div>
         </div>
 
@@ -173,8 +159,6 @@ interface SliderField {
   max: number
   step: number
   unit: string
-  /** 有预设值时渲染快捷按钮组 */
-  presets?: number[]
 }
 
 /** 滑块行元数据：新增数值设置项时在此单点登记 */
@@ -219,7 +203,7 @@ async function loadSettings() {
   try {
     settings.value = await host.getModule("documentFont")
   } catch (error) {
-    console.error("加载文档字体设置失败:", error)
+    console.error("加载文档间距设置失败:", error)
   } finally {
     // 等待 deep watch 消化回填赋值后再解除守卫
     await nextTick()

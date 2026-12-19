@@ -1,6 +1,6 @@
 # AGENTS_STYLE.md
 
- UI 风格 Codex、设计 Token、字号层级、SCSS 分离与内置字体规范。
+ UI 风格 Codex、设计 Token、字号层级、SCSS 分离规范。
 
 > Token 名统一为 2026-09 起的短名制，真源是 `src/components/kit/variables.scss`；
 > 旧长名已全部移除，不保留别名。
@@ -454,18 +454,6 @@ src/features/myFeature/
   .nested { font-size: 12px; }
 }
 ```
-
-## 强制规则：内置字体（@font-face）模式
-
-需要"开箱即用"字体（用户系统未安装也能用）时采用此模式：
-
-1. **资源**：字体文件放 `src/features/<feature>/assets/fonts/`，同目录携带许可证（如 SIL OFL 1.1）
-2. **构建**：`viteStaticCopy` 复制到 `assets/fonts/`，**必须加 `stripBase`**（见 AGENTS_BUILD.md）
-3. **注入**：`init()` 时用 `plugin.assetsPath`（运行时注入属性，siyuan.d.ts 未声明需类型断言）拼接字体 URL 注入 `@font-face`；`assetsPath` 缺失时兜底 `/plugins/${plugin.name}/assets/`
-4. **面板**：预设字体条目标记 `builtin: true`；选中时用 `document.fonts.load()` 预加载，避免首次切换延迟
-5. **i18n**：提示"已随插件内置"文案走 i18n
-
-参考实现：`src/features/generalSettings/`（`utils/styles.ts` 的 `BUILTIN_FONT` + `injectBuiltinFont()`，`GeneralSettings.ts` 的 `injectBuiltinFonts()`）。
 
 ## 与桌面端 GitDesk 的对账（同源代码）
 

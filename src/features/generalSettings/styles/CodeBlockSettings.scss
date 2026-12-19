@@ -195,61 +195,6 @@
   }
 }
 
-/* 字体设置样式 */
-.font-settings {
-  display: flex;
-  flex-direction: column;
-  gap: $s-2;
-  padding: $s-2;
-  background: rgb(from var(--b3-theme-on-surface, #{$c-fg}) r g b / 0.02);
-  border-radius: $r-base;
-  border: 1px solid var(--b3-border-color);
-}
-
-.font-row {
-  display: flex;
-  align-items: center;
-  gap: $s-2;
-
-  label {
-    min-width: 80px;
-    font-size: $t-2xs;
-    font-weight: $fw-medium;
-    color: var(--b3-theme-on-surface-light);
-  }
-}
-
-.input-group {
-  display: flex;
-  align-items: center;
-  gap: $s-1;
-  flex: 1;
-}
-
-.text-input {
-  flex: 1;
-  padding: $s-1 $s-2;
-  font-size: $t-xs;
-  border: 1px solid var(--b3-border-color);
-  border-radius: $r-base;
-  background: var(--b3-theme-surface);
-  color: var(--b3-theme-on-surface);
-
-  &:focus {
-    outline: none;
-    border-color: var(--b3-theme-primary);
-  }
-}
-
-.font-input {
-  min-width: 0;
-}
-
-/* 共享 Select（外观由组件承担，此处仅保留最小宽度） */
-.font-select-field {
-  min-width: 100px;
-}
-
 /* 代码颜色设置样式 */
 .color-settings {
   display: flex;
@@ -281,7 +226,6 @@
   }
 
   .border-row,
-  .font-row,
   .color-row {
     flex-direction: column;
     align-items: flex-start;
@@ -290,10 +234,6 @@
     label {
       min-width: auto;
     }
-  }
-
-  .input-group {
-    width: 100%;
   }
 
   .shadow-options {

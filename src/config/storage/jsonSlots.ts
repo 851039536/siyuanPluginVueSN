@@ -17,7 +17,7 @@ export const JSON_SLOTS = [
   // ==================== generalSettings ====================
   jsonSlot("generalSettings.font", ["generalSettings"], "font-settings", "字体设置（已退役）", {
     resettable: false,
-    notes: "旧版全局字体覆盖；已停止读取，保留原数据供回滚，文档字体设置是唯一活动字体入口",
+    notes: "旧版全局字体覆盖；已停止读取。插件不再设置文档字体，数据仅保留供备份/回滚查看",
   }),
   jsonSlot("generalSettings.codeblock", ["generalSettings"], "codeblock-settings", "代码块设置"),
   jsonSlot("generalSettings.heading", ["generalSettings"], "heading-settings", "标题设置"),
@@ -26,7 +26,9 @@ export const JSON_SLOTS = [
     notes: "旧版列表样式；已停止读取。保留原数据，含手写 css 的旧用户配置不自动丢弃",
   }),
   jsonSlot("generalSettings.highlight", ["generalSettings"], "highlight-settings", "高亮设置"),
-  jsonSlot("generalSettings.documentFont", ["generalSettings"], "document-font-settings", "文档字体设置"),
+  jsonSlot("generalSettings.documentFont", ["generalSettings"], "document-font-settings", "文档间距设置", {
+    notes: "仅字间距与段落间距；字体、字号、行高、字重由思源原生设置负责",
+  }),
   jsonSlot("generalSettings.tableStyle", ["generalSettings"], "table-style-settings", "表格样式设置"),
   jsonSlot("generalSettings.listStyle", ["generalSettings"], "list-style-settings", "列表样式设置"),
   jsonSlot("generalSettings.legacyListCss", ["generalSettings"], "legacy-list-css-settings", "旧版列表自定义 CSS", {

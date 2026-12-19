@@ -800,7 +800,7 @@ export const COMMON_ICONS = {
   formatSize: {
     icon: "mdi:format-size",
   },
-  // 文档字体设置相关
+  // 文档排版相关
   formatFont: {
     icon: "mdi:format-font",
   },

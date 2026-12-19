@@ -75,10 +75,9 @@ export function normalizeGeneralSetting<K extends GeneralSettingModuleId>(
   switch (id) {
     case "documentFont":
       return {
-        ...cloneDefaults(DEFAULT_DOCUMENT_FONT_SETTINGS),
-        ...data,
-        fontSize: numberIn(data.fontSize, DEFAULT_DOCUMENT_FONT_SETTINGS.fontSize, 10, 32),
-        lineHeight: numberIn(data.lineHeight, DEFAULT_DOCUMENT_FONT_SETTINGS.lineHeight, 1, 3),
+        enabled: typeof data.enabled === "boolean"
+          ? data.enabled
+          : DEFAULT_DOCUMENT_FONT_SETTINGS.enabled,
         letterSpacing: numberIn(data.letterSpacing, DEFAULT_DOCUMENT_FONT_SETTINGS.letterSpacing, -2, 10),
         paragraphSpacing: numberIn(data.paragraphSpacing, DEFAULT_DOCUMENT_FONT_SETTINGS.paragraphSpacing, 0, 64),
       } as GeneralSettingValues[K]

@@ -1,4 +1,4 @@
-<!-- 代码块样式增强设置面板：风格选择 + 背景/边框/阴影/字体/颜色/折叠等高级配置 -->
+<!-- 代码块样式增强设置面板：风格选择 + 背景/边框/阴影/折叠等高级配置 -->
 <template>
   <div class="codeblock-settings">
     <div class="settings-container">

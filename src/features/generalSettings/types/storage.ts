@@ -7,12 +7,8 @@ import { TypedStorage } from "@/utils/typedStorage"
 
 export interface DocumentFontSettings {
   enabled: boolean
-  fontFamily: string
-  fontSize: number
-  lineHeight: number
   letterSpacing: number
   paragraphSpacing: number
-  fontWeight: string
 }
 
 export interface TableStyleSettings {
@@ -126,15 +122,11 @@ export interface HighlightSettings {
 // 默认值
 // ============================================================
 
-/** 默认文档字体设置 */
+/** 默认文档间距设置 */
 export const DEFAULT_DOCUMENT_FONT_SETTINGS: DocumentFontSettings = {
   enabled: false,
-  fontFamily: "",
-  fontSize: 12,
-  lineHeight: 1.6,
   letterSpacing: 0,
   paragraphSpacing: 8,
-  fontWeight: "normal",
 }
 
 /** 默认代码块设置 */

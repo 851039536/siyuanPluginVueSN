@@ -143,29 +143,29 @@ pnpm test:watch  # vitest（监听模式）
 
 ## 强制规则：viteStaticCopy 静态资源复制必须 stripBase
 
-用 `viteStaticCopy` 复制**位于 src 子目录内的静态资源**（字体、图片等）到插件目录时，`dest` 会附加源路径的**完整目录结构**，导致产物路径变为 `dest/src/features/.../原文件名` 的嵌套结构，而运行时按 `${assetsPath}/fonts/xxx` 引用时 404。
+用 `viteStaticCopy` 复制**位于 src 子目录内的静态资源**（图片、数据文件等）到插件目录时，`dest` 会附加源路径的**完整目录结构**，导致产物路径变为 `dest/src/features/.../原文件名` 的嵌套结构，而运行时按 `${assetsPath}/<目录>/xxx` 引用时 404。
 
 **必须添加 `rename: { stripBase: true }`** 让输出扁平化：
 
 ```ts
 {
-  src: "./src/features/generalSettings/assets/fonts/LXGWWenKai-Regular.ttf",
-  dest: "./assets/fonts/",
-  rename: { stripBase: true },  // ← 必须：否则产物是 assets/fonts/src/features/.../xxx.ttf
+  src: "./src/features/<feature>/assets/example.png",
+  dest: "./assets/example/",
+  rename: { stripBase: true },  // ← 必须：否则产物是 assets/example/src/features/.../xxx.png
 },
 ```
 
 **验证方式**（构建后检查产物路径）：
 
 ```bash
-Get-ChildItem "{workspace}\data\plugins\{pluginName}\assets" -Recurse -Filter "*.ttf"
-# 期望：...\assets\fonts\LXGWWenKai-Regular.ttf（扁平）
-# 若出现 ...\assets\fonts\src\features\...\ 嵌套 → 缺 stripBase
+Get-ChildItem "{workspace}\data\plugins\{pluginName}\assets\example" -Recurse -Filter "*.png"
+# 期望：...\assets\example\example.png（扁平）
+# 若出现 ...\assets\example\src\features\...\ 嵌套 → 缺 stripBase
 ```
 
 **关键认知**：
 - `vite build --watch` 模式下**修改 `vite.config.ts` 不会自动重启**，必须重启 `pnpm dev` 才能加载新配置；否则构建产物仍是旧配置路径（表现为"改了配置但产物没变"）
-- 内置字体等大体积静态资源会增加插件包体积，需在功能设计时评估
+- 大体积静态资源会增加插件包体积，需在功能设计时评估
 
 ## 依赖
 

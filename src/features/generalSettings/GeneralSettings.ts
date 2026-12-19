@@ -25,8 +25,6 @@ import {
   applyTableStyleCss,
   generateLevelDisplayCss,
   generateTabPinCSS,
-  injectBuiltinFont,
-  BUILTIN_FONT_STYLE_ID,
   CODEBLOCK_STYLES,
 } from "./utils/styles"
 import type {
@@ -66,7 +64,6 @@ export class GeneralSettings {
 
   public async init() {
     this.addDock()
-    this.injectBuiltinFonts()
     try {
       this.legacyListCss = await this.storage.migrateLegacyListCssOnce()
     } catch (error) {
@@ -87,12 +84,6 @@ export class GeneralSettings {
       type: "general-settings-dock",
       i18n: this.plugin.i18n,
     })
-  }
-
-  private injectBuiltinFonts() {
-    const plugin = this.plugin as unknown as { assetsPath?: string }
-    const assetsPath = plugin.assetsPath || `/plugins/${this.plugin.name}/assets/`
-    injectBuiltinFont(assetsPath)
   }
 
   /** 面板读取当前值；返回副本，草稿修改不能在提交前污染唯一状态。 */
@@ -365,7 +356,6 @@ export class GeneralSettings {
     for (const timer of this.applyTimers.values()) clearTimeout(timer)
     this.applyTimers.clear()
     clearGeneralSettingsCss()
-    removeStyle(BUILTIN_FONT_STYLE_ID)
     for (const style of CODEBLOCK_STYLES) {
       document.body.classList.remove(`codeblock-style-${style}`)
     }

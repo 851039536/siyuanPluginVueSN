@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { readFileSync } from "node:fs"
 import { generateLevelDisplayCss, generateTabPinCSS } from "./utils/styles"
 import { normalizeGeneralSetting } from "./settingsModules"
-import { DEFAULT_CODEBLOCK_SETTINGS, DEFAULT_DOC_COUNT_SETTINGS } from "./types/storage"
+import { DEFAULT_CODEBLOCK_SETTINGS, DEFAULT_DOC_COUNT_SETTINGS, DEFAULT_DOCUMENT_FONT_SETTINGS } from "./types/storage"
 
 describe("通用设置归一化", () => {
   it("缺失字段补齐默认值，不沿用上一次对象的引用", () => {
@@ -48,6 +48,31 @@ describe("通用设置归一化", () => {
     expect("codeFontFamily" in code).toBe(false)
     expect("lineNumberColor" in code).toBe(false)
     expect("keywordColor" in code).toBe(false)
+  })
+
+  it("文档间距归一化丢弃旧字体字段并保留间距边界", () => {
+    const doc = normalizeGeneralSetting("documentFont", {
+      enabled: true,
+      fontFamily: "LXGW WenKai",
+      fontSize: 18,
+      lineHeight: 2,
+      fontWeight: "bold",
+      letterSpacing: 99,
+      paragraphSpacing: -4,
+    })
+    expect(Object.keys(doc).sort()).toEqual(["enabled", "letterSpacing", "paragraphSpacing"])
+    expect(doc.enabled).toBe(true)
+    expect(doc.letterSpacing).toBe(10)
+    expect(doc.paragraphSpacing).toBe(0)
+
+    const fallback = normalizeGeneralSetting("documentFont", {
+      enabled: "yes",
+      letterSpacing: "invalid",
+      paragraphSpacing: "invalid",
+    })
+    expect(fallback.enabled).toBe(DEFAULT_DOCUMENT_FONT_SETTINGS.enabled)
+    expect(fallback.letterSpacing).toBe(DEFAULT_DOCUMENT_FONT_SETTINGS.letterSpacing)
+    expect(fallback.paragraphSpacing).toBe(DEFAULT_DOCUMENT_FONT_SETTINGS.paragraphSpacing)
   })
 
   it("代码块外观不再自造行号或覆盖代码内容排版", () => {

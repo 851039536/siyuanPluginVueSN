@@ -7,7 +7,8 @@
 - `GeneralSettings` 是活动设置的唯一所有者：面板只通过 `getModule` 读取、`updateModule` 提交，不直接创建存储或保存。父层统一归一化、延迟应用与串行落盘，最后一次修改生效。
 - 活动槽为 `document-font-settings`、`codeblock-settings`、`heading-settings`、`list-style-settings`、`table-style-settings`、`tabpin-settings`、`doc-count-settings`、`highlight-settings`。默认值与数值边界集中在 `settingsModules.ts`。
 - `font-settings`、`list-settings`、`appearance-settings` 已退役，不再参与活动设置。数据与注册表条目保留，供回滚和备份查看；旧 `list-settings.css` 以“新兼容槽不存在”为标记一次性迁入 `legacy-list-css-settings`，只编译用户手写 CSS，不读取其他旧结构化字段，失败时下次启动可重试。
-- 字体族、字号、行高、字重由思源原生编辑器设置负责；代码语法着色由思源代码块主题负责。插件文档字体仅保留字间距、段间距，代码块增强仅保留背景、边框、阴影和代码字体等扩展，避免与原生设置争用同一属性。
+- 字体族、字号、行高、字重由思源原生编辑器设置负责；代码语法着色、字体、换行、连字符和行号也由思源负责。插件文档字体仅保留字间距、段间距，并让代码块排除字间距继承；代码块外观只设置外框背景、边框、圆角和阴影这些 CSS 变量，不覆盖 `.hljs`、代码正文或行号列的排版。
+- 长代码折叠由 `CodeBlockCollapseController` 管理：只在 `.protyle-action` 中放一个独立按钮，通过类名和 `--gs-code-max-height` 限制 `.hljs` 高度，保留原生横向滚动。观察器、动画帧和按钮都由控制器释放，不再注入 `<script>`、监听全局文档事件或写行内 `max-height`。
 - 样式使用插件自有样式节点，不使用思源全局设置或用户代码片段接口。正常启动、修改和卸载不会写入 `/api/setting/*` 或用户片段列表。
 
 ## 内置字体（文档字体设置）

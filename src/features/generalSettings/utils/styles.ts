@@ -13,7 +13,6 @@ import type {
 import {
   injectStyle,
 } from "@/utils/domUtils"
-import { emitCustomEvent } from "@/utils/eventBus"
 import { LEGACY_TABPIN_DEFAULT_BACKGROUND } from "../types/storage"
 import { setGeneralSettingsCss } from "./ownedStyle"
 
@@ -104,395 +103,28 @@ function hexToRgba(hex: string, opacity: number): string {
   return `rgba(${r}, ${g}, ${b}, ${Number(clamped.toFixed(2))})`
 }
 
-export function applyCodeBlockEnhancedStyles(codeSettings: CodeBlockSettings): void {
-  try {
-    const existingStyle = document.getElementById("codeblock-enhanced-style")
-    if (existingStyle) {
-      existingStyle.remove()
-    }
-
-    if (!codeSettings.enabled) {
-      return
-    }
-
-    const bg = hexToRgba(codeSettings.backgroundColor, codeSettings.backgroundColorOpacity)
-
-    const style = document.createElement("style")
-    style.id = "codeblock-enhanced-style"
-
-    style.textContent = `
-      /* 代码块基础样式 */
-      .protyle-wysiwyg .code-block {
-        background-color: ${bg} !important;
-        border: ${codeSettings.borderWidth}px solid ${codeSettings.borderColor} !important;
-        border-radius: ${codeSettings.borderRadius}px !important;
-        box-shadow: ${codeSettings.boxShadow !== "none" ? codeSettings.boxShadow : "none"} !important;
-      }
-
-      /* 代码块内容 — hljs + 内层 code/span 均需覆盖，因为 SiYuan 的 code 元素自带 font-family */
-      .protyle-wysiwyg .code-block .hljs,
-      .protyle-wysiwyg .code-block .hljs code,
-      .protyle-wysiwyg .code-block .hljs span {
-        font-family: '${codeSettings.codeFontFamily}', monospace !important;
-      }
-      .protyle-wysiwyg .code-block .hljs {
-        font-size: ${codeSettings.codeFontSize}px !important;
-        line-height: ${codeSettings.codeLineHeight} !important;
-        color: ${codeSettings.textColor} !important;
-      }
-
-      /* 行号样式（3.8.12 起行号在 .protyle-linenumber__rows 容器内，行号为子 span 的 ::before；关闭显示时隐藏容器） */
-      .protyle-wysiwyg .code-block .protyle-linenumber__rows {
-        background-color: ${codeSettings.lineNumberBackground} !important;
-        ${codeSettings.showLineNumber ? "" : "display: none !important;"}
-      }
-      .protyle-wysiwyg .code-block .protyle-linenumber__rows > span {
-        color: ${codeSettings.lineNumberColor} !important;
-      }
-
-      /* 代码高亮颜色 */
-      .protyle-wysiwyg .code-block .hljs-keyword,
-      .protyle-wysiwyg .code-block .hljs-selector-tag,
-      .protyle-wysiwyg .code-block .hljs-built_in,
-      .protyle-wysiwyg .code-block .hljs-name,
-      .protyle-wysiwyg .code-block .hljs-tag {
-        color: ${codeSettings.keywordColor} !important;
-      }
-
-      .protyle-wysiwyg .code-block .hljs-string,
-      .protyle-wysiwyg .code-block .hljs-title,
-      .protyle-wysiwyg .code-block .hljs-section,
-      .protyle-wysiwyg .code-block .hljs-attribute,
-      .protyle-wysiwyg .code-block .hljs-literal,
-      .protyle-wysiwyg .code-block .hljs-template-tag,
-      .protyle-wysiwyg .code-block .hljs-template-variable,
-      .protyle-wysiwyg .code-block .hljs-type {
-        color: ${codeSettings.stringColor} !important;
-      }
-
-      .protyle-wysiwyg .code-block .hljs-comment,
-      .protyle-wysiwyg .code-block .hljs-quote {
-        color: ${codeSettings.commentColor} !important;
-      }
-
-      .protyle-wysiwyg .code-block .hljs-function {
-        color: ${codeSettings.functionColor} !important;
-      }
-
-      .protyle-wysiwyg .code-block .hljs-number {
-        color: ${codeSettings.numberColor} !important;
-      }
-
-      /* 预览区域代码块 */
-      .b3-typography pre,
-      .b3-typography pre code,
-      .b3-typography pre span {
-        font-family: '${codeSettings.codeFontFamily}', monospace !important;
-      }
-      .b3-typography pre,
-      .b3-typography pre code {
-        font-size: ${codeSettings.codeFontSize}px !important;
-        line-height: ${codeSettings.codeLineHeight} !important;
-        background-color: ${bg} !important;
-        border: ${codeSettings.borderWidth}px solid ${codeSettings.borderColor} !important;
-        border-radius: ${codeSettings.borderRadius}px !important;
-        color: ${codeSettings.textColor} !important;
-      }
-
-      /* 暗色主题适配 */
-      :root[data-theme-mode="dark"] .protyle-wysiwyg .code-block {
-        box-shadow: ${codeSettings.boxShadow !== "none" ? "0 2px 8px rgba(0, 0, 0, 0.3)" : "none"} !important;
-      }
-    `
-
-    document.head.appendChild(style)
-  } catch (error) {
-    console.error("应用代码块增强样式失败:", error)
-  }
+function safeCssValue(value: string, fallback: string): string {
+  if (!value || /[;{}<>]/.test(value)) return fallback
+  return value
 }
 
 /** 代码块外观扩展：不覆盖语法主题颜色和行号显隐，这两项由思源原生设置负责。 */
 export function applyCodeBlockExtensionStyles(codeSettings: CodeBlockSettings): void {
+  document.body.classList.toggle("gs-codeblock-enhanced", codeSettings.enabled)
   if (!codeSettings.enabled) {
     setGeneralSettingsCss("codeblock", "")
     return
   }
   const bg = hexToRgba(codeSettings.backgroundColor, codeSettings.backgroundColorOpacity)
   setGeneralSettingsCss("codeblock", `
-    .protyle-wysiwyg .code-block {
-      background-color: ${bg} !important;
-      border: ${codeSettings.borderWidth}px solid ${codeSettings.borderColor} !important;
-      border-radius: ${codeSettings.borderRadius}px !important;
-      box-shadow: ${codeSettings.boxShadow !== "none" ? codeSettings.boxShadow : "none"} !important;
-    }
-    .protyle-wysiwyg .code-block .hljs,
-    .protyle-wysiwyg .code-block .hljs code,
-    .protyle-wysiwyg .code-block .hljs span {
-      font-family: '${codeSettings.codeFontFamily}', monospace !important;
-      font-size: ${codeSettings.codeFontSize}px !important;
-      line-height: ${codeSettings.codeLineHeight} !important;
-    }
-    .b3-typography pre,
-    .b3-typography pre code,
-    .b3-typography pre span {
-      font-family: '${codeSettings.codeFontFamily}', monospace !important;
-      font-size: ${codeSettings.codeFontSize}px !important;
-      line-height: ${codeSettings.codeLineHeight} !important;
-    }
-    .b3-typography pre,
-    .b3-typography pre code {
-      background-color: ${bg} !important;
-      border: ${codeSettings.borderWidth}px solid ${codeSettings.borderColor} !important;
-      border-radius: ${codeSettings.borderRadius}px !important;
+    body.gs-codeblock-enhanced {
+      --gs-codeblock-bg: ${safeCssValue(bg, "transparent")};
+      --gs-codeblock-border-width: ${safeCssValue(String(codeSettings.borderWidth), "1")}px;
+      --gs-codeblock-border-color: ${safeCssValue(codeSettings.borderColor, "transparent")};
+      --gs-codeblock-radius: ${safeCssValue(String(codeSettings.borderRadius), "6")}px;
+      --gs-codeblock-shadow: ${safeCssValue(codeSettings.boxShadow, "none")};
     }
   `)
-}
-
-export function applyCodeBlockCollapse(
-  enable: boolean,
-  height: number,
-): void {
-  const existingStyle = document.getElementById("codeblock-collapse-style")
-  if (existingStyle) {
-    existingStyle.remove()
-  }
-
-  const existingScript = document.getElementById("codeblock-collapse-script")
-  if (existingScript) {
-    emitCustomEvent("codeblock-collapse-cleanup", undefined, { target: document })
-    existingScript.remove()
-  }
-
-  if (!enable) {
-    return
-  }
-
-  const style = document.createElement("style")
-  style.id = "codeblock-collapse-style"
-  style.innerHTML = `
-    .code-block.code-block-collapse-wrapper {
-      position: relative;
-    }
-
-    .code-block.code-block-collapse-wrapper .hljs {
-      overflow-y: auto;
-      overflow-x: hidden;
-    }
-
-    .code-block .code-collapse-bar {
-      position: absolute;
-      right: 8px;
-      bottom: 8px;
-      z-index: 2;
-    }
-
-    .code-block .code-collapse-btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 24px;
-      height: 24px;
-      background: var(--b3-theme-surface);
-      border: 1px solid var(--b3-border-color);
-      border-radius: 4px;
-      cursor: pointer;
-      color: var(--b3-theme-on-surface);
-      opacity: 0.85;
-      transition: opacity .15s ease, background .15s ease;
-    }
-
-    .code-block .code-collapse-btn:hover {
-      opacity: 1;
-      background: var(--b3-theme-surface-variant);
-    }
-
-    .code-block .code-collapse-btn svg {
-      width: 16px;
-      height: 16px;
-      fill: currentColor;
-      transition: transform .2s ease;
-    }
-
-    .code-block .code-collapse-btn svg.collapsed {
-      transform: rotate(180deg);
-    }
-  `
-  document.head.appendChild(style)
-
-  const script = document.createElement("script")
-  script.id = "codeblock-collapse-script"
-  script.innerHTML = `
-    (function() {
-      const codeMaxHeight = ${height};
-      const scrollCleanupFns = [];
-
-      function isMobile() {
-        var ua = navigator.userAgent.toLowerCase();
-        var mobileUA = /android|webos|iphone|ipad|ipod|blackberry|iemobile|opera mini|mobile|tablet/i.test(ua);
-        var screenWidth = window.innerWidth <= 768;
-        var hasTouchScreen = "ontouchstart" in window || navigator.maxTouchPoints > 0;
-        var isSiyuanMobile = window._siyuan_mobile === true;
-        return mobileUA || screenWidth || (hasTouchScreen && mobileUA) || isSiyuanMobile;
-      }
-      const mobile = isMobile();
-
-      function addCodeExtends(codeBlocks) {
-        if(codeBlocks.length === 0) return;
-        codeBlocks.forEach(async codeBlock => {
-          if(codeBlock.querySelector('.code-collapse-bar')) return;
-          if(isCursorInCodeBlock(codeBlock)) return;
-          const hljs = await whenElementExist(() => codeBlock.querySelector('.hljs'));
-          if(!hljs || hljs.scrollHeight <= codeMaxHeight) return;
-
-          codeBlock.classList.add('code-block-collapse-wrapper');
-          codeBlock.classList.add('code-block-collapsed');
-          hljs.style.maxHeight = codeMaxHeight + 'px';
-
-          const bar = document.createElement('div');
-          bar.className = 'code-collapse-bar protyle-custom';
-          bar.contentEditable = 'false';
-          bar.innerHTML = \`
-            <button class=\"code-collapse-btn\" contenteditable=\"false\" aria-label=\"expand\">
-              <svg class=\"collapsed\" viewBox=\"0 0 24 24\" xmlns=\"http://www.w3.org/2000/svg\">
-                <path d=\"M7.41 8.59 12 13.17 16.59 8.59 18 10l-6 6-6-6z\"/>
-              </svg>
-            </button>
-          \`;
-          codeBlock.appendChild(bar);
-
-          bar.querySelector('.code-collapse-btn').onclick = () => {
-            const isCollapsed = codeBlock.classList.contains('code-block-collapsed');
-            const svg = bar.querySelector('svg');
-            if (isCollapsed) {
-              codeBlock.classList.remove('code-block-collapsed');
-              hljs.style.maxHeight = 'none';
-              svg.classList.remove('collapsed');
-            } else {
-              codeBlock.classList.add('code-block-collapsed');
-              hljs.style.maxHeight = codeMaxHeight + 'px';
-              hljs.scrollTop = 0;
-              svg.classList.add('collapsed');
-            }
-          };
-        });
-      }
-
-      function isCursorInCodeBlock(codeBlock) {
-        if(!codeBlock) return false;
-        let cursorEl = getCursorElement();
-        if(!cursorEl) return false;
-        cursorEl = cursorEl.closest('.code-block');
-        if(!cursorEl) return false;
-        return cursorEl === codeBlock;
-      }
-
-      function getCursorElement() {
-        const selection = window.getSelection();
-        if (selection.rangeCount > 0) {
-          const range = selection.getRangeAt(0);
-          const startContainer = range.startContainer;
-          const cursorElement = startContainer.nodeType === Node.TEXT_NODE
-              ? startContainer.parentElement
-              : startContainer;
-          return cursorElement;
-        }
-        return null;
-      }
-
-      function whenElementExist(selector, timeout = 5000) {
-        return new Promise(resolve => {
-          const startTime = Date.now();
-          const checkForElement = () => {
-            let element = null;
-            if (typeof selector === 'function') {
-              element = selector();
-            } else {
-              element = document.querySelector(selector);
-            }
-            if (element) {
-              resolve(element);
-            } else if (Date.now() - startTime > timeout) {
-              resolve(null);
-            } else {
-              requestAnimationFrame(checkForElement);
-            }
-          };
-          checkForElement();
-        });
-      }
-
-      function bindScroll(protyle) {
-        const scrollContainer = mobile ? window : protyle.querySelector(".protyle-content");
-        let debounceTimer;
-        const scrollHandler = () => {
-          clearTimeout(debounceTimer);
-          debounceTimer = setTimeout(() => {
-            addCodeExtends(protyle.querySelectorAll('.code-block'));
-          }, 100);
-        };
-        scrollContainer.addEventListener('scroll', scrollHandler, { passive: true });
-        scrollCleanupFns.push(() => scrollContainer.removeEventListener('scroll', scrollHandler));
-      }
-
-      function observeProtyleAddition(el, callback) {
-        const config = { attributes: false, childList: true, subtree: true };
-        const observer = new MutationObserver((mutationsList) => {
-          mutationsList.forEach(mutation => {
-            if (mutation.type === 'childList') {
-              const protyles = Array.from(mutation.addedNodes).filter(node =>
-                node.nodeType === Node.ELEMENT_NODE &&
-                (node.classList.contains('protyle') || node.classList.contains('protyle-content'))
-              );
-              if (protyles.length > 0) {
-                callback(protyles);
-              }
-            }
-          });
-        });
-        observer.observe(el, config);
-        return () => {
-          observer.disconnect();
-        };
-      }
-
-      function initCodeBlockCollapse() {
-        whenElementExist('body').then(async el => {
-          if(!el) return;
-          let protyle;
-          await whenElementExist(() => {
-            protyle = el.querySelector('.protyle');
-            return protyle && protyle?.dataset?.loading === 'finished';
-          });
-          if(!protyle) return;
-          addCodeExtends(protyle.querySelectorAll('.code-block'));
-
-          bindScroll(protyle);
-
-          observeProtyleAddition(el, protyles => {
-            protyles.forEach(async protyle => {
-              if(!protyle.classList.contains('protyle')) {
-                protyle = protyle.closest('.protyle');
-              }
-              addCodeExtends(protyle.querySelectorAll('.code-block'));
-              bindScroll(protyle);
-            });
-          });
-        });
-      }
-
-      if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', initCodeBlockCollapse);
-      } else {
-        initCodeBlockCollapse();
-      }
-
-      document.addEventListener('codeblock-collapse-cleanup', () => {
-        scrollCleanupFns.forEach(fn => fn());
-        scrollCleanupFns.length = 0;
-      });
-    })();
-  `
-  document.head.appendChild(script)
 }
 
 export function generateLevelDisplayCss(
@@ -700,6 +332,13 @@ export function applyDocumentFontSpacing(fontSettings: DocumentFontSettings): vo
     .protyle-wysiwyg [data-node-id][data-type="NodeParagraph"],
     .b3-typography p {
       margin-bottom: ${fontSettings.paragraphSpacing}px !important;
+    }
+    /* 代码块及其原生行号列不继承正文字间距，避免两边字符宽度不同。 */
+    .protyle-wysiwyg .code-block,
+    .protyle-wysiwyg .code-block *,
+    .b3-typography .code-block,
+    .b3-typography .code-block * {
+      letter-spacing: normal !important;
     }
   `)
 }

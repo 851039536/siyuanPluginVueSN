@@ -16,8 +16,6 @@ export function registerGeneralSettings(plugin: Plugin) {
 }
 
 export {
-  applyCodeBlockCollapse,
-  applyCodeBlockEnhancedStyles,
   applyCodeBlockStyle,
   checkIsMobile,
   CODEBLOCK_STYLES,

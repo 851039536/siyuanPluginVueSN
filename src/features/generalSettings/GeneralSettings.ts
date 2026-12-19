@@ -6,6 +6,10 @@ import GeneralSettingsPanel from "./index.vue"
 import { DocCountManager } from "./modules/DocCountManager"
 import { HighlightManager } from "./modules/HighlightManager"
 import {
+  cleanupLegacyCodeBlockCollapse,
+  CodeBlockCollapseController,
+} from "./modules/CodeBlockCollapseController"
+import {
   GENERAL_SETTING_MODULE_IDS,
   normalizeGeneralSetting,
   type GeneralSettingModuleId,
@@ -13,7 +17,6 @@ import {
 } from "./settingsModules"
 import { GeneralSettingsStorage } from "./types/storage"
 import {
-  applyCodeBlockCollapse,
   applyCodeBlockExtensionStyles,
   applyCodeBlockStyle,
   applyDocumentFontSpacing,
@@ -52,6 +55,7 @@ export class GeneralSettings {
   private readonly saveChains = new Map<GeneralSettingModuleId, Promise<void>>()
   private docCountManager: DocCountManager | null = null
   private highlightManager: HighlightManager | null = null
+  private codeBlockCollapse: CodeBlockCollapseController | null = null
   private legacyListCss = ""
   private destroyed = false
 
@@ -300,8 +304,24 @@ export class GeneralSettings {
 
   private applyCodeBlockStyleFromSettings(settings: CodeBlockSettings): void {
     applyCodeBlockStyle(settings.style || "default")
-    applyCodeBlockCollapse(settings.enableCollapse ?? true, settings.collapseHeight ?? 400)
     applyCodeBlockExtensionStyles(settings)
+    const labels = {
+      expand: this.plugin.i18n.codeBlockExpandAction || "Expand code block",
+      collapse: this.plugin.i18n.codeBlockCollapseAction || "Collapse code block",
+    }
+    if (settings.enableCollapse ?? true) {
+      const height = settings.collapseHeight ?? 400
+      if (!this.codeBlockCollapse) {
+        this.codeBlockCollapse = new CodeBlockCollapseController(this.plugin, labels)
+        this.codeBlockCollapse.start(height, labels)
+      } else {
+        this.codeBlockCollapse.setHeight(height, labels)
+      }
+    } else {
+      this.codeBlockCollapse?.destroy()
+      this.codeBlockCollapse = null
+      cleanupLegacyCodeBlockCollapse()
+    }
   }
 
   private scheduleSave(id: GeneralSettingModuleId): void {
@@ -345,8 +365,7 @@ export class GeneralSettings {
     for (const style of CODEBLOCK_STYLES) {
       document.body.classList.remove(`codeblock-style-${style}`)
     }
-    emitCustomEvent("codeblock-collapse-cleanup", undefined, { target: document })
-    removeStyle("codeblock-collapse-script")
+    document.body.classList.remove("gs-codeblock-enhanced")
     removeStyle("legacy-list-style")
   }
 
@@ -359,6 +378,9 @@ export class GeneralSettings {
     this.docCountManager = null
     this.highlightManager?.disable()
     this.highlightManager = null
+    this.codeBlockCollapse?.destroy()
+    this.codeBlockCollapse = null
+    cleanupLegacyCodeBlockCollapse()
     this.cleanupStyles()
   }
 }

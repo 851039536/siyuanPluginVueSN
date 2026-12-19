@@ -165,64 +165,6 @@
           </div>
         </div>
 
-        <!-- 代码字体设置 -->
-        <div class="setting-item">
-          <!-- 标签："代码字体" -->
-          <SettingLabel
-            icon="codeBlockFont"
-            :text="i18n.codeFontSettings"
-          />
-          <div class="font-settings">
-            <!-- 字体族 -->
-            <div class="font-row">
-              <label>{{ i18n.fontFamily }}</label>
-              <div class="input-group">
-                <input
-                  v-model="settings.codeFontFamily"
-                  type="text"
-                  class="text-input font-input"
-                  :placeholder="i18n.fontFamilyPlaceholder"
-                />
-                <!-- 字体下拉：共享 Select（纯受控 ⇒ 显式回写 presetCodeFont） -->
-                <Select
-                  class="font-select-field"
-                  :model-value="presetCodeFont"
-                  :options="fontSelectOptions"
-                  size="xsmall"
-                  :aria-label="i18n.selectFont"
-                  @update:model-value="onFontSelectChange"
-                />
-              </div>
-            </div>
-            <!-- 内置字体提示：选中内置字体时显示（已随插件分发，无需系统安装） -->
-            <BuiltinFontHint
-              :font-family="settings.codeFontFamily"
-              :i18n="i18n"
-            />
-            <!-- 字体大小 -->
-            <div class="font-row">
-              <label>{{ i18n.fontSize }}</label>
-              <SettingSlider
-                v-model="settings.codeFontSize"
-                :min="10"
-                :max="20"
-                :step="1"
-                :format-value="formatPx"
-              />
-            </div>
-            <!-- 行高 -->
-            <div class="font-row">
-              <label>{{ i18n.lineHeight }}</label>
-              <SettingSlider
-                v-model="settings.codeLineHeight"
-                :min="1.2"
-                :max="2.0"
-                :step="0.1"
-              />
-            </div>
-          </div>
-        </div>
-
         <!-- 语法着色由思源代码块主题控制，插件只保留边框、背景、阴影等扩展。 -->
       </div>
 
@@ -287,17 +229,14 @@ import {
 } from "vue"
 import ColorField from "@/components/ColorField.vue"
 import IconWrapper from "@/components/IconWrapper.vue"
-import Select from "@/components/Select.vue"
 import Switch from "@/components/Switch.vue"
 import {
   DEFAULT_CODEBLOCK_SETTINGS,
 } from "@/features/generalSettings/types/storage"
 import { getGeneralSettingsHost } from "../composables/useGeneralSettingsHost"
 import {
-  BUILTIN_FONTS,
   CODEBLOCK_STYLE_META,
 } from "../utils/styles"
-import BuiltinFontHint from "./BuiltinFontHint.vue"
 import SettingLabel from "./SettingLabel.vue"
 import SettingSlider from "./SettingSlider.vue"
 
@@ -312,68 +251,8 @@ const props = withDefaults(defineProps<Props>(), {
   plugin: null,
 })
 
-// ── 常量 ──
-/** 代码字体预设（内置字体条目由 BUILTIN_FONTS 单一来源派生，随插件分发无需系统安装） */
-const presetFonts = [
-  {
-    value: "Consolas",
-    label: "Consolas",
-  },
-  {
-    value: "Courier New",
-    label: "Courier New",
-  },
-  {
-    value: "JetBrains Mono",
-    label: "JetBrains Mono",
-  },
-  {
-    value: "Cascadia Code",
-    label: "Cascadia Code",
-  },
-  {
-    value: "Hack",
-    label: "Hack",
-  },
-  // 内置字体：随插件分发，未在系统安装也能使用
-  ...BUILTIN_FONTS.map((font) => ({
-    value: font.fontFamily,
-    label: font.label,
-  })),
-] as const
-
 // ── 状态 ──
 const settings = ref<CodeBlockSettings>({ ...DEFAULT_CODEBLOCK_SETTINGS })
-
-/** 预设字体下拉：命中预设时回显当前字体，手输非预设字体时自动复位为占位项 */
-const presetCodeFont = computed({
-  get: () => {
-    const family = settings.value.codeFontFamily
-    return presetFonts.some((f) => f.value === family) ? family : ""
-  },
-  set: (v: string) => {
-    if (v) {
-      settings.value.codeFontFamily = v
-    }
-  },
-})
-
-/** 字体选项：占位项（空串）+ 预设列表（与原生 option 结构等价） */
-const fontSelectOptions = computed(() => [
-  {
-    value: "",
-    label: props.i18n.selectFont,
-  },
-  ...presetFonts.map((f) => ({
-    value: f.value,
-    label: f.label,
-  })),
-])
-
-/** 选中预设字体：空值（占位项）不覆盖手输字体，交由 computed setter 的既有语义处理 */
-function onFontSelectChange(value: string | number | boolean | null) {
-  presetCodeFont.value = value === null ? "" : String(value)
-}
 
 // ── 值格式化 ──
 const formatPx = (v: number) => `${v}px`

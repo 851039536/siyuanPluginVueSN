@@ -84,11 +84,29 @@ export function normalizeGeneralSetting<K extends GeneralSettingModuleId>(
       } as GeneralSettingValues[K]
     case "codeblock":
       return {
-        ...cloneDefaults(DEFAULT_CODEBLOCK_SETTINGS),
-        ...data,
+        style: data.style === "github" || data.style === "mac" ? data.style : "default",
+        enabled: typeof data.enabled === "boolean" ? data.enabled : DEFAULT_CODEBLOCK_SETTINGS.enabled,
+        enableCollapse: typeof data.enableCollapse === "boolean"
+          ? data.enableCollapse
+          : DEFAULT_CODEBLOCK_SETTINGS.enableCollapse,
         collapseHeight: numberIn(data.collapseHeight, DEFAULT_CODEBLOCK_SETTINGS.collapseHeight, 80, 4000),
+        backgroundColor: typeof data.backgroundColor === "string"
+          ? data.backgroundColor
+          : DEFAULT_CODEBLOCK_SETTINGS.backgroundColor,
+        backgroundColorOpacity: numberIn(
+          data.backgroundColorOpacity,
+          DEFAULT_CODEBLOCK_SETTINGS.backgroundColorOpacity,
+          0,
+          1,
+        ),
+        borderColor: typeof data.borderColor === "string"
+          ? data.borderColor
+          : DEFAULT_CODEBLOCK_SETTINGS.borderColor,
         borderWidth: numberIn(data.borderWidth, DEFAULT_CODEBLOCK_SETTINGS.borderWidth, 0, 12),
         borderRadius: numberIn(data.borderRadius, DEFAULT_CODEBLOCK_SETTINGS.borderRadius, 0, 32),
+        boxShadow: typeof data.boxShadow === "string"
+          ? data.boxShadow
+          : DEFAULT_CODEBLOCK_SETTINGS.boxShadow,
       } as GeneralSettingValues[K]
     case "heading": {
       const heading = data as Partial<HeadingSettings>

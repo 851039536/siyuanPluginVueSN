@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { readFileSync } from "node:fs"
 import { generateTabPinCSS } from "./utils/styles"
 import { normalizeGeneralSetting } from "./settingsModules"
 import { DEFAULT_CODEBLOCK_SETTINGS, DEFAULT_DOC_COUNT_SETTINGS } from "./types/storage"
@@ -35,5 +36,25 @@ describe("通用设置归一化", () => {
     expect(tab.backgroundColor).toBe("")
     expect(generateTabPinCSS(tab)).not.toContain("background:")
   })
-})
 
+  it("代码块归一化丢弃已交给思源的颜色、行号和字体字段", () => {
+    const code = normalizeGeneralSetting("codeblock", {
+      codeFontFamily: "Comic Sans",
+      lineNumberColor: "red",
+      keywordColor: "pink",
+      enabled: true,
+    })
+    expect(code.enabled).toBe(true)
+    expect("codeFontFamily" in code).toBe(false)
+    expect("lineNumberColor" in code).toBe(false)
+    expect("keywordColor" in code).toBe(false)
+  })
+
+  it("代码块外观不再自造行号或覆盖代码内容排版", () => {
+    const scss = readFileSync(new URL("./styles/codeblockThemes.scss", import.meta.url), "utf8")
+    expect(scss).not.toContain(".li::before")
+    expect(scss).not.toContain("counter-increment")
+    expect(scss).not.toContain("protyle-linenumber__rows")
+    expect(scss).not.toMatch(/\.hljs\s*\{[^}]*line-height/s)
+  })
+})

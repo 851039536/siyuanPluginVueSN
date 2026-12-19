@@ -1,79 +1,30 @@
-// ========== 代码块美化主题样式 ==========
-// 提供预设风格骨架（GitHub/Mac/Default），通过 body 上的 codeblock-style-* class 激活
-// 用户自定义色值/尺寸等由 styles.ts 中的动态 JS 样式层覆盖（!important 优先级）
-@use '@/variables.scss' as *;
+// 代码块仅有“外框皮肤”。代码字体、字号、行高、颜色、换行和行号全部由思源原生负责。
+// 运行时只写 --gs-codeblock-* 变量，不覆盖 .hljs 或代码正文的后代节点。
 
-// 代码块根选择器集合（编辑器内 + 阅读模式 + data-type 语义节点），全文件复用
 $codeblock-roots: (
   '.protyle-wysiwyg .code-block',
-  '.b3-typography .code-block',
-  '.protyle-wysiwyg [data-node-id][data-type="NodeCodeBlock"]',
-  '.b3-typography [data-node-id][data-type="NodeCodeBlock"]'
+  '.b3-typography .code-block'
 );
 
-// 通用代码块样式 - 适用于所有风格
-// body 上恒有且仅有一个 codeblock-style-* class（applyCodeBlockStyle 兜底 default），
-// 公共基础样式合并至此只写一次，github/mac/default 块仅保留差异化样式
 body[class*="codeblock-style-"] {
   #{$codeblock-roots} {
-    overflow: hidden;
-
-    .protyle-action {
-      display: flex;
-      align-items: center;
-      min-height: $s-6;
-      position: relative;
-
-      .protyle-action__language {
-        position: absolute;
-        left: 50%;
-        // 负 margin 居中微调：抵消自身宽度一半，无对应 Token，保留精确值
-        margin-left: -0.375rem;
-        font-size: $t-xs;
-        font-weight: $fw-semibold;
-        // 语言标签字母间距，非字体三要素，保留精确值
-        letter-spacing: 0.5px;
-      }
-
-      .protyle-icon {
-        margin-left: auto;
-        opacity: 0.7;
-
-        &:hover {
-          opacity: 1;
-        }
-      }
-    }
-
-    .hljs {
-      background: rgb(from var(--b3-theme-on-surface, #{$c-fg}) r g b / 0.015) !important;
-      padding: $codeblock-padding $s-2;
-      font-size: $codeblock-font-size;
-      line-height: $codeblock-line-height;
-      color: var(--b3-theme-on-surface);
-    }
-
-    /* 代码块内的选中效果 */
-    .hljs ::selection {
-      background: rgb(from var(--b3-theme-primary, #{$c-primary}) r g b / 0.3);
-    }
-
-    /* 代码块复制按钮优化：默认隐藏，hover 时显示 */
-    .protyle-action__copy {
-      opacity: 0;
-    }
-
-    &:hover .protyle-action__copy {
-      opacity: 1;
-    }
+    border-radius: var(--gs-codeblock-radius, 6px);
   }
 }
 
-/* GitHub 风格代码块 - 主题适配 */
+// 高级外观参数由 GeneralSettings 以 CSS 变量提供；关闭增强时移除该类名。
+body.gs-codeblock-enhanced {
+  #{$codeblock-roots} {
+    background-color: var(--gs-codeblock-bg, transparent);
+    border: var(--gs-codeblock-border-width, 1px) solid var(--gs-codeblock-border-color, transparent);
+    border-radius: var(--gs-codeblock-radius, 6px);
+    box-shadow: var(--gs-codeblock-shadow, none);
+  }
+}
+
 body.codeblock-style-github {
   #{$codeblock-roots} {
     border: 1px solid var(--b3-border-color);
-    border-radius: $codeblock-border-radius;
     background: var(--b3-theme-surface);
 
     &:hover {
@@ -81,104 +32,51 @@ body.codeblock-style-github {
     }
 
     .protyle-action {
-      background: rgb(from var(--b3-theme-on-surface, #{$c-fg}) r g b / 0.03);
+      background: rgb(from var(--b3-theme-on-surface) r g b / 0.03);
       border-bottom: 1px solid var(--b3-border-color);
-      // 0.875rem(14px) 无对应间距 Token，保留精确值
-      padding: $s-px2 0.875rem;
+      padding: 2px 0.875rem;
 
       .protyle-action__language {
-        // 覆盖通用块居中定位，改为左对齐（真实 GitHub header 语言标签居左）
-        left: $s-2;
+        left: 0.5rem;
         margin-left: 0;
         text-transform: uppercase;
-      }
-
-      .protyle-icon {
-        color: var(--b3-theme-on-surface-light);
-      }
-    }
-
-    .hljs {
-      counter-reset: line;
-
-      /* 添加行号（em 相对单位，随字号自适应） */
-      .li::before {
-        counter-increment: line;
-        content: counter(line);
-        display: inline-block;
-        width: 2em;
-        margin-right: 1em;
-        text-align: right;
-        color: var(--b3-theme-on-surface-light);
-        opacity: 0.4;
-        user-select: none;
       }
     }
   }
 }
 
-/* Mac 风格代码块 - 主题适配 */
 body.codeblock-style-mac {
   #{$codeblock-roots} {
     border: 1px solid var(--b3-border-color);
-    border-radius: $r-lg;
+    border-radius: 8px;
 
     &:hover {
       border-color: var(--b3-theme-primary);
     }
 
     .protyle-action {
-      // macOS 终端/iTerm 标题栏固定深色，与三色点同为"固定品牌色 + 注释"例外
       background: #1f1f1f;
       border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-      padding: $s-px2 $s-3;
+      padding: 2px 0.75rem;
       color: rgba(255, 255, 255, 0.85);
 
       &::before {
         content: '';
-        width: $s-3;
-        height: $s-3;
+        width: 0.75rem;
+        height: 0.75rem;
         border-radius: 50%;
-        // Mac 红黄绿三色按钮为固定品牌色，直接写死 hex（原为无注入源的 CSS 变量包装）
         background: #ff5f56;
         border: 1px solid #e0443e;
-        // 例外：box-shadow 用于纯 CSS 渲染三色点，非页面阴影效果
-        // 1.125rem / 2.25rem 为三色点精确间距，无对应 Token，保留
         box-shadow:
           1.125rem 0 0 0 #ffbd2e,
           1.125rem 0 0 1px #dea123,
           2.25rem 0 0 0 #27c93f,
           2.25rem 0 0 1px #1aab29;
       }
-
-      &:hover::before {
-        filter: brightness(1.1);
-      }
-    }
-
-    .hljs {
-      /* macOS 风格滚动条 */
-      &::-webkit-scrollbar {
-        height: $s-2;
-      }
-
-      &::-webkit-scrollbar-track {
-        background: transparent;
-      }
-
-      &::-webkit-scrollbar-thumb {
-        background: rgb(from var(--b3-theme-on-surface, #{$c-fg}) r g b / 0.2);
-        border-radius: $r-sm;
-
-        &:hover {
-          background: rgb(from var(--b3-theme-on-surface, #{$c-fg}) r g b / 0.3);
-        }
-      }
     }
   }
 }
 
-/* 默认风格代码块 - 保持思源原有样式但添加微妙增强 */
 body.codeblock-style-default {
   #{$codeblock-roots} {
     border: 1px solid transparent;
@@ -187,4 +85,53 @@ body.codeblock-style-default {
       border-color: var(--b3-border-color);
     }
   }
+}
+
+// 控制器只在可滚动高度确实超过阈值时添加类名；横向滚动仍交给思源代码正文。
+.protyle-wysiwyg .code-block.gs-code-block-collapsed .hljs {
+  max-height: var(--gs-code-max-height, 400px);
+  overflow-y: auto;
+}
+
+.code-block .protyle-action .gs-code-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-left: 0.25rem;
+  padding: 0;
+  line-height: 0;
+  border: 1px solid var(--b3-border-color);
+  border-radius: 0.25rem;
+  background: var(--b3-theme-surface);
+  color: var(--b3-theme-on-surface);
+  cursor: pointer;
+}
+
+.code-block .protyle-action .gs-code-toggle svg {
+  display: block;
+  width: 0.875rem;
+  height: 0.875rem;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.12s ease;
+}
+
+.code-block .protyle-action .gs-code-toggle--expanded svg {
+  transform: rotate(180deg);
+}
+
+.code-block .protyle-action .gs-code-toggle[hidden] {
+  display: none;
+}
+
+.code-block .protyle-action .gs-code-toggle:focus-visible {
+  outline: 2px solid var(--b3-theme-primary);
+  outline-offset: 1px;
 }

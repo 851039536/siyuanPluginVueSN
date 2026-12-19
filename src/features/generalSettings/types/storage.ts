@@ -73,21 +73,6 @@ export interface CodeBlockSettings {
   borderWidth: number
   borderRadius: number
   boxShadow: string
-  // 行号样式
-  lineNumberColor: string
-  lineNumberBackground: string
-  showLineNumber: boolean
-  // 代码字体
-  codeFontFamily: string
-  codeFontSize: number
-  codeLineHeight: number
-  // 代码颜色
-  textColor: string
-  keywordColor: string
-  stringColor: string
-  commentColor: string
-  functionColor: string
-  numberColor: string
 }
 
 export interface HeadingColors {
@@ -163,18 +148,6 @@ export const DEFAULT_CODEBLOCK_SETTINGS: CodeBlockSettings = {
   borderWidth: 1,
   borderRadius: 6,
   boxShadow: "0 2px 8px rgba(0, 0, 0, 0.1)",
-  lineNumberColor: "#495162",
-  lineNumberBackground: "#21252b",
-  showLineNumber: true,
-  codeFontFamily: "Consolas",
-  codeFontSize: 14,
-  codeLineHeight: 1.6,
-  textColor: "#abb2bf",
-  keywordColor: "#c678dd",
-  stringColor: "#98c379",
-  commentColor: "#5c6370",
-  functionColor: "#61afef",
-  numberColor: "#d19a66",
 }
 
 /** 默认标题设置 */

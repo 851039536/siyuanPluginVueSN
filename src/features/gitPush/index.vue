@@ -146,8 +146,17 @@
     />
 
     <!-- ========== 列表视图 ========== -->
+    <!-- 展示偏好与项目数据都恢复后再挂卡片：否则已保存的手风琴会先按详细模式渲染一轮 -->
+    <div
+      v-if="currentView === 'list' && !listStartupReady"
+      class="gp-loading"
+      role="status"
+      aria-busy="true"
+    >
+      {{ i18n.loading }}
+    </div>
     <ListView
-      v-if="currentView === 'list'"
+      v-else-if="currentView === 'list'"
       v-model:view-mode="viewMode"
       v-model:active-category="activeCategory"
       v-model:show-archived="showArchived"
@@ -365,6 +374,7 @@ import {
 } from "./composables/useProjectFilters"
 import { useCardCompact } from "./composables/useCardCompact"
 import { useCardLayout } from "./composables/useCardLayout"
+import { initializeListStartup } from "./utils/listStartup"
 import { useCompareBaseBranch } from "./composables/useCompareBaseBranch"
 import { useScanImport } from "./composables/useScanImport"
 import { useProjectTransferExport } from "./composables/useProjectTransferExport"
@@ -1004,6 +1014,9 @@ const { cardLayout, loadCardLayout } = useCardLayout(props.manager.storage.cardL
 
 /** 卡片紧凑密度（隐藏次要信息行，持久化；工具栏切换即保存） */
 const { cardCompact, loadCardCompact } = useCardCompact(props.manager.storage.cardCompact)
+
+/** 列表首屏门控：恢复展示偏好与项目数据之前不挂载卡片，防止先按临时默认布局渲染 */
+const listStartupReady = ref(false)
 
 /** Compare / 创建 PR 深链的基线分支（设置弹窗内显式保存） */
 const { compareBaseBranch, loadCompareBaseBranch, setCompareBaseBranch } = useCompareBaseBranch(
@@ -1789,13 +1802,20 @@ onMounted(async () => {
   document.addEventListener("click", closeIdeMenuOnOutside)
   document.addEventListener("visibilitychange", handleDocumentVisibilityChange)
   document.addEventListener("keydown", handleCommandPaletteShortcut)
-  await loadProjects()
+  await initializeListStartup({
+    loadPreferences: async () => {
+      await Promise.all([
+        loadGitOpsPaused(), // 暂停状态决定恢复后是否允许补载
+        loadShowArchived(), // 归档是否可见影响首屏项目集合
+        loadCardLayout(), // 手风琴 / 详细必须在第一张卡片挂载前确定
+        loadCardCompact(), // 密度同样影响卡片首帧
+      ])
+    },
+    loadProjects,
+    markReady: () => { listStartupReady.value = true },
+  })
   loadCommitTemplates()
   scanTerminals() // 扫描当前平台可用的内置终端
-  await loadGitOpsPaused() // 从持久化存储恢复暂停状态
-  await loadShowArchived() // 从持久化存储恢复归档显示状态
-  await loadCardLayout() // 从持久化存储恢复卡片布局（详细 / 手风琴）
-  await loadCardCompact() // 恢复紧凑密度（隐藏卡片次要信息行）
   await loadCompareBaseBranch() // 恢复 Compare 深链基线分支（默认 main）
   loadGitConcurrency()
   loadNetworkTimeout()

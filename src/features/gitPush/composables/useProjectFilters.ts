@@ -12,6 +12,7 @@ import { sortProjects } from "../utils"
 import { matchProjectQuery } from "../utils/projectSearch"
 import { TimerRegistry } from "@/utils/timerRegistry"
 import type { TypedStorage } from "@/utils/typedStorage"
+import { usePersistedPreference } from "./usePersistedPreference"
 
 /** 分类分组结构（与 useGitStats.groupedProjects 元素结构一致） */
 type ProjectGroup = { category: { id: string, name: string, color: string, order: number }, projects: GitProject[] }
@@ -64,26 +65,10 @@ export function useProjectFilters(options: UseProjectFiltersOptions) {
    * 初值不触发 watch(viewMode)，首屏补载由 index.vue 的 onMounted 负责。
    */
   const viewMode = ref<ViewMode>("starred")
-  const showArchived = ref(false)
   const selectedTags = ref<Set<string>>(new Set())
 
-  const gitOpsPaused = ref(false)
-
-  async function loadGitOpsPaused() {
-    gitOpsPaused.value = await gitOpsPausedStorage.loadOrDefault()
-  }
-
-  watch(gitOpsPaused, (v) => {
-    gitOpsPausedStorage.save(v).catch(() => {})
-  })
-
-  async function loadShowArchived() {
-    showArchived.value = await showArchivedStorage.loadOrDefault()
-  }
-
-  watch(showArchived, (v) => {
-    showArchivedStorage.save(v).catch(() => {})
-  })
+  const { value: gitOpsPaused, load: loadGitOpsPaused } = usePersistedPreference(gitOpsPausedStorage, false)
+  const { value: showArchived, load: loadShowArchived } = usePersistedPreference(showArchivedStorage, false)
 
   /** 生效中的搜索词（与列表高亮、结果统计同源，避免 raw/debounced 两套时间基准） */
   const activeQuery = computed(() => debouncedQuery.value.trim())

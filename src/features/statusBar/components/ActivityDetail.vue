@@ -21,6 +21,8 @@ const props = defineProps<{
   detail?: ActivityChangeDetail
   before?: ActivityTextVersion
   after?: ActivityTextVersion
+  /** 历史归档只读，不能再触发只针对当天记录的正文重抓 */
+  retryable?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -42,7 +44,11 @@ const canDiff = computed(() => beforeText.value !== undefined && afterText.value
 const hasVersion = computed(() => Boolean(props.before || props.after))
 const truncated = computed(() => [props.before, props.after].some(version => version && !version.complete))
 const isPending = computed(() => props.detail?.state === "pending")
-const canRetry = computed(() => props.detail && (props.detail.state === "partial" || props.detail.state === "unavailable"))
+const canRetry = computed(() =>
+  props.retryable !== false
+  && props.detail
+  && (props.detail.state === "partial" || props.detail.state === "unavailable"),
+)
 
 function reasonText(reason: ActivityVersionMissingReason | undefined): string {
   switch (reason) {

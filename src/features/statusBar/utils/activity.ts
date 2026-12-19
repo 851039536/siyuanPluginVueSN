@@ -407,6 +407,19 @@ const ACTIVITY_ACTIONS: ReadonlySet<string> = new Set([
   "modified",
 ])
 
+function sortActivityNewestFirst(records: readonly ActivityRecord[]): ActivityRecord[] {
+  return [...records].sort((a, b) => b.at - a.at)
+}
+
+/** 活动日志与归档使用的本地日期键格式（YYYY-MM-DD） */
+export function isActivityDayKey(value: unknown): value is string {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
+}
+
+function compareActivityDaysDesc(a: string, b: string): number {
+  return a < b ? 1 : a > b ? -1 : 0
+}
+
 function toActivityRecord(value: unknown): ActivityRecord | null {
   if (!value || typeof value !== "object") return null
   const raw = value as Record<string, unknown>
@@ -432,7 +445,7 @@ function toActivityRecord(value: unknown): ActivityRecord | null {
   return record
 }
 
-/** 校验持久化日志：仅接受当天、结构合法的记录，最多保留 max 条 */
+/** 校验持久化日志：仅接受当天、结构合法的记录，按时间倒序后最多保留最新 max 条 */
 export function normalizeActivityLog(
   raw: unknown,
   todayKey: string,
@@ -444,6 +457,7 @@ export function normalizeActivityLog(
     return { day: todayKey, events: [] }
   }
   const limit = Math.max(0, Math.trunc(max))
+  if (limit === 0) return { day: todayKey, events: [] }
   const seen = new Set<string>()
   const events: ActivityRecord[] = []
   for (const candidate of value.events) {
@@ -451,9 +465,8 @@ export function normalizeActivityLog(
     if (!record || seen.has(record.eventId)) continue
     seen.add(record.eventId)
     events.push(record)
-    if (events.length >= limit) break
   }
-  return { day: todayKey, events }
+  return { day: todayKey, events: sortActivityNewestFirst(events).slice(0, limit) }
 }
 
 /**
@@ -467,11 +480,10 @@ export function mergeActivityLog(
 ): ActivityRecord[] {
   const limit = Math.max(0, Math.trunc(max))
   if (limit === 0) return []
-  if (!incoming.length) return list.slice(0, limit)
   const deduped = new Map<string, ActivityRecord>()
   for (const record of list) deduped.set(record.eventId, record)
   for (const record of incoming) deduped.set(record.eventId, record)
-  const sorted = [...deduped.values()].sort((a, b) => b.at - a.at)
+  const sorted = sortActivityNewestFirst([...deduped.values()])
   const merged: ActivityRecord[] = []
   for (const record of sorted) {
     const newer = merged[merged.length - 1]
@@ -488,6 +500,47 @@ export function mergeActivityLog(
     if (merged.length >= limit) break
   }
   return merged
+}
+
+/** 校验历史活动日志：逐日归一、合并重复日期，返回按日期倒序的归档列表 */
+export function normalizeActivityHistory(
+  raw: unknown,
+  max: number = MAX_ACTIVITY_ITEMS,
+): StatusBarActivityLog[] {
+  if (!Array.isArray(raw)) return []
+  const limit = Math.max(0, Math.trunc(max))
+  if (limit === 0) return []
+  const byDay = new Map<string, ActivityRecord[]>()
+  for (const candidate of raw) {
+    if (!candidate || typeof candidate !== "object") continue
+    const { day, events } = candidate as { day?: unknown, events?: unknown }
+    if (!isActivityDayKey(day) || !Array.isArray(events)) continue
+    const normalized = normalizeActivityLog({ day, events }, day, limit)
+    if (!normalized.events.length) continue
+    const existing = byDay.get(day)
+    byDay.set(day, existing ? mergeActivityLog(existing, normalized.events, limit) : normalized.events)
+  }
+  return [...byDay.entries()]
+    .sort(([a], [b]) => compareActivityDaysDesc(a, b))
+    .map(([day, events]) => ({ day, events }))
+}
+
+/** 归档某一天的活动日志：同日已有归档时按事件 ID 合并，不覆盖历史事件 */
+export function upsertActivityHistoryDay(
+  history: readonly StatusBarActivityLog[],
+  log: StatusBarActivityLog,
+  max: number = MAX_ACTIVITY_ITEMS,
+): StatusBarActivityLog[] {
+  if (!isActivityDayKey(log.day)) return history.slice()
+  const normalized = normalizeActivityLog(log, log.day, max)
+  const rest = history.filter(item => item.day !== log.day)
+  if (!normalized.events.length) return rest
+  const existing = history.find(item => item.day === log.day)
+  const events = existing
+    ? mergeActivityLog(existing.events, normalized.events, max)
+    : normalized.events
+  return [...rest, { day: log.day, events }]
+    .sort((a, b) => compareActivityDaysDesc(a.day, b.day))
 }
 
 export interface DocDeletionVerification {

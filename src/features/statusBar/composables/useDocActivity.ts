@@ -53,13 +53,16 @@ import {
   fetchDocSnapshot,
   fetchDocSnapshotProbe,
   formatActivityTime,
+  isActivityDayKey,
   localDayKey,
   maxUpdatedOfSnapshot,
   mergeActivityLog,
   mergeChangedDocs,
+  normalizeActivityHistory,
   normalizeActivityLog,
   planDocSnapshotRefresh,
   shouldRefreshActivityForMessage,
+  upsertActivityHistoryDay,
   verifyDocDeletions,
 } from "../utils/activity"
 import { readActivityMarkdown } from "../utils/activityContent"
@@ -72,10 +75,12 @@ import {
   findActivityDetail,
   findObservedActivityBefore,
   makeActivityTextVersion,
+  normalizeActivityVersionHistory,
   normalizeActivityVersionStore,
   pruneActivityVersionStore,
   upsertActivityDetail,
   upsertActivityVersion,
+  upsertActivityVersionHistoryDay,
 } from "../utils/activityVersions"
 import { interpolate, type StatusBarI18n } from "./useStatusBar"
 
@@ -92,6 +97,13 @@ export interface ActivityRow {
   toText?: string
   hpath?: string
   tagVariant: ActivityTagVariant
+}
+
+/** 可按日期查看的历史活动：已衍生的行 + 该日期的正文版本引用 */
+export interface ActivityHistoryDay {
+  day: string
+  rows: ActivityRow[]
+  versionStore: StatusBarActivityVersionStore
 }
 
 interface NextSnapshot {
@@ -114,6 +126,8 @@ export function useDocActivity(
 
   const activities = ref<ActivityRecord[]>([])
   const versionStore = ref<StatusBarActivityVersionStore>(emptyActivityVersionStore())
+  const activityHistory = ref<StatusBarActivityLog[]>([])
+  const versionHistory = ref<StatusBarActivityVersionStore[]>([])
   const toastMessages = ref<ToastMessageOptionsPublic[]>([])
   const queryFailed = ref(false)
   const timerRegistry = new TimerRegistry()
@@ -134,6 +148,7 @@ export function useDocActivity(
   let activeDay = ""
   let storageReady: Promise<void> | null = null
   let persistChain: Promise<void> = Promise.resolve()
+  let historyPersistChain: Promise<void> = Promise.resolve()
   let versionStoreDirty = false
   let versionStoreWriting = false
   let detailCaptureSeq = 0
@@ -169,6 +184,52 @@ export function useDocActivity(
         after: { ...detail.after },
       })),
     }
+  }
+
+  function snapshotActivityLog(log: StatusBarActivityLog): StatusBarActivityLog {
+    return { day: log.day, events: log.events.map(event => ({ ...event })) }
+  }
+
+  /**
+   * 历史归档只在跨日归档/按日期删除时写入，不与当天事件的热路径互相覆盖。
+   * 两个历史槽共用一条串行链，保证快照顺序与内存态一致。
+   */
+  function persistActivityHistory(): Promise<void> {
+    const target = storage
+    if (!target) return Promise.resolve()
+    const logs = activityHistory.value.map(snapshotActivityLog)
+    const versions = versionHistory.value.map(snapshotVersionStore)
+    historyPersistChain = historyPersistChain
+      .then(async () => {
+        const logsSaved = await target.activityHistory.save(logs)
+        const versionsSaved = await target.activityVersionsHistory.save(versions)
+        if (!logsSaved) console.warn("[statusBar] 保存历史活动日志失败")
+        if (!versionsSaved) console.warn("[statusBar] 保存历史活动正文版本失败")
+      })
+      .catch((error) => {
+        console.warn("[statusBar] 保存历史活动记录异常:", error)
+      })
+    return historyPersistChain
+  }
+
+  async function archiveActivityDay(
+    day: string,
+    log: StatusBarActivityLog,
+    versions: StatusBarActivityVersionStore,
+  ): Promise<void> {
+    let changed = false
+    if (log.events.length) {
+      activityHistory.value = upsertActivityHistoryDay(activityHistory.value, { day, events: log.events })
+      changed = true
+    }
+    if (versions.versions.length || versions.details.length) {
+      versionHistory.value = upsertActivityVersionHistoryDay(versionHistory.value, {
+        ...versions,
+        day,
+      })
+      changed = true
+    }
+    if (changed) await persistActivityHistory()
   }
 
   /**
@@ -207,33 +268,73 @@ export function useDocActivity(
       activeDay = today
       if (!storage) return
       try {
-        const stored = await storage.activity.loadOrDefault()
-        const normalized = normalizeActivityLog(stored, today)
-        activities.value = normalized.events
-        if (stored.day !== today) persistActivityLog(normalized)
+        const storedHistory = await storage.activityHistory.loadOrDefault()
+        activityHistory.value = normalizeActivityHistory(storedHistory)
+      } catch (error) {
+        console.warn("[statusBar] 读取历史活动日志失败:", error)
+        activityHistory.value = []
+      }
+      try {
+        const storedVersionHistory = await storage.activityVersionsHistory.loadOrDefault()
+        versionHistory.value = normalizeActivityVersionHistory(storedVersionHistory)
+      } catch (error) {
+        console.warn("[statusBar] 读取历史活动正文版本失败:", error)
+        versionHistory.value = []
+      }
+
+      let storedLog: StatusBarActivityLog = { day: "", events: [] }
+      let storedVersions: StatusBarActivityVersionStore = emptyActivityVersionStore("")
+      try {
+        storedLog = await storage.activity.loadOrDefault()
       } catch (error) {
         console.warn("[statusBar] 读取今日活动日志失败:", error)
       }
       try {
-        const storedVersions = await storage.activityVersions.loadOrDefault()
-        const normalizedVersions = normalizeActivityVersionStore(storedVersions, today)
-        versionStore.value = normalizedVersions
-        if (storedVersions.day !== today) persistActivityVersions()
+        storedVersions = await storage.activityVersions.loadOrDefault()
       } catch (error) {
         console.warn("[statusBar] 读取改动正文版本失败:", error)
-        versionStore.value = emptyActivityVersionStore(today)
       }
+
+      const logDay = isActivityDayKey(storedLog.day) ? storedLog.day : ""
+      const versionDay = isActivityDayKey(storedVersions.day) ? storedVersions.day : ""
+      const previousDay = logDay && logDay !== today
+        ? logDay
+        : versionDay && versionDay !== today
+          ? versionDay
+          : ""
+      if (previousDay) {
+        const oldLog = logDay === previousDay
+          ? normalizeActivityLog(storedLog, previousDay)
+          : { day: previousDay, events: [] }
+        const oldVersions = versionDay === previousDay
+          ? normalizeActivityVersionStore(storedVersions, previousDay)
+          : emptyActivityVersionStore(previousDay)
+        await archiveActivityDay(previousDay, oldLog, oldVersions)
+      }
+
+      activities.value = logDay === today ? normalizeActivityLog(storedLog, today).events : []
+      versionStore.value = versionDay === today
+        ? normalizeActivityVersionStore(storedVersions, today)
+        : emptyActivityVersionStore(today)
+      if (storedLog.day !== today) persistActivityLog({ day: today, events: [] })
+      if (storedVersions.day !== today) persistActivityVersions()
     })()
     return storageReady
   }
 
-  /** 跨本地自然日清空已加载的日志与持久化文件 */
-  function ensureCurrentLogDay(): void {
+  /** 跨本地自然日：先归档上一日的日志与正文版本，再清空当天活动槽 */
+  async function ensureCurrentLogDay(): Promise<void> {
     const today = localDayKey(Date.now())
     if (!activeDay) activeDay = today
     if (activeDay === today) return
+    const previousDay = activeDay
+    await archiveActivityDay(
+      previousDay,
+      { day: previousDay, events: activities.value },
+      snapshotVersionStore(versionStore.value),
+    )
     activeDay = today
-    if (activities.value.length > 0) activities.value = []
+    activities.value = []
     persistActivityLog({ day: today, events: [] })
     commitVersionStore(emptyActivityVersionStore(today))
   }
@@ -289,8 +390,8 @@ export function useDocActivity(
     }
   }
 
-  const rows = computed<ActivityRow[]>(() =>
-    activities.value.map(activity => ({
+  function buildActivityRows(records: readonly ActivityRecord[]): ActivityRow[] {
+    return records.map(activity => ({
       key: activity.eventId,
       detailId: activity.detailId || activity.eventId,
       action: activity.action,
@@ -305,8 +406,19 @@ export function useDocActivity(
         : {}),
       hpath: activity.hpath,
       tagVariant: DOC_ACTIVITY_ACTION_META[activity.action].tagVariant,
-    })),
-  )
+    }))
+  }
+
+  const rows = computed<ActivityRow[]>(() => buildActivityRows(activities.value))
+
+  const historyDays = computed<ActivityHistoryDay[]>(() => {
+    const stores = new Map(versionHistory.value.map(store => [store.day, store]))
+    return activityHistory.value.map(log => ({
+      day: log.day,
+      rows: buildActivityRows(log.events),
+      versionStore: stores.get(log.day) ?? emptyActivityVersionStore(log.day),
+    }))
+  })
 
   function captureIsCurrent(detailId: string, token: number): boolean {
     return !disposed && detailGenerations.get(detailId) === token
@@ -390,7 +502,6 @@ export function useDocActivity(
           versionStore.value,
           initial.docId,
           initial.beforeRevision,
-          initial.windowFrom,
         )
         if (cached) {
           before = { kind: "version", versionId: cached.id }
@@ -457,9 +568,28 @@ export function useDocActivity(
     startActivityCapture(record, detailId)
   }
 
-  function applyEvents(events: DocActivity[], context?: ActivityCaptureContext): void {
+  /** 永久历史由用户按日期主动删除：只清该日期的活动与正文版本引用 */
+  function deleteActivityDay(day?: string | null): void {
+    const target = day || activeDay
+    if (!target) return
+    if (target === activeDay) {
+      activities.value = []
+      detailGenerations.clear()
+      persistActivityLog({ day: activeDay, events: [] })
+      commitVersionStore(emptyActivityVersionStore(activeDay))
+      return
+    }
+    const logs = activityHistory.value.filter(item => item.day !== target)
+    const versions = versionHistory.value.filter(item => item.day !== target)
+    if (logs.length === activityHistory.value.length && versions.length === versionHistory.value.length) return
+    activityHistory.value = logs
+    versionHistory.value = versions
+    void persistActivityHistory()
+  }
+
+  async function applyEvents(events: DocActivity[], context?: ActivityCaptureContext): Promise<void> {
     if (!events.length) return
-    ensureCurrentLogDay()
+    await ensureCurrentLogDay()
     const { records, nextSeq } = assignActivityEventIds(events, eventSeq)
     eventSeq = nextSeq
     const head = activities.value[0]
@@ -588,7 +718,7 @@ export function useDocActivity(
     try {
       await ensureStorageLoaded()
       if (disposed) return
-      ensureCurrentLogDay()
+      await ensureCurrentLogDay()
 
       const wasSkipPoll = skipPolls > 0
       const next = await fetchNextSnapshot()
@@ -623,7 +753,7 @@ export function useDocActivity(
         forceFull = false
         lastFullAt = Date.now()
       }
-      applyEvents(verified.events, {
+      await applyEvents(verified.events, {
         windowFrom,
         beforeSnapshot,
         afterSnapshot: next.snapshot,
@@ -678,10 +808,12 @@ export function useDocActivity(
 
   return {
     rows,
+    historyDays,
     versionStore,
     toastMessages,
     queryFailed,
     handleToastUpdate,
     retryDetail: retryActivityDetail,
+    deleteActivityDay,
   }
 }

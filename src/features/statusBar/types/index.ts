@@ -80,7 +80,7 @@ export interface ActivityRecord extends DocActivity {
   detailId?: string
 }
 
-/** 今日动态持久化结构：仅保留当前本地自然日的事件 */
+/** 单日动态持久化结构：当天槽保存今天，历史槽以数组按日期保存各日 */
 export interface StatusBarActivityLog {
   day: string
   events: ActivityRecord[]
@@ -140,7 +140,7 @@ export interface ActivityChangeDetail {
   afterRevision?: string
 }
 
-/** 当天的正文版本与详情引用，容量受限、跨日清空 */
+/** 单日正文版本与详情引用：当天槽保存今天，历史槽按日期归档；单日容量受限 */
 export interface StatusBarActivityVersionStore {
   day: string
   versions: ActivityTextVersion[]
@@ -220,6 +220,8 @@ export const ACTIVITY_REFRESH_DEBOUNCE_MS = 1000
 export const ACTIVITY_INITIAL_DELAY_MS = 3000
 /** 当天动态事件日志上限（只保留最近 N 条文档级事件） */
 export const MAX_ACTIVITY_ITEMS = 50
+/** 今日活动详情列表每页条数（仅渲染当前页，避免一次性铺满列表 DOM） */
+export const ACTIVITY_PAGE_SIZE = 10
 /** Toast 详情中最多列出的受影响文档数 */
 export const ACTIVITY_TOAST_DETAIL_LIMIT = 3
 /** 批量变化忽略阈值：超过 max(该值, 快照量 * 20%) 视为索引重建/笔记本开关，不产出动态 */
@@ -229,5 +231,5 @@ export const DOC_SNAPSHOT_PAGE_SIZE = 1000
 
 /** 单份正文保留上限（UTF-8 字节）；超出只保留完整前缀并显式标记 */
 export const ACTIVITY_VERSION_MAX_BYTES = 256 * 1024
-/** 当天全部正文版本的存储上限（UTF-8 字节） */
+/** 单个自然日全部正文版本的存储上限（UTF-8 字节；当天与每个历史日各用一份预算） */
 export const ACTIVITY_VERSIONS_TOTAL_BYTES = 4 * 1024 * 1024

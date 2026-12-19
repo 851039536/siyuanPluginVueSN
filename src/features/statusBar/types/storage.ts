@@ -28,6 +28,10 @@ const STORAGE_KEYS = {
   ACTIVITY: "status-bar-activity",
   /** 当日改动正文版本与活动详情引用（有容量上限，跨日清空） */
   ACTIVITY_VERSIONS: "status-bar-activity-versions",
+  /** 已归档的历史文档动态（按日期永久保留，直到用户按日期删除） */
+  ACTIVITY_HISTORY: "status-bar-activity-history",
+  /** 已归档的历史改动正文版本与详情引用（按日期保留，直到用户按日期删除） */
+  ACTIVITY_VERSIONS_HISTORY: "status-bar-activity-versions-history",
 } as const
 
 /** 功能归属映射（功能 id → 分类 id） */
@@ -48,6 +52,10 @@ export class StatusBarStorage {
   readonly activity: TypedStorage<StatusBarActivityLog>
   /** 当日改动正文版本与详情引用 */
   readonly activityVersions: TypedStorage<StatusBarActivityVersionStore>
+  /** 已归档的历史文档动态，按日期倒序 */
+  readonly activityHistory: TypedStorage<StatusBarActivityLog[]>
+  /** 已归档的历史改动正文版本与详情引用，按日期倒序 */
+  readonly activityVersionsHistory: TypedStorage<StatusBarActivityVersionStore[]>
 
   constructor(plugin: Plugin) {
     const storage = new PluginStorage(plugin)
@@ -64,6 +72,16 @@ export class StatusBarStorage {
       storage,
       STORAGE_KEYS.ACTIVITY_VERSIONS,
       { day: "", versions: [], details: [] },
+    )
+    this.activityHistory = new TypedStorage<StatusBarActivityLog[]>(
+      storage,
+      STORAGE_KEYS.ACTIVITY_HISTORY,
+      [],
+    )
+    this.activityVersionsHistory = new TypedStorage<StatusBarActivityVersionStore[]>(
+      storage,
+      STORAGE_KEYS.ACTIVITY_VERSIONS_HISTORY,
+      [],
     )
   }
 }

@@ -16,17 +16,20 @@ import {
   fetchDocSnapshot,
   fetchDocSnapshotProbe,
   formatActivityTime,
+  isActivityDayKey,
   isBulkDocChange,
   localDayKey,
   maxUpdatedOfSnapshot,
   mergeActivityLog,
   mergeChangedDocs,
+  normalizeActivityHistory,
   normalizeActivityLog,
   parseDocSnapshotProbe,
   parseSiyuanTime,
   planDocSnapshotRefresh,
   shouldRefreshActivityForMessage,
   toDocSnapshotItem,
+  upsertActivityHistoryDay,
   verifyDocDeletions,
 } from "./activity"
 import {
@@ -468,8 +471,7 @@ describe("事件日志", () => {
       ],
     }, today, 2)
     expect(normalized.events).toHaveLength(2)
-    expect(normalized.events[0]?.eventId).toBe("a-created-1")
-    expect(normalized.events[1]).toEqual({
+    expect(normalized.events[0]).toEqual({
       eventId: "b-modified-2",
       docId: "b",
       action: "modified",
@@ -477,14 +479,47 @@ describe("事件日志", () => {
       hpath: "/b",
       at: 2,
     })
+    expect(normalized.events[1]?.eventId).toBe("a-created-1")
+
+    const limited = normalizeActivityLog({
+      day: today,
+      events: [
+        record("old", "created", 1),
+        record("middle", "modified", 2),
+        record("newest", "created", 3),
+      ],
+    }, today, 2)
+    expect(limited.events.map(event => event.docId)).toEqual(["newest", "middle"])
+  })
+
+  it("历史日志按日期倒序归一，合并重复日期并丢弃非法项", () => {
+    expect(isActivityDayKey("2026-12-18")).toBe(true)
+    expect(isActivityDayKey("2026-2-1")).toBe(false)
+    const history = normalizeActivityHistory([
+      { day: "2026-12-17", events: [record("a", "modified", 10)] },
+      { day: "2026-12-18", events: [record("b", "created", 20), { nope: true }] },
+      { day: "bad-day", events: [record("x", "created", 30)] },
+      { day: "2026-12-17", events: [record("c", "created", 30)] },
+      null,
+    ])
+    expect(history.map(item => item.day)).toEqual(["2026-12-18", "2026-12-17"])
+    expect(history[1]?.events.map(event => event.docId)).toEqual(["c", "a"])
+
+    const updated = upsertActivityHistoryDay(history, {
+      day: "2026-12-17",
+      events: [record("e", "created", 15)],
+    })
+    expect(updated.map(item => item.day)).toEqual(["2026-12-18", "2026-12-17"])
+    expect(updated[1]?.events.map(event => event.docId)).toEqual(["c", "e", "a"])
+    expect(history[1]?.events.map(event => event.docId)).toEqual(["c", "a"])
   })
 })
 
 describe("动态列表与 Toast 计数", () => {
-  it("没有新事件时返回原列表副本并裁剪", () => {
+  it("没有新事件时仍按时间倒序返回副本并裁剪", () => {
     const list = [record("a", "modified", 1), record("b", "modified", 2)]
     const merged = mergeActivityLog(list, [], 1)
-    expect(merged).toEqual([list[0]])
+    expect(merged).toEqual([list[1]])
     expect(merged).not.toBe(list)
   })
 

@@ -18,6 +18,29 @@
   margin-bottom: $s-2;
 }
 
+.activity-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: $s-2;
+  margin-bottom: $s-2;
+}
+
+.activity-section-head .activity-section-title {
+  margin-bottom: 0;
+}
+
+.activity-history-tools {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+}
+
+.activity-day-select {
+  min-width: 110px;
+}
+
 .activity-summary-text {
   margin: 0;
   color: var(--b3-theme-on-surface);
@@ -46,6 +69,13 @@
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.activity-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: $s-3 0 $s-1;
 }
 
 .activity-row {

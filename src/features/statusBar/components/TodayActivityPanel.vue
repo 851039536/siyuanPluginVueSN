@@ -9,15 +9,20 @@
 import type { ToastMessageOptionsPublic } from "@/components/Toast.vue"
 import type { StatusBarActivityVersionStore } from "../types"
 import type { StatusBarI18n } from "../composables/useStatusBar"
-import type { ActivityRow } from "../composables/useDocActivity"
+import type { ActivityHistoryDay, ActivityRow } from "../composables/useDocActivity"
 import { computed, nextTick, ref, watch } from "vue"
 import Button from "@/components/Button.vue"
+import ConfirmDialog from "@/components/ConfirmDialog.vue"
 import Drawer from "@/components/Drawer.vue"
 import IconWrapper from "@/components/IconWrapper.vue"
 import Message from "@/components/Message.vue"
+import Paginator from "@/components/Paginator.vue"
+import Select from "@/components/Select.vue"
 import Tag from "@/components/Tag.vue"
 import Toast from "@/components/Toast.vue"
+import { ACTIVITY_PAGE_SIZE } from "../types"
 import {
+  emptyActivityVersionStore,
   findActivityDetail,
   findActivityVersion,
 } from "../utils/activityVersions"
@@ -32,6 +37,8 @@ const props = defineProps<{
   todayTooltip: string
   /** 当天文档动态事件日志（由 statusBar 主入口常驻采集） */
   activityRows: ActivityRow[]
+  /** 已归档的历史日期（最新在前），每项含当日行与该日期的正文版本 */
+  historyDays: ActivityHistoryDay[]
   /** 结构变更 Toast 消息 */
   toastMessages: ToastMessageOptionsPublic[]
   /** 最近一次快照/探针查询是否失败 */
@@ -43,40 +50,95 @@ const props = defineProps<{
 const emit = defineEmits<{
   toastUpdate: [messages: ToastMessageOptionsPublic[]]
   retryDetail: [detailId: string]
+  deleteDay: [day: string | null]
 }>()
 
 const { i18n } = props
 
+const TODAY_DAY = "__today__"
 const drawerVisible = ref(false)
 const selectedDetailId = ref<string | null>(null)
+const selectedDay = ref(TODAY_DAY)
+const activityPage = ref(1)
+const deleteConfirmVisible = ref(false)
 const activityList = ref<HTMLElement | null>(null)
 let lastOpenedDetailId: string | null = null
+const isTodaySelected = computed(() => selectedDay.value === TODAY_DAY)
+const selectedHistoryDay = computed(() =>
+  isTodaySelected.value
+    ? undefined
+    : props.historyDays.find(item => item.day === selectedDay.value),
+)
+const displayedRows = computed<ActivityRow[]>(() =>
+  isTodaySelected.value ? props.activityRows : selectedHistoryDay.value?.rows ?? [],
+)
+const displayedVersionStore = computed<StatusBarActivityVersionStore>(() =>
+  isTodaySelected.value
+    ? props.versionStore
+    : selectedHistoryDay.value?.versionStore ?? emptyActivityVersionStore(selectedDay.value),
+)
+const activityDayOptions = computed(() => [
+  { value: TODAY_DAY, label: props.i18n.activityToday || "" },
+  ...props.historyDays.map(item => ({ value: item.day, label: item.day })),
+])
+const deleteConfirmMessage = computed(() => {
+  const label = isTodaySelected.value ? props.i18n.activityToday || "" : selectedDay.value
+  return (props.i18n.activityDeleteDayConfirm || "").replace("{day}", label)
+})
 const selectedRow = computed(() =>
   selectedDetailId.value
-    ? props.activityRows.find(row => row.detailId === selectedDetailId.value)
+    ? displayedRows.value.find(row => row.detailId === selectedDetailId.value)
     : undefined,
 )
 const selectedDetail = computed(() =>
   selectedDetailId.value
-    ? findActivityDetail(props.versionStore, selectedDetailId.value)
+    ? findActivityDetail(displayedVersionStore.value, selectedDetailId.value)
     : undefined,
 )
 const selectedBefore = computed(() =>
   selectedDetail.value?.before.kind === "version"
-    ? findActivityVersion(props.versionStore, selectedDetail.value.before.versionId)
+    ? findActivityVersion(displayedVersionStore.value, selectedDetail.value.before.versionId)
     : undefined,
 )
 const selectedAfter = computed(() =>
   selectedDetail.value?.after.kind === "version"
-    ? findActivityVersion(props.versionStore, selectedDetail.value.after.versionId)
+    ? findActivityVersion(displayedVersionStore.value, selectedDetail.value.after.versionId)
     : undefined,
 )
+const activityPageRows = computed(() => {
+  const start = (activityPage.value - 1) * ACTIVITY_PAGE_SIZE
+  return displayedRows.value.slice(start, start + ACTIVITY_PAGE_SIZE)
+})
+const activityPaginationLabels = computed(() => ({
+  first: props.i18n.activityPageFirst || "",
+  prev: props.i18n.activityPagePrev || "",
+  next: props.i18n.activityPageNext || "",
+  last: props.i18n.activityPageLast || "",
+}))
 
 watch(drawerVisible, (visible) => {
-  if (!visible) selectedDetailId.value = null
+  if (!visible) {
+    selectedDetailId.value = null
+    selectedDay.value = TODAY_DAY
+    activityPage.value = 1
+    deleteConfirmVisible.value = false
+    lastOpenedDetailId = null
+  }
 })
 
-watch(() => props.activityRows, (rows) => {
+watch(selectedDay, () => {
+  selectedDetailId.value = null
+  activityPage.value = 1
+  lastOpenedDetailId = null
+})
+
+watch(() => props.historyDays, (days) => {
+  if (!isTodaySelected.value && !days.some(item => item.day === selectedDay.value)) {
+    selectedDay.value = TODAY_DAY
+  }
+})
+
+watch(displayedRows, (rows) => {
   if (selectedDetailId.value && !rows.some(row => row.detailId === selectedDetailId.value)) {
     selectedDetailId.value = null
   }
@@ -90,10 +152,28 @@ function openDetail(detailId: string): void {
 async function backToList(): Promise<void> {
   const target = lastOpenedDetailId
   selectedDetailId.value = null
+  if (target) {
+    const index = displayedRows.value.findIndex(row => row.detailId === target)
+    if (index >= 0) activityPage.value = Math.floor(index / ACTIVITY_PAGE_SIZE) + 1
+  }
   await nextTick()
   if (!target || !activityList.value) return
   const buttons = Array.from(activityList.value.querySelectorAll<HTMLButtonElement>("[data-detail-id]"))
   buttons.find(button => button.dataset.detailId === target)?.focus()
+}
+
+function requestDeleteDay(): void {
+  if (!displayedRows.value.length) return
+  deleteConfirmVisible.value = true
+}
+
+function confirmDeleteDay(): void {
+  const target = isTodaySelected.value ? null : selectedDay.value
+  deleteConfirmVisible.value = false
+  activityPage.value = 1
+  lastOpenedDetailId = null
+  emit("deleteDay", target)
+  if (target) selectedDay.value = TODAY_DAY
 }
 </script>
 
@@ -124,11 +204,15 @@ async function backToList(): Promise<void> {
           :detail="selectedDetail"
           :before="selectedBefore"
           :after="selectedAfter"
+          :retryable="isTodaySelected"
           @back="backToList"
           @retry="emit('retryDetail', $event)"
         />
         <template v-else>
-          <section class="activity-summary">
+          <section
+            v-if="isTodaySelected"
+            class="activity-summary"
+          >
             <div class="activity-section-title">
               {{ i18n.activitySectionToday }}
             </div>
@@ -138,18 +222,38 @@ async function backToList(): Promise<void> {
           </section>
 
           <section class="activity-recent">
-            <div class="activity-section-title">
-              {{ i18n.activitySectionRecent }}
+            <div class="activity-section-head">
+              <div class="activity-section-title">
+                {{ isTodaySelected ? i18n.activitySectionRecent : i18n.activitySectionHistory }}
+              </div>
+              <div class="activity-history-tools">
+                <Select
+                  v-model="selectedDay"
+                  class="activity-day-select"
+                  size="xsmall"
+                  :options="activityDayOptions"
+                  :aria-label="i18n.activityHistoryDay || ''"
+                />
+                <Button
+                  v-if="displayedRows.length > 0"
+                  variant="ghost"
+                  size="xsmall"
+                  icon="deleteOutline"
+                  :title="i18n.activityDeleteDay || ''"
+                  :aria-label="i18n.activityDeleteDay || ''"
+                  @click="requestDeleteDay"
+                />
+              </div>
             </div>
             <Message
-              v-if="queryFailed"
+              v-if="queryFailed && isTodaySelected"
               class="activity-query-error"
               severity="warn"
             >
               {{ i18n.activityQueryFailed }}
             </Message>
             <div
-              v-if="activityRows.length === 0"
+              v-if="displayedRows.length === 0"
               class="activity-empty"
             >
               {{ i18n.activityEmpty }}
@@ -160,7 +264,7 @@ async function backToList(): Promise<void> {
               class="activity-list"
             >
               <li
-                v-for="row in activityRows"
+                v-for="row in activityPageRows"
                 :key="row.key"
                 class="activity-row"
               >
@@ -197,6 +301,16 @@ async function backToList(): Promise<void> {
                 </button>
               </li>
             </ul>
+            <Paginator
+              v-model:page="activityPage"
+              class="activity-pagination"
+              :rows="ACTIVITY_PAGE_SIZE"
+              :total="displayedRows.length"
+              :show-page-links="false"
+              :always-show="false"
+              :labels="activityPaginationLabels"
+              size="xsmall"
+            />
           </section>
         </template>
       </div>
@@ -210,6 +324,15 @@ async function backToList(): Promise<void> {
         </Button>
       </template>
     </Drawer>
+
+    <ConfirmDialog
+      v-model:visible="deleteConfirmVisible"
+      :header="i18n.activityDeleteDay || ''"
+      :message="deleteConfirmMessage"
+      :accept-label="i18n.activityDeleteDayAccept || ''"
+      :reject-label="i18n.activityDeleteDayCancel || ''"
+      @confirm="confirmDeleteDay"
+    />
 
     <Toast
       class="activity-toast"

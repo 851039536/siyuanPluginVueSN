@@ -25,11 +25,13 @@
       :today-display="todayActivityDisplay"
       :today-tooltip="todayTooltip"
       :activity-rows="activityRows"
+      :history-days="historyDays"
       :toast-messages="toastMessages"
       :query-failed="queryFailed"
       :version-store="versionStore"
       @toast-update="handleToastUpdate"
       @retry-detail="retryDetail"
+      @delete-day="deleteActivityDay"
     /><!--
     --><MonitorItem
       v-if="visibleMonitors.has('monitor-cpu')"
@@ -161,11 +163,13 @@ const {
 // 文档动态追踪与 chip 显隐解耦：隐藏「今日活动」不丢基线，重新显示后仍可看到期间动态
 const {
   rows: activityRows,
+  historyDays,
   versionStore,
   toastMessages,
   queryFailed,
   handleToastUpdate,
   retryDetail,
+  deleteActivityDay,
 } = useDocActivity(props.plugin, i18n, storage)
 
 /**

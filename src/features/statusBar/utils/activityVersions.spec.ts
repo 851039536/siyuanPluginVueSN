@@ -14,10 +14,12 @@ import {
   findObservedActivityBefore,
   fitActivityVersionText,
   makeActivityTextVersion,
+  normalizeActivityVersionHistory,
   normalizeActivityVersionStore,
   pruneActivityVersionStore,
   upsertActivityDetail,
   upsertActivityVersion,
+  upsertActivityVersionHistoryDay,
   utf8ByteLength,
 } from "./activityVersions"
 
@@ -133,15 +135,48 @@ describe("空文档与缺失正文", () => {
     const store = emptyActivityVersionStore("2026-12-18")
     expect(normalizeActivityVersionStore(store, "2026-12-19").details).toEqual([])
   })
+
+  it("历史正文归档按日期倒序归一，空日与坏项被丢弃", () => {
+    const day17: StatusBarActivityVersionStore = {
+      day: "2026-12-17",
+      versions: [
+        version("v1", "old", 10, "r1"),
+        version("v2", "new", 20, "r2"),
+      ],
+      details: [{ ...detail("d1", "v1", "v2", 10), day: "2026-12-17" }],
+    }
+    const day18: StatusBarActivityVersionStore = {
+      day: "2026-12-18",
+      versions: [
+        version("v3", "old", 30, "r3"),
+        version("v4", "new", 40, "r4"),
+      ],
+      details: [{ ...detail("d2", "v3", "v4", 30), day: "2026-12-18" }],
+    }
+    const history = normalizeActivityVersionHistory([
+      day17,
+      { day: "bad-day", versions: [], details: [] },
+      { day: "2026-12-16", versions: [], details: [] },
+      day18,
+    ])
+    expect(history.map(item => item.day)).toEqual(["2026-12-18", "2026-12-17"])
+    expect(history[1]?.details[0]?.detailId).toBe("d1")
+
+    const updated = upsertActivityVersionHistoryDay(history, {
+      ...day17,
+      details: [{ ...detail("d3", "v1", "v2", 50), day: "2026-12-17" }],
+    })
+    expect(updated.map(item => item.day)).toEqual(["2026-12-18", "2026-12-17"])
+    expect(updated[1]?.details[0]?.detailId).toBe("d3")
+  })
 })
 
 describe("版本关联与连续修改", () => {
   it("只按同一文档、同一 updated 匹配旧版本", () => {
     const store = upsertActivityVersion(emptyActivityVersionStore("2026-12-18"), version("v1", "old", 10, "r1"))
-    expect(findObservedActivityBefore(store, "doc", "r1", 20)?.text).toBe("old")
-    expect(findObservedActivityBefore(store, "doc", "r2", 20)).toBeUndefined()
-    expect(findObservedActivityBefore({ ...store, versions: [{ ...store.versions[0], docId: "other" }] }, "doc", "r1", 20)).toBeUndefined()
-    expect(findObservedActivityBefore(store, "doc", "r1", -2000)?.id).toBe("v1")
+    expect(findObservedActivityBefore(store, "doc", "r1")?.text).toBe("old")
+    expect(findObservedActivityBefore(store, "doc", "r2")).toBeUndefined()
+    expect(findObservedActivityBefore({ ...store, versions: [{ ...store.versions[0], docId: "other" }] }, "doc", "r1")).toBeUndefined()
   })
 
   it("连续修改沿用最早基线与详情键", () => {

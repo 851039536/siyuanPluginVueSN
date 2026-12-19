@@ -16,6 +16,7 @@ import {
   ACTIVITY_VERSION_MAX_BYTES,
   ACTIVITY_VERSIONS_TOTAL_BYTES,
 } from "../types"
+import { isActivityDayKey } from "./activity"
 
 export function emptyActivityVersionStore(day = ""): StatusBarActivityVersionStore {
   return { day, versions: [], details: [] }
@@ -194,6 +195,35 @@ export function normalizeActivityVersionStore(
   return pruneActivityVersionStore({ day: today, versions, details })
 }
 
+/** 校验历史正文归档：逐日归一并丢弃损坏/空日，返回按日期倒序的列表 */
+export function normalizeActivityVersionHistory(
+  raw: unknown,
+): StatusBarActivityVersionStore[] {
+  if (!Array.isArray(raw)) return []
+  const byDay = new Map<string, StatusBarActivityVersionStore>()
+  for (const candidate of raw) {
+    if (!candidate || typeof candidate !== "object") continue
+    const day = (candidate as { day?: unknown }).day
+    if (!isActivityDayKey(day)) continue
+    const normalized = normalizeActivityVersionStore(candidate, day)
+    if (!normalized.versions.length && !normalized.details.length) continue
+    byDay.set(day, normalized)
+  }
+  return [...byDay.values()].sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0))
+}
+
+/** 归档某一天的正文版本与详情；同一日期已有归档时以新快照为准 */
+export function upsertActivityVersionHistoryDay(
+  days: readonly StatusBarActivityVersionStore[],
+  store: StatusBarActivityVersionStore,
+): StatusBarActivityVersionStore[] {
+  if (!isActivityDayKey(store.day)) return days.slice()
+  const normalized = normalizeActivityVersionStore(store, store.day)
+  const rest = days.filter(item => item.day !== store.day)
+  if (!normalized.versions.length && !normalized.details.length) return rest
+  return [...rest, normalized].sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0))
+}
+
 export function deriveActivityDetailState(
   detail: Pick<ActivityChangeDetail, "action" | "before" | "after">,
   expired = false,
@@ -289,7 +319,6 @@ export function findObservedActivityBefore(
   store: StatusBarActivityVersionStore,
   docId: string,
   beforeRevision: string | undefined,
-  _windowFrom?: number,
 ): ActivityTextVersion | undefined {
   if (!beforeRevision) return undefined
   return store.versions
@@ -297,18 +326,6 @@ export function findObservedActivityBefore(
       && version.docId === docId
       && version.revision === beforeRevision)
     .sort((a, b) => b.capturedAt - a.capturedAt)[0]
-}
-
-export function setActivityDetailSide(
-  detail: ActivityChangeDetail,
-  side: "before" | "after",
-  value: ActivityVersionSide,
-): ActivityChangeDetail {
-  return {
-    ...detail,
-    [side]: value,
-    state: detail.state === "pending" ? "pending" : deriveActivityDetailState({ ...detail, [side]: value }),
-  }
 }
 
 /**

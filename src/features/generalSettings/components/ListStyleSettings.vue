@@ -184,7 +184,6 @@ import type { IconKey } from "@/config/icons"
 import { showMessage } from "siyuan"
 import {
   computed,
-  onBeforeUnmount,
   onMounted,
   ref,
   watch,
@@ -194,8 +193,8 @@ import IconWrapper from "@/components/IconWrapper.vue"
 import SiSwitch from "@/components/Switch.vue"
 import {
   createDefaultListStyleSettings,
-  GeneralSettingsStorage,
 } from "../types/storage"
+import { getGeneralSettingsHost } from "../composables/useGeneralSettingsHost"
 import SettingLabel from "./SettingLabel.vue"
 import SettingSlider from "./SettingSlider.vue"
 
@@ -204,19 +203,11 @@ interface Props {
   plugin?: Plugin
 }
 
-interface Emits {
-  (e: "change", settings: ListStyleSettingsData): void
-}
-
 const props = withDefaults(defineProps<Props>(), {
   i18n: () => ({}),
   plugin: undefined,
 })
 
-const emit = defineEmits<Emits>()
-
-/** 修改后延迟保存的防抖时长（毫秒） */
-const SAVE_DEBOUNCE_MS = 100
 /** showMessage 提示的展示时长（毫秒） */
 const MESSAGE_DURATION_MS = 2000
 /** 无序列表符号大小范围（em） */
@@ -259,12 +250,10 @@ const previewStyle = computed(() => {
   return vars
 })
 
-/** 防抖保存定时器 */
-let debounceTimer: ReturnType<typeof setTimeout> | null = null
 /** 加载赋值触发的首次 watch 跳过标记，避免刚加载的数据被原样回写 */
 let skipWatchOnce = false
 
-// 样式应用统一由父链路 GeneralSettings.handleSettingsChange 承担，面板只负责修改 + 保存 + 通知
+// 面板只提交草稿；保存、应用和防抖统一由 GeneralSettings 负责。
 watch(
   settings,
   (newSettings) => {
@@ -272,12 +261,7 @@ watch(
       skipWatchOnce = false
       return
     }
-    emit("change", newSettings)
-    if (debounceTimer) clearTimeout(debounceTimer)
-    debounceTimer = setTimeout(() => {
-      debounceTimer = null
-      saveSettings()
-    }, SAVE_DEBOUNCE_MS)
+    getGeneralSettingsHost(props.plugin)?.updateModule("listStyle", newSettings)
   },
   { deep: true },
 )
@@ -304,44 +288,18 @@ function resetSettings() {
   showMessage(props.i18n.resetDoneMsg, MESSAGE_DURATION_MS, "info")
 }
 
-const gsStorage = computed(() => props.plugin ? new GeneralSettingsStorage(props.plugin) : null)
-
 async function loadSettings() {
-  if (!gsStorage.value) return
+  const host = getGeneralSettingsHost(props.plugin)
+  if (!host) return
   try {
-    const data = await gsStorage.value.listStyle.load()
-    if (data) {
-      skipWatchOnce = true
-      settings.value = {
-        ...createDefaultListStyleSettings(),
-        ...data,
-      }
-      // 样式无需在此应用：启动链路 GeneralSettings.init() 已应用过
-    }
+    skipWatchOnce = true
+    settings.value = await host.getModule("listStyle")
   } catch (error) {
     console.error("加载列表样式设置失败:", error)
   }
 }
 
-async function saveSettings() {
-  if (!gsStorage.value) return
-  try {
-    await gsStorage.value.listStyle.save(settings.value)
-  } catch (error) {
-    console.error("保存列表样式设置失败:", error)
-  }
-}
-
 onMounted(loadSettings)
-
-// 卸载时清理防抖定时器，并立即落盘待保存的修改，避免关闭面板丢失最后一次变更
-onBeforeUnmount(() => {
-  if (debounceTimer) {
-    clearTimeout(debounceTimer)
-    debounceTimer = null
-    saveSettings()
-  }
-})
 </script>
 
 <style scoped lang="scss">

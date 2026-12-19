@@ -1,60 +1,59 @@
-import type {
-  CodeBlockSettings,
-  DocCountSettings,
-  DocumentFontSettings,
-  FontSettings,
-  HeadingSettings,
-  HighlightSettings,
-  ListSettings,
-  ListStyleSettings,
-  TableStyleSettings,
-  TabPinSettings,
-} from "./types/storage"
-/**
- * 通用设置功能模块
- * 提供模块化的通用配置功能，包括字体设置、外观设置等
- */
-import { Plugin } from "siyuan"
-import {
-  injectStyle,
-  removeStyle,
-} from "@/utils/domUtils"
+import type { Plugin } from "siyuan"
+import { removeStyle } from "@/utils/domUtils"
 import { emitCustomEvent } from "@/utils/eventBus"
 import { createVueDockApp } from "@/utils/vueAppHelper"
 import GeneralSettingsPanel from "./index.vue"
 import { DocCountManager } from "./modules/DocCountManager"
 import { HighlightManager } from "./modules/HighlightManager"
 import {
-  DEFAULT_HIGHLIGHT_SETTINGS,
-  GeneralSettingsStorage,
-} from "./types/storage"
+  GENERAL_SETTING_MODULE_IDS,
+  normalizeGeneralSetting,
+  type GeneralSettingModuleId,
+  type GeneralSettingValues,
+} from "./settingsModules"
+import { GeneralSettingsStorage } from "./types/storage"
 import {
   applyCodeBlockCollapse,
-  applyCodeBlockEnhancedStyles,
+  applyCodeBlockExtensionStyles,
   applyCodeBlockStyle,
-  applyDocumentFontStyles,
+  applyDocumentFontSpacing,
   applyListStyleEnhancedCss,
+  applyLegacyListCss,
   applyTableStyleCss,
   generateLevelDisplayCss,
   generateTabPinCSS,
   injectBuiltinFont,
-  TAB_PIN_STYLE_ID,
+  BUILTIN_FONT_STYLE_ID,
+  CODEBLOCK_STYLES,
 } from "./utils/styles"
+import type {
+  CodeBlockSettings,
+  DocCountSettings,
+  DocumentFontSettings,
+  HeadingSettings,
+  HighlightSettings,
+  ListStyleSettings,
+  TabPinSettings,
+  TableStyleSettings,
+} from "./types/storage"
+import { clearGeneralSettingsCss, setGeneralSettingsCss } from "./utils/ownedStyle"
 
+/**
+ * 通用设置的唯一所有者：读取、归一化、应用与保存都从这里经过。
+ * 面板只提交草稿，不再各自创建存储或决定何时落盘。
+ */
 export class GeneralSettings {
-  private plugin: Plugin
-  private storage: GeneralSettingsStorage
-  private contentObserver: MutationObserver | null = null
+  private readonly plugin: Plugin
+  private readonly storage: GeneralSettingsStorage
+  private readonly values = new Map<GeneralSettingModuleId, unknown>()
+  private readonly loading = new Map<GeneralSettingModuleId, Promise<void>>()
+  private readonly applyTimers = new Map<GeneralSettingModuleId, ReturnType<typeof setTimeout>>()
+  private readonly saveTimers = new Map<GeneralSettingModuleId, ReturnType<typeof setTimeout>>()
+  private readonly saveChains = new Map<GeneralSettingModuleId, Promise<void>>()
   private docCountManager: DocCountManager | null = null
   private highlightManager: HighlightManager | null = null
-  /** 代码块样式应用防抖定时器：重建 <style> 开销大，避免面板输入时每个字符全量重建 */
-  private codeblockApplyTimer: ReturnType<typeof setTimeout> | null = null
-  private _cachedFontSettings: FontSettings = {
-    fontFamily: "",
-    fontSize: 14,
-    fontWeight: "normal",
-    lineHeight: 1.6,
-  }
+  private legacyListCss = ""
+  private destroyed = false
 
   constructor(plugin: Plugin) {
     this.plugin = plugin
@@ -64,22 +63,18 @@ export class GeneralSettings {
   public async init() {
     this.addDock()
     this.injectBuiltinFonts()
-    this.applySavedSettings()
-    await this.applyCodeBlockStyle()
-    await this.applyListStyle()
-    await this.applyHeadingStyle()
-    await this.applyDocumentFontStyle()
-    await this.applyTableStyle()
-    await this.applyListStyleEnhanced()
-    await this.applyDocCountStyle()
-    await this.applyTabPinStyle()
-    await this.applyHighlightStyle()
-    this.observeContentChanges()
+    try {
+      this.legacyListCss = await this.storage.migrateLegacyListCssOnce()
+    } catch (error) {
+      console.error("迁移旧版列表样式失败，已跳过本次迁移:", error)
+    }
+    for (const id of GENERAL_SETTING_MODULE_IDS) {
+      const settings = await this.getModule(id)
+      await this.applyModule(id, settings)
+    }
   }
 
   private addDock() {
-    const handleSettingsChange = (settings: any) => this.handleSettingsChange(settings)
-
     createVueDockApp(this.plugin, GeneralSettingsPanel, {
       position: "RightTop",
       width: 360,
@@ -87,223 +82,149 @@ export class GeneralSettings {
       title: this.plugin.i18n.generalSettings,
       type: "general-settings-dock",
       i18n: this.plugin.i18n,
-      extraProps: {
-        onSettingsChange: handleSettingsChange,
-      },
     })
   }
 
-  /**
-   * 注入内置字体（霞鹜文楷/新晰黑 Code）@font-face：从插件 assets 目录加载字体文件，
-   * 使未在系统安装该字体的用户也能在文档字体中选用。assetsPath 为思源运行时注入属性
-   * （指向 /plugins/<name>/assets/），siyuan.d.ts 未声明，故用类型断言访问；
-   * 缺失时按 /plugins/<name>/assets/ 兜底拼接。
-   */
   private injectBuiltinFonts() {
     const plugin = this.plugin as unknown as { assetsPath?: string }
     const assetsPath = plugin.assetsPath || `/plugins/${this.plugin.name}/assets/`
-    if (assetsPath) {
-      injectBuiltinFont(assetsPath)
-    }
+    injectBuiltinFont(assetsPath)
   }
 
-  private handleSettingsChange(settings: { moduleId: string, settings: Record<string, unknown> }) {
-    if (settings.moduleId === "codeblock") {
-      // 100ms 防抖：面板 deep watch 每次修改都会触发，避免频繁重建 <style>
-      if (this.codeblockApplyTimer) clearTimeout(this.codeblockApplyTimer)
-      this.codeblockApplyTimer = setTimeout(() => {
-        this.codeblockApplyTimer = null
-        this.applyCodeBlockStyleFromSettings(settings.settings as unknown as CodeBlockSettings)
-      }, 100)
-    } else if (settings.moduleId === "heading") {
-      this.applyHeadingStyles(settings.settings as unknown as HeadingSettings)
-    } else if (settings.moduleId === "documentFont") {
-      applyDocumentFontStyles(settings.settings as unknown as DocumentFontSettings)
-    } else if (settings.moduleId === "tableStyle") {
-      applyTableStyleCss(settings.settings as unknown as TableStyleSettings)
-    } else if (settings.moduleId === "listStyle") {
-      applyListStyleEnhancedCss(settings.settings as unknown as ListStyleSettings)
-    } else if (settings.moduleId === "tabPin") {
-      this.applyTabPinStyles(settings.settings as unknown as TabPinSettings)
-    } else if (settings.moduleId === "docCount") {
-      this.updateDocCount(settings.settings as unknown as DocCountSettings)
-    }
-    emitCustomEvent("general-settings-changed", settings)
-  }
-
-  private applyGlobalFontStyles(fontSettings: FontSettings) {
-    try {
-      const root = document.documentElement
-
-      if (fontSettings.fontFamily) {
-        root.style.setProperty(
-          "--general-font-family",
-          fontSettings.fontFamily,
-        )
-        this.applyToSiyuanElements("font-family", fontSettings.fontFamily)
+  /** 面板读取当前值；返回副本，草稿修改不能在提交前污染唯一状态。 */
+  public async getModule<K extends GeneralSettingModuleId>(
+    id: K,
+  ): Promise<GeneralSettingValues[K]> {
+    if (!this.values.has(id)) {
+      let pending = this.loading.get(id)
+      if (!pending) {
+        pending = this.loadFromStorage(id).finally(() => this.loading.delete(id))
+        this.loading.set(id, pending)
       }
+      await pending
+    }
+    return structuredClone(this.values.get(id) ?? normalizeGeneralSetting(id, undefined)) as GeneralSettingValues[K]
+  }
 
-      root.style.setProperty(
-        "--general-font-size",
-        `${fontSettings.fontSize}px`,
-      )
-      this.applyToSiyuanElements("font-size", `${fontSettings.fontSize}px`)
+  /** 面板唯一提交入口：先归一化，再应用和保存；不要求面板 await。 */
+  public updateModule<K extends GeneralSettingModuleId>(
+    id: K,
+    value: GeneralSettingValues[K],
+  ): void {
+    if (this.destroyed) return
+    const normalized = normalizeGeneralSetting(id, value)
+    this.values.set(id, normalized)
+    this.scheduleApply(id)
+    this.scheduleSave(id)
+    emitCustomEvent("general-settings-changed", { moduleId: id, settings: structuredClone(normalized) })
+  }
 
-      root.style.setProperty("--general-font-weight", fontSettings.fontWeight)
-      this.applyToSiyuanElements("font-weight", fontSettings.fontWeight)
+  private async loadFromStorage(id: GeneralSettingModuleId): Promise<void> {
+    let raw: unknown
+    switch (id) {
+      case "documentFont":
+        raw = await this.storage.documentFont.load()
+        break
+      case "codeblock":
+        raw = await this.storage.codeblock.load()
+        break
+      case "heading":
+        raw = await this.storage.heading.load()
+        break
+      case "listStyle":
+        raw = await this.storage.listStyle.load()
+        break
+      case "tableStyle":
+        raw = await this.storage.tableStyle.load()
+        break
+      case "tabPin":
+        raw = await this.storage.tabPin.load()
+        break
+      case "docCount":
+        raw = await this.storage.docCount.load()
+        break
+      case "highlight":
+        raw = await this.storage.highlight.load()
+        break
+    }
+    this.values.set(id, normalizeGeneralSetting(id, raw))
+  }
 
-      root.style.setProperty(
-        "--general-line-height",
-        fontSettings.lineHeight.toString(),
-      )
-      this.applyToSiyuanElements(
-        "line-height",
-        fontSettings.lineHeight.toString(),
-      )
-    } catch (error) {
-      console.error("应用全局字体样式失败:", error)
+  private async saveModule(id: GeneralSettingModuleId, value: unknown): Promise<boolean> {
+    switch (id) {
+      case "documentFont":
+        return this.storage.documentFont.save(value as DocumentFontSettings)
+      case "codeblock":
+        return this.storage.codeblock.save(value as CodeBlockSettings)
+      case "heading":
+        return this.storage.heading.save(value as HeadingSettings)
+      case "listStyle":
+        return this.storage.listStyle.save(value as ListStyleSettings)
+      case "tableStyle":
+        return this.storage.tableStyle.save(value as TableStyleSettings)
+      case "tabPin":
+        return this.storage.tabPin.save(value as TabPinSettings)
+      case "docCount":
+        return this.storage.docCount.save(value as DocCountSettings)
+      case "highlight":
+        return this.storage.highlight.save(value as HighlightSettings)
     }
   }
 
-  private applyToSiyuanElements(property: string, value: string) {
+  private scheduleApply(id: GeneralSettingModuleId): void {
+    const pending = this.applyTimers.get(id)
+    if (pending) clearTimeout(pending)
+    const delay = id === "codeblock" ? 100 : 0
+    this.applyTimers.set(id, setTimeout(() => {
+      this.applyTimers.delete(id)
+      const value = this.values.get(id)
+      if (value !== undefined && !this.destroyed) {
+        void this.applyModule(id, value)
+      }
+    }, delay))
+  }
+
+  private async applyModule(id: GeneralSettingModuleId, settings: unknown): Promise<void> {
     try {
-      const editorElements = document.querySelectorAll(
-        ".protyle-content, .protyle-wysiwyg",
-      )
-      editorElements.forEach((el: any) => {
-        el.style[property as any] = value
-      })
-
-      const contentElements = document.querySelectorAll(
-        ".b3-typography, .render-node",
-      )
-      contentElements.forEach((el: any) => {
-        el.style[property as any] = value
-      })
-    } catch (error) {
-      console.error(`应用字体样式到思源元素失败:`, error)
-    }
-  }
-
-  public getCurrentFontSettings(): FontSettings {
-    try {
-      return this._cachedFontSettings
-    } catch (error) {
-      console.error("获取字体设置失败:", error)
-    }
-
-    return {
-      fontFamily: "",
-      fontSize: 14,
-      fontWeight: "normal",
-      lineHeight: 1.6,
-    }
-  }
-
-  public async applySavedSettings() {
-    const settings = await this.storage.font.load()
-    this._cachedFontSettings = settings ?? {
-      fontFamily: "",
-      fontSize: 14,
-      fontWeight: "normal",
-      lineHeight: 1.6,
-    }
-    this.applyGlobalFontStyles(this._cachedFontSettings)
-  }
-
-  public async applyCodeBlockStyle() {
-    try {
-      const settings = await this.storage.codeblock.loadOrDefault()
-      this.applyCodeBlockStyleFromSettings(settings)
-    } catch (error) {
-      console.error("应用代码块样式失败:", error)
-    }
-  }
-
-  public async applyListStyle() {
-    try {
-      const settings = await this.storage.list.loadOrDefault()
-      this.applyListStyles(settings)
-    } catch (error) {
-      console.error("应用列表样式失败:", error)
-    }
-  }
-
-  public async applyHeadingStyle() {
-    try {
-      const settings = await this.storage.loadHeadingOrDefault()
-
-      if (document.readyState === "loading") {
-        document.addEventListener("DOMContentLoaded", () => {
-          setTimeout(() => {
-            this.applyHeadingStyles(settings)
-          }, 200)
-        })
-      } else {
-        setTimeout(() => {
-          this.applyHeadingStyles(settings)
-        }, 200)
+      switch (id) {
+        case "documentFont":
+          applyDocumentFontSpacing(settings as DocumentFontSettings)
+          break
+        case "codeblock":
+          this.applyCodeBlockStyleFromSettings(settings as CodeBlockSettings)
+          break
+        case "heading":
+          this.applyHeadingStyles(settings as HeadingSettings)
+          break
+        case "listStyle":
+          applyListStyleEnhancedCss(settings as ListStyleSettings)
+          applyLegacyListCss(this.legacyListCss)
+          break
+        case "tableStyle":
+          applyTableStyleCss(settings as TableStyleSettings)
+          break
+        case "tabPin":
+          this.applyTabPinStyles(settings as TabPinSettings)
+          break
+        case "docCount":
+          this.updateDocCount(settings as DocCountSettings)
+          break
+        case "highlight":
+          this.updateHighlightController(settings as HighlightSettings)
+          break
       }
     } catch (error) {
-      console.error("应用标题样式失败:", error)
+      console.error(`应用通用设置失败 (${id}):`, error)
     }
   }
 
-  public async applyDocumentFontStyle() {
-    try {
-      const settings = await this.storage.documentFont.load()
-      if (settings) {
-        applyDocumentFontStyles(settings)
-      }
-    } catch (error) {
-      console.error("应用文档字体样式失败:", error)
-    }
-  }
-
-  public async applyTableStyle() {
-    try {
-      const settings = await this.storage.tableStyle.load()
-      if (settings) {
-        applyTableStyleCss(settings)
-      }
-    } catch (error) {
-      console.error("应用表格样式失败:", error)
-    }
-  }
-
-  public async applyListStyleEnhanced() {
-    try {
-      const settings = await this.storage.listStyle.load()
-      if (settings) {
-        applyListStyleEnhancedCss(settings)
-      }
-    } catch (error) {
-      console.error("应用列表样式失败:", error)
-    }
-  }
-
-  public async applyDocCountStyle() {
-    try {
-      // loadOrDefault：从未保存过设置时按默认值（启用）启动，与设置面板默认状态保持一致
-      const settings = await this.storage.docCount.loadOrDefault()
-      if (settings.enableDocCount) {
-        this.updateDocCount(settings)
-      }
-    } catch (error) {
-      console.error("应用文档数统计样式失败:", error)
-    }
-  }
-
-  /** 更新文档数统计设置：按开关管理 DocCountManager 生命周期并应用配置（供设置面板调用） */
-  public updateDocCount(settings: DocCountSettings) {
+  private updateDocCount(settings: DocCountSettings): void {
     if (settings.enableDocCount) {
       if (!this.docCountManager) {
         this.docCountManager = new DocCountManager()
         this.docCountManager.start()
       }
-      this.docCountManager.setUpdateInterval(
-        Number.parseInt(settings.updateInterval),
-      )
+      this.docCountManager.setUpdateInterval(Number.parseInt(settings.updateInterval))
       this.docCountManager.setDisplayFormat(settings.displayFormat || "bracket")
       this.docCountManager.setFontStyle({
         fontSize: settings.fontSize,
@@ -317,260 +238,127 @@ export class GeneralSettings {
     }
   }
 
-  public async applyHighlightStyle() {
-    try {
-      const settings = await this.storage.highlight.load()
-      if (settings && settings.enableHighlight === false) {
-        return
-      }
-      const options = settings
-        ? {
-            backgroundColor: settings.backgroundColor,
-            minTextLength: settings.minTextLength,
-            minLetterLength: settings.minLetterLength,
-            maxTextLength: settings.maxTextLength,
-            maxLetterLength: settings.maxLetterLength,
-            enableWordExplain: settings.enableWordExplain,
-            autoPlayWord: settings.autoPlayWord,
-            pronunciationSource: settings.pronunciationSource,
-          }
-        : undefined
-      this.highlightManager = new HighlightManager(options, this.plugin)
-      this.highlightManager.enable()
-    } catch (error) {
-      console.error("应用双击高亮功能失败:", error)
-    }
-  }
-
-  public getHighlightManager(): HighlightManager | null {
-    return this.highlightManager
-  }
-
-  public async applyTabPinStyle() {
-    try {
-      // 使用 loadOrDefault：全新安装从未保存过设置时也能按默认值（enabled: true）生效
-      const settings = await this.storage.tabPin.loadOrDefault()
-      this.applyTabPinStyles(settings)
-    } catch (error) {
-      console.error("应用钉住页签样式失败:", error)
-    }
-  }
-
-  public async updateHighlight(enabled: boolean) {
-    if (!this.highlightManager) {
-      this.highlightManager = new HighlightManager(undefined, this.plugin)
-    }
-    if (enabled) {
-      this.highlightManager.enable()
-    } else {
-      this.highlightManager.disable()
-    }
-    const current = await this.storage.highlight.load()
-    this.storage.highlight.save({
-      ...DEFAULT_HIGHLIGHT_SETTINGS,
-      ...current,
-      enableHighlight: enabled,
-    })
-  }
-
-  public updateHighlightOptions(options: Partial<Omit<HighlightSettings, "enableHighlight">>) {
-    if (this.highlightManager) {
-      this.highlightManager.updateOptions(options)
-    }
-    this.storage.highlight.load().then((current) => {
-      this.storage.highlight.save({
-        ...DEFAULT_HIGHLIGHT_SETTINGS,
-        ...current,
-        ...options,
-      })
-    })
-  }
-
-  private applyTabPinStyles(tabPinSettings: TabPinSettings) {
-    try {
-      if (!tabPinSettings.enabled) {
-        removeStyle(TAB_PIN_STYLE_ID)
-        return
-      }
-
-      injectStyle(TAB_PIN_STYLE_ID, generateTabPinCSS(tabPinSettings))
-    } catch (error) {
-      console.error("应用钉住页签样式失败:", error)
-    }
-  }
-
-  private applyHeadingStyles(settings: HeadingSettings) {
-    try {
-      const colors = settings.colors || {}
-      const colorCss = Object.entries(colors)
-        .map(([level, color]) => {
-          return `
-            .protyle-wysiwyg [data-node-id].${level},
-            .protyle-wysiwyg .${level},
-            .b3-typography .${level} {
-              color: ${color} !important;
-            }
-          `
-        })
-        .join("\n")
-
-      const fontSizes = settings.fontSizes || {}
-      const fontSizeCss = Object.entries(fontSizes)
-        .map(
-          ([level, size]) => `
-          .protyle-wysiwyg [data-node-id].${level},
-          .protyle-wysiwyg .${level},
-          .b3-typography .${level} {
-            font-size: ${size}px !important;
-          }
-        `,
-        )
-        .join("\n")
-
-      let levelCss = ""
-      if (settings.levelDisplay && settings.levelDisplay !== "none") {
-        levelCss = generateLevelDisplayCss(
-          settings.levelDisplay,
-          settings.customMarkers || [],
-        )
-      }
-
-      const centerAlignCss = settings.titleCenterAlign
-        ? `
-        .protyle-title__input {
-          text-align: center !important;
-        }
-      `
-        : ""
-
-      const titleColorCss = settings.titleColor
-        ? `
-        .protyle-title__input {
-          color: ${settings.titleColor} !important;
-        }
-      `
-        : ""
-
-      const titleFontSizeCss = settings.titleFontSize
-        ? `
-        .protyle-title__input {
-          font-size: ${settings.titleFontSize}px !important;
-        }
-      `
-        : ""
-
-      const css = `${colorCss
-      }\n${
-        fontSizeCss
-      }\n${
-        levelCss
-      }\n${
-        centerAlignCss
-      }\n${
-        titleColorCss
-      }\n${
-        titleFontSizeCss}`
-
-      injectStyle("heading-colors-style", css)
-    } catch (error) {
-      console.error("应用标题样式失败:", error)
-    }
-  }
-
-  private applyListStyles(settings: ListSettings) {
-    try {
-      if (settings.css) {
-        this.applyListCSS(settings.css)
+  private updateHighlightController(settings: HighlightSettings): void {
+    if (settings.enableHighlight) {
+      if (!this.highlightManager) {
+        this.highlightManager = new HighlightManager(settings, this.plugin)
+        this.highlightManager.enable()
       } else {
-        removeStyle("custom-list-styles")
+        this.highlightManager.updateOptions(settings)
+        this.highlightManager.enable()
       }
-    } catch (error) {
-      console.error("应用列表样式失败:", error)
-    }
-  }
-
-  private applyListCSS(css: string) {
-    if (!css) {
-      removeStyle("custom-list-styles")
-      return
-    }
-    injectStyle("custom-list-styles", css)
-  }
-
-  private applyCodeBlockStyleFromSettings(settings: CodeBlockSettings) {
-    try {
-      applyCodeBlockStyle(settings.style || "default")
-
-      applyCodeBlockCollapse(
-        settings.enableCollapse ?? true,
-        settings.collapseHeight ?? 400,
-      )
-
-      applyCodeBlockEnhancedStyles(settings)
-    } catch (error) {
-      console.error("应用代码块样式失败:", error)
-    }
-  }
-
-  private observeContentChanges() {
-    try {
-      const observer = new MutationObserver((mutations) => {
-        let shouldReapplyStyles = false
-
-        mutations.forEach((mutation) => {
-          if (mutation.type === "childList") {
-            mutation.addedNodes.forEach((node) => {
-              if (node.nodeType === Node.ELEMENT_NODE) {
-                const element = node as Element
-                if (
-                  element.classList?.contains("protyle-wysiwyg")
-                  || element.classList?.contains("b3-typography")
-                  || element.querySelector?.(".protyle-wysiwyg")
-                  || element.querySelector?.(".b3-typography")
-                ) {
-                  shouldReapplyStyles = true
-                }
-              }
-            })
-          }
-        })
-
-        if (shouldReapplyStyles) {
-          setTimeout(async () => {
-            await this.applyHeadingStyle()
-          }, 100)
-        }
-      })
-
-      const observerOptions = {
-        childList: true,
-        subtree: true,
-        attributes: false,
-      }
-
-      observer.observe(document.body, observerOptions)
-      this.contentObserver = observer
-    } catch (error) {
-      console.error("启动内容变化观察器失败:", error)
-    }
-  }
-
-  public destroy() {
-    if (this.codeblockApplyTimer) {
-      clearTimeout(this.codeblockApplyTimer)
-      this.codeblockApplyTimer = null
-    }
-    if (this.contentObserver) {
-      this.contentObserver.disconnect()
-      this.contentObserver = null
-    }
-    if (this.docCountManager) {
-      this.docCountManager.stop()
-      this.docCountManager = null
-    }
-    if (this.highlightManager) {
-      this.highlightManager.disable()
+    } else {
+      this.highlightManager?.disable()
       this.highlightManager = null
     }
+  }
+
+  private applyTabPinStyles(settings: TabPinSettings): void {
+    if (!settings.enabled) {
+      setGeneralSettingsCss("tabPin", "")
+      return
+    }
+    setGeneralSettingsCss("tabPin", generateTabPinCSS(settings))
+  }
+
+  private applyHeadingStyles(settings: HeadingSettings): void {
+    const colors = settings.colors || {}
+    const colorCss = Object.entries(colors)
+      .map(([level, color]) => `
+        .protyle-wysiwyg [data-node-id].${level},
+        .protyle-wysiwyg .${level},
+        .b3-typography .${level} {
+          color: ${color} !important;
+        }`)
+      .join("\n")
+    const fontSizes = settings.fontSizes || {}
+    const fontSizeCss = Object.entries(fontSizes)
+      .map(([level, size]) => `
+        .protyle-wysiwyg [data-node-id].${level},
+        .protyle-wysiwyg .${level},
+        .b3-typography .${level} {
+          font-size: ${size}px !important;
+        }`)
+      .join("\n")
+    const levelCss = settings.levelDisplay && settings.levelDisplay !== "none"
+      ? generateLevelDisplayCss(settings.levelDisplay, settings.customMarkers || [])
+      : ""
+    const centerAlignCss = settings.titleCenterAlign
+      ? `.protyle-title__input { text-align: center !important; }`
+      : ""
+    const titleColorCss = settings.titleColor
+      ? `.protyle-title__input { color: ${settings.titleColor} !important; }`
+      : ""
+    const titleFontSizeCss = settings.titleFontSize
+      ? `.protyle-title__input { font-size: ${settings.titleFontSize}px !important; }`
+      : ""
+    setGeneralSettingsCss(
+      "heading",
+      [colorCss, fontSizeCss, levelCss, centerAlignCss, titleColorCss, titleFontSizeCss].join("\n"),
+    )
+  }
+
+  private applyCodeBlockStyleFromSettings(settings: CodeBlockSettings): void {
+    applyCodeBlockStyle(settings.style || "default")
+    applyCodeBlockCollapse(settings.enableCollapse ?? true, settings.collapseHeight ?? 400)
+    applyCodeBlockExtensionStyles(settings)
+  }
+
+  private scheduleSave(id: GeneralSettingModuleId): void {
+    const pending = this.saveTimers.get(id)
+    if (pending) clearTimeout(pending)
+    this.saveTimers.set(id, setTimeout(() => {
+      this.saveTimers.delete(id)
+      this.enqueueSave(id)
+    }, 300))
+  }
+
+  private enqueueSave(id: GeneralSettingModuleId): void {
+    const value = structuredClone(this.values.get(id))
+    const previous = this.saveChains.get(id) ?? Promise.resolve()
+    const next = previous
+      .catch(() => undefined)
+      .then(async () => {
+        const saved = await this.saveModule(id, value)
+        if (saved === false) throw new Error("save returned false")
+      })
+      .catch((error) => {
+        console.error(`保存通用设置失败 (${id}):`, error)
+      })
+    this.saveChains.set(id, next)
+  }
+
+  private async flushSaves(): Promise<void> {
+    for (const [id, timer] of this.saveTimers) {
+      clearTimeout(timer)
+      this.saveTimers.delete(id)
+      this.enqueueSave(id)
+    }
+    await Promise.allSettled(this.saveChains.values())
+  }
+
+  private cleanupStyles(): void {
+    for (const timer of this.applyTimers.values()) clearTimeout(timer)
+    this.applyTimers.clear()
+    clearGeneralSettingsCss()
+    removeStyle(BUILTIN_FONT_STYLE_ID)
+    for (const style of CODEBLOCK_STYLES) {
+      document.body.classList.remove(`codeblock-style-${style}`)
+    }
+    emitCustomEvent("codeblock-collapse-cleanup", undefined, { target: document })
+    removeStyle("codeblock-collapse-script")
+    removeStyle("legacy-list-style")
+  }
+
+  public destroy(): void {
+    this.destroyed = true
+    for (const timer of this.applyTimers.values()) clearTimeout(timer)
+    this.applyTimers.clear()
+    void this.flushSaves()
+    this.docCountManager?.stop()
+    this.docCountManager = null
+    this.highlightManager?.disable()
+    this.highlightManager = null
+    this.cleanupStyles()
   }
 }

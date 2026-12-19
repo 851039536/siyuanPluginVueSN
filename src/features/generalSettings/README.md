@@ -2,6 +2,14 @@
 
 提供综合性配置管理，是插件的核心设置中心。包含文档计数管理、高亮管理、书签标记、技能库查看、字体设置、代码块样式和折叠、列表增强样式、标题样式映射、表格样式等子模块。
 
+## 设置归属与去重
+
+- `GeneralSettings` 是活动设置的唯一所有者：面板只通过 `getModule` 读取、`updateModule` 提交，不直接创建存储或保存。父层统一归一化、延迟应用与串行落盘，最后一次修改生效。
+- 活动槽为 `document-font-settings`、`codeblock-settings`、`heading-settings`、`list-style-settings`、`table-style-settings`、`tabpin-settings`、`doc-count-settings`、`highlight-settings`。默认值与数值边界集中在 `settingsModules.ts`。
+- `font-settings`、`list-settings`、`appearance-settings` 已退役，不再参与活动设置。数据与注册表条目保留，供回滚和备份查看；旧 `list-settings.css` 以“新兼容槽不存在”为标记一次性迁入 `legacy-list-css-settings`，只编译用户手写 CSS，不读取其他旧结构化字段，失败时下次启动可重试。
+- 字体族、字号、行高、字重由思源原生编辑器设置负责；代码语法着色由思源代码块主题负责。插件文档字体仅保留字间距、段间距，代码块增强仅保留背景、边框、阴影和代码字体等扩展，避免与原生设置争用同一属性。
+- 样式使用插件自有样式节点，不使用思源全局设置或用户代码片段接口。正常启动、修改和卸载不会写入 `/api/setting/*` 或用户片段列表。
+
 ## 内置字体（文档字体设置）
 
 - **内置字体**（随插件分发，无需系统安装）：

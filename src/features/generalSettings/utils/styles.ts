@@ -12,10 +12,10 @@ import type {
 } from "../types/storage"
 import {
   injectStyle,
-  removeStyle,
 } from "@/utils/domUtils"
 import { emitCustomEvent } from "@/utils/eventBus"
 import { LEGACY_TABPIN_DEFAULT_BACKGROUND } from "../types/storage"
+import { setGeneralSettingsCss } from "./ownedStyle"
 
 export const CODEBLOCK_STYLES = [
   "default",
@@ -209,6 +209,43 @@ export function applyCodeBlockEnhancedStyles(codeSettings: CodeBlockSettings): v
   } catch (error) {
     console.error("应用代码块增强样式失败:", error)
   }
+}
+
+/** 代码块外观扩展：不覆盖语法主题颜色和行号显隐，这两项由思源原生设置负责。 */
+export function applyCodeBlockExtensionStyles(codeSettings: CodeBlockSettings): void {
+  if (!codeSettings.enabled) {
+    setGeneralSettingsCss("codeblock", "")
+    return
+  }
+  const bg = hexToRgba(codeSettings.backgroundColor, codeSettings.backgroundColorOpacity)
+  setGeneralSettingsCss("codeblock", `
+    .protyle-wysiwyg .code-block {
+      background-color: ${bg} !important;
+      border: ${codeSettings.borderWidth}px solid ${codeSettings.borderColor} !important;
+      border-radius: ${codeSettings.borderRadius}px !important;
+      box-shadow: ${codeSettings.boxShadow !== "none" ? codeSettings.boxShadow : "none"} !important;
+    }
+    .protyle-wysiwyg .code-block .hljs,
+    .protyle-wysiwyg .code-block .hljs code,
+    .protyle-wysiwyg .code-block .hljs span {
+      font-family: '${codeSettings.codeFontFamily}', monospace !important;
+      font-size: ${codeSettings.codeFontSize}px !important;
+      line-height: ${codeSettings.codeLineHeight} !important;
+    }
+    .b3-typography pre,
+    .b3-typography pre code,
+    .b3-typography pre span {
+      font-family: '${codeSettings.codeFontFamily}', monospace !important;
+      font-size: ${codeSettings.codeFontSize}px !important;
+      line-height: ${codeSettings.codeLineHeight} !important;
+    }
+    .b3-typography pre,
+    .b3-typography pre code {
+      background-color: ${bg} !important;
+      border: ${codeSettings.borderWidth}px solid ${codeSettings.borderColor} !important;
+      border-radius: ${codeSettings.borderRadius}px !important;
+    }
+  `)
 }
 
 export function applyCodeBlockCollapse(
@@ -645,6 +682,28 @@ export function applyDocumentFontStyles(fontSettings: DocumentFontSettings): voi
   }
 }
 
+/**
+ * 只应用原生字体设置没有的排版项。字体族、字号、行高、字重由思源编辑器设置负责，
+ * 此处不再覆盖，避免两个设置入口争用同一属性。
+ */
+export function applyDocumentFontSpacing(fontSettings: DocumentFontSettings): void {
+  if (!fontSettings.enabled) {
+    setGeneralSettingsCss("documentFont", "")
+    return
+  }
+  setGeneralSettingsCss("documentFont", `
+    .protyle-wysiwyg,
+    .b3-typography,
+    .render-node {
+      letter-spacing: ${fontSettings.letterSpacing}px !important;
+    }
+    .protyle-wysiwyg [data-node-id][data-type="NodeParagraph"],
+    .b3-typography p {
+      margin-bottom: ${fontSettings.paragraphSpacing}px !important;
+    }
+  `)
+}
+
 /** 表格样式的 <style> 元素 id，组件与 GeneralSettings 共用同一注入点 */
 export const TABLE_STYLE_ID = "table-style-settings"
 
@@ -652,7 +711,7 @@ export const TABLE_STYLE_ID = "table-style-settings"
 export function applyTableStyleCss(tableSettings: TableStyleSettings): void {
   try {
     if (!tableSettings.enabled) {
-      removeStyle(TABLE_STYLE_ID)
+      setGeneralSettingsCss("tableStyle", "")
       return
     }
 
@@ -680,7 +739,7 @@ export function applyTableStyleCss(tableSettings: TableStyleSettings): void {
         color: ${tableSettings.textColor};
       }
     `
-    injectStyle(TABLE_STYLE_ID, css)
+    setGeneralSettingsCss("tableStyle", css)
   } catch (error) {
     console.error("应用表格样式失败:", error)
   }
@@ -740,13 +799,22 @@ function buildListStyleEnhancedCss(s: ListStyleSettings): string {
 export function applyListStyleEnhancedCss(listSettings: ListStyleSettings): void {
   try {
     if (!listSettings.enabled) {
-      removeStyle(LIST_STYLE_ID)
+      setGeneralSettingsCss("listStyle", "")
       return
     }
-    injectStyle(LIST_STYLE_ID, buildListStyleEnhancedCss(listSettings))
+    setGeneralSettingsCss("listStyle", buildListStyleEnhancedCss(listSettings))
   } catch (error) {
     console.error("应用列表样式失败:", error)
   }
+}
+
+/** 一次性迁移来的旧版用户手写 CSS；与结构化列表样式分开，用户可移除旧槽数据。 */
+export function applyLegacyListCss(css: string): void {
+  if (!css) {
+    setGeneralSettingsCss("legacyListCss", "")
+    return
+  }
+  setGeneralSettingsCss("legacyListCss", css)
 }
 
 /** 钉住页签样式的 <style> 元素 id，组件与 GeneralSettings 共用同一注入点 */

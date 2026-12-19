@@ -5,13 +5,6 @@ import { Plugin } from "siyuan"
 import { PluginStorage } from "@/utils/pluginStorage"
 import { TypedStorage } from "@/utils/typedStorage"
 
-export interface FontSettings {
-  fontFamily: string
-  fontSize: number
-  fontWeight: string
-  lineHeight: number
-}
-
 export interface DocumentFontSettings {
   enabled: boolean
   fontFamily: string
@@ -125,24 +118,6 @@ export interface HeadingSettings {
   titleFontSize: number
 }
 
-export interface ListSettings {
-  enableCustomUnorderedList: boolean
-  enableCustomOrderedList: boolean
-  firstLevelSymbol: string
-  secondLevelSymbol: string
-  thirdLevelSymbol: string
-  customFirstLevelSymbol: string
-  customSecondLevelSymbol: string
-  customThirdLevelSymbol: string
-  symbolSize: number
-  symbolMarginLeft: number
-  numberFormat: string
-  applyToListBlocks: boolean
-  applyToEmbedBlocks: boolean
-  applyToFloatWindows: boolean
-  css?: string
-}
-
 /** 发音来源：webSpeech = 浏览器内置语音合成（离线），youdao = 有道词典在线发音（真人，失败回退） */
 export type PronunciationSource = "webSpeech" | "youdao"
 
@@ -164,14 +139,6 @@ export interface HighlightSettings {
 // ============================================================
 // 默认值
 // ============================================================
-
-/** 默认字体设置 */
-export const DEFAULT_FONT_SETTINGS: FontSettings = {
-  fontFamily: "",
-  fontSize: 14,
-  fontWeight: "normal",
-  lineHeight: 1.6,
-}
 
 /** 默认文档字体设置 */
 export const DEFAULT_DOCUMENT_FONT_SETTINGS: DocumentFontSettings = {
@@ -233,24 +200,6 @@ export const DEFAULT_HEADING_SETTINGS: HeadingSettings = {
   titleCenterAlign: false,
   titleColor: "#2C3E50",
   titleFontSize: 24,
-}
-
-/** 默认列表设置 */
-export const DEFAULT_LIST_SETTINGS: ListSettings = {
-  enableCustomUnorderedList: false,
-  enableCustomOrderedList: false,
-  firstLevelSymbol: "▪",
-  secondLevelSymbol: "•",
-  thirdLevelSymbol: "◦",
-  customFirstLevelSymbol: "",
-  customSecondLevelSymbol: "",
-  customThirdLevelSymbol: "",
-  symbolSize: 1.5,
-  symbolMarginLeft: 13,
-  numberFormat: "decimal",
-  applyToListBlocks: true,
-  applyToEmbedBlocks: true,
-  applyToFloatWindows: true,
 }
 
 /** 默认高亮设置 */
@@ -326,31 +275,46 @@ export const DEFAULT_DOC_COUNT_SETTINGS: DocCountSettings = {
 // ============================================================
 
 export class GeneralSettingsStorage {
-  readonly font: TypedStorage<FontSettings>
+  readonly legacyListCss: TypedStorage<{ css: string }>
+  private readonly rawStorage: PluginStorage
   readonly codeblock: TypedStorage<CodeBlockSettings>
   readonly heading: TypedStorage<HeadingSettings>
-  readonly list: TypedStorage<ListSettings>
   readonly highlight: TypedStorage<HighlightSettings>
   readonly documentFont: TypedStorage<DocumentFontSettings>
   readonly tableStyle: TypedStorage<TableStyleSettings>
   readonly listStyle: TypedStorage<ListStyleSettings>
   readonly docCount: TypedStorage<DocCountSettings>
   readonly tabPin: TypedStorage<TabPinSettings>
-  readonly appearance: TypedStorage<Record<string, any>>
 
   constructor(plugin: Plugin) {
     const storage = new PluginStorage(plugin)
-    this.font = new TypedStorage(storage, "font-settings", DEFAULT_FONT_SETTINGS)
+    this.rawStorage = storage
+    this.legacyListCss = new TypedStorage(storage, "legacy-list-css-settings", { css: "" })
     this.codeblock = new TypedStorage(storage, "codeblock-settings", DEFAULT_CODEBLOCK_SETTINGS)
     this.heading = new TypedStorage(storage, "heading-settings", DEFAULT_HEADING_SETTINGS)
-    this.list = new TypedStorage(storage, "list-settings", DEFAULT_LIST_SETTINGS)
     this.highlight = new TypedStorage(storage, "highlight-settings", DEFAULT_HIGHLIGHT_SETTINGS)
     this.documentFont = new TypedStorage(storage, "document-font-settings", DEFAULT_DOCUMENT_FONT_SETTINGS)
     this.tableStyle = new TypedStorage(storage, "table-style-settings")
     this.listStyle = new TypedStorage(storage, "list-style-settings")
     this.docCount = new TypedStorage(storage, "doc-count-settings", DEFAULT_DOC_COUNT_SETTINGS)
     this.tabPin = new TypedStorage(storage, "tabpin-settings", DEFAULT_TABPIN_SETTINGS)
-    this.appearance = new TypedStorage(storage, "appearance-settings")
+  }
+
+  /**
+   * 旧列表样式只迁移一次：新槽不存在时读取旧 list-settings.css，写成功即视为迁移标记。
+   * 读取失败不写标记，下次启动仍可重试；旧槽本身不删除。
+   */
+  async migrateLegacyListCssOnce(): Promise<string> {
+    const current = await this.legacyListCss.loadSafe()
+    if (!current.ok) throw current.error
+    if (current.value !== null) return current.value?.css || ""
+
+    const retired = new TypedStorage<{ css?: unknown }>(this.rawStorage, "list-settings")
+    const previous = await retired.loadSafe()
+    if (!previous.ok) throw previous.error
+    const css = typeof previous.value?.css === "string" ? previous.value.css : ""
+    await this.legacyListCss.save({ css })
+    return css
   }
 
   /** 加载标题设置（带 colors/fontSizes 深层合并） */
@@ -373,20 +337,15 @@ export class GeneralSettingsStorage {
 
   async clearAllSettings(): Promise<void> {
     await Promise.all([
-      this.font.remove(),
       this.codeblock.remove(),
       this.heading.remove(),
-      this.list.remove(),
       this.highlight.remove(),
       this.documentFont.remove(),
       this.tableStyle.remove(),
       this.listStyle.remove(),
       this.docCount.remove(),
       this.tabPin.remove(),
-      this.appearance.remove(),
       // 注意：global-password 归 pageLock 所有，恢复通用设置默认值时不得删除
     ])
   }
 }
-
-

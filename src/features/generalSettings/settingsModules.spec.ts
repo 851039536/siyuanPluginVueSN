@@ -1,0 +1,39 @@
+import { describe, expect, it } from "vitest"
+import { generateTabPinCSS } from "./utils/styles"
+import { normalizeGeneralSetting } from "./settingsModules"
+import { DEFAULT_CODEBLOCK_SETTINGS, DEFAULT_DOC_COUNT_SETTINGS } from "./types/storage"
+
+describe("通用设置归一化", () => {
+  it("缺失字段补齐默认值，不沿用上一次对象的引用", () => {
+    const first = normalizeGeneralSetting("codeblock", { enabled: true })
+    const second = normalizeGeneralSetting("codeblock", null)
+    expect(first.enabled).toBe(true)
+    expect(first.style).toBe(DEFAULT_CODEBLOCK_SETTINGS.style)
+    expect(second.enabled).toBe(DEFAULT_CODEBLOCK_SETTINGS.enabled)
+    expect(second).not.toBe(first)
+  })
+
+  it("数值被钳制，非法选项回退默认值", () => {
+    const code = normalizeGeneralSetting("codeblock", { collapseHeight: -20, borderRadius: 999 })
+    expect(code.collapseHeight).toBe(80)
+    expect(code.borderRadius).toBe(32)
+
+    const doc = normalizeGeneralSetting("docCount", {
+      opacity: 4,
+      displayFormat: "unknown",
+      updateInterval: "-1",
+    })
+    expect(doc.opacity).toBe(1)
+    expect(doc.displayFormat).toBe(DEFAULT_DOC_COUNT_SETTINGS.displayFormat)
+    expect(doc.updateInterval).toBe(DEFAULT_DOC_COUNT_SETTINGS.updateInterval)
+  })
+
+  it("旧版无效页签背景被归一为不注入背景", () => {
+    const tab = normalizeGeneralSetting("tabPin", {
+      backgroundColor: "rgba(var(--b3-theme-primary-rgb), 0.1)",
+    })
+    expect(tab.backgroundColor).toBe("")
+    expect(generateTabPinCSS(tab)).not.toContain("background:")
+  })
+})
+

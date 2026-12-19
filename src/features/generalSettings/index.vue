@@ -37,7 +37,6 @@
           <CodeBlockSettings
             :i18n="i18n"
             :plugin="plugin"
-            @change="handleCodeBlockChange"
           />
         </div>
 
@@ -48,7 +47,6 @@
           <HeadingSettings
             :i18n="i18n"
             :plugin="plugin"
-            @change="handleHeadingChange"
           />
         </div>
 
@@ -67,7 +65,6 @@
           <DocumentFontSettings
             :i18n="i18n"
             :plugin="plugin"
-            @change="handleDocumentFontChange"
           />
         </div>
 
@@ -78,7 +75,6 @@
           <TableStyleSettings
             :i18n="i18n"
             :plugin="plugin"
-            @change="handleTableStyleChange"
           />
         </div>
 
@@ -89,7 +85,6 @@
           <ListStyleSettings
             :i18n="i18n"
             :plugin="plugin"
-            @change="handleListStyleChange"
           />
         </div>
 
@@ -100,7 +95,6 @@
           <TabPinSettings
             :i18n="i18n"
             :plugin="plugin"
-            @change="handleTabPinChange"
           />
         </div>
 
@@ -111,7 +105,6 @@
           <DocCountSettings
             :i18n="i18n"
             :plugin="plugin"
-            @change="handleDocCountChange"
           />
         </div>
 
@@ -160,13 +153,11 @@ import TabPinSettings from "./components/TabPinSettings.vue"
 interface Props {
   i18n?: Record<string, any>
   plugin?: any
-  onSettingsChange?: (settings: any) => void
 }
 
 const props = withDefaults(defineProps<Props>(), {
   i18n: () => ({}),
   plugin: null,
-  onSettingsChange: () => {},
 })
 
 const activeCategory = ref("highlight")
@@ -217,23 +208,6 @@ const categories = computed(() => [
     label: props.i18n.compactModeSettings,
   },
 ])
-
-function createSettingsHandler(moduleId: string) {
-  return (settings: any) => {
-    props.onSettingsChange?.({
-      moduleId,
-      settings,
-    })
-  }
-}
-
-const handleCodeBlockChange = createSettingsHandler("codeblock")
-const handleHeadingChange = createSettingsHandler("heading")
-const handleDocumentFontChange = createSettingsHandler("documentFont")
-const handleTableStyleChange = createSettingsHandler("tableStyle")
-const handleListStyleChange = createSettingsHandler("listStyle")
-const handleTabPinChange = createSettingsHandler("tabPin")
-const handleDocCountChange = createSettingsHandler("docCount")
 
 </script>
 

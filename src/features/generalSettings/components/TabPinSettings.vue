@@ -180,9 +180,8 @@ import IconWrapper from "@/components/IconWrapper.vue"
 import Switch from "@/components/Switch.vue"
 import {
   DEFAULT_TABPIN_SETTINGS,
-  GeneralSettingsStorage,
-
 } from "@/features/generalSettings/types/storage"
+import { getGeneralSettingsHost } from "../composables/useGeneralSettingsHost"
 import {
   normalizeTabPinBackground,
   TAB_PIN_MODE_META,
@@ -193,16 +192,10 @@ interface Props {
   plugin?: Plugin | null
 }
 
-interface Emits {
-  (e: "change", settings: TabPinSettings): void
-}
-
 const props = withDefaults(defineProps<Props>(), {
   i18n: () => ({}),
   plugin: null,
 })
-
-const emit = defineEmits<Emits>()
 
 // 默认背景色统一引用存储层默认值，避免多处重复定义
 const defaultBackgroundColor = DEFAULT_TABPIN_SETTINGS.backgroundColor
@@ -245,19 +238,16 @@ const enabled = ref(DEFAULT_TABPIN_SETTINGS.enabled)
 const displayMode = ref<TabPinSettings["displayMode"]>(DEFAULT_TABPIN_SETTINGS.displayMode)
 const backgroundColor = ref(defaultBackgroundColor)
 let initialized = false
-const storage = ref<GeneralSettingsStorage | null>(null)
 
 // 外部（预设色板 / 重置 / 加载）改变 backgroundColor 时同步草稿
 watch(backgroundColor, (value) => {
   colorDraft.value = toPickerHex(value)
 })
 
-// 统一监听所有响应式变化：样式应用由父链路 GeneralSettings.handleSettingsChange 承担，
-// 面板只负责通知 + 保存（初始加载期间跳过）
+// 面板只提交草稿；应用和保存由 GeneralSettings 统一负责（初始加载期间跳过）。
 watch([enabled, displayMode, backgroundColor], () => {
   if (initialized) {
-    emit("change", currentSettings())
-    autoSave()
+    getGeneralSettingsHost(props.plugin)?.updateModule("tabPin", currentSettings())
   }
 })
 
@@ -275,26 +265,16 @@ function currentSettings(): TabPinSettings {
   }
 }
 
-// 自动保存设置（仅负责持久化，通知由 watch 统一 emit，避免保存失败时样式不生效）
-async function autoSave() {
-  if (!storage.value) return
-
-  try {
-    await storage.value.tabPin.save(currentSettings())
-  } catch (error) {
-    console.error("保存钉住页签设置失败:", error)
-  }
-}
-
 // 加载保存的设置（仅填充表单，样式由 GeneralSettings.init() 在启动时应用）
 async function loadSettings() {
-  if (!storage.value) {
+  const host = getGeneralSettingsHost(props.plugin)
+  if (!host) {
     console.warn("插件实例不可用，使用默认设置")
     return
   }
 
   try {
-    const settings = await storage.value.tabPin.loadOrDefault()
+    const settings = await host.getModule("tabPin")
 
     enabled.value = settings.enabled ?? DEFAULT_TABPIN_SETTINGS.enabled
     displayMode.value = settings.displayMode || DEFAULT_TABPIN_SETTINGS.displayMode
@@ -306,9 +286,6 @@ async function loadSettings() {
 
 // 初始化 - 在组件挂载后执行
 onMounted(async () => {
-  if (props.plugin) {
-    storage.value = new GeneralSettingsStorage(props.plugin)
-  }
   await loadSettings()
   initialized = true
 })

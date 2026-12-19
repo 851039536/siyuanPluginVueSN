@@ -167,7 +167,6 @@ import { showMessage } from "siyuan"
 import {
   computed,
   onMounted,
-  onUnmounted,
   ref,
 } from "vue"
 import ColorField from "@/components/ColorField.vue"
@@ -176,18 +175,14 @@ import SiSwitch from "@/components/Switch.vue"
 import {
   DEFAULT_DOC_COUNT_SETTINGS,
   DOC_COUNT_FORMATTERS,
-  GeneralSettingsStorage,
 } from "../types/storage"
+import { getGeneralSettingsHost } from "../composables/useGeneralSettingsHost"
 import SettingLabel from "./SettingLabel.vue"
 import SettingSlider from "./SettingSlider.vue"
 
 const props = defineProps<{
   i18n?: Record<string, any>
   plugin?: Plugin
-}>()
-
-const emit = defineEmits<{
-  change: [settings: DocCountSettings]
 }>()
 
 // docCount 键组文案
@@ -298,13 +293,6 @@ function onDisplayFormatSelect(value: string | number | boolean | null): void {
   void handleDisplayFormatChange()
 }
 
-const gsStorage = props.plugin ? new GeneralSettingsStorage(props.plugin) : null
-
-const ensureStorage = (): GeneralSettingsStorage => {
-  if (!gsStorage) throw new Error("插件实例不可用")
-  return gsStorage
-}
-
 /** 预览用的格式化数字 */
 const previewFormatted = computed(() => DOC_COUNT_FORMATTERS[displayFormat.value](123))
 
@@ -323,9 +311,10 @@ const buildSettings = (): DocCountSettings => ({
 })
 
 const loadSettings = async () => {
-  if (!gsStorage) return
+  const host = getGeneralSettingsHost(props.plugin)
+  if (!host) return
   try {
-    const data = await gsStorage.docCount.loadOrDefault()
+    const data = await host.getModule("docCount")
     enableDocCount.value = data.enableDocCount
     updateInterval.value = data.updateInterval
     displayFormat.value = data.displayFormat
@@ -338,15 +327,11 @@ const loadSettings = async () => {
   }
 }
 
-/** 字体样式防抖定时器：颜色逐字符输入、透明度滑块拖动均连续触发，收敛为输入/拖动结束后一次保存 */
-let fontStyleTimer: ReturnType<typeof setTimeout> | null = null
-
-/** 保存设置并经父面板事件链（emit change）应用到 Manager */
+/** 提交草稿；防抖、应用和保存统一由 GeneralSettings 负责 */
 const persistAndApply = async (message: string): Promise<DocCountSettings> => {
   const settings = buildSettings()
-  await ensureStorage().docCount.save(settings)
+  getGeneralSettingsHost(props.plugin)?.updateModule("docCount", settings)
   showMessage(message, 2000, "info")
-  emit("change", settings)
   return settings
 }
 
@@ -369,17 +354,7 @@ const handleIntervalChange = async () => {
 }
 
 const handleFontStyleChange = () => {
-  if (fontStyleTimer) {
-    clearTimeout(fontStyleTimer)
-  }
-  fontStyleTimer = setTimeout(async () => {
-    fontStyleTimer = null
-    try {
-      await persistAndApply(t.value.msgFontStyleChanged)
-    } catch (e) {
-      console.error("保存字体样式失败:", e)
-    }
-  }, 150)
+  void persistAndApply(t.value.msgFontStyleChanged)
 }
 
 const handleDisplayFormatChange = async () => {
@@ -391,13 +366,6 @@ const handleDisplayFormatChange = async () => {
 }
 
 onMounted(loadSettings)
-
-onUnmounted(() => {
-  if (fontStyleTimer) {
-    clearTimeout(fontStyleTimer)
-    fontStyleTimer = null
-  }
-})
 </script>
 
 <style scoped lang="scss">

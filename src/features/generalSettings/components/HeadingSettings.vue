@@ -220,7 +220,6 @@ import type {
 import {
   computed,
   onMounted,
-  onUnmounted,
   ref,
   watch,
 } from "vue"
@@ -230,8 +229,8 @@ import Select from "@/components/Select.vue"
 import Switch from "@/components/Switch.vue"
 import {
   DEFAULT_HEADING_SETTINGS,
-  GeneralSettingsStorage,
 } from "@/features/generalSettings/types/storage"
+import { getGeneralSettingsHost } from "../composables/useGeneralSettingsHost"
 import { HEADING_COLOR_STYLES } from "../utils/styles"
 import SettingLabel from "./SettingLabel.vue"
 import SettingSlider from "./SettingSlider.vue"
@@ -242,16 +241,10 @@ interface Props {
   plugin?: Plugin | null
 }
 
-interface Emits {
-  (e: "change", settings: HeadingSettings): void
-}
-
 const props = withDefaults(defineProps<Props>(), {
   i18n: () => ({}),
   plugin: null,
 })
-
-const emit = defineEmits<Emits>()
 
 // ── 下拉选项元数据（value → i18n 键）──
 const HEADING_STYLE_OPTIONS = [
@@ -369,7 +362,6 @@ const defaultTitleColor = DEFAULT_HEADING_SETTINGS.titleColor
 
 // ── 状态 ──
 const settings = ref<HeadingSettings>(cloneDefaultHeadingSettings())
-const storage = ref<GeneralSettingsStorage | null>(null)
 
 // ── 工具 ──
 const formatPx = (v: number) => `${v}px`
@@ -410,23 +402,7 @@ function resetTitleColor() {
   settings.value.titleColor = defaultTitleColor
 }
 
-// ── 防抖：仅负责持久化；DOM 样式由 GeneralSettings 监听 change 事件统一应用 ──
-let saveTimer: ReturnType<typeof setTimeout> | null = null
-function debouncedSave(s: HeadingSettings) {
-  if (saveTimer) clearTimeout(saveTimer)
-  saveTimer = setTimeout(async () => {
-    saveTimer = null
-    if (storage.value) {
-      try {
-        await storage.value.heading.save(s)
-      } catch (error) {
-        console.error("保存标题设置失败:", error)
-      }
-    }
-  }, 300)
-}
-
-// ── Watch：单一数据流，change 事件透传完整设置给父级应用 ──
+// ── Watch：只提交草稿；保存与应用由 GeneralSettings 统一处理 ──
 /** 加载赋值触发的首次 watch 跳过标记，避免刚加载的数据被原样回写 */
 let skipWatchOnce = false
 
@@ -437,8 +413,7 @@ watch(
       skipWatchOnce = false
       return
     }
-    emit("change", { ...s })
-    debouncedSave(s)
+    getGeneralSettingsHost(props.plugin)?.updateModule("heading", s)
   },
   { deep: true },
 )
@@ -446,13 +421,14 @@ watch(
 // ── 加载保存的设置（仅填充表单，样式由 GeneralSettings.init() 在启动时应用）──
 async function loadSettings() {
   // 无插件实例 / 加载失败时保持初始默认值，不重新赋值，避免触发 watch 把默认值回写存储
-  if (!storage.value) {
+  const host = getGeneralSettingsHost(props.plugin)
+  if (!host) {
     console.warn("插件实例不可用，使用默认设置")
     return
   }
 
   try {
-    const loaded = await storage.value.loadHeadingOrDefault()
+    const loaded = await host.getModule("heading")
     skipWatchOnce = true
     settings.value = {
       colors: {
@@ -478,21 +454,7 @@ async function loadSettings() {
 
 // ── 初始化 ──
 onMounted(async () => {
-  if (props.plugin) {
-    storage.value = new GeneralSettingsStorage(props.plugin)
-  }
   await loadSettings()
-})
-
-// 卸载时清理防抖定时器，并立即落盘待保存的修改，避免关闭面板丢失最后一次变更
-onUnmounted(() => {
-  if (saveTimer) {
-    clearTimeout(saveTimer)
-    saveTimer = null
-    storage.value?.heading.save(settings.value).catch((error) => {
-      console.error("卸载前保存标题设置失败:", error)
-    })
-  }
 })
 </script>
 

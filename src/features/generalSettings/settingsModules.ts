@@ -1,0 +1,159 @@
+import {
+  DEFAULT_CODEBLOCK_SETTINGS,
+  DEFAULT_DOC_COUNT_SETTINGS,
+  DEFAULT_DOCUMENT_FONT_SETTINGS,
+  DEFAULT_HEADING_SETTINGS,
+  DEFAULT_HIGHLIGHT_SETTINGS,
+  DEFAULT_TABPIN_SETTINGS,
+  DEFAULT_TABLE_STYLE_SETTINGS,
+  createDefaultListStyleSettings,
+  type CodeBlockSettings,
+  type DocCountSettings,
+  type DocumentFontSettings,
+  type HeadingSettings,
+  type HighlightSettings,
+  type ListStyleSettings,
+  type TabPinSettings,
+  type TableStyleSettings,
+} from "./types/storage"
+import { normalizeTabPinBackground as normalizeTabPin } from "./utils/styles"
+
+export type GeneralSettingModuleId =
+  | "documentFont"
+  | "codeblock"
+  | "heading"
+  | "listStyle"
+  | "tableStyle"
+  | "tabPin"
+  | "docCount"
+  | "highlight"
+
+export interface GeneralSettingValues {
+  documentFont: DocumentFontSettings
+  codeblock: CodeBlockSettings
+  heading: HeadingSettings
+  listStyle: ListStyleSettings
+  tableStyle: TableStyleSettings
+  tabPin: TabPinSettings
+  docCount: DocCountSettings
+  highlight: HighlightSettings
+}
+
+export const GENERAL_SETTING_MODULE_IDS: readonly GeneralSettingModuleId[] = [
+  "documentFont",
+  "codeblock",
+  "heading",
+  "listStyle",
+  "tableStyle",
+  "tabPin",
+  "docCount",
+  "highlight",
+]
+
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {}
+}
+
+function cloneDefaults<T>(value: T): T {
+  return structuredClone(value)
+}
+
+function numberIn(value: unknown, fallback: number, min = -Infinity, max = Infinity): number {
+  const parsed = typeof value === "number" ? value : Number(value)
+  if (!Number.isFinite(parsed)) return fallback
+  return Math.min(max, Math.max(min, parsed))
+}
+
+/** 存储值进入内存前统一收口；无效枚举和数值回退默认值，避免各面板各写一套兜底。 */
+export function normalizeGeneralSetting<K extends GeneralSettingModuleId>(
+  id: K,
+  raw: unknown,
+): GeneralSettingValues[K] {
+  const data = record(raw)
+  switch (id) {
+    case "documentFont":
+      return {
+        ...cloneDefaults(DEFAULT_DOCUMENT_FONT_SETTINGS),
+        ...data,
+        fontSize: numberIn(data.fontSize, DEFAULT_DOCUMENT_FONT_SETTINGS.fontSize, 10, 32),
+        lineHeight: numberIn(data.lineHeight, DEFAULT_DOCUMENT_FONT_SETTINGS.lineHeight, 1, 3),
+        letterSpacing: numberIn(data.letterSpacing, DEFAULT_DOCUMENT_FONT_SETTINGS.letterSpacing, -2, 10),
+        paragraphSpacing: numberIn(data.paragraphSpacing, DEFAULT_DOCUMENT_FONT_SETTINGS.paragraphSpacing, 0, 64),
+      } as GeneralSettingValues[K]
+    case "codeblock":
+      return {
+        ...cloneDefaults(DEFAULT_CODEBLOCK_SETTINGS),
+        ...data,
+        collapseHeight: numberIn(data.collapseHeight, DEFAULT_CODEBLOCK_SETTINGS.collapseHeight, 80, 4000),
+        borderWidth: numberIn(data.borderWidth, DEFAULT_CODEBLOCK_SETTINGS.borderWidth, 0, 12),
+        borderRadius: numberIn(data.borderRadius, DEFAULT_CODEBLOCK_SETTINGS.borderRadius, 0, 32),
+      } as GeneralSettingValues[K]
+    case "heading": {
+      const heading = data as Partial<HeadingSettings>
+      return {
+        ...cloneDefaults(DEFAULT_HEADING_SETTINGS),
+        ...heading,
+        colors: { ...DEFAULT_HEADING_SETTINGS.colors, ...record(heading.colors) },
+        fontSizes: { ...DEFAULT_HEADING_SETTINGS.fontSizes, ...record(heading.fontSizes) },
+        customMarkers: Array.isArray(heading.customMarkers)
+          ? heading.customMarkers
+          : [...DEFAULT_HEADING_SETTINGS.customMarkers],
+      } as GeneralSettingValues[K]
+    }
+    case "listStyle": {
+      const defaults = createDefaultListStyleSettings()
+      const list = data as Partial<ListStyleSettings>
+      return {
+        ...defaults,
+        ...list,
+        orderedListColors: Array.isArray(list.orderedListColors) ? [...list.orderedListColors] : defaults.orderedListColors,
+        unorderedListColors: Array.isArray(list.unorderedListColors) ? [...list.unorderedListColors] : defaults.unorderedListColors,
+        symbolSize: numberIn(list.symbolSize, defaults.symbolSize, 0.5, 4),
+      } as GeneralSettingValues[K]
+    }
+    case "tableStyle":
+      return {
+        ...cloneDefaults(DEFAULT_TABLE_STYLE_SETTINGS),
+        ...data,
+        borderRadius: numberIn(data.borderRadius, DEFAULT_TABLE_STYLE_SETTINGS.borderRadius, 0, 32),
+      } as GeneralSettingValues[K]
+    case "tabPin": {
+      const tab = data as Partial<TabPinSettings>
+      return {
+        ...cloneDefaults(DEFAULT_TABPIN_SETTINGS),
+        ...tab,
+        displayMode: tab.displayMode === "textOnly" ? "textOnly" : "iconAndText",
+        backgroundColor: normalizeTabPin(tab.backgroundColor),
+      } as GeneralSettingValues[K]
+    }
+    case "docCount": {
+      const doc = data as Partial<DocCountSettings>
+      const formats = ["bracket", "square", "plain", "dot"] as const
+      return {
+        ...cloneDefaults(DEFAULT_DOC_COUNT_SETTINGS),
+        ...doc,
+        updateInterval: ["1800000", "3600000", "7200000", "14400000"].includes(String(doc.updateInterval))
+          ? String(doc.updateInterval)
+          : DEFAULT_DOC_COUNT_SETTINGS.updateInterval,
+        displayFormat: formats.includes(doc.displayFormat as typeof formats[number])
+          ? doc.displayFormat as DocCountSettings["displayFormat"]
+          : DEFAULT_DOC_COUNT_SETTINGS.displayFormat,
+        opacity: numberIn(doc.opacity, DEFAULT_DOC_COUNT_SETTINGS.opacity, 0, 1),
+      } as GeneralSettingValues[K]
+    }
+    case "highlight": {
+      const highlight = data as Partial<HighlightSettings>
+      return {
+        ...cloneDefaults(DEFAULT_HIGHLIGHT_SETTINGS),
+        ...highlight,
+        minTextLength: numberIn(highlight.minTextLength, DEFAULT_HIGHLIGHT_SETTINGS.minTextLength, 1, 10000),
+        minLetterLength: numberIn(highlight.minLetterLength, DEFAULT_HIGHLIGHT_SETTINGS.minLetterLength, 1, 10000),
+        maxTextLength: numberIn(highlight.maxTextLength, DEFAULT_HIGHLIGHT_SETTINGS.maxTextLength, 1, 10000),
+        maxLetterLength: numberIn(highlight.maxLetterLength, DEFAULT_HIGHLIGHT_SETTINGS.maxLetterLength, 1, 10000),
+        pronunciationSource: highlight.pronunciationSource === "youdao" ? "youdao" : "webSpeech",
+      } as GeneralSettingValues[K]
+    }
+  }
+}

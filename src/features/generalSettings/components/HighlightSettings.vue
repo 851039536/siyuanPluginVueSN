@@ -115,7 +115,6 @@
 
 <script setup lang="ts">
 import type { Plugin } from "siyuan"
-import type { GeneralSettings } from "../GeneralSettings"
 import { showMessage } from "siyuan"
 import {
   computed,
@@ -129,9 +128,9 @@ import SiSelect from "@/components/Select.vue"
 import SiSwitch from "@/components/Switch.vue"
 import {
   DEFAULT_HIGHLIGHT_SETTINGS,
-  GeneralSettingsStorage,
 } from "../types/storage"
 import type { PronunciationSource } from "../types/storage"
+import { getGeneralSettingsHost } from "../composables/useGeneralSettingsHost"
 import SettingLabel from "./SettingLabel.vue"
 
 interface Props {
@@ -171,19 +170,11 @@ const lengths = reactive<Record<LengthField["key"], number>>({
   maxTextLength: DEFAULT_HIGHLIGHT_SETTINGS.maxTextLength,
   maxLetterLength: DEFAULT_HIGHLIGHT_SETTINGS.maxLetterLength,
 })
-let storage: GeneralSettingsStorage | null = null
-
-/** 获取挂载在 plugin 上的 GeneralSettings 实例（注册于 registerGeneralSettings） */
-const getGeneralSettings = (): GeneralSettings | null => {
-  const host = props.plugin as unknown as { __generalSettings?: GeneralSettings } | null
-  return host?.__generalSettings ?? null
-}
-
 const loadSettings = async () => {
-  if (!storage) return
+  const host = getGeneralSettingsHost(props.plugin)
+  if (!host) return
   try {
-    // loadOrDefault 保证返回带 DEFAULT_HIGHLIGHT_SETTINGS 默认值的完整对象
-    const settings = await storage.highlight.loadOrDefault()
+    const settings = await host.getModule("highlight")
     enableHighlight.value = settings.enableHighlight
     backgroundColor.value = settings.backgroundColor
     enableWordExplain.value = settings.enableWordExplain
@@ -197,9 +188,21 @@ const loadSettings = async () => {
   }
 }
 
+/** 面板只提交完整草稿，唯一所有者负责保存并增减高亮管理器。 */
+const submitSettings = () => {
+  getGeneralSettingsHost(props.plugin)?.updateModule("highlight", {
+    enableHighlight: enableHighlight.value,
+    backgroundColor: backgroundColor.value,
+    enableWordExplain: enableWordExplain.value,
+    autoPlayWord: autoPlayWord.value,
+    pronunciationSource: pronunciationSource.value,
+    ...lengths,
+  })
+}
+
 const handleToggleChange = () => {
   try {
-    getGeneralSettings()?.updateHighlight(enableHighlight.value)
+    submitSettings()
     showMessage(
       enableHighlight.value ? props.i18n.highlightEnabled : props.i18n.highlightDisabled,
       2000,
@@ -212,13 +215,7 @@ const handleToggleChange = () => {
 
 const handleStyleChange = () => {
   try {
-    getGeneralSettings()?.updateHighlightOptions({
-      backgroundColor: backgroundColor.value,
-      enableWordExplain: enableWordExplain.value,
-      autoPlayWord: autoPlayWord.value,
-      pronunciationSource: pronunciationSource.value,
-      ...lengths,
-    })
+    submitSettings()
   } catch (e) {
     console.error("更新高亮样式失败:", e)
   }
@@ -234,9 +231,6 @@ const handleLengthChange = (field: LengthField, value: string | number) => {
 }
 
 onMounted(() => {
-  if (props.plugin) {
-    storage = new GeneralSettingsStorage(props.plugin)
-  }
   loadSettings()
 })
 </script>

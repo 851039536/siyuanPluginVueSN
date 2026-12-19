@@ -223,24 +223,7 @@
           </div>
         </div>
 
-        <!-- 代码颜色设置 -->
-        <div class="setting-item">
-          <!-- 标签："代码颜色" -->
-          <SettingLabel
-            icon="codeBlockColor"
-            :text="i18n.codeColorSettings"
-          />
-          <div class="color-settings">
-            <div
-              v-for="key in colorFields"
-              :key="key"
-              class="color-row"
-            >
-              <label>{{ i18n[key] }}</label>
-              <ColorField v-model="settings[key]" />
-            </div>
-          </div>
-        </div>
+        <!-- 语法着色由思源代码块主题控制，插件只保留边框、背景、阴影等扩展。 -->
       </div>
 
       <!-- 代码块折叠设置（不受增强开关控制，折叠始终生效） -->
@@ -299,7 +282,6 @@ import type { CodeBlockSettings } from "@/features/generalSettings/types/storage
 import {
   computed,
   onMounted,
-  onUnmounted,
   ref,
   watch,
 } from "vue"
@@ -309,8 +291,8 @@ import Select from "@/components/Select.vue"
 import Switch from "@/components/Switch.vue"
 import {
   DEFAULT_CODEBLOCK_SETTINGS,
-  GeneralSettingsStorage,
 } from "@/features/generalSettings/types/storage"
+import { getGeneralSettingsHost } from "../composables/useGeneralSettingsHost"
 import {
   BUILTIN_FONTS,
   CODEBLOCK_STYLE_META,
@@ -319,22 +301,16 @@ import BuiltinFontHint from "./BuiltinFontHint.vue"
 import SettingLabel from "./SettingLabel.vue"
 import SettingSlider from "./SettingSlider.vue"
 
-// ── Props & Emits ──
+// ── Props ──
 interface Props {
   i18n?: Record<string, string>
   plugin?: Plugin | null
-}
-
-interface Emits {
-  (e: "change", settings: CodeBlockSettings): void
 }
 
 const props = withDefaults(defineProps<Props>(), {
   i18n: () => ({}),
   plugin: null,
 })
-
-const emit = defineEmits<Emits>()
 
 // ── 常量 ──
 /** 代码字体预设（内置字体条目由 BUILTIN_FONTS 单一来源派生，随插件分发无需系统安装） */
@@ -366,19 +342,8 @@ const presetFonts = [
   })),
 ] as const
 
-/** 代码语法着色字段（键名与 i18n 键一致） */
-const colorFields = [
-  "textColor",
-  "keywordColor",
-  "stringColor",
-  "commentColor",
-  "functionColor",
-  "numberColor",
-] as const
-
 // ── 状态 ──
 const settings = ref<CodeBlockSettings>({ ...DEFAULT_CODEBLOCK_SETTINGS })
-const storage = ref<GeneralSettingsStorage | null>(null)
 
 /** 预设字体下拉：命中预设时回显当前字体，手输非预设字体时自动复位为占位项 */
 const presetCodeFont = computed({
@@ -433,27 +398,11 @@ const shadowOptions = computed(() => [
   },
 ])
 
-// ── 防抖：自动保存 ──
-let saveTimer: ReturnType<typeof setTimeout> | null = null
-function debouncedSave(s: CodeBlockSettings) {
-  if (saveTimer) clearTimeout(saveTimer)
-  saveTimer = setTimeout(async () => {
-    saveTimer = null
-    if (storage.value) {
-      try {
-        await storage.value.codeblock.save(s)
-      } catch (error) {
-        console.error("自动保存失败:", error)
-      }
-    }
-  }, 300)
-}
-
 // ── Watch ──
 /** 加载赋值触发的首次 watch 跳过标记，避免刚加载的数据被原样回写 */
 let skipWatchOnce = false
 
-// 样式应用统一由父链路 GeneralSettings.handleSettingsChange 承担，面板只负责修改 + 保存 + 通知
+// 面板只提交草稿；归一化、应用、保存与防抖统一由 GeneralSettings 负责。
 watch(
   settings,
   (newSettings) => {
@@ -461,8 +410,7 @@ watch(
       skipWatchOnce = false
       return
     }
-    emit("change", newSettings)
-    debouncedSave(newSettings)
+    getGeneralSettingsHost(props.plugin)?.updateModule("codeblock", newSettings)
   },
   { deep: true },
 )
@@ -470,13 +418,14 @@ watch(
 // ── 加载保存的设置 ──
 async function loadSettings() {
   // 无插件实例 / 加载失败时保持初始默认值，不重新赋值，避免触发 watch 把默认值回写存储
-  if (!storage.value) {
+  const host = getGeneralSettingsHost(props.plugin)
+  if (!host) {
     console.warn("插件实例不可用，使用默认设置")
     return
   }
 
   try {
-    const loadedSettings = await storage.value.codeblock.loadOrDefault()
+    const loadedSettings = await host.getModule("codeblock")
     skipWatchOnce = true
     settings.value = {
       ...DEFAULT_CODEBLOCK_SETTINGS,
@@ -489,21 +438,7 @@ async function loadSettings() {
 
 // ── 初始化 ──
 onMounted(async () => {
-  if (props.plugin) {
-    storage.value = new GeneralSettingsStorage(props.plugin)
-  }
   await loadSettings()
-})
-
-// 卸载时清理防抖定时器，并立即落盘待保存的修改，避免关闭面板丢失最后一次变更
-onUnmounted(() => {
-  if (saveTimer) {
-    clearTimeout(saveTimer)
-    saveTimer = null
-    storage.value?.codeblock.save(settings.value).catch((error) => {
-      console.error("卸载前保存设置失败:", error)
-    })
-  }
 })
 </script>
 

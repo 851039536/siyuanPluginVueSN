@@ -45,6 +45,14 @@
             />
           </div>
         </div>
+        <!-- 写盘失败提示（分类 / 归属写操作回滚后显示） -->
+        <div
+          v-if="actionError"
+          class="feature-drawer-error"
+          role="alert"
+        >
+          {{ actionError }}
+        </div>
         <!-- 搜索栏（管理模式下隐藏） -->
         <div
           v-if="!manageMode"
@@ -94,7 +102,7 @@
             :i18n="i18n"
             @select="handleClick"
             @toggle-status-bar="emit('toggleStatusBar', $event)"
-            @assign-category="(id, e) => emit('assignCategory', id, e)"
+            @assign-category="forwardAssignCategory"
             @toggle-enabled="emit('toggleEnabled', $event)"
           />
           <!-- 空态："未找到匹配功能" / "暂无功能" -->
@@ -147,8 +155,8 @@
           <!-- 底部添加行 -->
           <div class="feature-drawer-manage-add">
             <Input
-              class="manage-input"
               v-model="newCategoryName"
+              class="manage-input"
               size="xsmall"
               :error="addError"
               :placeholder="i18n.newCategoryPlaceholder"
@@ -172,27 +180,29 @@
 </template>
 
 <script setup lang="ts">
-import type { Ref } from "vue"
-import type { FeatureDrawerItem, StatusBarCategory } from "../types/index"
-import { computed, ref, watch } from "vue"
+import type { FeatureCategoryManager } from "../composables/useFeatureCategories"
+import type { FeatureDrawerItem } from "../types/index"
+import {
+  computed,
+  ref,
+  watch,
+} from "vue"
 import Button from "@/components/Button.vue"
 import Input from "@/components/Input.vue"
+import {
+  buildDrawerTabs,
+  countCategoryMembers,
+  DRAWER_GROUP_ALL,
+  DRAWER_GROUP_MONITOR,
+  filterDrawerItems,
+} from "../utils/featureDrawer"
 import DrawerFeatureItem from "./DrawerFeatureItem.vue"
-
-/** 分类管理器（useFeatureCategories 返回值的最小接口；返回值是 i18n 键，由本组件翻译） */
-export interface CategoryManager {
-  categories: Ref<StatusBarCategory[]>
-  assignment: Ref<Record<string, string>>
-  addCategory: (name: string) => string
-  renameCategory: (id: string, name: string) => string
-  removeCategory: (id: string) => void
-}
 
 interface Props {
   visible: boolean
   items: FeatureDrawerItem[]
   statusBarVisible?: string[]
-  categoryManager: CategoryManager
+  categoryManager: FeatureCategoryManager
   i18n: Record<string, string>
 }
 
@@ -209,7 +219,7 @@ const emit = defineEmits<{
 
 const gridMode = ref(true)
 const searchQuery = ref("")
-const activeGroup = ref("__all__")
+const activeGroup = ref(DRAWER_GROUP_ALL)
 const manageMode = ref(false)
 
 // 分类管理面板状态
@@ -225,98 +235,87 @@ const assignment = computed(() => props.categoryManager.assignment.value)
 const translateError = (key: string): string =>
   key ? (props.i18n[key] ?? key) : ""
 
-const onAdd = () => {
-  const error = props.categoryManager.addCategory(newCategoryName.value)
-  addError.value = translateError(error)
-  if (!error) newCategoryName.value = ""
-}
+/** 写盘失败提示（由分类管理器统一记录，所有写操作失败都会回滚并落到这里） */
+const actionError = computed(() => translateError(props.categoryManager.lastError.value))
 
-const onRename = (id: string, name: string) => {
-  const error = props.categoryManager.renameCategory(id, name)
-  if (error) {
-    renameErrors.value = { ...renameErrors.value, [id]: translateError(error) }
-  } else {
-    const { [id]: _removed, ...rest } = renameErrors.value
-    renameErrors.value = rest
-  }
-}
-
-const onDelete = (id: string) => {
-  props.categoryManager.removeCategory(id)
-  // 同步清理该分类的重命名错误提示，避免孤儿文案残留渲染
-  const { [id]: _removed, ...rest } = renameErrors.value
+const clearRenameError = (id: string): void => {
+  const {
+    [id]: _removed,
+    ...rest
+  } = renameErrors.value
   renameErrors.value = rest
 }
 
+const resetTransientState = (): void => {
+  searchQuery.value = ""
+  activeGroup.value = DRAWER_GROUP_ALL
+  manageMode.value = false
+  addError.value = ""
+  renameErrors.value = {}
+  props.categoryManager.clearError()
+}
+
+const onAdd = async (): Promise<void> => {
+  const error = await props.categoryManager.addCategory(newCategoryName.value)
+  addError.value = error === "saveFailed" ? "" : translateError(error)
+  if (!error) newCategoryName.value = ""
+}
+
+const onRename = async (id: string, name: string): Promise<void> => {
+  const error = await props.categoryManager.renameCategory(id, name)
+  if (error && error !== "saveFailed") {
+    renameErrors.value = {
+      ...renameErrors.value,
+      [id]: translateError(error),
+    }
+  } else {
+    clearRenameError(id)
+  }
+}
+
+const onDelete = async (id: string): Promise<void> => {
+  await props.categoryManager.removeCategory(id)
+  // 同步清理该分类的重命名错误提示，避免孤儿文案残留渲染
+  clearRenameError(id)
+}
+
 // 成员计数
-const memberCount = (categoryId: string) =>
-  Object.values(assignment.value).filter((cid) => cid === categoryId).length
+const memberCount = (categoryId: string): number =>
+  countCategoryMembers(assignment.value, categoryId)
 
 // 关闭抽屉时重置搜索、分组与管理状态，避免残留状态导致下次打开时显示不完整
 watch(() => props.visible, (val) => {
-  if (!val) {
-    searchQuery.value = ""
-    activeGroup.value = "__all__"
-    manageMode.value = false
-    addError.value = ""
-    renameErrors.value = {}
-  }
+  if (!val) resetTransientState()
 })
 
 // 当前激活的分类被删除时回退到「全部」
 watch(categories, (cats) => {
-  if (activeGroup.value !== "__all__" && activeGroup.value !== "__monitor__"
+  if (activeGroup.value !== DRAWER_GROUP_ALL
+    && activeGroup.value !== DRAWER_GROUP_MONITOR
     && !cats.some((c) => c.id === activeGroup.value)) {
-    activeGroup.value = "__all__"
+    activeGroup.value = DRAWER_GROUP_ALL
   }
 })
 
-// 缓存小写搜索词，避免 matchSearch 每次过滤时重复 toLowerCase()
-const searchQueryLower = computed(() => searchQuery.value.toLowerCase())
+// Tab 栏：系统 Tab（全部 / 监控）+ 动态自定义分类
+const tabs = computed(() => buildDrawerTabs(categories.value, {
+  all: props.i18n.tabAll,
+  monitor: props.i18n.tabMonitor,
+}))
 
-// 分类名查找表：搜索时按归属分类名匹配
-const categoryNameMap = computed(() =>
-  new Map(categories.value.map((c) => [c.id, c.name])),
-)
+// 搜索优先，其次按当前分类 Tab 过滤
+const displayItems = computed(() => filterDrawerItems(props.items, {
+  searchQuery: searchQuery.value,
+  activeGroup: activeGroup.value,
+  assignment: assignment.value,
+  categories: categories.value,
+}))
 
-// 搜索过滤：标题 + 归属分类名
-const matchSearch = (item: FeatureDrawerItem) => {
-  if (!searchQuery.value) return true
-  const q = searchQueryLower.value
-  const categoryName = item.categoryId
-    ? categoryNameMap.value.get(item.categoryId) ?? ""
-    : ""
-  return item.title.toLowerCase().includes(q)
-    || categoryName.toLowerCase().includes(q)
+const handleClick = (id: string): void => {
+  emit("select", id)
 }
 
-const isMonitor = (item: FeatureDrawerItem) => item.monitor === true
-
-// Tab 栏：系统 Tab（全部/监控）+ 动态自定义分类
-const tabs = computed(() => [
-  { key: "__all__", label: props.i18n.tabAll },
-  { key: "__monitor__", label: props.i18n.tabMonitor },
-  ...categories.value.map((c) => ({ key: c.id, label: c.name })),
-])
-
-// 按分类过滤（非搜索模式），搜索时忽略分类
-const displayItems = computed(() => {
-  const filtered = props.items.filter(matchSearch)
-  if (searchQuery.value) return filtered
-  if (activeGroup.value === "__monitor__") {
-    return filtered.filter(isMonitor)
-  }
-  if (activeGroup.value === "__all__") {
-    // 已分类出去的功能不重复出现在「全部」，仅显示未分类项
-    return filtered.filter((item) =>
-      !isMonitor(item) && !assignment.value[item.id])
-  }
-  // 自定义分类 Tab：仅显示归属该分类的非监控项
-  return filtered.filter((item) =>
-    !isMonitor(item) && assignment.value[item.id] === activeGroup.value)
-})
-
-const handleClick = (id: string) => {
-  emit("select", id)
+const forwardAssignCategory = (id: string, event: MouseEvent): void => {
+  emit("assignCategory", id, event)
 }
 </script>

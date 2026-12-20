@@ -6281,6 +6281,7 @@
     "enableFeature": "启用该功能",
     "categoryNameEmpty": "分类名称不能为空",
     "categoryNameExists": "分类名称已存在",
+    "saveFailed": "保存失败，请稍后重试",
     "tipNotesWords": "文档数: {notes} 篇\n总字数: {words} 字",
     "tipTodayActivity": "今日新增: {created} (较昨日 {createdChange})\n今日修改: {modified} (较昨日 {modifiedChange})",
     "activitySectionToday": "今日统计",

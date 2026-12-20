@@ -70,8 +70,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue"
 import type { FeatureDrawerItem } from "../types/index"
+import { computed } from "vue"
 import IconWrapper from "@/components/IconWrapper.vue"
 
 interface Props {
@@ -89,11 +89,11 @@ const emit = defineEmits<{
   toggleEnabled: [id: string]
 }>()
 
-/** 是否已 pin 到状态栏（提取为计算属性：模板中三处使用，避免重复遍历数组） */
+/** 是否已 pin 到状态栏（计算属性，避免模板多处重复遍历数组） */
 const pinned = computed(() => props.statusBarVisible.includes(props.item.id))
 
 // 点击主体：已关闭功能不触发 select（仅开关角标可重新开启），避免调用未注册功能
-const handleClick = () => {
+const handleClick = (): void => {
   if (props.item.toggleable && !props.item.enabled) return
   emit("select", props.item.id)
 }

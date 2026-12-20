@@ -6281,6 +6281,7 @@
     "enableFeature": "Enable this feature",
     "categoryNameEmpty": "Category name cannot be empty",
     "categoryNameExists": "Category name already exists",
+    "saveFailed": "Failed to save. Please try again later.",
     "tipNotesWords": "Documents: {notes}\nWords: {words}",
     "tipTodayActivity": "Created today: {created} (vs yesterday {createdChange})\nModified today: {modified} (vs yesterday {modifiedChange})",
     "activitySectionToday": "Today's Stats",

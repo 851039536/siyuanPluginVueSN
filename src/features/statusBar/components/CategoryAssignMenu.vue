@@ -12,10 +12,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue"
-import type { TieredMenuItem } from "@/components/TieredMenu.vue"
-import TieredMenu from "@/components/TieredMenu.vue"
 import type { StatusBarCategory } from "../types/index"
+import type { TieredMenuItem } from "@/components/TieredMenu.vue"
+import {
+  computed,
+  ref,
+  watch,
+} from "vue"
+import TieredMenu from "@/components/TieredMenu.vue"
 
 interface Props {
   visible: boolean
@@ -45,7 +49,10 @@ const NONE_KEY = "__none__"
 const items = computed<TieredMenuItem[]>(() => {
   const none = props.i18n.categoryNone
   return [
-    { key: NONE_KEY, label: props.currentId === null ? `${none} ✓` : none },
+    {
+      key: NONE_KEY,
+      label: props.currentId === null ? `${none} ✓` : none,
+    },
     ...props.categories.map((c) => ({
       key: c.id,
       label: c.id === props.currentId ? `${c.name} ✓` : c.name,
@@ -65,9 +72,15 @@ watch(
       menuRef.value?.hide()
       return
     }
-    menuRef.value?.show({ clientX: x, clientY: y } as MouseEvent)
+    menuRef.value?.show({
+      clientX: x,
+      clientY: y,
+    } as MouseEvent)
   },
-  { immediate: true, flush: "post" },
+  {
+    immediate: true,
+    flush: "post",
+  },
 )
 
 /** 叶子项点击：上抛分类 id（哨兵值归一为 null 表示移出分类） */
@@ -78,6 +91,8 @@ function onSelect(item: TieredMenuItem): void {
 
 /** 菜单因点击外部 / Esc 收起时同步父级状态 */
 function onVisibleChange(visible: boolean): void {
-  if (!visible) { emit("close") }
+  if (!visible) {
+    emit("close")
+  }
 }
 </script>

@@ -47,6 +47,7 @@
 ### 分类管理
 
 - 抽屉头部「管理分类」按钮进入管理面板：新建、重命名（输入框回车/失焦提交）、删除分类（成员自动回到未分类），每行显示成员计数
+- 分类与归属的写操作串行执行；写盘失败时回滚内存改动，并在抽屉头部下方提示「保存失败」，关闭抽屉或下次操作时清除提示
 - 每个功能项的分类角标：点击弹出菜单选择归属分类或移出到「未分类」
 - 每个功能最多归属一个自定义分类；监控项不参与分类
 
@@ -117,8 +118,11 @@ statusBar/
 │   ├── useStatusBar.ts             # CPU/内存/统计采集 + 显示格式化（tooltip 文案走 i18n）
 │   ├── useDocActivity.ts           # 文档动态：探针/增量轮询 + 当天事件日志 + 结构变更 Toast（快照逻辑见 utils/activity.ts）
 │   ├── useStatusBarTask.ts         # 后台任务状态栏展示（跨功能统一入口）
-│   └── useFeatureCategories.ts     # 自定义分类 CRUD 与归属持久化（校验返回 i18n 键）
+│   ├── useFeatureCategories.ts     # 自定义分类 CRUD 与归属持久化（串行写入、失败回滚；校验返回 i18n 键）
+│   └── useFeatureCategories.spec.ts # 校验、悬挂归属过滤、写失败回滚与串行保存的单元测试
 ├── utils/
+│   ├── featureDrawer.ts            # 抽屉纯逻辑：Tab 生成、搜索/分类过滤、成员计数
+│   ├── featureDrawer.spec.ts       # 抽屉过滤规则的表驱动单元测试
 │   ├── activity.ts                 # 纯函数：SQL 分页/探针/增量、diff、删除复核、事件日志合并、计数、时间解析
 │   ├── activity.spec.ts            # 上述纯函数的单元测试
 │   ├── activityVersions.ts         # 正文版本、空/缺失状态、连续修改继承、容量清理

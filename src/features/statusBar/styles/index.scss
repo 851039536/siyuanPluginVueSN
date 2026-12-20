@@ -208,6 +208,17 @@ $_ease-out: cubic-bezier(0.4, 0, 0.2, 1);
 // 头部按钮（管理分类 / 视图切换 / 关闭）改用共享 Button，其外观与焦点环由组件承担，
 // 故原先 24×24 自建按钮样式已移除。
 
+// 写盘失败提示：抽屉头部下方，失败回滚后短暂展示，下次操作开始时由管理器清空
+.feature-drawer-error {
+  @extend %flex-shrink-0;
+  margin: $s-1 $s-2 0;
+  padding: $s-1 $s-2;
+  border: 1px solid var(--b3-theme-error);
+  border-radius: $r-base;
+  font-size: $t-xs;
+  color: var(--b3-theme-error);
+}
+
 // 搜索栏（输入框为共享 Input，自带前后缀图标与清除按钮，此处只负责容器留白）
 .feature-drawer-search {
   @extend %flex-shrink-0;
@@ -302,21 +313,20 @@ $_ease-out: cubic-bezier(0.4, 0, 0.2, 1);
       opacity: 0.35;
     }
 
-    &:hover {
-      opacity: 1 !important;
+    // 选中/悬停时保持可见：并列写出父级 hover 下的自身 hover，特异性高于上面的 0.35 规则
+    &:hover,
+    .feature-drawer-item:hover &:hover {
+      opacity: 1;
     }
 
     &.active {
       opacity: 0.9;
+      // 三个角标激活态同一主题色
+      color: var(--b3-theme-primary);
 
       .feature-drawer-item:hover & {
         opacity: 1;
       }
-    }
-
-    // 三个角标激活态同一主题色，合并为一条（原先拆成三条同值规则）
-    &.active {
-      color: var(--b3-theme-primary);
     }
   }
 
@@ -398,13 +408,13 @@ $_ease-out: cubic-bezier(0.4, 0, 0.2, 1);
 // 分类分配弹出菜单：整体复用共享 TieredMenu（popup 模式）的定位/层级/键盘/无障碍，
 // 故原先 55 行自建 .category-assign-* 样式已全部移除。
 
-// 抽屉滑入动画
+// 抽屉滑入动画（时长统一 0.12s，与库内过渡规范一致）
 .drawer-slide-enter-active {
-  transition: opacity 0.25s $_ease-out, transform 0.25s $_ease-out;
+  transition: opacity 0.12s $_ease-out, transform 0.12s $_ease-out;
 }
 
 .drawer-slide-leave-active {
-  transition: opacity 0.2s $_ease-out, transform 0.2s $_ease-out;
+  transition: opacity 0.12s $_ease-out, transform 0.12s $_ease-out;
 }
 
 .drawer-slide-enter-from {

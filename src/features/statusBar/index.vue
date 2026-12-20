@@ -117,7 +117,13 @@
 
 <script setup lang="ts">
 import type { Plugin } from "siyuan"
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from "vue"
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  reactive,
+  ref,
+} from "vue"
 import { featureIdToSettingKey } from "@/config/settings"
 import CategoryAssignMenu from "./components/CategoryAssignMenu.vue"
 import FeatureDrawer from "./components/FeatureDrawer.vue"
@@ -140,7 +146,11 @@ const storage = new StatusBarStorage(props.plugin)
 const i18n = ((props.plugin.i18n as unknown as Record<string, Record<string, string>>)?.statusBar ?? {})
 
 // 单一功能注册表：抽屉展示 + 状态栏快捷 + 点击动作的统一数据源（详见 featureRegistry.ts）
-const { features, MONITOR_IDS, featureMap } = createFeatureRegistry(props.plugin)
+const {
+  features,
+  MONITOR_IDS,
+  featureMap,
+} = createFeatureRegistry(props.plugin)
 
 // 自定义分类管理：分类 CRUD + 功能归属分配（详见 useFeatureCategories.ts）
 const categoryManager = useFeatureCategories(storage)
@@ -197,7 +207,11 @@ const hasToggle = (id: string): boolean =>
 // 抽屉条目：注册表剥离快捷/动作字段，附加开关状态与分类归属
 const drawerItems = computed(() =>
   features.map((entry) => {
-    const { shortcut: _shortcut, action: _action, ...item } = entry
+    const {
+      shortcut: _shortcut,
+      action: _action,
+      ...item
+    } = entry
     return {
       ...item,
       enabled: isFeatureEnabled(item.id),
@@ -313,9 +327,9 @@ const openAssignMenu = (id: string, event: MouseEvent) => {
   assignMenu.visible = true
 }
 
-const handleAssignSelect = (categoryId: string | null) => {
+const handleAssignSelect = (categoryId: string | null): void => {
   if (assignMenu.featureId) {
-    categoryManager.assignFeature(assignMenu.featureId, categoryId)
+    void categoryManager.assignFeature(assignMenu.featureId, categoryId)
   }
 }
 

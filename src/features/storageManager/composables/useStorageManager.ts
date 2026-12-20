@@ -15,17 +15,29 @@ export function useStorageManager(manager: StorageManager) {
   const loading = ref(false)
   const error = ref("")
   const notice = ref<StorageNotice | null>(null)
+  /** 刷新进行中又被要求 force 刷新：本轮结束后补跑一次强制刷新 */
+  let queuedForce = false
 
   const refresh = async (force = false): Promise<void> => {
-    if (loading.value) return
+    if (loading.value) {
+      if (force) queuedForce = true
+      return
+    }
     loading.value = true
     error.value = ""
     try {
-      inventory.value = await manager.getInventory(force)
+      let nextForce = force
+      while (true) {
+        inventory.value = await manager.getInventory(nextForce)
+        if (!queuedForce) break
+        queuedForce = false
+        nextForce = true
+      }
     } catch (err) {
       error.value = err instanceof Error ? err.message : "dataDirUnavailable"
     } finally {
       loading.value = false
+      queuedForce = false
     }
   }
 

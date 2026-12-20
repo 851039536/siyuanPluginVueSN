@@ -105,6 +105,8 @@
       "notResettable": "该槽位不允许清空",
       "removeFailed": "删除失败",
       "restoreFailed": "还原文件槽失败",
+      "rollbackFailed": "写入失败后回滚原数据也失败，请用操作前自动快照恢复",
+      "manualRestoreRequired": "部分文件槽需禁用插件后手动还原",
       "sqliteRemoved": "插件已移除 SQLite，旧备份中的 plugin.db 已跳过",
       "no-data-dir": "插件数据目录未就绪",
       "read-failed": "读取失败",

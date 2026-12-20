@@ -116,7 +116,7 @@ import TabPanels from "@/components/TabPanels.vue"
 import Tabs from "@/components/Tabs.vue"
 import { getSlot } from "@/config/storage"
 import { useStorageManager } from "./composables/useStorageManager"
-import { formatBytes } from "./utils"
+import { formatBytes, translateError } from "./utils"
 import BackupTab from "./components/BackupTab.vue"
 import DiagnosticsTab from "./components/DiagnosticsTab.vue"
 import OverviewTab from "./components/OverviewTab.vue"
@@ -165,7 +165,7 @@ async function confirmReset(): Promise<void> {
     if (result.ok) {
       notify("success", t.value.actions?.resetDone || "")
     } else {
-      notify("error", t.value.errors?.[result.error || ""] || result.error || "")
+      notify("error", translateError(result.error, t.value.errors) || result.error || "")
     }
     await refresh(true)
   } catch (err) {

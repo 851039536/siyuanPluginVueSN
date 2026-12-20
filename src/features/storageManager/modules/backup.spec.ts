@@ -170,4 +170,43 @@ describe("loadBackupZip", () => {
     expect(fs.existsSync(path.join(ctx.dataDir, "git-push-index", "ok.ndjson"))).toBe(true)
     expect(fs.existsSync(path.join(ctx.dataDir, "evil.txt"))).toBe(false)
   })
+
+  it("运行期不可还原的文件槽逐项报告跳过原因，不再静默忽略", async () => {
+    const file = await makeZipFile({
+      "component-preview-size": "small",
+      "cover/logo.png": new Uint8Array([1, 2, 3]),
+    })
+    const {
+      payload,
+      report,
+    } = await loadBackupZip(file)
+
+    expect(payload).not.toBeNull()
+    expect(report.skipped).toContainEqual({
+      slotId: "imageCreation.coverFiles",
+      reason: "manualRestoreRequired",
+    })
+  })
+
+  it("新索引写入失败时保留原索引目录与文件", async () => {
+    const oldDir = path.join(ctx.dataDir, "git-push-index")
+    fs.mkdirSync(oldDir, { recursive: true })
+    fs.writeFileSync(path.join(oldDir, "old.ndjson"), "old")
+
+    const file = await makeZipFile({ "git-push-index/new.ndjson": "new" })
+    const { fileSource } = await loadBackupZip(file)
+    const failingCtx = {
+      ...ctx,
+      fs: {
+        ...fs,
+        writeFileSync: () => {
+          throw new Error("disk full")
+        },
+      },
+    } as StorageContext
+
+    await expect(fileSource!.write(failingCtx)).rejects.toThrow("disk full")
+    expect(fs.readFileSync(path.join(oldDir, "old.ndjson"), "utf8")).toBe("old")
+    expect(fs.existsSync(path.join(oldDir, "new.ndjson"))).toBe(false)
+  })
 })

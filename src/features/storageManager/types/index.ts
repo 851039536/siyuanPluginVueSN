@@ -145,7 +145,8 @@ export class StorageManager {
     }
 
     const merged = await applyPayload(ctx, payload, report, { allowNonExportable: true })
-    if (fileSource) {
+    // JSON 槽均未写成功（或已回滚）时不继续改动文件槽，避免失败后留下混合状态
+    if (fileSource && merged.failed.length === 0) {
       try {
         const restoredFiles = await fileSource.write(ctx)
         if (restoredFiles > 0) merged.applied.push("gitPush.index")

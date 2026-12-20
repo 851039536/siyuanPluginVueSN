@@ -133,6 +133,10 @@ async function handleImport(files: File[]): Promise<void> {
     } else {
       let text = formatTemplate(props.t.transfer?.importDone, report.applied.length, report.failed.length)
       if (report.snapshotPath) text += ` · ${formatTemplate(props.t.transfer?.snapshotAt, report.snapshotPath)}`
+      if (report.skipped.length) {
+        const reasons = [...new Set(report.skipped.map((item) => translateError(item.reason, props.t.errors)))]
+        text += ` · ${reasons.join("；")}`
+      }
       if (report.requiresReload) text += ` · ${props.t.transfer?.requiresReload}`
       emit("notify", "success", text)
     }

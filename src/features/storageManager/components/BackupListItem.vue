@@ -13,6 +13,7 @@
         dense
         icon="upload"
         :title="t.transfer?.restore"
+        :disabled="busy"
         @click="ask('restore')"
       />
       <!-- 删除按钮："删除" -->
@@ -23,6 +24,7 @@
         dense
         icon="delete"
         :title="t.transfer?.delete"
+        :disabled="busy"
         @click="ask('delete')"
       />
     </div>
@@ -50,9 +52,13 @@ import { formatBytes, formatTime } from "../utils"
 interface Props {
   item: PluginBackupListItem
   t: Record<string, any>
+  /** 其他备份操作进行中：禁用本行按钮，避免并发还原/删除 */
+  busy?: boolean
 }
 
-const props = defineProps<Props>()
+const props = withDefaults(defineProps<Props>(), {
+  busy: false,
+})
 const emit = defineEmits<{
   restore: [filePath: string]
   delete: [fileName: string]

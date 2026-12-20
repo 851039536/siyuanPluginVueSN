@@ -6,7 +6,7 @@
  * 旧版备份中的 `plugin.db` 会被忽略（插件已移除 SQLite）。
  */
 import JSZip from "jszip"
-import { JSON_SLOTS } from "@/config/storage"
+import { FILE_SLOTS, JSON_SLOTS } from "@/config/storage"
 import type {
   BackupResult,
   PluginBackupListItem,
@@ -27,6 +27,7 @@ import {
   isRestorableFilePath,
   MAX_BACKUP_ZIP_BYTES,
   normalizeZipPath,
+  RESTORABLE_FILE_PREFIX,
   restoreLimitError,
 } from "./restorePath"
 
@@ -94,15 +95,34 @@ async function restoreFileSlots(ctx: StorageContext, zip: JSZip): Promise<number
     files.push({ rel: normalizeZipPath(rawRel), data })
   }
 
-  // 整目录替换：先清空旧索引，避免新旧文件混合（调用方已完成全量快照）
-  const dirName = "git-push-index"
-  ctx.fs.rmSync(ctx.path.join(ctx.dataDir, dirName), { recursive: true, force: true })
-
-  for (const file of files) {
-    const target = ctx.path.join(ctx.dataDir, file.rel)
-    ctx.fs.mkdirSync(ctx.path.dirname(target), { recursive: true })
-    ctx.fs.writeFileSync(target, file.data)
+  // 先在临时目录写完所有文件，再进行目录切换：写入失败时原目录保持不变
+  const suffix = Date.now().toString(36)
+  const targetDir = ctx.path.join(ctx.dataDir, "git-push-index")
+  const tempDir = ctx.path.join(ctx.dataDir, `git-push-index.__restore_tmp_${suffix}`)
+  const oldDir = ctx.path.join(ctx.dataDir, `git-push-index.__restore_old_${suffix}`)
+  ctx.fs.mkdirSync(tempDir, { recursive: true })
+  try {
+    for (const file of files) {
+      const target = ctx.path.join(tempDir, file.rel.slice(RESTORABLE_FILE_PREFIX.length))
+      ctx.fs.mkdirSync(ctx.path.dirname(target), { recursive: true })
+      ctx.fs.writeFileSync(target, file.data)
+    }
+  } catch (error) {
+    ctx.fs.rmSync(tempDir, { recursive: true, force: true })
+    throw error
   }
+
+  // 整目录替换：旧目录先改名保留，新目录就位后再删除；切换失败则还原旧目录
+  const hadOld = ctx.fs.existsSync(targetDir)
+  if (hadOld) ctx.fs.renameSync(targetDir, oldDir)
+  try {
+    ctx.fs.renameSync(tempDir, targetDir)
+  } catch (error) {
+    if (hadOld) ctx.fs.renameSync(oldDir, targetDir)
+    ctx.fs.rmSync(tempDir, { recursive: true, force: true })
+    throw error
+  }
+  if (hadOld) ctx.fs.rmSync(oldDir, { recursive: true, force: true })
   return files.length
 }
 
@@ -164,6 +184,18 @@ export async function loadBackupZip(
   // 旧备份可能含 plugin.db：插件已移除 SQLite，明确跳过而不是静默解压
   if (zip.file("plugin.db") || zip.file("plugin.db-wal") || zip.file("plugin.db-shm")) {
     report.skipped.push({ slotId: "core.pluginDb", reason: "sqliteRemoved" })
+  }
+
+  // 备份里存在但运行期不可还原的文件槽（封面图、BFG 二进制等）：逐项报告，
+  // 由界面提示需禁用插件后手动整目录还原，不再静默忽略
+  const zipKeys = Object.keys(zip.files).map((rel) => normalizeZipPath(rel))
+  for (const slot of FILE_SLOTS) {
+    if (slot.restorable) continue
+    const present = zipKeys.some((rel) =>
+      rel === slot.key || rel.startsWith(`${slot.key}/`))
+    if (present) {
+      report.skipped.push({ slotId: slot.id, reason: "manualRestoreRequired" })
+    }
   }
 
   const hasData = Object.keys(payload.slots).length > 0

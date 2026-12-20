@@ -79,6 +79,10 @@ async function applyJsonSlots(
   allowNonExportable: boolean,
 ): Promise<void> {
   const storage = new PluginStorage(ctx.plugin)
+  // 写入前快照原值，任一槽位写入失败时把本次已写入的槽位恢复回原值
+  const snapshots: Array<{ slotId: string, key: string, original: unknown }> = []
+  let writeFailed = false
+
   for (const [key, value] of Object.entries(payload.slots || {})) {
     if (FORBIDDEN_KEYS.has(key)) continue
     const slot = JSON_BY_KEY.get(key)
@@ -91,10 +95,39 @@ async function applyJsonSlots(
       report.skipped.push({ slotId: slot.id, reason: "notExportable" })
       continue
     }
+    const before = await storage.loadSafe<unknown>(key)
+    if (!before.ok) {
+      report.failed.push({ slotId: slot.id, error: "readFailed" })
+      writeFailed = true
+      continue
+    }
     const ok = await storage.save(key, value)
-    if (ok) report.applied.push(slot.id)
-    else report.failed.push({ slotId: slot.id, error: "saveFailed" })
+    if (ok) {
+      report.applied.push(slot.id)
+      snapshots.push({ slotId: slot.id, key, original: before.value })
+    } else {
+      report.failed.push({ slotId: slot.id, error: "saveFailed" })
+      writeFailed = true
+    }
   }
+
+  if (!writeFailed) return
+
+  // 逆序回滚；回滚失败的槽位保留在 applied 中并额外报告 rollbackFailed
+  const failedRollback = new Set<string>()
+  for (let i = snapshots.length - 1; i >= 0; i--) {
+    const snap = snapshots[i]
+    const ok = snap.original === null
+      ? await storage.remove(snap.key)
+      : await storage.save(snap.key, snap.original)
+    if (!ok) {
+      failedRollback.add(snap.slotId)
+      report.failed.push({ slotId: snap.slotId, error: "rollbackFailed" })
+    }
+  }
+  // 回滚成功的槽位从 applied 中移除；回滚失败的仍视为已写入
+  const snapshotIds = new Set(snapshots.map((s) => s.slotId))
+  report.applied = report.applied.filter((id) => !snapshotIds.has(id) || failedRollback.has(id))
 }
 
 /** applyPayload 选项 */

@@ -39,6 +39,7 @@
           :key="item.fileName"
           :item="item"
           :t="t"
+          :busy="busy !== ''"
           @restore="handleRestorePath"
           @delete="handleDelete"
         />
@@ -103,7 +104,7 @@ const emit = defineEmits<{
 
 const backups = ref<PluginBackupListItem[]>([])
 const backupDir = ref("")
-const busy = ref<"" | "backup" | "restore">("")
+const busy = ref<"" | "backup" | "restore" | "delete">("")
 const uploadRef = ref<{ clear: () => void } | null>(null)
 
 function errorText(code: string | undefined): string {
@@ -137,9 +138,20 @@ async function handleCreate(): Promise<void> {
 }
 
 async function handleDelete(fileName: string): Promise<void> {
-  const ok = await props.manager.deleteBackup(fileName)
-  emit("notify", ok ? "success" : "error", ok ? (props.t.transfer?.deleted || "") : (props.t.transfer?.deleteFailed || ""))
-  if (ok) await loadBackups()
+  if (busy.value) return
+  busy.value = "delete"
+  try {
+    const ok = await props.manager.deleteBackup(fileName)
+    emit("notify", ok ? "success" : "error", ok ? (props.t.transfer?.deleted || "") : (props.t.transfer?.deleteFailed || ""))
+    if (ok) await loadBackups()
+  } catch (error) {
+    emit("notify", "error", formatTemplate(
+      props.t.transfer?.deleteFailed,
+      error instanceof Error ? error.message : String(error),
+    ))
+  } finally {
+    busy.value = ""
+  }
 }
 
 async function runRestore(file: File): Promise<void> {
@@ -164,6 +176,10 @@ async function runRestore(file: File): Promise<void> {
         report.skipped.length,
       )
       if (report.snapshotPath) text += ` · ${formatTemplate(props.t.transfer?.snapshotAt, report.snapshotPath)}`
+      if (report.skipped.length) {
+        const reasons = [...new Set(report.skipped.map((item) => translateError(item.reason, props.t.errors)))]
+        text += ` · ${reasons.join("；")}`
+      }
       if (report.requiresReload) text += ` · ${props.t.transfer?.requiresReload}`
       emit("notify", "success", text)
     }
@@ -179,6 +195,7 @@ async function runRestore(file: File): Promise<void> {
 }
 
 async function handleRestorePath(filePath: string): Promise<void> {
+  if (busy.value) return
   const node = getNodeModules()
   if (!node) {
     emit("notify", "error", errorText("dataDirUnavailable"))

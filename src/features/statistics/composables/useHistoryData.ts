@@ -3,25 +3,28 @@
 
 import type { ComputedRef } from "vue"
 import type { HistoricalDataItem } from "../types"
+import type {
+  HistorySnapshotMap,
+  KLineMetric,
+  OhlcSample,
+  StatisticsStorage,
+} from "../types/storage"
 import {
   computed,
   ref,
 } from "vue"
 import { executeSql } from "../queries/executeSql"
 import {
-  type KLineMetric,
-  type OhlcSample,
-  type StatisticsStorage,
-} from "../types/storage"
-import {
   formatDate,
   formatYmd,
 } from "../utils"
 import { mergeOhlcSamples } from "../utils/candlestick"
+import {
+  percentChange,
+  pruneHistory,
+  snapshotDelta,
+} from "../utils/history"
 import { getCurrentStats } from "./useStatistics"
-
-/** 历史快照保留上限（2 年），超出后按日期裁剪，避免 JSON 槽无界增长 */
-const MAX_HISTORY_DAYS = 730
 
 const historicalData = ref<HistoricalDataItem[]>([])
 
@@ -109,13 +112,11 @@ async function ensurePreviousActiveDayLoaded(): Promise<void> {
  * 回溯最近一个历史快照（totalNotes / totalWords），最多 7 天。
  * @param preloaded 调用方已读取的历史数据；传入则复用，避免重复读存储
  */
-async function ensurePreviousSnapshotLoaded(preloaded?: Record<string, any>): Promise<void> {
+async function ensurePreviousSnapshotLoaded(preloaded?: HistorySnapshotMap): Promise<void> {
   if (previousSnapshotLoaded) return
   try {
-    const historyData: Record<string, any> = preloaded ?? (await historyStorage?.loadHistory()) ?? {}
-    for (let i = 1; i <= MAX_BACKTRACK_DAYS; i++) {
-      const date = new Date()
-      date.setDate(date.getDate() - i)
+    const historyData: HistorySnapshotMap = preloaded ?? (await historyStorage?.loadHistory()) ?? {}
+    for (const date of backtrackDates()) {
       const dateKey = formatDate(date)
       const entry = historyData[dateKey]
       if (entry) {
@@ -133,51 +134,17 @@ async function ensurePreviousSnapshotLoaded(preloaded?: Record<string, any>): Pr
   previousSnapshotLoaded = true
 }
 
-/** 裁剪超出保留窗口的历史键（键为 YYYY-MM-DD，可直接字典序比较） */
-function pruneHistory(data: Record<string, any>, now: Date): Record<string, any> {
-  const cutoff = new Date(now)
-  cutoff.setDate(cutoff.getDate() - MAX_HISTORY_DAYS)
-  const cutoffKey = formatDate(cutoff)
-  const pruned: Record<string, any> = {}
-  for (const key of Object.keys(data)) {
-    if (key >= cutoffKey) pruned[key] = data[key]
-  }
-  return pruned
-}
+const createdChange = computed(() =>
+  percentChange(getCurrentStats()?.todayCreated, previousCounts.value?.created ?? null))
 
-const createdChange = computed(() => {
-  const prev = previousCounts.value?.created ?? null
-  const today = getCurrentStats()?.todayCreated
-  if (today === undefined) return null
-  if (prev === null) return today > 0 ? 100 : null
-  if (prev === 0) return today > 0 ? 100 : 0
-  return ((today - prev) / prev) * 100
-})
+const modifiedChange = computed(() =>
+  percentChange(getCurrentStats()?.todayModified, previousCounts.value?.modified ?? null))
 
-const modifiedChange = computed(() => {
-  const prev = previousCounts.value?.modified ?? null
-  const today = getCurrentStats()?.todayModified
-  if (today === undefined) return null
-  if (prev === null) return today > 0 ? 100 : null
-  if (prev === 0) return today > 0 ? 100 : 0
-  return ((today - prev) / prev) * 100
-})
+const notesChange = computed(() =>
+  snapshotDelta(getCurrentStats()?.totalNotes, previousSnapshot.value?.totalNotes ?? null))
 
-const notesChange = computed(() => {
-  const prev = previousSnapshot.value?.totalNotes ?? null
-  const today = getCurrentStats()?.totalNotes
-  if (today === undefined) return null
-  if (prev === null) return today > 0 ? today : null
-  return today - prev
-})
-
-const wordsChange = computed(() => {
-  const prev = previousSnapshot.value?.totalWords ?? null
-  const today = getCurrentStats()?.totalWords
-  if (today === undefined) return null
-  if (prev === null) return today > 0 ? today : null
-  return today - prev
-})
+const wordsChange = computed(() =>
+  snapshotDelta(getCurrentStats()?.totalWords, previousSnapshot.value?.totalWords ?? null))
 
 /**
  * 将当前 stats 快照写入本地 JSON，供趋势/热力图使用
@@ -185,7 +152,7 @@ const wordsChange = computed(() => {
  * @param seq 发起时的请求序号，写回前比对，过期则放弃（避免并发读改写相互覆盖）
  * @param preloaded 调用方已读取的历史数据；传入则复用，避免重复读存储
  */
-async function saveTodaySnapshot(seq: number, preloaded?: Record<string, any>): Promise<void> {
+async function saveTodaySnapshot(seq: number, preloaded?: HistorySnapshotMap): Promise<void> {
   const s = getCurrentStats()
   if (!s || !historyStorage) return
   try {
@@ -242,9 +209,9 @@ function createHistoryRecord(
   }
 }
 
-async function getHistoricalStatistics(preloaded?: Record<string, any>): Promise<HistoricalDataItem[]> {
+async function getHistoricalStatistics(preloaded?: HistorySnapshotMap): Promise<HistoricalDataItem[]> {
   try {
-    const historyData: Record<string, any> = preloaded ?? (await historyStorage?.loadHistory()) ?? {}
+    const historyData: HistorySnapshotMap = preloaded ?? (await historyStorage?.loadHistory()) ?? {}
     const today = new Date()
     const result: HistoricalDataItem[] = []
     let lastKnownStats: Pick<HistoricalDataItem, "totalNotes" | "totalWords" | "totalBlocks"> | null = null
@@ -343,7 +310,7 @@ export async function loadHistoricalData(): Promise<void> {
   previousSnapshotLoaded = false
 
   // 单次读取历史数据并在三个消费点间复用（原实现读 3 次存储）
-  let snapshot: Record<string, any>
+  let snapshot: HistorySnapshotMap
   try {
     snapshot = await storage.loadHistory()
   } catch (error) {

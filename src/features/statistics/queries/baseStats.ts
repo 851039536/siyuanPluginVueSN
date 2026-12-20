@@ -127,7 +127,7 @@ async function getBlockTypeStats(): Promise<BlockTypeStat[]> {
     ORDER BY cnt DESC
   `
   const rows = await executeSql<BlockTypeCountRow>(sqlStmt)
-  if (!rows || rows.length === 0) return []
+  if (rows.length === 0) return []
 
   return rows.map((row) => ({
     name: row.type,
@@ -214,11 +214,12 @@ export async function getStatistics(viewMode: StatsViewMode, options: StatsOptio
         (${TOTAL_TAGS_SUBQUERY}) as totalTags
     `
 
-    const [combinedResult, blockTypeStats, notebookCount, writingActivity] = await Promise.all([
+    const [combinedResult, blockTypeStats, notebookCount, writingActivity, period] = await Promise.all([
       executeSql(combinedSql),
       getBlockTypeStats(),
       getNotebookCount(),
       getWritingActivity(),
+      getPeriodStats(viewMode, options),
     ])
 
     const baseStats = combinedResult[0] || {}
@@ -236,7 +237,11 @@ export async function getStatistics(viewMode: StatsViewMode, options: StatsOptio
 
     const avgWordsPerDoc = totalNotes > 0 ? Math.round(totalWords / totalNotes) : 0
 
-    const { dailyStats, currentPeriod, periodTotalWords } = await getPeriodStats(viewMode, options)
+    const {
+      dailyStats,
+      currentPeriod,
+      periodTotalWords,
+    } = period
 
     return {
       totalNotes,

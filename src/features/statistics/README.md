@@ -16,6 +16,10 @@
 
 全部为 `PluginStorage` JSON 槽，已登记于 `src/config/storage/jsonSlots.ts`。插件卸载时 `core.destroy()` 会重置模块级单例状态（统计快照、历史状态、里程碑绑定）。
 
+- 历史快照写入时按 `YYYY-MM-DD` 合法性过滤并裁剪到最近 730 天（含今天与最旧边界），非法日期键直接丢弃
+- `statistics-settings` 读写在 `types/storage.ts` 内经 `normalizeStatisticsSettings` 归一化：只接受布尔开关与下拉白名单内的间隔（1/5/10/30/60/120/360 分钟），损坏数据回退默认值
+- `saveHistory` / `saveSettings` 写盘失败时抛错，由 `useHistoryData` 与面板调用处捕获并记录日志
+
 ## 目录结构
 
 ```
@@ -37,6 +41,8 @@ src/features/statistics/
 ├── styles/                         # SCSS（index.scss 仅 Token/mixin，零 CSS；panel.scss 根面板；utilities.scss 跨组件工具类；其余为组件独立文件）
 ├── types/                          # 类型定义 + 存储 + 里程碑规则
 └── utils/                          # 纯工具函数（milestones/achievements 等）
+    ├── history.ts                  # 历史快照纯计算：保留期裁剪、环比百分比、累计量增量
+    └── history.spec.ts             # 上述函数的边界单测（730 天边界、非法键、环比分支）
 ```
 
 ### 组件组织规范（功能专属文件夹）

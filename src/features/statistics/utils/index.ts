@@ -1,8 +1,3 @@
-// 统计模块纯工具函数：日期/数字格式化、笔记本过滤、文档映射等
-/**
- * 格式化时间戳为 HH:MM 字符串
- */
-import { openBlock } from "@/utils/domUtils"
 import type {
   ActivitySummary,
   ChangedDoc,
@@ -11,6 +6,8 @@ import type {
   NotebookRankingRow,
   ReportPeriod,
 } from "../types"
+// 统计模块纯工具函数：日期/数字格式化、笔记本过滤、文档映射等
+import { openBlock } from "@/utils/domUtils"
 
 /**
  * 解析成就文案：内置成就的 title/description 为 i18n 键，自定义成就为用户输入的字面文本。
@@ -149,9 +146,7 @@ export function parseYmd(ymd: string): Date {
  */
 export function isToday(dateStr: string): boolean {
   if (!dateStr) return false
-  const today = new Date()
-  const todayStr = `${today.getFullYear()}-${padZero(today.getMonth() + 1)}-${padZero(today.getDate())}`
-  return dateStr === todayStr
+  return dateStr === formatDate(new Date())
 }
 
 /**

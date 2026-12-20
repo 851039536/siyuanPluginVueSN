@@ -14,6 +14,15 @@ import {
   formatDateTime,
 } from "./executeSql"
 
+/** 把聚合行按分组字段（date/month/year）索引为「键 → 字数和」 */
+function indexTotals(rows: AggregationRow[], field: "date" | "month" | "year"): Map<string, number> {
+  const map = new Map<string, number>()
+  for (const row of rows) {
+    map.set(String(row[field]), row.total || 0)
+  }
+  return map
+}
+
 async function getWordCountAggregation(
   startDate: string,
   endDate: string,
@@ -49,10 +58,7 @@ export async function getDailyStats(days: number): Promise<DailyWordCount[]> {
   const queryResult = await getWordCountAggregation(startDateStr, endDateStr, 8, "date")
 
   // 以紧凑 YYYYMMDD 为键，避免解析-重拼往返
-  const dateMap = new Map<string, number>()
-  queryResult.forEach((row) => {
-    dateMap.set(String(row.date), row.total || 0)
-  })
+  const dateMap = indexTotals(queryResult, "date")
 
   const result: DailyWordCount[] = []
   for (let i = days - 1; i >= 0; i--) {
@@ -89,10 +95,7 @@ export async function getWeeklyStats(weeks: number): Promise<DailyWordCount[]> {
 
   const queryResult = await getWordCountAggregation(startDate, endDate, 8, "date")
 
-  const dateMap = new Map<string, number>()
-  queryResult.forEach((row) => {
-    dateMap.set(String(row.date), row.total || 0)
-  })
+  const dateMap = indexTotals(queryResult, "date")
 
   const result: DailyWordCount[] = []
   for (let i = weeks - 1; i >= 0; i--) {
@@ -132,10 +135,7 @@ export async function getMonthlyStatsRange(years: number): Promise<DailyWordCoun
 
   const queryResult = await getWordCountAggregation(startDate, endDate, 6, "month")
 
-  const monthMap = new Map<string, number>()
-  queryResult.forEach((row) => {
-    monthMap.set(String(row.month), row.total || 0)
-  })
+  const monthMap = indexTotals(queryResult, "month")
 
   const result: DailyWordCount[] = []
   for (let y = startYear; y <= currentYear; y++) {
@@ -166,10 +166,7 @@ export async function getYearlyStats(selectedYear: number): Promise<DailyWordCou
 
   const queryResult = await getWordCountAggregation(startDate, endDate, 4, "year")
 
-  const yearMap = new Map<string, number>()
-  queryResult.forEach((row) => {
-    yearMap.set(String(row.year), row.total || 0)
-  })
+  const yearMap = indexTotals(queryResult, "year")
 
   const result: DailyWordCount[] = []
   for (let i = 4; i >= 0; i--) {

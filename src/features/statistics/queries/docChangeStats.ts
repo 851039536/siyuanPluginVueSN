@@ -161,8 +161,8 @@ export async function getDateChangedDocs(dateStr: string, limit: number = 512): 
   ])
 
   return {
-    newDocs: mapChangedDocs(newRows || [], "created"),
-    modifiedDocs: mapChangedDocs(modifiedRows || [], "updated"),
+    newDocs: mapChangedDocs(newRows, "created"),
+    modifiedDocs: mapChangedDocs(modifiedRows, "updated"),
   }
 }
 
@@ -209,8 +209,8 @@ export async function getDateRangeChangeStats(startStr: string, endStr: string):
 
   const newMap = new Map<string, number>()
   const modifiedMap = new Map<string, number>()
-  ;(newRows || []).forEach((r) => newMap.set(r.date, Number(r.cnt || 0)))
-  ;(modifiedRows || []).forEach((r) => modifiedMap.set(r.date, Number(r.cnt || 0)))
+  newRows.forEach((r) => newMap.set(r.date, Number(r.cnt || 0)))
+  modifiedRows.forEach((r) => modifiedMap.set(r.date, Number(r.cnt || 0)))
 
   for (
     let d = new Date(startDate);

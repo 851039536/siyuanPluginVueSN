@@ -36,6 +36,7 @@
     <!-- 大小 / 更新时间 / 存储键 -->
     <div class="sm-slot__meta">
       <span v-if="usage.missing" class="sm-slot__missing">{{ t.missing }}</span>
+      <span v-else-if="usage.truncated" :title="t.errors?.['scan-truncated']">≥ {{ formatBytes(usage.bytes) }}</span>
       <span v-else>{{ formatBytes(usage.bytes) }}</span>
       <span v-if="usage.updatedAt">{{ formatTime(usage.updatedAt) }}</span>
       <code class="sm-slot__key" :title="usage.key">{{ usage.key }}</code>

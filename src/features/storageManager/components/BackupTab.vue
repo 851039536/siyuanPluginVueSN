@@ -84,6 +84,7 @@ import Button from "@/components/Button.vue"
 import FileUpload from "@/components/FileUpload.vue"
 import Panel from "@/components/Panel.vue"
 import { getNodeModules } from "@/utils/nodeModules"
+import { formatTemplate, translateError } from "../utils"
 import BackupListItem from "./BackupListItem.vue"
 import ModuleTransfer from "./ModuleTransfer.vue"
 import PathBar from "./PathBar.vue"
@@ -105,13 +106,8 @@ const backupDir = ref("")
 const busy = ref<"" | "backup" | "restore">("")
 const uploadRef = ref<{ clear: () => void } | null>(null)
 
-function fill(template: string | undefined, ...args: (string | number)[]): string {
-  return (template || "").replace(/\{(\d+)\}/g, (_match, index) => String(args[Number(index)] ?? ""))
-}
-
 function errorText(code: string | undefined): string {
-  if (!code) return ""
-  return props.t.errors?.[code] || code
+  return translateError(code, props.t.errors)
 }
 
 async function loadBackups(): Promise<void> {
@@ -128,10 +124,10 @@ async function handleCreate(): Promise<void> {
   busy.value = "backup"
   try {
     const result = await props.manager.createFullBackup()
-    emit("notify", "success", fill(props.t.transfer?.backupDone, result.fileName))
+    emit("notify", "success", formatTemplate(props.t.transfer?.backupDone, result.fileName))
     await loadBackups()
   } catch (error) {
-    emit("notify", "error", fill(
+    emit("notify", "error", formatTemplate(
       props.t.transfer?.backupFailed,
       error instanceof Error ? error.message : String(error),
     ))
@@ -153,7 +149,7 @@ async function runRestore(file: File): Promise<void> {
     const report = await props.manager.restoreFromZip(file)
     const failed = report.failed[0]
     if (failed) {
-      emit("notify", "error", fill(
+      emit("notify", "error", formatTemplate(
         props.t.transfer?.restorePartial,
         report.applied.length,
         report.failed.length,
@@ -161,19 +157,19 @@ async function runRestore(file: File): Promise<void> {
         errorText(failed.error),
       ))
     } else {
-      let text = fill(
+      let text = formatTemplate(
         props.t.transfer?.restoreDone,
         report.applied.length,
         report.failed.length,
         report.skipped.length,
       )
-      if (report.snapshotPath) text += ` · ${fill(props.t.transfer?.snapshotAt, report.snapshotPath)}`
+      if (report.snapshotPath) text += ` · ${formatTemplate(props.t.transfer?.snapshotAt, report.snapshotPath)}`
       if (report.requiresReload) text += ` · ${props.t.transfer?.requiresReload}`
       emit("notify", "success", text)
     }
     emit("done")
   } catch (error) {
-    emit("notify", "error", fill(
+    emit("notify", "error", formatTemplate(
       props.t.transfer?.restoreFailed,
       error instanceof Error ? error.message : String(error),
     ))
@@ -193,7 +189,7 @@ async function handleRestorePath(filePath: string): Promise<void> {
     const fileName = node.path.basename(filePath)
     await runRestore(new File([new Uint8Array(buffer)], fileName, { type: "application/zip" }))
   } catch (error) {
-    emit("notify", "error", fill(
+    emit("notify", "error", formatTemplate(
       props.t.transfer?.restoreFailed,
       error instanceof Error ? error.message : String(error),
     ))

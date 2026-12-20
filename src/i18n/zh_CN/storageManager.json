@@ -104,9 +104,14 @@
       "slotNotRegistered": "槽位未登记",
       "notResettable": "该槽位不允许清空",
       "removeFailed": "删除失败",
+      "restoreFailed": "还原文件槽失败",
       "sqliteRemoved": "插件已移除 SQLite，旧备份中的 plugin.db 已跳过",
       "no-data-dir": "插件数据目录未就绪",
-      "read-failed": "读取失败"
+      "read-failed": "读取失败",
+      "scan-truncated": "文件数量达到扫描上限，显示为下限值",
+      "tooManyFiles": "备份内文件数量超过还原上限（5000 个），已中止",
+      "restoreTooLarge": "备份内待还原文件总大小超过上限（256 MB），已中止",
+      "backupTooLarge": "上传的备份文件超过大小上限（128 MB），已中止"
     }
   }
 }

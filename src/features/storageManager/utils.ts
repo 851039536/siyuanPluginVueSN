@@ -17,7 +17,7 @@ export function formatBytes(bytes: number): string {
 export function formatTime(timestamp?: number): string {
   if (!timestamp) return "—"
   const date = new Date(timestamp)
-  const pad = (n: number) => String(n).padStart(2, "0")
+  const pad = (n: number): string => String(n).padStart(2, "0")
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
     + ` ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
@@ -30,4 +30,21 @@ export function isGrowthWarning(growth: boolean, bytes: number): boolean {
 /** 求和 */
 export function sum(values: number[]): number {
   return values.reduce((total, value) => total + value, 0)
+}
+
+/** 填充 `{0}` / `{1}` 形式的占位符；模板缺失返回空串，缺失参数为空串 */
+export function formatTemplate(template: string | undefined, ...args: (string | number)[]): string {
+  return (template || "").replace(/\{(\d+)\}/g, (_match, index) => String(args[Number(index)] ?? ""))
+}
+
+/** 是否为「文件/目录不存在」错误（区别于权限不足等读取失败） */
+export function isNotFoundError(error: unknown): boolean {
+  return typeof error === "object" && error !== null
+    && (error as { code?: unknown }).code === "ENOENT"
+}
+
+/** 错误码转文案：优先查 i18n.errors，查不到时原样返回错误码，空码返回空串 */
+export function translateError(code: string | undefined, errors?: Record<string, string>): string {
+  if (!code) return ""
+  return errors?.[code] ?? code
 }

@@ -29,6 +29,8 @@ storageManager/
 │   ├── inventory.ts         # 用量盘点（stat / 递归文件统计）
 │   ├── moduleTransfer.ts    # 按模块导出/导入（JSON 槽）
 │   ├── backup.ts            # 全量备份 / zip 逻辑还原
+│   ├── restorePath.ts       # 可还原文件槽的 zip 路径校验与条目/体积上限（纯函数）
+│   ├── restorePath.spec.ts  # 路径逃逸、反斜杠与上限判定的单元测试
 │   └── reset.ts             # 单槽清空
 ├── types/
 │   ├── index.ts             # StorageManager 类（对外 API）
@@ -70,6 +72,8 @@ destroy(): void
 ## 安全边界
 
 - 运行中只做**逻辑还原**（JSON 按 key 写回、`git-push-index` 整目录替换）；二进制整目录还原需禁用插件后手动进行（见 `docs/参考/persistence.md`）。
+- 还原 `git-push-index` 时只接受该目录下的普通相对路径（按路径段拒绝 `..`、`.`、空段与反斜杠逃逸），所有条目先解压到内存并核对上限后才清空旧目录：上传 zip ≤ 128 MiB、条目数 ≤ 5000、解压后总大小 ≤ 256 MiB，超限整体中止并给出对应错误提示。
+- 盘点读取槽位时只把 `ENOENT` 视为缺失；权限不足等其他读取错误显示为「读取失败」。文件槽扫描达到 5000 项上限时大小显示为 `≥ 值`，不再当作精确统计。
 - 敏感槽位（密码哈希、令牌、API Key、请求凭据）导出默认排除，需用户显式勾选；core 槽位与高敏槽位不可清空。
 
 ## 平台支持

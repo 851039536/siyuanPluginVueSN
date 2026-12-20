@@ -23,9 +23,12 @@ import type {
   ModuleExportPayload,
 } from "../types/model"
 import type { StorageContext } from "./context"
-
-/** 可还原的文件槽前缀（与注册表 gitPush.index 对应） */
-const RESTORABLE_FILE_PREFIX = "git-push-index/"
+import {
+  isRestorableFilePath,
+  MAX_BACKUP_ZIP_BYTES,
+  normalizeZipPath,
+  restoreLimitError,
+} from "./restorePath"
 
 async function getWorkspaceRoot(): Promise<string> {
   return readWorkspaceDir()
@@ -57,27 +60,50 @@ export async function deleteBackup(fileName: string): Promise<boolean> {
   return root ? deletePluginBackup(root, fileName) : false
 }
 
-/** 还原可还原的文件槽（仅 git-push-index；带 zip-slip 防护） */
+/**
+ * 声明未压缩体积（JSZip 内部字段，仅用于解压前提前拒绝超大条目；
+ * 取不到时返回 0，仍会在解压后按实际字节数复检）。
+ */
+function declaredEntrySize(entry: JSZip.JSZipObject): number {
+  const data = (entry as unknown as { _data?: { uncompressedSize?: unknown } })._data
+  return typeof data?.uncompressedSize === "number" ? data.uncompressedSize : 0
+}
+
+/** 还原可还原的文件槽（仅 git-push-index；带 zip-slip 与体积上限防护） */
 async function restoreFileSlots(ctx: StorageContext, zip: JSZip): Promise<number> {
-  const entries = Object.entries(zip.files).filter(([rawRel, entry]) => {
-    const rel = rawRel.replace(/\\/g, "/")
-    return !entry.dir && rel.startsWith(RESTORABLE_FILE_PREFIX) && !rel.includes("..")
-  })
+  const entries = Object.entries(zip.files).filter(([rawRel, entry]) =>
+    !entry.dir && isRestorableFilePath(rawRel))
   if (!entries.length) return 0
 
+  const countError = restoreLimitError(entries.length, 0)
+  if (countError) throw new Error(countError)
+
+  // 先把所有条目解压到内存并核对总大小：任何读取/超限失败都发生在改动磁盘之前
+  let totalBytes = 0
+  const files: Array<{ rel: string, data: Uint8Array }> = []
+  for (const [rawRel, entry] of entries) {
+    const declared = declaredEntrySize(entry)
+    totalBytes += declared
+    const exceeded = restoreLimitError(0, totalBytes)
+    if (exceeded) throw new Error(exceeded)
+    const data = await entry.async("nodebuffer") as Uint8Array
+    // 以实际解压大小修正累计值（声明值可能不准确）
+    totalBytes += data.length - declared
+    const actualExceeded = restoreLimitError(0, totalBytes)
+    if (actualExceeded) throw new Error(actualExceeded)
+    files.push({ rel: normalizeZipPath(rawRel), data })
+  }
+
   // 整目录替换：先清空旧索引，避免新旧文件混合（调用方已完成全量快照）
-  const dirName = RESTORABLE_FILE_PREFIX.replace(/\/$/, "")
+  const dirName = "git-push-index"
   ctx.fs.rmSync(ctx.path.join(ctx.dataDir, dirName), { recursive: true, force: true })
 
-  let count = 0
-  for (const [rawRel, entry] of entries) {
-    const rel = rawRel.replace(/\\/g, "/")
-    const target = ctx.path.join(ctx.dataDir, rel)
+  for (const file of files) {
+    const target = ctx.path.join(ctx.dataDir, file.rel)
     ctx.fs.mkdirSync(ctx.path.dirname(target), { recursive: true })
-    ctx.fs.writeFileSync(target, await entry.async("nodebuffer"))
-    count++
+    ctx.fs.writeFileSync(target, file.data)
   }
-  return count
+  return files.length
 }
 
 /** 可还原文件槽的写回句柄：等全量快照完成后再执行，避免快照失败时已改动文件 */
@@ -98,6 +124,11 @@ export async function loadBackupZip(
     skipped: [],
     failed: [],
     requiresReload: false,
+  }
+
+  if (file.size > MAX_BACKUP_ZIP_BYTES) {
+    report.failed.push({ slotId: "*", error: "backupTooLarge" })
+    return { payload: null, report, fileSource: null }
   }
 
   let zip: JSZip
@@ -136,10 +167,8 @@ export async function loadBackupZip(
   }
 
   const hasData = Object.keys(payload.slots).length > 0
-  const hasFiles = Object.keys(zip.files).some((rel) => {
-    const normalized = rel.replace(/\\/g, "/")
-    return normalized.startsWith(RESTORABLE_FILE_PREFIX) && zip.files[rel]?.dir !== true
-  })
+  const hasFiles = Object.keys(zip.files).some((rel) =>
+    zip.files[rel]?.dir !== true && isRestorableFilePath(rel))
   if (!hasData && !hasFiles) {
     // 常见误选：把「整工作区备份 data-*.zip」当成插件备份上传
     report.failed.push({ slotId: "*", error: "noRestorableData" })

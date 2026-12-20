@@ -14,6 +14,8 @@ export interface SlotUsage {
   updatedAt?: number
   /** 槽位在磁盘/浏览器中不存在 */
   missing: boolean
+  /** 文件槽条目数达到扫描上限，字节数为下限（UI 显示 ≥） */
+  truncated?: boolean
   /** 不可用原因码：no-node / no-data-dir / read-failed */
   unavailableReason?: string
 }

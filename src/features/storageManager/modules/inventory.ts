@@ -17,7 +17,7 @@ import type {
   SlotUsage,
   StorageInventory,
 } from "../types/model"
-import { isGrowthWarning, sum } from "../utils"
+import { isNotFoundError, isGrowthWarning, sum } from "../utils"
 import type { StorageContext } from "./context"
 
 /** 单个文件槽递归统计的条目上限（超出显示 ≥ 并由 UI 提示） */
@@ -40,8 +40,14 @@ function measureJson(ctx: StorageContext, slot: StorageSlot): SlotUsage {
     usage.bytes = stat.size
     usage.updatedAt = stat.mtimeMs
     usage.missing = false
-  } catch {
-    usage.missing = true
+  } catch (error) {
+    // 仅「不存在」算缺失；权限不足等错误必须显式标为读取失败
+    if (isNotFoundError(error)) {
+      usage.missing = true
+    } else {
+      usage.missing = false
+      usage.unavailableReason = "read-failed"
+    }
   }
   return usage
 }
@@ -53,7 +59,11 @@ function measureFile(ctx: StorageContext, slot: StorageSlot): SlotUsage {
   let rootStat: import("node:fs").Stats
   try {
     rootStat = ctx.fs.statSync(root)
-  } catch {
+  } catch (error) {
+    if (!isNotFoundError(error)) {
+      usage.missing = false
+      usage.unavailableReason = "read-failed"
+    }
     return usage
   }
 
@@ -93,6 +103,8 @@ function measureFile(ctx: StorageContext, slot: StorageSlot): SlotUsage {
   walk(root)
   usage.bytes = bytes
   usage.missing = false
+  // 达到条目上限即标记为下限值，避免把被截断的统计显示成精确大小
+  usage.truncated = count >= FILE_SCAN_LIMIT
   return usage
 }
 
@@ -104,6 +116,7 @@ function measureLocalStorage(slot: StorageSlot): SlotUsage {
     usage.bytes = new TextEncoder().encode(value).length
     usage.missing = false
   } catch {
+    usage.missing = false
     usage.unavailableReason = "read-failed"
   }
   return usage

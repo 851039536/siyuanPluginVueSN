@@ -6450,9 +6450,14 @@
       "slotNotRegistered": "Slot is not registered",
       "notResettable": "This slot cannot be cleared",
       "removeFailed": "Delete failed",
+      "restoreFailed": "Failed to restore file slot",
       "sqliteRemoved": "SQLite has been removed; plugin.db in this backup was skipped",
       "no-data-dir": "Plugin data directory is not ready",
-      "read-failed": "Read failed"
+      "read-failed": "Read failed",
+      "scan-truncated": "File count reached the scan limit; the size shown is a lower bound",
+      "tooManyFiles": "The backup contains more files than the restore limit (5000); aborted",
+      "restoreTooLarge": "Files to restore exceed the total size limit (256 MB); aborted",
+      "backupTooLarge": "The uploaded backup exceeds the size limit (128 MB); aborted"
     }
   },
   "superPanel": {

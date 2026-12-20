@@ -153,7 +153,7 @@ export class StorageManager {
         // 文件槽写失败不回滚已写回的 JSON 槽，但必须在报告里显式失败
         merged.failed.push({
           slotId: "gitPush.index",
-          error: error instanceof Error ? error.message : "removeFailed",
+          error: error instanceof Error ? error.message : "restoreFailed",
         })
       }
     }

@@ -62,6 +62,7 @@ import Listbox from "@/components/Listbox.vue"
 import Panel from "@/components/Panel.vue"
 import Switch from "@/components/Switch.vue"
 import { triggerBlobDownload } from "@/utils/domUtils"
+import { formatTemplate, translateError } from "../utils"
 
 interface Props {
   manager: StorageManager
@@ -97,13 +98,8 @@ watch(
   { immediate: true },
 )
 
-function fill(template: string | undefined, ...args: (string | number)[]): string {
-  return (template || "").replace(/\{(\d+)\}/g, (_match, index) => String(args[Number(index)] ?? ""))
-}
-
 function errorText(code: string | undefined): string {
-  if (!code) return ""
-  return props.t.errors?.[code] || code
+  return translateError(code, props.t.errors)
 }
 
 async function handleExport(): Promise<void> {
@@ -116,7 +112,7 @@ async function handleExport(): Promise<void> {
     triggerBlobDownload(blob, `storage-export-${Date.now()}.json`)
     emit("notify", "success", props.t.transfer?.exportDone || "")
   } catch (error) {
-    emit("notify", "error", fill(
+    emit("notify", "error", formatTemplate(
       props.t.transfer?.exportFailed,
       error instanceof Error ? error.message : String(error),
     ))
@@ -133,16 +129,16 @@ async function handleImport(files: File[]): Promise<void> {
     const report = await props.manager.importModule(file)
     const failed = report.failed[0]
     if (failed) {
-      emit("notify", "error", fill(props.t.transfer?.importFailed, errorText(failed.error)))
+      emit("notify", "error", formatTemplate(props.t.transfer?.importFailed, errorText(failed.error)))
     } else {
-      let text = fill(props.t.transfer?.importDone, report.applied.length, report.failed.length)
-      if (report.snapshotPath) text += ` · ${fill(props.t.transfer?.snapshotAt, report.snapshotPath)}`
+      let text = formatTemplate(props.t.transfer?.importDone, report.applied.length, report.failed.length)
+      if (report.snapshotPath) text += ` · ${formatTemplate(props.t.transfer?.snapshotAt, report.snapshotPath)}`
       if (report.requiresReload) text += ` · ${props.t.transfer?.requiresReload}`
       emit("notify", "success", text)
     }
     emit("done")
   } catch (error) {
-    emit("notify", "error", fill(
+    emit("notify", "error", formatTemplate(
       props.t.transfer?.importFailed,
       error instanceof Error ? error.message : String(error),
     ))

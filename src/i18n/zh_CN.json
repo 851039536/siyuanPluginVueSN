@@ -5923,6 +5923,8 @@
     "untitled": "无标题",
     "openDocHint": "点击打开文档",
     "noRangeChanges": "该范围无变更",
+    "deletedDocsLoadError": "删除记录加载失败，请稍后重试",
+    "historySaveFailed": "历史快照保存失败，趋势与热力图可能不是最新数据",
     "yesterdayLabel": "昨天",
     "thisWeekLabel": "本周",
     "earlierLabel": "更早",

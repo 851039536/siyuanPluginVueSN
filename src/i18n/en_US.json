@@ -5923,6 +5923,8 @@
     "untitled": "Untitled",
     "openDocHint": "Click to open document",
     "noRangeChanges": "No changes in this range",
+    "deletedDocsLoadError": "Failed to load deleted documents. Please try again later.",
+    "historySaveFailed": "Failed to save the history snapshot. Trend and heatmap data may be out of date.",
     "yesterdayLabel": "Yesterday",
     "thisWeekLabel": "This Week",
     "earlierLabel": "Earlier",

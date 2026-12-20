@@ -18,7 +18,10 @@
 
 - 历史快照写入时按 `YYYY-MM-DD` 合法性过滤并裁剪到最近 730 天（含今天与最旧边界），非法日期键直接丢弃
 - `statistics-settings` 读写在 `types/storage.ts` 内经 `normalizeStatisticsSettings` 归一化：只接受布尔开关与下拉白名单内的间隔（1/5/10/30/60/120/360 分钟），损坏数据回退默认值
-- `saveHistory` / `saveSettings` 写盘失败时抛错，由 `useHistoryData` 与面板调用处捕获并记录日志
+- `saveHistory` / `saveSettings` 写盘失败时抛错，由 `useHistoryData` 与面板调用处捕获并记录日志；今日快照写盘失败时面板顶部显示警告提示，下次保存成功后自动消失
+- 删除文档记录依赖内核数据历史，查询失败不再退化为空列表：文档变化区块保留新增/修改列表并显示「删除记录加载失败」提示
+
+刷新入口统一为 `composables/useRefreshCoordinator.ts` 的 `refreshAllStatistics()`：核心统计 → 历史快照 → 广播自加载 Tab，面板手动刷新、启动预载与定时刷新共用同一路径。`loading` 由 `withStatisticsLoading` 按引用计数维护，全量刷新与切换时段的刷新重叠时不会被先结束的一方提前关闭。
 
 ## 目录结构
 

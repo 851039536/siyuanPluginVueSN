@@ -27,6 +27,8 @@ import {
 import { getCurrentStats } from "./useStatistics"
 
 const historicalData = ref<HistoricalDataItem[]>([])
+/** 今日历史快照是否写盘失败：由面板显示可见提示，下次写入成功后自动清除 */
+const historySaveFailed = ref(false)
 
 // 最近有活跃数据的日期（非 0 新增/修改）：回溯最多 7 天，
 // 避免前一天为 0 时显示"骤降/骤升"的误导性对比
@@ -54,6 +56,7 @@ export function resetHistoryState(): void {
   loadSeq++
   historyStorage = null
   historicalData.value = []
+  historySaveFailed.value = false
   previousCounts.value = null
   previousSnapshot.value = null
   previousLoaded = false
@@ -182,8 +185,10 @@ async function saveTodaySnapshot(seq: number, preloaded?: HistorySnapshotMap): P
       ohlc: mergeOhlcSamples(prevOhlc, currentOhlcValues),
     }
     await historyStorage.saveHistory(pruneHistory(nextData, today))
+    historySaveFailed.value = false
   } catch (error) {
     console.error("保存今日快照失败:", error)
+    historySaveFailed.value = true
   }
 }
 
@@ -341,6 +346,7 @@ export async function loadHistoricalData(): Promise<void> {
 
 export function useHistoryData(): {
   historicalData: typeof historicalData
+  historySaveFailed: typeof historySaveFailed
   createdChange: ComputedRef<number | null>
   modifiedChange: ComputedRef<number | null>
   notesChange: ComputedRef<number | null>
@@ -349,6 +355,7 @@ export function useHistoryData(): {
 } {
   return {
     historicalData,
+    historySaveFailed,
     createdChange,
     modifiedChange,
     notesChange,

@@ -35,6 +35,15 @@
       </button>
     </div>
 
+    <!-- 删除记录加载失败提示（失败不再伪装成空列表） -->
+    <div
+      v-if="deletedLoadFailed"
+      class="changed-docs-error"
+      role="alert"
+    >
+      {{ i18n.deletedDocsLoadError }}
+    </div>
+
     <!-- ========== 最近更新模式 ========== -->
     <template v-if="docRange === 'recent'">
       <RecentUpdatedList
@@ -230,6 +239,8 @@ const changedDocs = ref<DateChangedResult>(EMPTY_CHANGED_DOCS)
 const changedDocsLoading = ref(false)
 const deletedDocs = ref<DeletedDoc[]>([])
 const rangeDeletedDocs = ref<DeletedDoc[]>([])
+/** 删除记录加载失败：用于在区块内给出可见提示，避免与「无删除」混淆 */
+const deletedLoadFailed = ref(false)
 
 type DocRangeType = 'today' | '3d' | '7d' | '1m' | '6m' | 'recent'
 const docRange = ref<DocRangeType>('3d')
@@ -350,6 +361,7 @@ async function switchDocRange(range: DocRangeType) {
   deletedDocs.value = []
   rangeDeletedDocs.value = []
   rangeStats.value = []
+  deletedLoadFailed.value = false
 
   if (range === 'recent') {
     await loadRecentDocs(seq)
@@ -421,9 +433,13 @@ async function loadRangeDeletedDocs(startStr: string, endStr: string, seq: numbe
     const result = await props.onGetDeletedDocsInRange(startStr, endStr)
     if (seq !== reqSeq) return
     rangeDeletedDocs.value = result
+    if (seq === reqSeq) deletedLoadFailed.value = false
   } catch (e) {
     console.error("加载范围删除文档失败:", e)
-    if (seq === reqSeq) rangeDeletedDocs.value = []
+    if (seq === reqSeq) {
+      rangeDeletedDocs.value = []
+      deletedLoadFailed.value = true
+    }
   }
 }
 
@@ -436,9 +452,17 @@ async function drillIntoDate(dateStr: string) {
 async function loadDateChangedDocs(dateStr: string, seq: number) {
   if (!props.onGetDateChangedDocs) return
   changedDocsLoading.value = true
+  deletedLoadFailed.value = false
   try {
     const changed = await props.onGetDateChangedDocs(dateStr)
-    const deleted = (await props.onGetDeletedDocs?.(dateStr)) ?? []
+    let deleted: DeletedDoc[] = []
+    try {
+      deleted = (await props.onGetDeletedDocs?.(dateStr)) ?? []
+    } catch (e) {
+      // 删除记录依赖内核数据历史，失败时保留新增/修改列表并单独给出提示
+      console.error("加载删除文档失败:", e)
+      if (seq === reqSeq) deletedLoadFailed.value = true
+    }
     if (seq !== reqSeq) return
     changedDocs.value = changed
     deletedDocs.value = deleted

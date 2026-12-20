@@ -3,7 +3,7 @@
 
 import {
   refreshStatisticsData,
-  useStatistics,
+  withStatisticsLoading,
 } from "./useStatistics"
 import { loadHistoricalData } from "./useHistoryData"
 import { notifyStatisticsRefresh } from "./useStatisticsRefresh"
@@ -14,15 +14,11 @@ import { clearReportCache } from "../queries/reportStats"
  * 核心统计失败时直接抛出（由调用方显示错误），历史快照不落盘。
  */
 export async function refreshAllStatistics(): Promise<void> {
-  const { loading } = useStatistics()
-  loading.value = true
-  try {
+  await withStatisticsLoading(async () => {
     // 报告缓存以会话为界：全量刷新时失效，避免展示刷新前的旧报告
     clearReportCache()
     await refreshStatisticsData()
     await loadHistoricalData()
     notifyStatisticsRefresh()
-  } finally {
-    loading.value = false
-  }
+  })
 }

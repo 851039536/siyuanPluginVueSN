@@ -33,6 +33,15 @@
       </div>
     </Message>
 
+    <!-- 历史快照写盘失败提示（不阻断其他统计展示，下次保存成功后自动消失） -->
+    <Message
+      v-if="historySaveFailed"
+      severity="warn"
+      class="statistics-load-error"
+    >
+      {{ i18n.historySaveFailed }}
+    </Message>
+
     <!-- Tab 栏 -->
     <div class="tab-bar">
       <button
@@ -148,7 +157,7 @@ import TrendTab from "./components/trend/index.vue"
 import StatisticsHeader from "./components/common/StatisticsHeader.vue"
 import { useHistoryData } from "./composables/useHistoryData"
 import { useMilestoneStorage } from "./composables/useMilestoneStorage"
-import { useStatistics } from "./composables/useStatistics"
+import { useStatistics, withStatisticsLoading } from "./composables/useStatistics"
 import { refreshAllStatistics } from "./composables/useRefreshCoordinator"
 import {
   getDateChangedDocs,
@@ -239,6 +248,7 @@ const statisticsStorage = new StatisticsStorage(props.plugin)
 
 const {
   historicalData,
+  historySaveFailed,
   createdChange,
   modifiedChange,
   notesChange,
@@ -322,14 +332,11 @@ function handleAutoRefreshChange(interval: number): void {
 
 // 切换视图模式/时间范围时只重查时段统计（柱状图），避免重跑全量统计导致卡顿
 watch([viewMode, dayRange, monthYearRange, selectedYear], async () => {
-  loading.value = true
   try {
-    await refreshPeriodOnly()
+    await withStatisticsLoading(() => refreshPeriodOnly())
   } catch (error) {
     console.error("刷新时段统计失败:", error)
     statsError.value = error instanceof Error ? error.message : String(error)
-  } finally {
-    loading.value = false
   }
 })
 

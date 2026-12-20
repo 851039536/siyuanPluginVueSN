@@ -15,6 +15,8 @@ import {
 import { getPeriodStats, getStatistics } from "../queries"
 
 const loading = ref(false)
+/** 正在进行的异步统计任务数：多个任务重叠时，最后一个结束才关闭 loading */
+let loadingTaskCount = 0
 const stats = ref<StatisticsData | null>(null)
 const lastUpdateTime = ref("")
 const statsError = ref<string | null>(null)
@@ -86,9 +88,25 @@ export async function refreshPeriodStatistics(): Promise<void> {
   }
 }
 
+/**
+ * 以引用计数方式包裹刷新任务：任务重叠（如全量刷新未结束时切换时段）时，
+ * 先结束的任务不会把仍在进行的任务对应的 loading 提前关掉。
+ */
+export async function withStatisticsLoading<T>(task: () => Promise<T>): Promise<T> {
+  loadingTaskCount++
+  loading.value = true
+  try {
+    return await task()
+  } finally {
+    loadingTaskCount = Math.max(0, loadingTaskCount - 1)
+    loading.value = loadingTaskCount > 0
+  }
+}
+
 /** 插件卸载时重置模块级状态，避免跨插件实例残留旧数据 */
 export function resetStatisticsState(): void {
   statsVersion++
+  loadingTaskCount = 0
   loading.value = false
   stats.value = null
   statsError.value = null

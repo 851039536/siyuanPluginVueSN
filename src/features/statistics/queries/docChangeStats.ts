@@ -116,7 +116,8 @@ export async function getDeletedDocsInRange(
     return deleted
   } catch (e) {
     console.error("获取范围删除文档失败:", e)
-    return []
+    // 失败不能退化成空列表，否则界面会把查询失败误报为「没有删除文档」
+    throw e
   }
 }
 

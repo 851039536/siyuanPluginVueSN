@@ -30,7 +30,7 @@
     font-size: $t-2xs;
     color: var(--b3-theme-primary);
     opacity: 0.7;
-    transition: transform 0.2s;
+    transition: transform 0.12s;
   }
 
   .collapse-title {
@@ -199,6 +199,14 @@
   font-size: $t-xs;
   color: var(--b3-theme-on-surface);
   opacity: 0.5;
+}
+
+.changed-docs-error {
+  padding: $s-1 $s-2;
+  border: 1px solid var(--b3-theme-error);
+  border-radius: $r-base;
+  font-size: $t-xs;
+  color: var(--b3-theme-error);
 }
 
 .changed-docs-content {

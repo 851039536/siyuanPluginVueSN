@@ -1,0 +1,93 @@
+// 每日累计排行查询：按创建日期归集当前正文段落，滚动计算各日完整榜单
+
+import type { DailyNotebookRanking } from "../types"
+import {
+  buildDailyNotebookRankings,
+  DAILY_RANKING_BEFORE_BUCKET,
+  parseLocalDateString,
+  resolveDailyRankingDates,
+} from "../utils/dailyRanking"
+import { toDashedYmd } from "../utils"
+import {
+  executeSql,
+  formatDateTime,
+} from "./executeSql"
+import { getOpenNotebooks } from "./notebookDirectory"
+
+interface DailyRankingSqlRow {
+  notebook_id: string
+  bucket: string
+  words: number | string
+}
+
+/**
+ * 查询闭区间内每天的完整笔记本累计排行榜。
+ * 估算口径：按非空正文段落当前 length 的创建日期归集，不代表历史某日的真实快照。
+ * 非法范围、目录或 SQL 失败均抛错，由视图区分失败与空结果。
+ */
+export async function getDailyNotebookRankings(
+  startDate: string,
+  endDate: string,
+): Promise<DailyNotebookRanking[]> {
+  const range = resolveDailyRankingDates(startDate, endDate)
+  if (!range.ok) {
+    throw new Error(`每日排行日期范围无效: ${range.reason}`)
+  }
+  const dates = range.dates
+
+  const {
+    notebooks,
+    idList,
+    idToName,
+    colorById,
+  } = await getOpenNotebooks()
+  if (notebooks.length === 0) {
+    return dates.map((date) => ({
+      date,
+      rows: [],
+      totalWords: 0,
+    }))
+  }
+
+  const start = parseLocalDateString(startDate)
+  const end = parseLocalDateString(endDate)
+  if (!start || !end) {
+    throw new Error("每日排行日期解析失败")
+  }
+  const startBoundary = formatDateTime(start)
+  const endExclusive = new Date(end.getFullYear(), end.getMonth(), end.getDate() + 1)
+  const endBoundary = formatDateTime(endExclusive)
+  // 每个笔记本最多产生「开始日前基准桶 + 范围内每日桶」，显式 LIMIT 不截断完整排行。
+  const rowLimit = (dates.length + 1) * notebooks.length
+  const bucketExpression = `CASE WHEN created < '${startBoundary}' THEN '${DAILY_RANKING_BEFORE_BUCKET}' ELSE substr(created, 1, 8) END`
+
+  const rows = await executeSql<DailyRankingSqlRow>(`
+    SELECT box as notebook_id,
+           ${bucketExpression} as bucket,
+           SUM(length) as words
+    FROM blocks
+    WHERE type = 'p'
+      AND length > 0
+      AND box IN (${idList})
+      AND created < '${endBoundary}'
+    GROUP BY box, ${bucketExpression}
+    ORDER BY notebook_id ASC, bucket ASC
+    LIMIT ${rowLimit}
+  `)
+
+  return buildDailyNotebookRankings(
+    notebooks.map((notebook) => ({
+      notebookId: notebook.id,
+      notebookName: idToName.get(notebook.id) || "",
+      color: colorById.get(notebook.id) || "",
+    })),
+    rows.map((row) => ({
+      notebookId: row.notebook_id,
+      bucket: row.bucket === DAILY_RANKING_BEFORE_BUCKET
+        ? DAILY_RANKING_BEFORE_BUCKET
+        : toDashedYmd(String(row.bucket)),
+      words: Number(row.words || 0),
+    })),
+    dates,
+  )
+}

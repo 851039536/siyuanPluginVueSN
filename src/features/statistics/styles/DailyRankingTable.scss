@@ -1,0 +1,166 @@
+// 每日排行表样式（仅 DailyRankingTable.vue 引用）
+@use "@/variables.scss" as *;
+@use '../styles/index.scss' as stats;
+
+.daily-ranking-card {
+  display: flex;
+  flex-direction: column;
+  gap: $s-2;
+  padding: $s-px14;
+  background: var(--b3-theme-surface);
+  border: 1px solid var(--b3-border-color);
+  border-radius: stats.$r-sm;
+}
+
+.daily-ranking-caption {
+  margin: 0;
+  font-family: stats.$font-mono;
+  font-size: $t-xs;
+  font-weight: $fw-semibold;
+  color: var(--b3-theme-on-surface);
+}
+
+.daily-ranking-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $s-5;
+  padding-bottom: $s-2;
+  border-bottom: 1px solid var(--b3-border-color);
+}
+
+.summary-item {
+  display: flex;
+  flex-direction: column;
+  gap: $s-px2;
+}
+
+.summary-label {
+  font-family: stats.$font-mono;
+  font-size: $t-2xs;
+  color: var(--b3-theme-on-surface-light);
+}
+
+.summary-value {
+  font-family: stats.$font-mono;
+  font-size: $t-lg;
+  line-height: $lh-tight;
+  color: var(--b3-theme-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.summary-unit,
+.words-unit {
+  font-size: $t-2xs;
+  font-weight: normal;
+  color: var(--b3-theme-on-surface-light);
+}
+
+.daily-ranking-empty {
+  margin: 0;
+  padding: $s-10 $s-5;
+  text-align: center;
+  color: var(--b3-theme-on-surface-light);
+  font-size: $t-xs;
+}
+
+.daily-ranking-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.daily-ranking-table {
+  width: 100%;
+  min-width: 420px;
+  border-collapse: collapse;
+  font-size: $t-xs;
+  color: var(--b3-theme-on-surface);
+
+  th,
+  td {
+    padding: $s-2 $s-1;
+    text-align: left;
+    border-bottom: 1px solid var(--b3-border-color);
+  }
+
+  th {
+    font-family: stats.$font-mono;
+    font-size: $t-2xs;
+    font-weight: $fw-semibold;
+    color: var(--b3-theme-on-surface-light);
+    white-space: nowrap;
+  }
+
+  tbody tr {
+    transition: background 0.12s;
+
+    &:hover {
+      background: var(--b3-list-hover);
+    }
+
+    &:last-child td {
+      border-bottom: none;
+    }
+  }
+
+  .col-rank {
+    width: 52px;
+    text-align: center;
+  }
+
+  .col-words {
+    text-align: right;
+    white-space: nowrap;
+    font-family: stats.$font-mono;
+    font-weight: $fw-semibold;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.rank-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 $s-1;
+  border-radius: 12px;
+  font-family: stats.$font-mono;
+  font-size: $t-2xs;
+  color: var(--b3-theme-on-surface-light);
+
+  &.rank-gold {
+    background: rgba(stats.$color-rank-gold, 0.16);
+    color: stats.$color-rank-gold-text;
+    font-weight: $fw-bold;
+  }
+
+  &.rank-silver {
+    background: rgba(stats.$color-rank-silver, 0.22);
+    color: #4b5563;
+    font-weight: $fw-bold;
+  }
+
+  &.rank-bronze {
+    background: rgba(stats.$color-rank-bronze, 0.2);
+    color: #92400e;
+    font-weight: $fw-bold;
+  }
+}
+
+.notebook-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: $s-px6;
+  min-width: 0;
+}
+
+.notebook-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.notebook-name {
+  overflow-wrap: anywhere;
+}

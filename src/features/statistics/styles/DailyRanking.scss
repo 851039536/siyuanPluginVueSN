@@ -1,0 +1,78 @@
+// 每日排行页：范围选择、口径说明与状态样式
+@use "@/variables.scss" as *;
+@use '../styles/index.scss' as stats;
+
+.daily-ranking-page {
+  display: flex;
+  flex-direction: column;
+  gap: $s-2;
+}
+
+.range-toolbar {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: $s-2;
+  padding: $s-px10;
+  background: var(--b3-theme-surface);
+  border: 1px solid var(--b3-border-color);
+  border-radius: stats.$r-sm;
+}
+
+.range-picker {
+  display: flex;
+  flex-direction: column;
+  gap: $s-1;
+  min-width: min(100%, 240px);
+  flex: 0 1 280px;
+}
+
+.field-label {
+  font-family: stats.$font-mono;
+  font-size: $t-2xs;
+  font-weight: $fw-semibold;
+  color: var(--b3-theme-on-surface-light);
+}
+
+.range-feedback {
+  margin: 0;
+  font-size: $t-2xs;
+  color: var(--b3-theme-on-surface-light);
+
+  &.invalid {
+    color: var(--b3-theme-error);
+  }
+}
+
+.estimate-note {
+  padding: $s-2 $s-px10;
+  border-left: 3px solid var(--b3-theme-primary);
+  border-radius: stats.$r-sm;
+  background: var(--b3-theme-surface);
+  color: var(--b3-theme-on-surface-light);
+  font-size: $t-xs;
+  line-height: $lh-normal;
+}
+
+.load-error-content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: $s-2;
+}
+
+.daily-ranking-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: $s-2;
+  min-height: 96px;
+  padding: $s-10 $s-5;
+  color: var(--b3-theme-on-surface-light);
+  font-size: $t-xs;
+}
+
+.daily-ranking-tabs {
+  min-width: 0;
+}

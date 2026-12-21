@@ -1,4 +1,4 @@
-<!-- 数据统计主面板：Tab 切换（概览/热力图/活跃度/趋势/分布/报告/里程碑） -->
+<!-- 数据统计主面板：Tab 切换（概览/热力图/活跃度/每日排行/趋势/分布/报告/里程碑） -->
 <template>
   <div class="statistics-panel">
     <!-- 顶部操作栏 -->
@@ -103,6 +103,13 @@
         :i18n="i18n"
       />
 
+      <DailyRankingTab
+        v-show="activeTab === 'dailyRanking'"
+        :active="activeTab === 'dailyRanking'"
+        :get-daily-rankings="getDailyNotebookRankings"
+        :i18n="i18n"
+      />
+
       <TrendTab
         v-show="activeTab === 'trend'"
         :historical-data="historicalData"
@@ -148,6 +155,7 @@ import Message from "@/components/Message.vue"
 import { getDockPreloadState } from "@/utils/dockPreload"
 import { resolvePluginDataDirSync } from "@/utils/pluginDataDir"
 import ActivityTab from "./components/NotebookActivity/index.vue"
+import DailyRankingTab from "./components/DailyRanking/index.vue"
 import DistributionTab from "./components/NotebookDistribution/index.vue"
 import HeatmapTab from "./components/heatmap/index.vue"
 import MilestonesTab from "./components/milestones/index.vue"
@@ -170,7 +178,10 @@ import {
   getHeatmapActivityData,
   getHeatmapDailyDetail,
 } from "./queries/heatmapStats"
-import { getNotebookActivityTrend } from "./queries"
+import {
+  getDailyNotebookRankings,
+  getNotebookActivityTrend,
+} from "./queries"
 import {
   getComparisonData,
   getReportData,
@@ -207,6 +218,10 @@ const TAB_CONFIGS = [
   {
     id: 'activity',
     labelKey: 'notebookActivity',
+  },
+  {
+    id: 'dailyRanking',
+    labelKey: 'dailyRankingTab',
   },
   {
     id: 'trend',

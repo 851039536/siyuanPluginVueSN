@@ -8,3 +8,4 @@ export {
   getNotebookDocStats,
   getNotebookWordStats,
 } from "./notebookStats"
+export { getDailyNotebookRankings } from "./dailyRankingStats"

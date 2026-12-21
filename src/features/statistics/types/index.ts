@@ -174,6 +174,29 @@ export interface NotebookRankingRow {
 }
 
 /**
+ * 按日累计排行榜中的一行（截至某日、按创建日期估算）
+ */
+export interface DailyNotebookRankRow {
+  notebookId: string
+  notebookName: string
+  color: string
+  cumulativeWords: number
+  rank: number
+}
+
+/**
+ * 某个本地自然日的完整笔记本累计排行榜
+ */
+export interface DailyNotebookRanking {
+  /** 本地自然日 YYYY-MM-DD */
+  date: string
+  /** 截至当日估算字数大于 0 的全部笔记本，按累计字数降序 */
+  rows: DailyNotebookRankRow[]
+  /** 当日所有上榜笔记本的估算字数合计 */
+  totalWords: number
+}
+
+/**
  * 报告期（结构化，文案由视图层按 i18n 模板组装）
  */
 export interface ReportPeriod {

@@ -10,10 +10,7 @@ import type {
   NotebookWordStat,
   ReportData,
 } from "../types"
-import { lsNotebooks } from "@/api"
-import { NOTEBOOK_COLORS } from "../types/constants"
 import {
-  filterActiveNotebooks,
   formatDate,
   formatYmd,
 } from "../utils"
@@ -21,49 +18,7 @@ import {
   executeSql,
   formatDateTime,
 } from "./executeSql"
-
-interface OpenNotebooks {
-  notebooks: Notebook[]
-  idList: string
-  idToName: Map<string, string>
-}
-
-/** Module-level cache (Promise + 10s TTL)：缓存 Promise 本身，并发调用共享同一次 lsNotebooks 请求 */
-let _cache: { data: Promise<OpenNotebooks>, ts: number } | null = null
-const CACHE_TTL = 10_000
-
-function getOpenNotebooks(): Promise<OpenNotebooks> {
-  const now = Date.now()
-  if (_cache && now - _cache.ts < CACHE_TTL) return _cache.data
-
-  const dataPromise = (async (): Promise<OpenNotebooks> => {
-    const data = await lsNotebooks()
-    const notebooks = filterActiveNotebooks(data?.notebooks ?? [])
-    const idList = notebooks
-      .map((nb) => `'${nb.id.replace(/'/g, "''")}'`)
-      .join(",")
-    const idToName = new Map<string, string>()
-    for (const nb of notebooks) {
-      idToName.set(nb.id, nb.name)
-    }
-    return {
-      notebooks,
-      idList,
-      idToName,
-    }
-  })()
-  // 失败不缓存：清除后下一次调用重新发起请求，避免 10 秒内持续拿到 rejected Promise
-  dataPromise.catch(() => {
-    if (_cache?.data === dataPromise) {
-      _cache = null
-    }
-  })
-  _cache = {
-    data: dataPromise,
-    ts: now,
-  }
-  return dataPromise
-}
+import { getOpenNotebooks } from "./notebookDirectory"
 
 export async function getNotebookDocStats(): Promise<NotebookDocCount[]> {
   try {
@@ -123,6 +78,7 @@ export async function getNotebookWordStats(): Promise<NotebookWordStat[]> {
       notebooks,
       idList,
       idToName,
+      colorById,
     } = await getOpenNotebooks()
     if (notebooks.length === 0) return []
 
@@ -139,12 +95,6 @@ export async function getNotebookWordStats(): Promise<NotebookWordStat[]> {
     const result: NotebookWordStat[] = []
     const seen = new Set<string>()
     let totalWordsAll = 0
-    // 颜色按笔记本数组下标固定分配：与活跃度图共用同一映射，避免排序变化导致颜色跳动
-    const colorById = new Map<string, string>()
-    notebooks.forEach((nb, idx) => {
-      colorById.set(nb.id, NOTEBOOK_COLORS[idx % NOTEBOOK_COLORS.length])
-    })
-
     if (rows && rows.length > 0) {
       for (const row of rows) {
         const name = idToName.get(row.notebook_id) || ""
@@ -190,6 +140,7 @@ export async function getNotebookActivityTrend(days: number): Promise<NotebookAc
       notebooks,
       idList,
       idToName,
+      colorById,
     } = await getOpenNotebooks()
     if (notebooks.length === 0) return []
 
@@ -228,7 +179,7 @@ export async function getNotebookActivityTrend(days: number): Promise<NotebookAc
     }
 
     const result: NotebookActivityItem[] = []
-    notebooks.forEach((nb, idx) => {
+    notebooks.forEach((nb) => {
       const dayMap = pivot.get(nb.id) || new Map()
       const dailyData: DailyWordCount[] = []
 
@@ -248,7 +199,7 @@ export async function getNotebookActivityTrend(days: number): Promise<NotebookAc
       result.push({
         notebook: idToName.get(nb.id) || "",
         data: dailyData,
-        color: NOTEBOOK_COLORS[idx % NOTEBOOK_COLORS.length],
+        color: colorById.get(nb.id) || "",
       })
     })
 

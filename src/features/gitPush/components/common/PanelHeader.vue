@@ -253,7 +253,7 @@ interface ViewGroup {
  */
 const VIEW_GROUPS: ViewGroup[] = [
   { key: "list", icon: "mdi:view-list", labelKey: "listView", views: ["list"] },
-  // 规则检查与行数排行为「提交分析」的内部 Tab，不再各占一个入口
+  // 规则检查与行数排行是统计中心的顶部一级 Tab，但物理上复用 analysis 视图
   { key: "stats", icon: "mdi:chart-bar", labelKey: "statsGroup", views: ["stats", "analysis", "report"] },
   { key: "repoclean", icon: "mdi:broom", labelKey: "repoCleanView", views: ["repoclean"] },
   { key: "pipeline", icon: "mdi:graph-outline", labelKey: "pipelineGraphView", views: ["pipeline"] },

@@ -201,8 +201,8 @@ export interface StatsView {
   platformStatusProjects: PlatformStatusItem[]
 }
 
-/** 面板头部视图（列表/统计/提交分析/统计报告/仓库清理/流水线关系图）。
- * 规则检查与行数排行已合并为「提交分析」视图的内部 Tab（三者同属一次 git 抓取的不同切面），故不再是独立面板视图。
+/** 面板头部物理视图（列表/统计/提交分析/统计报告/仓库清理/流水线关系图）。
+ * 规则检查与行数排行是统计中心顶部一级 Tab，但物理上复用 analysis 抓取/缓存容器，故不另设 PanelView。
  * 与 ViewMode（列表内筛选模式 all/needsSync/...）语义不同 */
 export type PanelView = "list" | "stats" | "analysis" | "report" | "repoclean" | "pipeline"
 

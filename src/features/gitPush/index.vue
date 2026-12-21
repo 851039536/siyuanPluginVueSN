@@ -33,7 +33,7 @@
       :i18n="i18n"
     />
 
-    <!-- 统计中心内部分区（项目状态 / 提交分析 / 代码报告；各页内部二级 Tab 保留） -->
+    <!-- 统计中心内部分区（项目状态 / 提交分析 / 规则检查 / 行数排行 / 代码报告同一行） -->
     <SectionTabs
       v-if="isStatisticsView"
       v-model="statisticsTab"
@@ -62,10 +62,11 @@
       @open-consistency="showConsistencyDialog = true"
     />
 
-    <!-- ========== 统计中心 · 提交分析（三视角 Tab：提交概览 / 规则检查 / 行数排行） ========== -->
+    <!-- ========== 统计中心 · 提交分析 / 规则检查 / 行数排行（共用容器与 git 抓取） ========== -->
     <CommitAnalysisPanel
       v-if="currentView === 'analysis'"
       :i18n="i18n"
+      :active-tab="analysisSubTab"
       :projects="projects"
       :stats="analysisStats"
       :rule-check-stats="commitRuleStats"
@@ -342,7 +343,13 @@ import { buildYearOptions, findProject, platformLabel } from "./utils"
 import { fmtTemplate } from "./utils/i18nFormat"
 import { formatNeedsSyncText } from "./utils/needsSyncText"
 import { ANALYSIS_STAGE_PLAN, isLaneTerminal, REPORT_STAGE_PLAN, STATS_STAGE_PLAN } from "./utils/opPipeline"
-import type { SectionTabItem } from "./components/common/sectionTabs"
+import {
+  buildStatisticsTabItems,
+  isStatisticsView as checkStatisticsView,
+  readStatisticsTab,
+  type AnalysisSubTabId,
+  type StatisticsTabId,
+} from "./utils/statisticsTabs"
 import type { PaletteCommand } from "./utils/commandPalette"
 import AddProjectDialog from "./components/common/AddProjectDialog.vue"
 import CommandPalette from "./components/common/CommandPalette.vue"
@@ -883,26 +890,39 @@ const currentView = ref<PanelView>("list")
  */
 const activeProjectId = ref("")
 
-/** 统计中心覆盖的三个分区视图 */
-type StatisticsTabId = "stats" | "analysis" | "report"
-const STATISTICS_VIEWS: readonly StatisticsTabId[] = ["stats", "analysis", "report"]
+/** 统计中心分区配置（label 已渲染为 i18n 文案；纯逻辑见 utils/statisticsTabs） */
+const statisticsTabItems = computed(() => buildStatisticsTabItems(props.i18n))
 
 /** 当前是否处于统计中心（决定是否渲染内部分区 Tab 条） */
-const isStatisticsView = computed(() =>
-  (STATISTICS_VIEWS as readonly PanelView[]).includes(currentView.value),
-)
+const isStatisticsView = computed(() => checkStatisticsView(currentView.value))
 
-/** 统计中心分区配置（label 已渲染为 i18n 文案） */
-const statisticsTabItems = computed<SectionTabItem<StatisticsTabId>[]>(() => [
-  { id: "stats", label: props.i18n.statsStatusTab, icon: "chartLine" },
-  { id: "analysis", label: props.i18n.analysisView, icon: "chartTimelineVariant" },
-  { id: "report", label: props.i18n.reportView, icon: "chartCandlestick" },
-])
+/**
+ * 提交分析物理视图内部的当前视角。规则检查/行数排行已提升为顶部一级入口，
+ * 但仍复用 analysis 面板，避免为它们各建一份抓取/缓存状态。
+ */
+const analysisSubTab = ref<AnalysisSubTabId>("overview")
 
-/** 统计中心分区的 v-model 代理：当前视图属于统计组时同步，否则回落项目状态 */
+// 离开 analysis 面板后回落提交概览；下次从顶栏/命令面板进入时不会莫名停在旧子视角。
+watch(currentView, (view) => {
+  if (view !== "analysis") analysisSubTab.value = "overview"
+})
+
+/** 统计中心分区的 v-model 代理：一级入口与物理视图/内部视角双向映射 */
 const statisticsTab = computed<StatisticsTabId>({
-  get: () => (isStatisticsView.value ? currentView.value as StatisticsTabId : "stats"),
-  set: (view) => { currentView.value = view },
+  get: () => readStatisticsTab(currentView.value, analysisSubTab.value),
+  set: (tab) => {
+    if (tab === "rulecheck" || tab === "linestats") {
+      analysisSubTab.value = tab
+      currentView.value = "analysis"
+      return
+    }
+    if (tab === "analysis") {
+      analysisSubTab.value = "overview"
+      currentView.value = "analysis"
+      return
+    }
+    currentView.value = tab
+  },
 })
 
 /** 用户是否在本会话主动请求过项目状态加载（只决定“零覆盖时展示加载态还是空态”） */
@@ -2176,7 +2196,7 @@ watch(currentView, async (view) => {
     scheduleStatsAudit({ onlyIfChanged: true })
   }
   if (view === "analysis" && !gitOpsPaused.value) await ensureAnalysis()
-  // 行数排行是「提交分析」视图的内部 Tab，其缓存加载是纯本地存储读取、不触发 git，
+  // 行数排行与提交分析共用 analysis 物理视图；其缓存加载是纯本地存储读取、不触发 git，
   // 故与 ensureAnalysis 一并无条件执行（暂停 git 操作时仍须恢复过滤选择与上次行数数据，否则重启后勾选丢失）
   if (view === "analysis") await ensureLineStats()
   if (view === "report" && !gitOpsPaused.value) await ensureReport()
@@ -2270,7 +2290,7 @@ watch(panelVisible, (visible) => {
 /** 解除暂停时按当前上下文补载数据（暂停期间跳过的加载在恢复后立即补齐） */
 watch(gitOpsPaused, async (paused) => {
   if (paused) return
-  // 提交分析视图（含规则检查 / 行数排行两个内部 Tab）：暂停期间跳过的缓存加载/首次分析在恢复后补齐
+  // 提交分析物理视图（顶部提交分析 / 规则检查 / 行数排行共用）：暂停期间跳过的缓存加载/首次分析在恢复后补齐
   if (currentView.value === "analysis") {
     await ensureAnalysis()
     await ensureLineStats()

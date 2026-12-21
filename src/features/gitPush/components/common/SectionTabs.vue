@@ -23,7 +23,7 @@
 </template>
 
 <script setup lang="ts" generic="T extends string">
-// 视图内分区切换条：收敛提交分析三视角、代码报告四分区与统计中心三视图的共同 Tab 结构。
+// 视图内分区切换条：统计中心一级分区（含复用 analysis 的规则检查/行数排行）与代码报告等共用。
 // 语义采用「切换按钮组」而非 tablist：各分区面板未注册 tabpanel/aria-controls，
 // 用 role=group + aria-pressed 如实表达，避免指向不存在节点的无效 ARIA 引用。
 import type { SectionTabItem } from "./sectionTabs"

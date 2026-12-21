@@ -1,4 +1,4 @@
-<!-- gitPush 提交分析视图入口容器（三视角 Tab：提交概览 / 规则检查 / 行数排行，共用一次 git 抓取） -->
+<!-- gitPush 提交分析视图入口容器（顶部「提交分析 / 规则检查 / 行数排行」共用本容器与一次 git 抓取） -->
 <template>
   <div class="gpa-panel">
     <!-- 空状态：无项目 -->
@@ -9,14 +9,7 @@
     />
 
     <template v-else>
-      <!-- 三视角切换条（三个视角同属一次 runCore 抓取，各占一个顶部入口会误以为要分别分析三次） -->
-      <SectionTabs
-        v-model="activeTab"
-        :items="tabItems"
-        :aria-label="i18n.analysisView"
-      />
-
-      <!-- 顶部工具条：状态文案 + 视角特有控件 + 分析按钮（三视角共用同一个运行入口） -->
+      <!-- 顶部工具条：状态文案 + 视角特有控件 + 分析按钮（顶部三个入口共用同一个运行入口） -->
       <AnalysisToolbar
         :i18n="i18n"
         :running="tabRunning"
@@ -105,7 +98,7 @@
         show-detail
       />
 
-      <!-- 四态门：分析中占位 / 未分析提示 / 失败提示 / 已就绪内容（三视角共用） -->
+        <!-- 四态门：分析中占位 / 未分析提示 / 失败提示 / 已就绪内容（三个入口共用） -->
       <AnalysisGate
         :running="tabRunning"
         :done="tabDone"
@@ -321,14 +314,13 @@
 </template>
 
 <script setup lang="ts">
-// gitPush 提交分析视图入口容器：三视角 Tab（提交概览 / 规则检查 / 行数排行）。
+// gitPush 提交分析视图入口容器：顶部「提交分析 / 规则检查 / 行数排行」共用本容器。
 // 三者同属一次 runCore 抓取（entries 供概览与规则检查，numstat/totalLines 供行数排行），
-// 故合并为一个视图 + 内部 Tab：运行按钮只有一个，Tab 切换只切视角不重跑 git。
+// 顶部入口只切视角、不重跑 git；规则检查/行数排行虽是一级 Tab，物理上仍复用 analysis 视图。
 import type { AnalysisRankLimit, CommitAnalysisStats, CommitAnalysisViewSettings, CommitRuleCheckStats, CommitRuleConfig, CommitRuleViolation, GitProject, LineStatsSummary, ProjectFetchFailure, ProjectLineRankItem } from "../../types"
 import type { OpPipelineLane } from "../../types/pipeline"
 import type { HeatBucketSpan } from "../../utils"
 import type { StatCardItem } from "../common/StatCardGrid.vue"
-import type { SectionTabItem } from "../common/sectionTabs"
 import { computed, nextTick, ref } from "vue"
 import Badge from "@/components/Badge.vue"
 import Button from "@/components/Button.vue"
@@ -337,7 +329,6 @@ import EmptyState from "../common/EmptyState.vue"
 import AnalysisGate from "../common/AnalysisGate.vue"
 import AnalysisToolbar from "../common/AnalysisToolbar.vue"
 import OpPipeline from "../ListView/OpPipeline.vue"
-import SectionTabs from "../common/SectionTabs.vue"
 import StatCardGrid from "../common/StatCardGrid.vue"
 import BatchFixDialog from "../common/BatchFixDialog.vue"
 import CommitFixDialog from "../common/CommitFixDialog.vue"
@@ -364,12 +355,12 @@ import ProjectLineDetail from "../LineStats/ProjectLineDetail.vue"
 import ReasonDistributionSection from "../CommitRuleCheck/ReasonDistributionSection.vue"
 import RuleCheckOverview from "../CommitRuleCheck/RuleCheckOverview.vue"
 import ViolationListSection from "../CommitRuleCheck/ViolationListSection.vue"
-
-/** 提交分析内部视角 id（概览 / 规则检查 / 行数排行） */
-type AnalysisTabId = "overview" | "rulecheck" | "linestats"
+import type { AnalysisSubTabId } from "../../utils/statisticsTabs"
 
 const props = defineProps<{
   i18n: Record<string, any>
+  /** 顶部一级分区投影下来的当前视角（提交分析=overview / 规则检查 / 行数排行） */
+  activeTab: AnalysisSubTabId
   /** 全部项目（空态判断 + 规则检查项目过滤下拉） */
   projects: GitProject[]
   // ── 提交概览 / 规则检查域 ──
@@ -424,12 +415,9 @@ const emit = defineEmits<{
   closeLineDetail: []
 }>()
 
-/** 当前视角（切换只切渲染分支，不触发 git） */
-const activeTab = ref<AnalysisTabId>("overview")
-
 /** 当前视角对应的全局 lane：行数排行只看 lineStats，其余两视角看 analysis */
 const tabPipelineLanes = computed(() => {
-  const op = activeTab.value === "linestats" ? "lineStats" : "analysis"
+  const op = props.activeTab === "linestats" ? "lineStats" : "analysis"
   return props.pipelineLanes.filter((lane) => lane.op === op)
 })
 
@@ -438,45 +426,34 @@ const projectCount = computed(() => props.projects.length)
 
 /** 当前视角是否已完成过至少一轮（三视角进度独立，故分别取） */
 const tabDone = computed(() =>
-  activeTab.value === "linestats" ? props.lineAnalyzed : props.analyzed,
+  props.activeTab === "linestats" ? props.lineAnalyzed : props.analyzed,
 )
 
 /** 当前视角的上次完成时间（行数域与提交域各自维护时间戳，避免串台显示） */
 const tabAnalyzedAt = computed(() =>
-  activeTab.value === "linestats" ? props.lineAnalyzedAt : props.analyzedAt,
+  props.activeTab === "linestats" ? props.lineAnalyzedAt : props.analyzedAt,
 )
 
 /** 未运行提示的 i18n 键（随视角切换文案） */
 const toolbarNotRunKey = computed(() => {
-  if (activeTab.value === "rulecheck") return "ruleCheckNotRun"
-  if (activeTab.value === "linestats") return "lineStatsNotRun"
+  if (props.activeTab === "rulecheck") return "ruleCheckNotRun"
+  if (props.activeTab === "linestats") return "lineStatsNotRun"
   return "analysisNotRun"
 })
 
 /** 当前视角的失败计数（提交域与行数域各自维护） */
 const failedCount = computed(() =>
-  activeTab.value === "linestats" ? props.lineFailedCount : props.stats.failedCount,
+  props.activeTab === "linestats" ? props.lineFailedCount : props.stats.failedCount,
 )
 
 /** 当前视角的运行状态（提交域与行数域各自维护进度，避免另一域在跑时误显示本域转圈） */
 const tabRunning = computed(() =>
-  activeTab.value === "linestats" ? props.lineAnalyzing : props.analyzing,
+  props.activeTab === "linestats" ? props.lineAnalyzing : props.analyzing,
 )
-
-/**
- * 三视角配置（label 已渲染为 i18n 文案，hint 为悬停说明）。
- * 刻意不显示角标：三个视角的主计数均已由各自面板内的 KPI 卡 / 汇总卡 / 列表承担，
- * Tab 角标与之同屏重复（同一数字渲染两次）。
- */
-const tabItems = computed<SectionTabItem<AnalysisTabId>[]>(() => [
-  { id: "overview", label: props.i18n.analysisTabOverview, hint: props.i18n.analysisTabOverviewHint, icon: "chartTimelineVariant" },
-  { id: "rulecheck", label: props.i18n.analysisTabRuleCheck, hint: props.i18n.ruleCheckView, icon: "clipboardCheckOutline" },
-  { id: "linestats", label: props.i18n.analysisTabLineStats, hint: props.i18n.lineStatsView, icon: "codeTags" },
-])
 
 /** 运行按钮：按当前视角触发对应的抓取（行数排行抓 numstat，其余抓 commit log） */
 function runCurrentTab() {
-  if (activeTab.value === "linestats") emit("runLineStats")
+  if (props.activeTab === "linestats") emit("runLineStats")
   else emit("runAnalysis")
 }
 
@@ -541,7 +518,7 @@ function onRankLimitChange(limit: AnalysisRankLimit) {
 
 /** 缓存过期提示：提交分析与行数统计各用自己的依赖版本，不再一律隐藏行数域 */
 const toolbarStaleHint = computed(() => {
-  if (activeTab.value === "linestats") {
+  if (props.activeTab === "linestats") {
     return props.lineStale ? props.i18n.analysisStaleHint : ""
   }
   return props.staleHint

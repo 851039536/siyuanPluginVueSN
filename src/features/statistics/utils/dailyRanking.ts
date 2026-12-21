@@ -1,8 +1,10 @@
-// 每日累计排行纯计算：日期范围、创建口径累计与完整名次
+// 每日累计排行纯计算：日期范围、字数/文件累计与完整名次
 
 import type {
   DailyNotebookRanking,
   DailyNotebookRankRow,
+  DailyNotebookTotalsRow,
+  DailyRankingMetric,
 } from "../types"
 import { formatDate } from "./index"
 
@@ -28,11 +30,12 @@ export interface DailyRankingNotebook {
   color: string
 }
 
-export interface DailyRankingWordBucket {
+export interface DailyRankingAmountBucket {
   notebookId: string
   /** DAILY_RANKING_BEFORE_BUCKET 或 YYYY-MM-DD */
   bucket: string
-  words: number
+  words?: number
+  docs?: number
 }
 
 interface DateParts {
@@ -135,77 +138,115 @@ export function resolveDailyRankingDates(
   }
 }
 
+function validAmount(value: number | undefined): number {
+  const amount = Number(value ?? 0)
+  return Number.isFinite(amount) && amount > 0 ? amount : 0
+}
+
 /**
- * 将「起始日前基准值 + 范围内每日新增」滚动展开为每天完整榜单。
- * 只列出截至当日累计值大于 0 的笔记本；同分时同享名次并跳过后继名次。
+ * 将「起始日前基准值 + 范围内每日新增」滚动展开为每天的字数与文件累计。
+ * 保留任一指标累计值大于 0 的全部笔记本；具体指标的上榜过滤、排序与名次由 rankDailyNotebooks 计算。
  */
 export function buildDailyNotebookRankings(
   notebooks: DailyRankingNotebook[],
-  buckets: DailyRankingWordBucket[],
+  buckets: DailyRankingAmountBucket[],
   dates: string[],
 ): DailyNotebookRanking[] {
   const directory = new Map<string, DailyRankingNotebook>()
-  const cumulative = new Map<string, number>()
+  const cumulativeWords = new Map<string, number>()
+  const cumulativeDocs = new Map<string, number>()
   for (const notebook of notebooks) {
     if (directory.has(notebook.notebookId)) continue
     directory.set(notebook.notebookId, notebook)
-    cumulative.set(notebook.notebookId, 0)
+    cumulativeWords.set(notebook.notebookId, 0)
+    cumulativeDocs.set(notebook.notebookId, 0)
   }
 
-  const additions = new Map<string, Map<string, number>>()
+  const additions = new Map<string, Map<string, { words: number, docs: number }>>()
   for (const bucket of buckets) {
     if (!directory.has(bucket.notebookId)) continue
-    const words = Number(bucket.words)
-    if (!Number.isFinite(words) || words <= 0) continue
+    const words = validAmount(bucket.words)
+    const docs = validAmount(bucket.docs)
+    if (words === 0 && docs === 0) continue
 
     if (bucket.bucket === DAILY_RANKING_BEFORE_BUCKET) {
-      cumulative.set(bucket.notebookId, (cumulative.get(bucket.notebookId) ?? 0) + words)
+      cumulativeWords.set(bucket.notebookId, (cumulativeWords.get(bucket.notebookId) ?? 0) + words)
+      cumulativeDocs.set(bucket.notebookId, (cumulativeDocs.get(bucket.notebookId) ?? 0) + docs)
       continue
     }
     let dayAdditions = additions.get(bucket.bucket)
     if (!dayAdditions) {
-      dayAdditions = new Map<string, number>()
+      dayAdditions = new Map<string, { words: number, docs: number }>()
       additions.set(bucket.bucket, dayAdditions)
     }
-    dayAdditions.set(bucket.notebookId, (dayAdditions.get(bucket.notebookId) ?? 0) + words)
+    const current = dayAdditions.get(bucket.notebookId) ?? {
+      words: 0,
+      docs: 0,
+    }
+    current.words += words
+    current.docs += docs
+    dayAdditions.set(bucket.notebookId, current)
   }
 
   return dates.map((date) => {
-    for (const [notebookId, words] of additions.get(date) ?? []) {
-      cumulative.set(notebookId, (cumulative.get(notebookId) ?? 0) + words)
+    for (const [notebookId, amount] of additions.get(date) ?? []) {
+      cumulativeWords.set(notebookId, (cumulativeWords.get(notebookId) ?? 0) + amount.words)
+      cumulativeDocs.set(notebookId, (cumulativeDocs.get(notebookId) ?? 0) + amount.docs)
     }
 
-    const sorted = Array.from(directory.values())
+    const rows: DailyNotebookTotalsRow[] = Array.from(directory.values())
       .map((notebook) => ({
-        notebook,
-        words: cumulative.get(notebook.notebookId) ?? 0,
+        notebookId: notebook.notebookId,
+        notebookName: notebook.notebookName,
+        color: notebook.color,
+        cumulativeWords: cumulativeWords.get(notebook.notebookId) ?? 0,
+        cumulativeDocs: cumulativeDocs.get(notebook.notebookId) ?? 0,
       }))
-      .filter((item) => item.words > 0)
+      .filter((row) => row.cumulativeWords > 0 || row.cumulativeDocs > 0)
       .sort((a, b) => {
-        if (b.words !== a.words) return b.words - a.words
-        return a.notebook.notebookId < b.notebook.notebookId ? -1 : 1
+        return a.notebookId < b.notebookId ? -1 : 1
       })
 
-    let previousWords: number | null = null
-    let rank = 0
-    let totalWords = 0
-    const rows: DailyNotebookRankRow[] = sorted.map((item, index) => {
-      if (item.words !== previousWords) rank = index + 1
-      previousWords = item.words
-      totalWords += item.words
-      return {
-        notebookId: item.notebook.notebookId,
-        notebookName: item.notebook.notebookName,
-        color: item.notebook.color,
-        cumulativeWords: item.words,
-        rank,
-      }
-    })
+    const totalWords = rows.reduce((sum, row) => sum + row.cumulativeWords, 0)
+    const totalDocs = rows.reduce((sum, row) => sum + row.cumulativeDocs, 0)
 
     return {
       date,
       rows,
       totalWords,
+      totalDocs,
+    }
+  })
+}
+
+/**
+ * 按指定指标生成完整排行榜：只保留该指标累计值大于 0 的项；
+ * 降序排列，同分共享名次并跳过后继名次，同分项按笔记本 ID 固定顺序。
+ */
+export function rankDailyNotebooks(
+  rows: DailyNotebookTotalsRow[],
+  metric: DailyRankingMetric,
+): DailyNotebookRankRow[] {
+  const valueOf = (row: DailyNotebookTotalsRow): number => (
+    metric === "words" ? row.cumulativeWords : row.cumulativeDocs
+  )
+  const sorted = [...rows]
+    .filter((row) => valueOf(row) > 0)
+    .sort((a, b) => {
+      const difference = valueOf(b) - valueOf(a)
+      if (difference !== 0) return difference
+      return a.notebookId < b.notebookId ? -1 : 1
+    })
+
+  let previousValue: number | null = null
+  let rank = 0
+  return sorted.map((row, index) => {
+    const value = valueOf(row)
+    if (value !== previousValue) rank = index + 1
+    previousValue = value
+    return {
+      ...row,
+      rank,
     }
   })
 }

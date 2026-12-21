@@ -40,6 +40,34 @@
       {{ i18n.dailyRankingEstimateNote }}
     </div>
 
+    <div class="ranking-metric-bar">
+      <span class="field-label">{{ i18n.dailyRankingMetricLabel }}</span>
+      <div
+        class="metric-switch"
+        role="group"
+        :aria-label="i18n.dailyRankingMetricLabel"
+      >
+        <Button
+          size="xsmall"
+          :variant="rankingMetric === 'words' ? 'primary' : 'ghost'"
+          :outlined="rankingMetric !== 'words'"
+          :aria-pressed="rankingMetric === 'words'"
+          @click="rankingMetric = 'words'"
+        >
+          {{ i18n.dailyRankingByWords }}
+        </Button>
+        <Button
+          size="xsmall"
+          :variant="rankingMetric === 'docs' ? 'primary' : 'ghost'"
+          :outlined="rankingMetric !== 'docs'"
+          :aria-pressed="rankingMetric === 'docs'"
+          @click="rankingMetric = 'docs'"
+        >
+          {{ i18n.dailyRankingByDocs }}
+        </Button>
+      </div>
+    </div>
+
     <Message
       v-if="loadFailed"
       severity="error"
@@ -91,6 +119,7 @@
           >
             <DailyRankingTable
               :ranking="ranking"
+              :metric="rankingMetric"
               :i18n="i18n"
             />
           </TabPanel>
@@ -108,7 +137,10 @@
 
 <script setup lang="ts">
 // 每日排行入口：范围草稿与已应用范围分离，按需懒加载并丢弃过期响应
-import type { DailyNotebookRanking } from "../../types"
+import type {
+  DailyNotebookRanking,
+  DailyRankingMetric,
+} from "../../types"
 import {
   computed,
   onBeforeUnmount,
@@ -159,6 +191,7 @@ const appliedRange = ref({
   end: todayStr,
 })
 const selectedDate = ref(todayStr)
+const rankingMetric = ref<DailyRankingMetric>("words")
 const results = ref<DailyNotebookRanking[]>([])
 const loading = ref(false)
 const loadFailed = ref(false)

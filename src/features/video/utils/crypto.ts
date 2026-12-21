@@ -69,7 +69,6 @@ function normalizePassword(password: string): string {
 }
 
 function buildHeader(
-  runtime: VideoRuntime,
   salt: Buffer,
   iv: Buffer,
   n: number = SCRYPT_N,
@@ -195,7 +194,7 @@ export async function encryptFileContent(
   if (!password) throw new Error("请输入加密密码")
   const salt = runtime.crypto.randomBytes(16)
   const iv = runtime.crypto.randomBytes(12)
-  const header = buildHeader(runtime, salt, iv)
+  const header = buildHeader(salt, iv)
   const key = await deriveKey(runtime, password, {
     salt,
     n: SCRYPT_N,

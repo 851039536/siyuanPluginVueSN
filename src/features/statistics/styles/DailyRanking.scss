@@ -54,6 +54,19 @@
   line-height: $lh-normal;
 }
 
+.ranking-metric-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: $s-2;
+}
+
+.metric-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: $s-1;
+}
+
 .load-error-content {
   display: flex;
   align-items: center;

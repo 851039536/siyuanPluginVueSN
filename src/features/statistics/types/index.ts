@@ -173,14 +173,25 @@ export interface NotebookRankingRow {
   percent: number
 }
 
+/** 每日累计排行的可选指标 */
+export type DailyRankingMetric = "words" | "docs"
+
 /**
- * 按日累计排行榜中的一行（截至某日、按创建日期估算）
+ * 按日累计排行中的笔记本两项累计值（截至某日、按创建日期估算）
  */
-export interface DailyNotebookRankRow {
+export interface DailyNotebookTotalsRow {
   notebookId: string
   notebookName: string
   color: string
   cumulativeWords: number
+  /** 截至当日的文档（文件）数 */
+  cumulativeDocs: number
+}
+
+/**
+ * 某指标下按日累计排行榜中的一行
+ */
+export interface DailyNotebookRankRow extends DailyNotebookTotalsRow {
   rank: number
 }
 
@@ -190,10 +201,12 @@ export interface DailyNotebookRankRow {
 export interface DailyNotebookRanking {
   /** 本地自然日 YYYY-MM-DD */
   date: string
-  /** 截至当日估算字数大于 0 的全部笔记本，按累计字数降序 */
-  rows: DailyNotebookRankRow[]
+  /** 截至当日估算字数或文件数大于 0 的全部笔记本；排序与名次按所选指标计算 */
+  rows: DailyNotebookTotalsRow[]
   /** 当日所有上榜笔记本的估算字数合计 */
   totalWords: number
+  /** 当日所有上榜笔记本的估算文件数合计 */
+  totalDocs: number
 }
 
 /**

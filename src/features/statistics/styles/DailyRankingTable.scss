@@ -70,7 +70,7 @@
 
 .daily-ranking-table {
   width: 100%;
-  min-width: 420px;
+  min-width: 540px;
   border-collapse: collapse;
   font-size: $t-xs;
   color: var(--b3-theme-on-surface);
@@ -107,12 +107,23 @@
     text-align: center;
   }
 
-  .col-words {
+  .col-words,
+  .col-docs {
     text-align: right;
     white-space: nowrap;
     font-family: stats.$font-mono;
     font-weight: $fw-semibold;
     font-variant-numeric: tabular-nums;
+  }
+
+  .col-words,
+  .col-docs {
+    color: var(--b3-theme-on-surface-light);
+
+    &.active {
+      color: var(--b3-theme-on-surface);
+      background: var(--b3-list-hover);
+    }
   }
 }
 

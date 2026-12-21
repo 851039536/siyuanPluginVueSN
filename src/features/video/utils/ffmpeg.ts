@@ -111,7 +111,7 @@ async function verifyStagedOutput(runtime: VideoRuntime, stagedPath: string): Pr
   if (stat.size <= 0) throw new Error("FFmpeg 未生成有效输出文件")
 }
 
-async function probeDuration(runtime: VideoRuntime, inputPath: string): Promise<number> {
+async function probeDuration(inputPath: string): Promise<number> {
   const ffprobe = getFFprobePath(getCurrentFFmpegPath())
   const result = await runProcess(
     ffprobe,
@@ -142,7 +142,6 @@ export function createFfmpegProgressHandler(
 }
 
 async function runFfmpeg(
-  runtime: VideoRuntime,
   args: string[],
   options: ProcessRunOptions & { durationSeconds?: number, onProgress?: (progress: number) => void } = {},
 ): Promise<FFmpegResult> {
@@ -215,7 +214,7 @@ export async function mergeVideos(params: MergeVideosParams): Promise<FFmpegResu
     for (const input of inputPaths) {
       await runtime.fs.promises.access(input)
     }
-    const durations = await Promise.all(inputPaths.map((item) => probeDuration(runtime, item)))
+    const durations = await Promise.all(inputPaths.map((item) => probeDuration(item)))
     const totalDuration = durations.every((value) => value > 0)
       ? durations.reduce((sum, value) => sum + value, 0)
       : 0
@@ -226,7 +225,7 @@ export async function mergeVideos(params: MergeVideosParams): Promise<FFmpegResu
     try {
       await runtime.fs.promises.writeFile(listPath, listContent, { encoding: "utf8", flag: "wx" })
       return await runWithStaging(runtime, outputPath, Boolean(params.overwrite), params.onProgress, (stagedPath) =>
-        runFfmpeg(runtime, [
+        runFfmpeg([
           "-hide_banner",
           "-nostats",
           "-progress",
@@ -265,9 +264,9 @@ export async function mergeVideoAudio(params: MergeVideoAudioParams): Promise<FF
     const audioPath = await assertInsideVideoDirectory(runtime, params.audioPath)
     await runtime.fs.promises.access(videoPath)
     await runtime.fs.promises.access(audioPath)
-    const duration = await probeDuration(runtime, videoPath)
+    const duration = await probeDuration(videoPath)
     return await runWithStaging(runtime, outputPath, Boolean(params.overwrite), params.onProgress, (stagedPath) =>
-      runFfmpeg(runtime, [
+      runFfmpeg([
         "-hide_banner",
         "-nostats",
         "-progress",
@@ -313,9 +312,9 @@ export async function compressVideo(params: CompressVideoParams): Promise<FFmpeg
     }
     args.push("-c:a", "aac", "-b:a", "128k", "-preset", "medium", "-n")
 
-    const duration = await probeDuration(runtime, inputPath)
+    const duration = await probeDuration(inputPath)
     return await runWithStaging(runtime, outputPath, Boolean(params.overwrite), params.onProgress, (stagedPath) =>
-      runFfmpeg(runtime, [...args, stagedPath], {
+      runFfmpeg([...args, stagedPath], {
         signal: params.signal,
         onProgress: params.onProgress,
         durationSeconds: duration,

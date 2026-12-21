@@ -1,72 +1,80 @@
 <!-- 每日排行 Tab：日期范围、按日完整累计榜与估算口径提示 -->
 <template>
   <div class="daily-ranking-page">
-    <section class="range-toolbar">
-      <div class="range-picker">
-        <span class="field-label">{{ i18n.dailyRankingDateRange }}</span>
-        <DatePicker
-          v-model="draftRange"
-          selection-mode="range"
-          :max-date="todayDate"
-          :show-clear="true"
-          :today-text="i18n.today"
-          :clear-text="i18n.dailyRankingClear"
-          :placeholder="i18n.dailyRankingRangePlaceholder"
-          :aria-label="i18n.dailyRankingDateRange"
-        />
+    <section class="ranking-controls">
+      <div class="controls-row">
+        <div class="control-field range-field">
+          <span class="field-label">{{ i18n.dailyRankingDateRange }}</span>
+          <div class="range-actions">
+            <DatePicker
+              v-model="draftRange"
+              selection-mode="range"
+              :max-date="todayDate"
+              :show-clear="true"
+              :today-text="i18n.today"
+              :clear-text="i18n.dailyRankingClear"
+              :placeholder="i18n.dailyRankingRangePlaceholder"
+              :aria-label="i18n.dailyRankingDateRange"
+            />
+            <Button
+              variant="primary"
+              size="small"
+              :loading="loading"
+              :disabled="!canQuery || loading"
+              @click="applyRange"
+            >
+              {{ i18n.dailyRankingQuery }}
+            </Button>
+          </div>
+        </div>
+
+        <div class="control-field metric-field">
+          <span class="field-label">{{ i18n.dailyRankingMetricLabel }}</span>
+          <div
+            class="metric-switch"
+            role="group"
+            :aria-label="i18n.dailyRankingMetricLabel"
+          >
+            <Button
+              size="xsmall"
+              :variant="rankingMetric === 'words' ? 'primary' : 'ghost'"
+              :aria-pressed="rankingMetric === 'words'"
+              @click="rankingMetric = 'words'"
+            >
+              {{ i18n.dailyRankingByWords }}
+            </Button>
+            <Button
+              size="xsmall"
+              :variant="rankingMetric === 'docs' ? 'primary' : 'ghost'"
+              :aria-pressed="rankingMetric === 'docs'"
+              @click="rankingMetric = 'docs'"
+            >
+              {{ i18n.dailyRankingByDocs }}
+            </Button>
+          </div>
+        </div>
       </div>
-      <Button
-        variant="primary"
-        size="small"
-        :loading="loading"
-        :disabled="!canQuery || loading"
-        @click="applyRange"
+
+      <p
+        class="range-feedback"
+        :class="{ invalid: validationError !== '' }"
       >
-        {{ i18n.dailyRankingQuery }}
-      </Button>
-    </section>
+        {{ validationError || i18n.dailyRankingRangeHint }}
+      </p>
 
-    <p
-      class="range-feedback"
-      :class="{ invalid: validationError !== '' }"
-    >
-      {{ validationError || i18n.dailyRankingRangeHint }}
-    </p>
-
-    <div
-      class="estimate-note"
-      role="note"
-    >
-      {{ i18n.dailyRankingEstimateNote }}
-    </div>
-
-    <div class="ranking-metric-bar">
-      <span class="field-label">{{ i18n.dailyRankingMetricLabel }}</span>
       <div
-        class="metric-switch"
-        role="group"
-        :aria-label="i18n.dailyRankingMetricLabel"
+        class="estimate-note"
+        role="note"
       >
-        <Button
+        <Tag
           size="xsmall"
-          :variant="rankingMetric === 'words' ? 'primary' : 'ghost'"
-          :outlined="rankingMetric !== 'words'"
-          :aria-pressed="rankingMetric === 'words'"
-          @click="rankingMetric = 'words'"
+          variant="info"
         >
-          {{ i18n.dailyRankingByWords }}
-        </Button>
-        <Button
-          size="xsmall"
-          :variant="rankingMetric === 'docs' ? 'primary' : 'ghost'"
-          :outlined="rankingMetric !== 'docs'"
-          :aria-pressed="rankingMetric === 'docs'"
-          @click="rankingMetric = 'docs'"
-        >
-          {{ i18n.dailyRankingByDocs }}
-        </Button>
+          {{ i18n.dailyRankingEstimateBadge }}
+        </Tag>
+        <span>{{ i18n.dailyRankingEstimateNote }}</span>
       </div>
-    </div>
+    </section>
 
     <Message
       v-if="loadFailed"
@@ -94,7 +102,7 @@
     </div>
     <div
       v-else-if="results.length > 0"
-      class="daily-ranking-tabs"
+      class="daily-ranking-results"
     >
       <Tabs
         v-model:value="selectedDate"
@@ -152,6 +160,7 @@ import Button from "@/components/Button.vue"
 import DatePicker from "@/components/DatePicker.vue"
 import Loader from "@/components/Loader.vue"
 import Message from "@/components/Message.vue"
+import Tag from "@/components/Tag.vue"
 import Tab from "@/components/Tab.vue"
 import TabList from "@/components/TabList.vue"
 import TabPanel from "@/components/TabPanel.vue"

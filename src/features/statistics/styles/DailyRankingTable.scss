@@ -5,47 +5,52 @@
 .daily-ranking-card {
   display: flex;
   flex-direction: column;
-  gap: $s-2;
-  padding: $s-px14;
-  background: var(--b3-theme-surface);
-  border: 1px solid var(--b3-border-color);
-  border-radius: stats.$r-sm;
+  gap: $s-3;
 }
 
 .daily-ranking-caption {
   margin: 0;
-  font-family: stats.$font-mono;
-  font-size: $t-xs;
+  font-size: $t-sm;
   font-weight: $fw-semibold;
+  line-height: $lh-tight;
   color: var(--b3-theme-on-surface);
 }
 
 .daily-ranking-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: $s-5;
-  padding-bottom: $s-2;
-  border-bottom: 1px solid var(--b3-border-color);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: $s-2;
 }
 
 .summary-item {
   display: flex;
   flex-direction: column;
   gap: $s-px2;
+  padding: $s-px10 $s-3;
+  background: var(--b3-theme-background);
+  border: 1px solid var(--b3-border-color);
+  border-radius: stats.$r-base;
 }
 
 .summary-label {
   font-family: stats.$font-mono;
   font-size: $t-2xs;
+  font-weight: $fw-semibold;
+  letter-spacing: 0.03em;
   color: var(--b3-theme-on-surface-light);
 }
 
 .summary-value {
   font-family: stats.$font-mono;
   font-size: $t-lg;
+  font-weight: $fw-bold;
   line-height: $lh-tight;
-  color: var(--b3-theme-primary);
+  color: var(--b3-theme-on-surface);
   font-variant-numeric: tabular-nums;
+}
+
+.summary-item:first-child .summary-value {
+  color: var(--b3-theme-primary);
 }
 
 .summary-unit,
@@ -66,18 +71,20 @@
 .daily-ranking-table-wrap {
   width: 100%;
   overflow-x: auto;
+  border: 1px solid var(--b3-border-color);
+  border-radius: stats.$r-base;
 }
 
 .daily-ranking-table {
   width: 100%;
-  min-width: 540px;
+  min-width: 580px;
   border-collapse: collapse;
   font-size: $t-xs;
   color: var(--b3-theme-on-surface);
 
   th,
   td {
-    padding: $s-2 $s-1;
+    padding: $s-px10 $s-3;
     text-align: left;
     border-bottom: 1px solid var(--b3-border-color);
   }
@@ -86,7 +93,9 @@
     font-family: stats.$font-mono;
     font-size: $t-2xs;
     font-weight: $fw-semibold;
+    letter-spacing: 0.02em;
     color: var(--b3-theme-on-surface-light);
+    background: var(--b3-theme-background);
     white-space: nowrap;
   }
 
@@ -103,27 +112,30 @@
   }
 
   .col-rank {
-    width: 52px;
+    width: 58px;
     text-align: center;
   }
 
   .col-words,
   .col-docs {
+    width: 180px;
     text-align: right;
     white-space: nowrap;
     font-family: stats.$font-mono;
     font-weight: $fw-semibold;
     font-variant-numeric: tabular-nums;
+    color: var(--b3-theme-on-surface-light);
   }
 
-  .col-words,
-  .col-docs {
-    color: var(--b3-theme-on-surface-light);
+  .col-words.active,
+  .col-docs.active {
+    color: var(--b3-theme-on-surface);
+    background: rgb(from var(--b3-theme-primary, #{$c-primary}) r g b / 0.055);
+  }
 
-    &.active {
-      color: var(--b3-theme-on-surface);
-      background: var(--b3-list-hover);
-    }
+  th.col-words.active,
+  th.col-docs.active {
+    color: var(--b3-theme-primary);
   }
 }
 
@@ -131,28 +143,29 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 24px;
-  height: 24px;
+  min-width: 26px;
+  height: 26px;
   padding: 0 $s-1;
-  border-radius: 12px;
+  border-radius: 999px;
+  background: var(--b3-theme-background);
   font-family: stats.$font-mono;
   font-size: $t-2xs;
   color: var(--b3-theme-on-surface-light);
 
   &.rank-gold {
-    background: rgba(stats.$color-rank-gold, 0.16);
+    background: rgba(stats.$color-rank-gold, 0.18);
     color: stats.$color-rank-gold-text;
     font-weight: $fw-bold;
   }
 
   &.rank-silver {
-    background: rgba(stats.$color-rank-silver, 0.22);
+    background: rgba(stats.$color-rank-silver, 0.24);
     color: #4b5563;
     font-weight: $fw-bold;
   }
 
   &.rank-bronze {
-    background: rgba(stats.$color-rank-bronze, 0.2);
+    background: rgba(stats.$color-rank-bronze, 0.22);
     color: #92400e;
     font-weight: $fw-bold;
   }
@@ -161,7 +174,7 @@
 .notebook-cell {
   display: inline-flex;
   align-items: center;
-  gap: $s-px6;
+  gap: $s-2;
   min-width: 0;
 }
 
@@ -170,8 +183,16 @@
   height: 8px;
   border-radius: 50%;
   flex-shrink: 0;
+  box-shadow: 0 0 0 3px rgb(from var(--b3-theme-on-surface, #{$c-fg}) r g b / 0.06);
 }
 
 .notebook-name {
+  font-weight: 500;
   overflow-wrap: anywhere;
+}
+
+@media (max-width: 560px) {
+  .daily-ranking-summary {
+    grid-template-columns: 1fr;
+  }
 }

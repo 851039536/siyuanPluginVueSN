@@ -158,6 +158,7 @@
     "dailyRankingLoadError": "每日排行加载失败，请重试",
     "dailyRankingDateTabsLabel": "选择要查看的日期",
     "dailyRankingMetricLabel": "排行指标",
+    "dailyRankingEstimateBadge": "估算口径",
     "dailyRankingByWords": "字数",
     "dailyRankingByDocs": "文件数",
     "dailyRankingTableCaption": "截至 {date} 的完整排行榜（按{metric}）",

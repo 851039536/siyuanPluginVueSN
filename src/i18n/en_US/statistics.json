@@ -158,6 +158,7 @@
     "dailyRankingLoadError": "Could not load daily rankings. Please try again.",
     "dailyRankingDateTabsLabel": "Choose a date to view",
     "dailyRankingMetricLabel": "Ranking metric",
+    "dailyRankingEstimateBadge": "Estimate",
     "dailyRankingByWords": "Words",
     "dailyRankingByDocs": "Files",
     "dailyRankingTableCaption": "Complete ranking as of {date} · by {metric}",

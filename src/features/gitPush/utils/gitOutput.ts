@@ -708,6 +708,56 @@ export function parseCommitNumstatZ(raw: string): Map<string, CommitNumstat> {
   return result
 }
 
+/** `git cat-file --batch` 单条响应：missing 时 object 为请求里的对象名、content 为 null */
+export interface CatFileBatchObject {
+  object: string
+  type: string
+  size: number
+  content: Buffer | null
+}
+
+/**
+ * 解析 `git cat-file --batch` 的二进制响应。
+ *
+ * 每个存在对象为 `<oid> <type> <size>\n<恰好 size 字节>\n`，缺失对象为 `<object> missing\n`。
+ * 内容不能按文本 split，否则大对象/二进制内容里的换行会错位；这里按字节数精确切。
+ * 截断或无法识别的头部停止解析，调用方把未配对的请求当作读取失败（HEAD 复核是建议性事实）。
+ */
+export function parseCatFileBatch(raw: Buffer): CatFileBatchObject[] {
+  const result: CatFileBatchObject[] = []
+  let offset = 0
+  while (offset < raw.length) {
+    const newline = raw.indexOf(0x0a, offset)
+    if (newline < 0) break
+    const header = raw.subarray(offset, newline).toString("utf8")
+    if (header.endsWith(" missing")) {
+      result.push({
+        object: header.slice(0, -" missing".length),
+        type: "missing",
+        size: 0,
+        content: null,
+      })
+      offset = newline + 1
+      continue
+    }
+    const match = /^(\S+) (\S+) (\d+)$/.exec(header)
+    if (!match) break
+    const size = Number(match[3])
+    const start = newline + 1
+    const end = start + size
+    if (!Number.isFinite(size) || size < 0 || end > raw.length) break
+    result.push({
+      object: match[1],
+      type: match[2],
+      size,
+      content: raw.subarray(start, end),
+    })
+    offset = end
+    if (raw[offset] === 0x0a) offset++
+  }
+  return result
+}
+
 /** `git log --left-right --cherry-mark --format=%m%H` 的解析结果 */
 export interface CherryMarkParse {
   /** 与对方存在 patch-id 等价提交的 hash（标记 `=`） */

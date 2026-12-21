@@ -8,6 +8,7 @@
 import type { NumstatCommit } from "../reportMetrics"
 import { NUMSTAT_HEADER_WITH_HASH, parseNumstatBlock } from "../reportMetrics"
 import { buildNumstatLogArgs } from "../utils/gitDiffArgs"
+import { countSeparators, iterateSeparated } from "../utils/separatedText"
 
 /** 单次增量扫描的提交上限（首次导入超大仓库时防止把 10MB maxBuffer 撑爆） */
 export const INCREMENTAL_MAX_COMMITS = 20000
@@ -52,12 +53,18 @@ export function buildIncrementalScanArgs(): string[] {
  */
 export function parseIncrementalScanOutput(raw: string, knownHashes: KnownHashes | null): IncrementalScan {
   if (!raw) return { commits: [], complete: true }
-  const chunks = raw.split("\x1e")
-  // chunks[0] 是首个分隔符之前的空串
-  const total = chunks.length - 1
+  const RECORD_SEP = "\x1e"
+  // 先只数个数字，不切块：以下循环通常会在首条已索引提交处提前停下。
+  const total = countSeparators(raw, RECORD_SEP)
   const commits: NumstatCommit[] = []
-  for (let i = 1; i < chunks.length; i++) {
-    const parsed = parseNumstatBlock(chunks[i])
+  let first = true
+  for (const chunk of iterateSeparated(raw, RECORD_SEP)) {
+    if (first) {
+      // 首个分隔符之前的段是格式串前缀（旧实现在 split 后从下标 1 开始）
+      first = false
+      continue
+    }
+    const parsed = parseNumstatBlock(chunk)
     if (!parsed) continue
     if (knownHashes && parsed.hash && knownHashes.has(parsed.hash)) break
     commits.push(parsed)

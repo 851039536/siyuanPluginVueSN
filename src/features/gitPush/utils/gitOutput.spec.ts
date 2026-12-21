@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest"
 import {
   findBlockingUntracked,
   parseAheadBehind,
+  parseCatFileBatch,
   parseBranches,
   parseChangesetDiff,
   parseCherryMark,
@@ -77,6 +78,29 @@ describe("parseAheadBehind", () => {
 
   it("空 refname 的行被忽略", () => {
     expect(parseAheadBehind("\x000 0").size).toBe(0)
+  })
+})
+
+describe("parseCatFileBatch（git cat-file --batch 二进制响应）", () => {
+  it("按 size 精确切分含换行的二进制内容，并识别 missing", () => {
+    const content = Buffer.from("第一行\n第二行\n看起来像头部 object blob 99\n", "utf8")
+    const raw = Buffer.concat([
+      Buffer.from(`aaa111 blob ${content.length}\n`),
+      content,
+      Buffer.from("\n"),
+      Buffer.from("HEAD:缺失路径 missing\n"),
+    ])
+    const parsed = parseCatFileBatch(raw)
+    expect(parsed).toHaveLength(2)
+    expect(parsed[0]).toMatchObject({ object: "aaa111", type: "blob", size: content.length })
+    expect(parsed[0].content?.equals(content)).toBe(true)
+    expect(parsed[1]).toEqual({ object: "HEAD:缺失路径", type: "missing", size: 0, content: null })
+  })
+
+  it("截断的响应不继续猜测后续内容", () => {
+    const content = "abc"
+    const raw = Buffer.from(`bbb222 blob ${content.length + 2}\n${content}`)
+    expect(parseCatFileBatch(raw)).toEqual([])
   })
 })
 
@@ -960,4 +984,3 @@ describe("parseCommitNumstatZ（git log --numstat -z，提交 → 文件 + 增�
     expect(parseCommitNumstatZ(`1\t1\ta.ts${NUL}`).size).toBe(0)
   })
 })
-

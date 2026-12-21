@@ -31,6 +31,7 @@ import { matchSecretLine, matchSecretPath, secretFingerprint } from "../utils/se
 import { createSecretLogParser } from "../utils/secretScanParse"
 import type { SecretCommitMeta } from "../utils/secretScanParse"
 import { isCanceledError } from "../utils/errors"
+import { parseCatFileBatch } from "../utils/gitOutput"
 
 /** 统计提交范围/HEAD 复查的超时（远小于全量扫描，避免附加事实拖住收尾） */
 const META_TIMEOUT_MS = 120_000
@@ -281,10 +282,10 @@ export class SecretScanOps {
 
     const inHead = new Set<string>()
     // 文件级命中：HEAD 里任意同名文件都算「仍在」（BFG 按名删除）
+    const headBasenames = new Set([...headSizes.keys()].map(basenameOf))
     for (const finding of findings) {
       if (finding.action !== "deleteFile" || !finding.deleteFileGlob) continue
-      const hit = [...headSizes.keys()].some((path) => basenameOf(path) === finding.deleteFileGlob)
-      if (hit) inHead.add(finding.id)
+      if (headBasenames.has(finding.deleteFileGlob)) inHead.add(finding.id)
     }
 
     // 内容级命中：按路径读 HEAD 内容，再跑一遍规则比对指纹
@@ -298,14 +299,7 @@ export class SecretScanOps {
       })
       .slice(0, SECRET_SCAN_HEAD_MAX_FILES)
 
-    for (const path of readPaths) {
-      if (signal?.aborted) throw new Error("操作已取消")
-      let content = ""
-      try {
-        content = await this.executor.execGit(projectPath, ["show", `HEAD:${path}`], signal, META_TIMEOUT_MS)
-      } catch {
-        continue
-      }
+    const scanContent = (content: string): void => {
       for (const line of content.split("\n")) {
         if (line.length > SECRET_SCAN_MAX_MATCH_LINE) continue
         for (const match of matchSecretLine(line)) {
@@ -313,6 +307,53 @@ export class SecretScanOps {
           if (knownIds.has(id)) inHead.add(id)
         }
       }
+    }
+
+    // cat-file --batch 以换行分隔请求，路径含换行时退回单文件 git show。
+    const batchPaths = readPaths.filter((path) => !/[\r\n]/.test(path))
+    const remainingPaths = readPaths.filter((path) => /[\r\n]/.test(path))
+    if (batchPaths.length > 0) {
+      if (signal?.aborted) throw new Error("操作已取消")
+      let objects: ReturnType<typeof parseCatFileBatch> | null = null
+      try {
+        const input = `${batchPaths.map((path) => `HEAD:${path}`).join("\n")}\n`
+        const raw = await this.executor.execGitStreaming(
+          projectPath,
+          ["cat-file", "--batch"],
+          input,
+          { timeoutMs: META_TIMEOUT_MS, signal },
+        )
+        objects = parseCatFileBatch(raw)
+      } catch (error: unknown) {
+        if (isCanceledError(error, signal)) throw new Error("操作已取消")
+        // 批量读取失败时退回逐文件读取，保持 HEAD 复核「尽力而为」的建议性语义
+      }
+      if (objects) {
+        for (let i = 0; i < batchPaths.length; i++) {
+          const object = objects[i]
+          if (!object) {
+            // 截断/异常响应未配对：该路径按单文件路径补读
+            remainingPaths.push(batchPaths[i])
+            continue
+          }
+          if (object.type !== "blob" || !object.content) continue
+          scanContent(object.content.toString("utf8"))
+        }
+      } else {
+        remainingPaths.push(...batchPaths)
+      }
+    }
+
+    for (const path of remainingPaths) {
+      if (signal?.aborted) throw new Error("操作已取消")
+      let content = ""
+      try {
+        content = await this.executor.execGit(projectPath, ["show", `HEAD:${path}`], signal, META_TIMEOUT_MS)
+      } catch (error: unknown) {
+        if (isCanceledError(error, signal)) throw new Error("操作已取消")
+        continue
+      }
+      scanContent(content)
     }
 
     for (const finding of findings) {

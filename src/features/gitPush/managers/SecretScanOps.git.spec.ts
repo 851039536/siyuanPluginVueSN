@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { GitExecutor } from "./GitExecutor"
 import { SecretScanOps } from "./SecretScanOps"
 
@@ -115,6 +115,21 @@ describe("SecretScanOps：历史扫描", () => {
     const result = await ops().scan(repo)
     const github = result.findings.find((finding) => finding.ruleId === "githubToken")
     expect(github?.inHead).toBe(true)
+  })
+
+  it("多文件 HEAD 复核合并为一条 cat-file --batch", async () => {
+    const repo = newRepo("in-head-batch")
+    writeFileSync(join(repo, "a.ts"), `export const A = "${GITHUB_TOKEN}"\n`)
+    writeFileSync(join(repo, "b.ts"), `export const B = "${GITHUB_TOKEN_2}"\n`)
+    commit(repo, "add two configs")
+
+    const executor = new GitExecutor({} as GitPushStorage)
+    const streaming = vi.spyOn(executor, "execGitStreaming")
+    const result = await new SecretScanOps(executor).scan(repo)
+
+    expect(result.findings.some((finding) => finding.inHead === true)).toBe(true)
+    expect(streaming).toHaveBeenCalledTimes(1)
+    expect(streaming.mock.calls[0]?.[1]).toEqual(["cat-file", "--batch"])
   })
 
   it("复扫不把 BFG 的替换标记当成新命中", async () => {

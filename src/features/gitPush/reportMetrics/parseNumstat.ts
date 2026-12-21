@@ -1,6 +1,7 @@
 // gitPush 报告指标引擎 — numstat 解析层：git log --numstat 输出 → 结构化提交块（纯函数）
 // 子模块间直连 import（不走 barrel 防环）；Node 单测可加载（禁 import "../utils" / "../types" 桶）。
 import type { NumstatCommit } from "./types"
+import { iterateSeparated } from "../utils/separatedText"
 
 /** 旧格式 header：作者/日期（报告视图） */
 export const NUMSTAT_HEADER_LEGACY = "%x1e%an%x1f%aI"
@@ -28,9 +29,14 @@ export function unquotePath(s: string): string {
  */
 export function parseNumstatBlocks(raw: string): NumstatCommit[] {
   const commits: NumstatCommit[] = []
-  const chunks = raw.split("\x1e")
-  for (let i = 1; i < chunks.length; i++) {
-    const parsed = parseNumstatBlock(chunks[i])
+  let first = true
+  for (const chunk of iterateSeparated(raw, "\x1e")) {
+    if (first) {
+      // 首个分隔符之前的段是格式串前缀（旧实现在 split 后从下标 1 开始）
+      first = false
+      continue
+    }
+    const parsed = parseNumstatBlock(chunk)
     if (parsed) commits.push(parsed)
   }
   return commits

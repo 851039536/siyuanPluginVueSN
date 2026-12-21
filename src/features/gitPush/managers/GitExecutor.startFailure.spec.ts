@@ -4,6 +4,7 @@
 // 不回滚就会永久漏掉一个并发槽位（池子越跑越小），scheduleNext 不执行则排队命令全部悬挂。
 // 外部表现只是「用久了某些 git 操作不再执行」，黑盒几乎测不出来，所以这里直接读私有计数器。
 import type { GitPushStorage } from "../types/storage"
+import { EventEmitter } from "node:events"
 import { describe, expect, it } from "vitest"
 import { GitExecutor } from "./GitExecutor"
 
@@ -70,5 +71,47 @@ describe("GitExecutor 子进程启动失败", () => {
     restoreChildProcess(executor)
     const out = await executor.execGitStreaming(process.cwd(), ["hash-object", "--stdin"], "hello\n")
     expect(out.toString("utf8").trim()).toHaveLength(40)
+  })
+
+  it("流式命令的 signal 预取消：不启动子进程并按取消拒绝", async () => {
+    const executor = new GitExecutor(storage)
+    const controller = new AbortController()
+    controller.abort()
+    await expect(
+      executor.execGitStreaming(process.cwd(), ["hash-object", "--stdin"], "hello\n", {
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow("操作已取消")
+    expect(internals(executor).gitRunning).toBe(0)
+  })
+
+  it("流式命令在运行时中止：终止子进程、按取消拒绝并归还槽位", async () => {
+    const executor = new GitExecutor(storage)
+    const hook = internals(executor)
+    const child = new EventEmitter() as EventEmitter & {
+      stdout: EventEmitter
+      stderr: EventEmitter
+      stdin: EventEmitter & { end: (input: unknown) => void }
+      kill: (signal: string) => boolean
+    }
+    child.stdout = new EventEmitter()
+    child.stderr = new EventEmitter()
+    child.stdin = Object.assign(new EventEmitter(), { end: () => {} })
+    let killedByAbort = false
+    child.kill = () => {
+      killedByAbort = true
+      setImmediate(() => { child.emit("close", null) })
+      return true
+    }
+    hook.getProcess = () => ({ execFile: () => undefined, spawn: () => child })
+
+    const controller = new AbortController()
+    const task = executor.execGitStreaming(process.cwd(), ["cat-file", "--batch"], "HEAD:package.json\n", {
+      signal: controller.signal,
+    })
+    controller.abort()
+    await expect(task).rejects.toThrow("操作已取消")
+    expect(killedByAbort).toBe(true)
+    expect(internals(executor).gitRunning).toBe(0)
   })
 })

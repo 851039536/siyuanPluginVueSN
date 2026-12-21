@@ -464,20 +464,8 @@ function collectLineMasks(line: string, matches: SecretMatch[]): Array<[string, 
   const masks = new Map<string, string>()
   for (const match of matches) masks.set(match.raw, match.masked)
   for (const rule of SECRET_RULES) {
-    if (!rule.prefilter.test(line)) continue
-    const flags = rule.pattern.flags.includes("g") ? rule.pattern.flags : `${rule.pattern.flags}g`
-    const regex = new RegExp(rule.pattern.source, flags)
-    let found: RegExpExecArray | null
-    let guard = 0
-    while ((found = regex.exec(line)) !== null && guard++ < 20) {
-      const group = rule.valueGroup === 0 ? found[0] : (found[rule.valueGroup ?? 1] ?? found[0])
-      const raw = normalizeSecretValue(group)
-      if (raw && raw.length >= 6 && !isPlaceholderValue(raw)
-        && !(rule.id === "genericCredential" && isCodeLikeValue(raw))
-        && !(rule.id === "urlCredentials" && !isRealUrlCredential(raw))) {
-        if (!masks.has(raw)) masks.set(raw, maskSecret(raw, rule.id))
-      }
-      if (found[0].length === 0) regex.lastIndex++
+    for (const raw of ruleValues(rule, line, "all")) {
+      if (!masks.has(raw)) masks.set(raw, maskSecret(raw, rule.id))
     }
   }
   // 长值先替换，避免短值是长值子串时替换不干净
@@ -487,6 +475,42 @@ function collectLineMasks(line: string, matches: SecretMatch[]): Array<[string, 
 /** 行级总预筛：一行都不命中这些片段时，17 条规则逐个跑纯属浪费（大历史扫描的主要开销） */
 const LINE_PREFILTER_RE =
   /(?:AKIA|ASIA|ABIA|ACCA|aws_secret|gh[pousr]_|github_pat_|glpat-|AIza|xox[baprs]-|(?:sk|rk)_live_|sk-|LTAI|AKID|-----BEGIN|eyJ|:\/\/[^\s:@/]+:[^\s@]+@|authorization|_authToken|app_?secret|appsecret|pass|pwd|secret|token|api[-_]?key|access[-_]?key|credential|private[-_]?key)/i
+
+/**
+ * 单条规则从一行里取候选值：命中前预筛 → 取对应捕获组 → normalize → 通用占位符/代码/URL 排除。
+ * `first` 供 matchSecretLine（每规则只产第一条），`all` 供上下文脱敏（同规则多次出现，最多 20 条）。
+ * 两处共用同一过滤顺序，避免只在一处新增排除条件导致脱敏上下文漏掉明文。
+ */
+function ruleValues(rule: SecretRule, line: string, mode: "first" | "all"): string[] {
+  if (!rule.prefilter.test(line)) return []
+  const accept = (found: RegExpExecArray): string | null => {
+    const group = rule.valueGroup === 0 ? found[0] : (found[rule.valueGroup ?? 1] ?? found[0])
+    const raw = normalizeSecretValue(group)
+    if (!raw || raw.length < 6 || isPlaceholderValue(raw)) return null
+    if (rule.id === "genericCredential" && isCodeLikeValue(raw)) return null
+    if (rule.id === "urlCredentials" && !isRealUrlCredential(raw)) return null
+    return raw
+  }
+  if (mode === "first") {
+    const found = rule.pattern.exec(line)
+    if (!found) return []
+    const raw = accept(found)
+    return raw ? [raw] : []
+  }
+  const flags = rule.pattern.flags.includes("g") ? rule.pattern.flags : `${rule.pattern.flags}g`
+  const regex = new RegExp(rule.pattern.source, flags)
+  const values: string[] = []
+  let guard = 0
+  while (guard < 20) {
+    const found = regex.exec(line)
+    if (!found) break
+    guard++
+    const raw = accept(found)
+    if (raw) values.push(raw)
+    if (found[0].length === 0) regex.lastIndex++
+  }
+  return values
+}
 
 /** URL 内嵌凭据的额外降噪：示例里的 user/pass/host 一律不算泄露 */
 function isRealUrlCredential(raw: string): boolean {
@@ -509,15 +533,8 @@ export function matchSecretLine(line: string): SecretMatch[] {
   if (!LINE_PREFILTER_RE.test(line)) return []
   const matches: SecretMatch[] = []
   for (const rule of SECRET_RULES) {
-    if (!rule.prefilter.test(line)) continue
-    const m = rule.pattern.exec(line)
-    if (!m) continue
-    const group = rule.valueGroup === 0 ? m[0] : (m[rule.valueGroup ?? 1] ?? m[0])
-    const raw = normalizeSecretValue(group)
-    if (!raw || raw.length < 6 || isPlaceholderValue(raw)) continue
-    // 通用口令规则最容易吃到代码表达式（`token: string` / `credentials: props.credentials`）
-    if (rule.id === "genericCredential" && isCodeLikeValue(raw)) continue
-    if (rule.id === "urlCredentials" && !isRealUrlCredential(raw)) continue
+    const raw = ruleValues(rule, line, "first")[0]
+    if (!raw) continue
     // 长且高熵的赋值标成 highEntropy（标签不同，但不重复产出两条）
     const effective = rule.id === "genericCredential" && raw.length >= 20 && shannonEntropy(raw) >= 3.5
       ? HIGH_ENTROPY_RULE

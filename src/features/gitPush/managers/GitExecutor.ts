@@ -604,15 +604,18 @@ export class GitExecutor {
     cwd: string,
     args: string[],
     input: string | Buffer,
-    options?: { timeoutMs?: number, env?: Record<string, string> },
+    options?: { timeoutMs?: number, env?: Record<string, string>, signal?: AbortSignal },
   ): Promise<Buffer> {
     if (this.destroyed) return Promise.reject(new Error("插件已卸载，git 操作已取消"))
+    const signal = options?.signal
+    if (signal?.aborted) return Promise.reject(new Error("操作已取消"))
     const timeoutMs = options?.timeoutMs ?? 600000
     const command = gitSubcommand(args)
     const startedAt = Date.now()
     const mergedEnv = this.buildEnv(undefined, options?.env)
     const task = new Promise<Buffer>((resolve, reject) => {
       let killed = false
+      let canceled = false
       let settled = false
       let stderrTail = ""
 
@@ -623,6 +626,14 @@ export class GitExecutor {
           if (!settled) {
             settled = true
             reject(new Error("插件已卸载，git 操作已取消"))
+          }
+          this.scheduleNext(false)
+          return
+        }
+        if (signal?.aborted) {
+          if (!settled) {
+            settled = true
+            reject(new Error("操作已取消"))
           }
           this.scheduleNext(false)
           return
@@ -672,26 +683,36 @@ export class GitExecutor {
         // 进程提前退出时 stdin 写入触发 EPIPE，此处吞掉由 close 统一按退出码报错
         child.stdin?.on("error", () => { /* 由 close 统一处理 */ })
 
+        const onAbort = (): void => {
+          canceled = true
+          try { child.kill("SIGTERM") } catch { /* 忽略 */ }
+        }
+        if (signal) signal.addEventListener("abort", onAbort, { once: true })
+
         child.on("error", (err: Error) => {
           if (settled) return
           settled = true
           clearTimeout(timer)
+          if (signal) signal.removeEventListener("abort", onAbort)
           this.activeProcesses.delete(child)
           this.gitRunning--
           this.scheduleNext(false)
-          reject(new Error(killed ? "操作已取消" : `git 命令执行失败: ${err.message}`))
+          reject(new Error(killed || canceled ? "操作已取消" : `git 命令执行失败: ${err.message}`))
         })
 
         child.on("close", (code: number | null) => {
           if (settled) return
           settled = true
           clearTimeout(timer)
+          if (signal) signal.removeEventListener("abort", onAbort)
           this.activeProcesses.delete(child)
           this.gitRunning--
           this.scheduleNext(false)
           const stdout = Buffer.concat(stdoutChunks)
           const detail = stripGitProgress(stderrTail)
-          if (killed) {
+          if (canceled) {
+            reject(new Error("操作已取消"))
+          } else if (killed) {
             reject(new Error(`git 命令超时（timed out, ${timeoutMs}ms，已终止子进程）${detail ? `\n${detail}` : ""}`))
           } else if (code !== 0) {
             reject(new Error(`git 命令执行失败（exit code: ${code ?? "未知"}）${detail ? `\n${detail}` : ""}`))
@@ -707,7 +728,11 @@ export class GitExecutor {
       if (this.gitRunning < this.gitMaxConcurrent) {
         run()
       } else {
-        this.gitWaitQueue.push({ run, reject: (e: Error) => { if (!settled) { settled = true; reject(e) } } })
+        this.gitWaitQueue.push({
+          run,
+          signal,
+          reject: (e: Error) => { if (!settled) { settled = true; reject(e) } },
+        })
       }
     })
 

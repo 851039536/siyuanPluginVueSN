@@ -1166,9 +1166,6 @@ async function ensureSmartViewData(
   /** 本轮是否已失效（被更新的视图切换 / 取消检查 / 暂停 / 卸载取代） */
   const isStale = (): boolean => token !== smartViewLoadToken || gitOpsPaused.value || smartViewAborted
 
-  // 进入加载即视为「已展示」：探测层随后按增量判定，不再做无谓的全量首查
-  markProjectsDisplayed(list.map((p) => p.id))
-
   // 统计页正在后台全量加载：最多等一个预算窗口（它的结果会直接进缓存），
   // 剩下的交给调度器单飞 —— 同 (项目, 域) 在飞时这里不会重复起 git 进程。
   // 绝不整段 await：那会把切换视图变成分钟级等待。
@@ -1728,37 +1725,25 @@ function handleDocumentVisibilityChange(): void {
 
 
 /**
- * 已在前台展示过的项目集合（探测层据此决定首轮是否发 git）。
+ * 当前应在探测层保持轮询的项目集合（**当前可见**，不是「曾经展示过」）。
  *
- * 判定口径与列表/统计视图的「用户真的能看到」一致：
- *   - 列表视图：当前分类下的项目（或智能视图命中的项目）；
- *   - 统计视图 / 分析 / 报告 / 日志：这些视图会全量读取状态，视为全部展示；
- * 未展示的项目只建预筛基线（stat + 读 HEAD，0 进程），不触发 git 查询，
- * 避免「进入页面即对全部项目跑 3N 次 git」（审查报告 §P0-2）。
+ *   - 列表视图：当前实际渲染卡片的项目（视图/分类/搜索/标签过滤后的 `filteredGroups`）；
+ *   - 统计视图已由用户加载：数据覆盖全部项目，保留原有全量轮询；
+ *   - 其余视图没有项目摘要卡片，停止后台探测，避免不可见项目长期占用定时器与 git 进程。
  */
-const displayedProjectIds = ref<Set<string>>(new Set())
-
-function markProjectsDisplayed(ids: Iterable<string>): void {
-  let changed = false
-  for (const id of ids) {
-    if (!displayedProjectIds.value.has(id)) {
-      displayedProjectIds.value.add(id)
-      changed = true
+const probeVisibleProjectIds = computed<Set<string>>(() => {
+  if (currentView.value === "list") {
+    const ids = new Set<string>()
+    for (const group of filteredGroups.value) {
+      for (const project of group.projects) ids.add(project.id)
     }
+    return ids
   }
-  // Set 就地修改不会触发依赖收集：需要换引用或显式版本号；probe 只在轮询时读取，无需响应式更新
-  if (changed) displayedProjectIds.value = new Set(displayedProjectIds.value)
-}
-
-/** 删除项目后裁剪「已展示」集合，避免长会话反复增删时 id 集合只增不减 */
-function pruneDisplayedProjects(): void {
-  const current = new Set(projects.value.map((p) => p.id))
-  const stale = [...displayedProjectIds.value].filter((id) => !current.has(id))
-  if (stale.length === 0) return
-  const next = new Set(displayedProjectIds.value)
-  for (const id of stale) next.delete(id)
-  displayedProjectIds.value = next
-}
+  if (currentView.value === "stats" && statsLoadRequested.value) {
+    return new Set(projects.value.map((p) => p.id))
+  }
+  return new Set()
+})
 
 const gitProbe = useGitProbe({
   manager: props.manager,
@@ -1768,10 +1753,14 @@ const gitProbe = useGitProbe({
   isPaused: () => gitOpsPaused.value,
   isActive: isProbeActive,
   enabledPlatforms: () => remoteCheckPlatforms.value,
-  isProjectDisplayed: (id) => displayedProjectIds.value.has(id),
+  isProjectDisplayed: (id) => probeVisibleProjectIds.value.has(id),
   onNetworkResult: (result) => {
     probeNetworkStatus.value = { lastAt: result.at, failures: result.failed }
   },
+})
+/** 可见项目集合变化：同步探测层轮询范围（新可见项目回基准间隔，隐藏项目退出轮询） */
+watch(probeVisibleProjectIds, () => {
+  gitProbe.refreshVisibility()
 })
 /** 手动「立即检测」：清空预筛基准强制真查一轮 */
 async function handleProbeNow() {
@@ -1829,9 +1818,11 @@ onMounted(async () => {
   setupPanelVisibilityObserver()
   syncPanelVisible()
   // 默认视图是「收藏」：viewMode 的初值不会触发 watch(viewMode)，首屏在这里补一次，
-  // 等价于用户点选「收藏」（markProjectsDisplayed 同步生效，随后由补载池按域取数、预算内先渲染）。
+  // 等价于用户点选「收藏」（补载池按域取数、预算内先渲染）。
   if (viewMode.value !== "all") void ensureListViewData()
   gitProbe.start()
+  // start 只按当前（可能已就绪的）可见集合排一次定时器；这里显式同步一次，避免首屏数据早于 start 时漏排
+  gitProbe.refreshVisibility()
   // 不自动选择分类：等用户点选分类 TAB 后由 watch(activeCategory) 按需加载该分类。
   // 默认「收藏」视图的命中项目已在上方按域补载，其余视图/分类一律等到用户点选再加载
   //（原 200ms initTimer 已随之移除）。
@@ -1867,8 +1858,8 @@ const projectProbeSignature = computed(() =>
   projects.value.map((p) => `${p.id}:${p.path}`).join("|"),
 )
 watch(projectProbeSignature, () => {
-  pruneDisplayedProjects()
   gitProbe.syncProjects()
+  gitProbe.refreshVisibility()
   // 项目集合/路径变化后，旧轮结果不再可信：先静默取消，再按当前项目集重排。
   // 新鲜度由 scheduler.clearProject（编辑/删除）与「新项目没有时间戳」自然决定，
   // 不再维护「本会话查过」布尔（它无法覆盖取消/部分失败/集合变化）。
@@ -1920,8 +1911,6 @@ function closeIdeMenuOnOutside(e: MouseEvent) {
  */
 async function ensureStatusFor(list: GitProject[]) {
   if (gitOpsPaused.value) return
-  // 进入加载即视为「已展示」：探测层随后按增量判定，不再做无谓的全量首查
-  markProjectsDisplayed(list.map((p) => p.id))
   await runProjectLoadBatch(list, (id) => ensureProjectStatus(id))
 }
 
@@ -2006,7 +1995,6 @@ async function ensureStatsDataLoadedBudgeted(budgetMs: number): Promise<void> {
   if (gitOpsPaused.value) return
   const list = projects.value
   if (list.length === 0) return
-  markProjectsDisplayed(list.map((p) => p.id))
 
   // 已有在途后台加载：复用同一轮，不再派发第二批
   if (statsLoadFull) {
@@ -2130,7 +2118,6 @@ async function refreshStatsData() {
         // 后台首次加载仍在跑时先等它：同一批项目被两套批次重复遍历没有收益
         const inFlight = statsLoadFull
         if (inFlight) await inFlight
-        markProjectsDisplayed(projects.value.map((p) => p.id))
         stepper.step("statsQuery")
         let done = 0
         const total = projects.value.length
@@ -2179,8 +2166,8 @@ watch(currentView, async (view) => {
  * 智能视图额外需要状态数据的项目集。
  *
  * 收藏 / 归档视图不依赖分类过滤，历史上漏在 viewMode 补载清单之外：
- * 既没有发起状态查询，也没有把这些项目标记为「已展示」，
- * 于是后台探测（isProjectDisplayed 门控）不会轮询它们 —— 表现为「收藏页状态不自动刷新」。
+ * 既没有发起状态查询，也没有进入任何加载池，卡片摘要因此长期没有数据。
+ * 现在由 ensureListViewData 统一补载，可见卡片出现后自然进入探测层的可见集合。
  */
 function viewModeStatusProjects(mode: ViewMode): GitProject[] | null {
   if (mode === "starred") return starredProjects.value

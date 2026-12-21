@@ -19,7 +19,7 @@ import type {
   GitProject,
   ProjectCategory,
   PushStatusInfo,
-  WorkingTreeInfo,
+  WorkingTreeSummary,
 } from "../types/storage"
 import { DEFAULT_LOCAL_TIMEOUT, DEFAULT_NETWORK_TIMEOUT, UNGROUPED_ID } from "../types/storage"
 // 直连 utils/platform（纯函数模块）而非 "../utils" 桶，理由同上
@@ -30,7 +30,7 @@ export function useGitStats(
   projects: Ref<GitProject[]>,
   categories: Ref<ProjectCategory[]>,
   pushStatuses: Ref<Record<string, PushStatusInfo>>,
-  workingTrees: Ref<Record<string, WorkingTreeInfo>>,
+  workingTrees: Ref<Record<string, WorkingTreeSummary>>,
 ) {
   const gitConcurrency = ref(3)
   /** 网络命令超时（秒，默认 240s，设置面板展示与修改） */

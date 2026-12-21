@@ -14,7 +14,7 @@
       :stash-count="stashList.length"
       :missing-docs="missingRootDocs"
       @expand="expand"
-      @open-scripts="openWorkspaceScripts"
+      @open-scripts="openWorkspaceScriptsEnsured"
     />
 
     <!-- 卡片顶栏：信息区 + 操作按钮区（手风琴模式下额外提供"收起"按钮） -->
@@ -25,11 +25,11 @@
       :current-branch="pushStatus?.branch || ''"
       :md-files="mdFiles"
       :missing-docs="missingRootDocs"
-      :open-workspace-files="openWorkspaceFiles"
+      :open-workspace-files="openWorkspaceFilesEnsured"
       :collapsible="isAccordion"
       @toggle-collapse="toggle"
       @open-reflog="showReflog = true"
-      @open-scripts="openWorkspaceScripts"
+      @open-scripts="openWorkspaceScriptsEnsured"
     />
 
     <!-- 远程仓库状态（当前分支名统一由顶栏分支行展示，此处不再重复） -->
@@ -133,7 +133,8 @@
         <WorkingTreePanel
           v-model:draft="commitDraft"
           :i18n="i18n"
-          :tree="workingTree"
+          :tree="workingTreeDetails"
+          :details-loading="detailsLoading"
           :committing="committing || false"
           :generating="generatingMsg?.generating || false"
           :deep-generating="generatingMsg?.deepGenerating || false"
@@ -201,7 +202,7 @@
         <StashSection
           :entries="stashList"
           :loading="stashLoading || false"
-          :tree="workingTree"
+          :tree="workingTreeDetails"
           :gen-desc-loading="genStashDescLoading || false"
           :generated-msg="generatedStashMsg"
           :i18n="i18n"
@@ -310,7 +311,7 @@
       v-if="showWorkspaceFiles"
       :project="project"
       :i18n="i18n"
-      :changes="workingTree?.files ?? []"
+      :changes="workingTreeDetails?.files ?? []"
       @close="showWorkspaceFiles = false"
       @open-changes="handleOpenChanges"
     />
@@ -362,6 +363,7 @@ import {
   computed,
   nextTick,
   onMounted,
+  onUnmounted,
   ref,
   watch,
 } from "vue"
@@ -416,7 +418,7 @@ const props = defineProps<{
 const {
   services,
   pushStatus,
-  workingTree,
+  workingTreeDetails,
   changesCount,
   committing,
   stashLoading,
@@ -538,6 +540,32 @@ function refreshWorkingTreeOnEnter() {
 /** 卡片根节点（展开后把焦点交给「收起」按钮，避免键盘用户丢失焦点位置） */
 const rootEl = ref<HTMLElement | null>(null)
 
+/** 摘要已到但完整文件明细仍在取数（冷快照未命中时显示加载态，避免空白被当成无文件） */
+const detailsLoading = ref(false)
+
+/**
+ * 摘要/详情分离的保留生命周期：折叠态只留轻量摘要（计数/分支/冲突），
+ * 展开（或详细模式恒展开）才登记详情兴趣并补齐完整文件清单；收起/卸载后释放明细。
+ * 与在飞的摘要查询共享单飞结果，详情补齐不会重复 spawn git status。
+ */
+watch(isExpanded, (expanded) => {
+  if (expanded) {
+    if (workingTreeDetails.value) {
+      detailsLoading.value = false
+      return
+    }
+    detailsLoading.value = true
+    void services.scheduler.ensureWorkingTreeDetails(props.project.id)
+      .catch(() => {})
+      .finally(() => {
+        if (isExpanded.value) detailsLoading.value = false
+      })
+  } else {
+    detailsLoading.value = false
+    services.scheduler.releaseWorkingTreeDetails(props.project.id)
+  }
+}, { immediate: true })
+
 watch(isExpanded, (expanded) => {
   if (expanded) refreshWorkingTreeOnEnter()
 })
@@ -559,10 +587,19 @@ watch(isExpanded, (expanded) => {
 
 /**
  * 挂载只做「有数据可渲染」：命中调度器缓存时 0 个 git 进程，缺数据才查一次（ensure 语义）。
- * 详细模式恒为展开态，watch 不会触发，故这里补一次 ensure —— 但**绝不**升级为 refresh。
+ *
+ * 折叠卡片同样依赖摘要里的变更数/远程徽章：手风琴收起时不会触发 isExpanded watch，
+ * 而智能视图（如「需同步」只载 pushStatus、「有变更」只载 workingTree）与全局搜索命中
+ * 以外的项目往往缺一个域，故挂载即按 ensure 补齐；**绝不**升级为 refresh。
  */
 onMounted(() => {
-  if (isExpanded.value) void ops.ensureProjectStatus(props.project.id)
+  void ops.ensureProjectStatus(props.project.id)
+})
+
+onUnmounted(() => {
+  // 卡片卸载（切分类/切视图/项目删除）后不能继续保留完整文件清单
+  detailsLoading.value = false
+  services.scheduler.releaseWorkingTreeDetails(props.project.id)
 })
 
 /** 项目已配置的远程名列表（Tag 推送远程选择用） */
@@ -913,11 +950,27 @@ const {
   openScripts: openWorkspaceScripts,
   locate: handleOpenChanges,
 } = useWorkspaceExplorer({
-  changes: () => workingTree.value?.files,
+  changes: () => workingTreeDetails.value?.files,
   openWorktreeTab: () => {
     stashTagTab.value = "worktree"
     rememberCardTab(props.project.id, "worktree")
   },
+})
+
+/** 打开工作区浏览器前登记详情兴趣：折叠态脚本角标入口也能补齐变更文件角标 */
+function openWorkspaceFilesEnsured() {
+  void services.scheduler.ensureWorkingTreeDetails(props.project.id).catch(() => {})
+  openWorkspaceFiles()
+}
+
+function openWorkspaceScriptsEnsured() {
+  void services.scheduler.ensureWorkingTreeDetails(props.project.id).catch(() => {})
+  openWorkspaceScripts()
+}
+
+/** 折叠态经脚本角标临时打开文件浏览器：关闭弹窗后立即释放明细，不长期占用内存 */
+watch(showWorkspaceFiles, (visible) => {
+  if (!visible && collapsed.value) services.scheduler.releaseWorkingTreeDetails(props.project.id)
 })
 </script>
 

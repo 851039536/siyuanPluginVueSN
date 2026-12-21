@@ -3,6 +3,7 @@ import type { Ref } from "vue"
 import type {
   PushStatusInfo,
   WorkingTreeInfo,
+  WorkingTreeSummary,
 } from "./storage"
 
 /**
@@ -192,8 +193,13 @@ export interface ProjectQueryScheduler {
   recordRepoChange: (id: string, domains: readonly RepoStateDomain[]) => void
   /** 推送状态缓存（所有权在此，经 useGitOps 重导出保持公共面不变） */
   pushStatuses: Ref<Record<string, PushStatusInfo>>
-  /** 工作区状态缓存（所有权在此，经 useGitOps 重导出保持公共面不变） */
-  workingTrees: Ref<Record<string, WorkingTreeInfo>>
+  /** 工作区状态摘要缓存（轻量、不含文件列表；折叠卡片 / 统计 / 探测订阅此缓存） */
+  workingTrees: Ref<Record<string, WorkingTreeSummary>>
+  /**
+   * 工作区完整明细缓存（仅当前展开/被详情页引用的项目保留）。
+   * 折叠卡片不写入此表；收起或卸载后由 `releaseWorkingTreeDetails` 释放。
+   */
+  workingTreeDetails: Ref<Record<string, WorkingTreeInfo>>
   /**
    * 每项目「工作区状态真的查过一次」的代数（只增不减，clearProject 时归零）。
    *
@@ -254,6 +260,10 @@ export interface ProjectQueryScheduler {
   loadPushStatus: (id: string, opts?: LoadStatusOptions) => Promise<void>
   /** 加载工作区状态（branch 缺省走 resolveBranch 缓存） */
   loadWorkingTree: (id: string, opts?: LoadStatusOptions) => Promise<void>
+  /** 详情路径按需保留文件明细并补齐缺失查询（单飞；与摘要查询共享同一次结果） */
+  ensureWorkingTreeDetails: (id: string, opts?: LoadStatusOptions) => Promise<void>
+  /** 收起/卸载卡片后释放该项目的文件明细（摘要保留），避免完整清单常驻 */
+  releaseWorkingTreeDetails: (id: string) => void
   /** 一次 resolveBranch 后并行加载 pushStatus + workingTree（取代 loadProjectGitStatus / loadStatsData） */
   loadStatus: (id: string, opts?: LoadProjectStatusOptions) => Promise<void>
   /** 统一远程刷新：refreshRemotes(配置) → fetch(网络) → loadPushStatus(纯本地比对)。

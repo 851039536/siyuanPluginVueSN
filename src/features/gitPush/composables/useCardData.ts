@@ -627,18 +627,28 @@ export function useCardData(project: () => GitProject) {
    *  一律 force：脏标记语义是「数据已变，必须重取」，复用在飞旧查询会把变更前的数据写回（脏标记失效）
    */
   function applyDirty() {
+    // 首次详情加载在飞时收到脏信号：等它收尾后再消费重载，避免首载取到写前快照后漏刷新
+    if (state.detailsPromise && !state.detailsLoaded) {
+      void state.detailsPromise.then(applyDirty, applyDirty)
+      return
+    }
     const kinds = scheduler.consumeDirty(state.projectId)
     if (!kinds) return
     // 全部后台重载统一吞掉拒绝：这些调用无人 await，插件也未注册 unhandledrejection 处理器，
     // 一旦 git 失败（路径被删/仓库损坏）会冒泡成未处理的 Promise 拒绝。失败按「本次不刷新」降级，
     // 与 loadDiff 的 catch-and-fallback 一致
     const safeReload = (p: Promise<unknown>) => { p.catch(() => {}) }
-    if (kinds.has("log")) {
-      safeReload(loadLog(true))
-    }
     // 提交行数缓存按提交 hash 存：历史被改写（commit / amend / drop / rebase）后旧 hash 的
     // 统计不再可信，必须清空；下一次悬停按新 hash 重取即可（无批量预热，清空代价为零）
     if (kinds.has("log") || kinds.has("logStats")) clearCommitStats()
+    // 详情尚未加载：脏标记语义是「已有缓存可能过期」，而不是「立刻启动详情查询」。
+    // 收起卡片只需摘要（workingTree/pushStatus 由响应式缓存直接驱动）；首次展开/切到详情
+    // Tab 的 ensureDetailsLoaded 本身就会取最新值。跳过这里可避免一次工作区保存让收起卡片
+    // 白跑 log/branches/stash 的完整 git 查询。
+    if (!state.detailsLoaded) return
+    if (kinds.has("log")) {
+      safeReload(loadLog(true))
+    }
     if (kinds.has("branches")) safeReload(loadBranches(true))
     if (kinds.has("stash")) safeReload(loadStash(true))
     if (kinds.has("tags")) {

@@ -141,6 +141,15 @@
     <!-- 工作区详情 -->
     <div class="wt-body">
 
+      <!-- 摘要已到但完整文件明细仍在取数：给出明确加载态，不把空白误读成「没有变更文件」 -->
+      <div
+        v-if="detailsLoading && !sortedFiles.length"
+        class="wt-files-loading"
+        role="status"
+      >
+        {{ i18n.loading }}
+      </div>
+
       <!-- 文件列表（本地分页：默认渲染前 200 行，其余经「加载更多」增量渲染；弹窗导航仍用完整列表） -->
       <div
         v-if="sortedFiles.length"
@@ -453,6 +462,8 @@ import DiffStreamDialog from "./DiffStreamDialog.vue"
 const props = defineProps<{
   i18n: Record<string, any>
   tree?: WorkingTreeInfo
+  /** 完整文件明细取数中（展开瞬间冷快照未命中；命中最近快照时不会置真） */
+  detailsLoading?: boolean
   committing: boolean
   generating: boolean
   /** 深度生成中（读取暂存区完整 diff，耗时高于常规生成） */

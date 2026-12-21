@@ -97,39 +97,46 @@ function makeScheduler(statusResult: () => any) {
   const loadStatus = vi.fn(async (id: string) => {
     workingTrees.value[id] = statusResult()
   })
+  const loadWorkingTree = vi.fn(async (id: string) => {
+    workingTrees.value[id] = statusResult()
+  })
+  const isFresh = vi.fn(() => false)
   const invalidate = vi.fn()
   const scheduler = {
     workingTrees,
+    pushStatuses: ref<Record<string, any>>({}),
     loadStatus,
+    loadWorkingTree,
+    isFresh,
     invalidate,
   } as unknown as ProjectQueryScheduler
   return {
     scheduler,
     workingTrees,
     loadStatus,
+    loadWorkingTree,
+    isFresh,
     invalidate,
   }
 }
 
 const CLEAN = {
   branch: "main",
-  files: [],
+  fileCount: 0,
   stagedCount: 0,
   unstagedCount: 0,
   untrackedCount: 0,
   hasChanges: false,
+  hasConflicts: false,
 }
 const DIRTY = {
   branch: "main",
-  files: [{
-    path: "a.ts",
-    status: "M",
-    staged: false,
-  }],
+  fileCount: 1,
   stagedCount: 0,
   unstagedCount: 1,
   untrackedCount: 0,
   hasChanges: true,
+  hasConflicts: false,
 }
 
 describe("useGitProbe —— 工作区内容改动的兜底发现", () => {
@@ -253,10 +260,10 @@ describe("useGitProbe —— 工作区内容改动的兜底发现", () => {
   })
 
   /**
-   * 新契约：从未在前台展示过的项目，首轮只建立预筛基线（stat + 读 HEAD），
-   * 不发起任何 git 查询——避免「进入页面即对全部项目跑 3N 次 git」。
+   * 新契约：当前不可见的项目不进入轮询轮（不建基线、不发起任何 git 查询），
+   * 避免「进入页面即对全部项目跑 3N 次 git」；重新可见时由 refreshVisibility 回到基准间隔。
    */
-  it("未展示过的项目首轮只建基线，不触发 loadStatus", async () => {
+  it("不可见的项目不进入轮询轮，不触发 loadStatus", async () => {
     const { scheduler, loadStatus } = makeScheduler(() => CLEAN)
     const manager = {
       getGitDir: async () => gitDir,
@@ -313,9 +320,10 @@ describe("useGitProbe —— 工作区内容改动的兜底发现", () => {
   })
 
   /**
-   * 缺陷③回归：探测到变化时必须标脏 workingTree（卡片重载的权威信号）。
+   * 缺陷③回归：探测到变化时必须标脏 workingTree（工作区事实版本），
+   * 但不得连带标脏 log/branches/stash —— 一次编辑器保存不应让收起卡片重载详情。
    */
-  it("探测到变化时标脏包含 workingTree 且回基准间隔", async () => {
+  it("探测到变化时只标脏 workingTree（不连带历史域）且回基准间隔", async () => {
     let dirty = false
     const {
       scheduler,
@@ -346,8 +354,76 @@ describe("useGitProbe —— 工作区内容改动的兜底发现", () => {
     expect(invalidate).toHaveBeenCalled()
     const kinds = invalidate.mock.calls.flatMap((c: any[]) => c.slice(1))
     expect(kinds).toContain("workingTree")
-    expect(kinds).toContain("log")
+    expect(kinds).not.toContain("log")
+    expect(kinds).not.toContain("branches")
+    expect(kinds).not.toContain("stash")
 
+    probe.destroy()
+  })
+
+  it("只轮询当前可见项目：隐藏项目不进入轮询轮", async () => {
+    const { scheduler, loadStatus } = makeScheduler(() => CLEAN)
+    const manager = { getGitDir: async () => gitDir }
+    const projects = ref(["A", "B"].map((id) => ({
+      id,
+      name: id,
+      path: repoDir,
+      categoryId: "c1",
+      addedAt: 0,
+    } as GitProject)))
+
+    const probe = useGitProbe({
+      manager: manager as any,
+      projects,
+      scheduler,
+      getConfig: () => makeConfig(),
+      isPaused: () => false,
+      isActive: () => true,
+      isProjectDisplayed: (id) => id === "A",
+    })
+
+    await probe.probeNow()
+    expect(loadStatus).toHaveBeenCalledTimes(1)
+    expect((loadStatus as any).mock.calls[0][0]).toBe("A")
+    probe.destroy()
+  })
+
+  /**
+   * 监听开启时，index/HEAD 均未变的兜底轮只重查 workingTree；
+   * 引用/历史变化由 .git 监听负责，不应每轮为所有项目多付一次 pushStatus 的 for-each-ref。
+   */
+  it("监听开启时兜底轮只重查 workingTree，不重复查 pushStatus", async () => {
+    const watchOnConfig: ProbeConfig = {
+      ...makeConfig(),
+      watch: {
+        enabled: true,
+        debounceMs: 100,
+      },
+    }
+    const {
+      scheduler,
+      loadStatus,
+      loadWorkingTree,
+    } = makeScheduler(() => CLEAN)
+    const manager = { getGitDir: async () => gitDir }
+    const probe = useGitProbe({
+      manager: manager as any,
+      projects: ref([makeProject()]),
+      scheduler,
+      getConfig: () => watchOnConfig,
+      isPaused: () => false,
+      isActive: () => true,
+    })
+
+    // 首轮建基线（首轮按两域查）
+    await probe.probeNow()
+    loadStatus.mockClear()
+    loadWorkingTree.mockClear()
+
+    // index 与 HEAD 文件均不变：前两轮预筛跳过，第 3 轮到达上限触发兜底真查
+    for (let i = 0; i < 3; i++) await probe.__testRunRound()
+    expect(loadStatus).not.toHaveBeenCalled()
+    expect(loadWorkingTree).toHaveBeenCalledTimes(1)
     probe.destroy()
   })
 

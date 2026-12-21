@@ -56,6 +56,14 @@ interface PollEntry {
   skippedRounds?: number
 }
 
+/**
+ * 预筛判定结果：
+ *   - `none`：index 与 HEAD 都没变且未到兜底轮，本轮跳过（0 进程）
+ *   - `worktree`：只需重查工作区（监听开着时，引用/历史变化由第 1 层负责）
+ *   - `both`：工作区与推送状态都重查（首轮/HEAD 变化/监听关闭时兜底）
+ */
+type StatusQueryReason = "none" | "worktree" | "both"
+
 /** 探测依赖 */
 export interface GitProbeDeps {
   /** 仅取所需能力，避免整包依赖 manager */
@@ -80,11 +88,12 @@ export interface GitProbeDeps {
   /** 后台远程检查平台白名单（缺省 = 全部平台；与「需同步」设置同源） */
   enabledPlatforms?: () => readonly PlatformKey[]
   /**
-   * 该项目是否已在前台展示过（默认「全部视为已展示」）。
+   * 该项目当前是否在页面可见范围内（默认「全部可见」）。
    *
-   * 未展示的项目首轮只建预筛基线、不发起 git 查询，避免「进入页面即对全部项目跑 3N 次 git」。
+   * 不可见项目不进入轮询轮（不发起 git 查询，也不参与下一轮定时器间隔计算），
+   * 避免「进入页面即对全部项目跑 3N 次 git」以及隐藏项目把轮询定时器钉死在基准间隔。
    * ⚠️ 不能用 `scheduler.has(id, "workingTree")` 代替：全局刷新（统计视图刷新、探针自身）
-   * 会给所有项目写时间戳，导致「未展示零成本」的保证失效。
+   * 会给所有项目写时间戳，导致「不可见零成本」的保证失效。
    */
   isProjectDisplayed?: (projectId: string) => boolean
   /** 每轮探测结果回调（供 UI 展示「刚刚检测过」状态） */
@@ -229,6 +238,13 @@ export function useGitProbe(deps: GitProbeDeps) {
   let roundInFlight = false
   /** 在途期间又有轮询请求（取消后不能丢：结束后补跑，避免链停摆） */
   let roundPending = false
+  /** 上次通知给探测层的可见项目集合（识别新进入可见范围的项目，刷新其退避间隔） */
+  const visibleIds = new Set<string>()
+
+  /** 该项目当前是否在页面可见范围内（未提供判定时视为全部可见，兼容测试/旧调用） */
+  function isEligible(projectId: string): boolean {
+    return isProjectDisplayed ? isProjectDisplayed(projectId) : true
+  }
 
   // ── 第 1 层：文件监听（0 次 git 进程）──
 
@@ -406,13 +422,13 @@ export function useGitProbe(deps: GitProbeDeps) {
    *    故引入 `MAX_SKIPPED_ROUNDS` 上限：连续跳过的轮数达到上限后**强制真跑一次 status**。
    *
    * ⚠️ 预筛的其余部分仍是**保守**设计：宁可多查，不可漏报。任何不确定路径（gitdir 未解析出、
-   *    index 不存在、stat 抛错、无 HEAD 基准）一律返回 true 交给 git 定夺。
+   *    index 不存在、stat 抛错、无 HEAD 基准）一律返回 both 交给 git 定夺。
    */
-  async function needStatusQuery(project: GitProject, entry: PollEntry): Promise<boolean> {
+  async function needStatusQuery(project: GitProject, entry: PollEntry): Promise<StatusQueryReason> {
     const cfg = getConfig()
-    if (!cfg.poll.statPrefilter) return true
+    if (!cfg.poll.statPrefilter) return "both"
     const node = getNodeModules()
-    if (!node) return true
+    if (!node) return "both"
     const {
       fs,
       path,
@@ -421,17 +437,22 @@ export function useGitProbe(deps: GitProbeDeps) {
     // ③ 跳过轮数上限（见上方注释）。放在最前：即便 index/HEAD 判据都判定「无变化」，
     //    到达上限也必须真查一次，否则未提交的工作区改动永远发现不了。
     const skipped = entry.skippedRounds ?? 0
-    if (skipped >= MAX_SKIPPED_ROUNDS) return true
+    if (skipped >= MAX_SKIPPED_ROUNDS) {
+      // 兜底轮只重查工作区内容（index/HEAD 均未变）：监听开着时引用/历史由第 1 层捕获，
+      // 不必每轮再付一次 for-each-ref；用户关掉监听时仍两域都查，避免漏掉终端改引用。
+      entry.skippedRounds = 0
+      return cfg.watch.enabled ? "worktree" : "both"
+    }
 
     /** 判定本轮需要查询；重跳过计数（下轮重新累积上限额度） */
-    const query = (): boolean => {
+    const query = (): StatusQueryReason => {
       entry.skippedRounds = 0
-      return true
+      return "both"
     }
     /** 判定本轮可安全跳过；累加跳过计数 */
-    const skip = (): boolean => {
+    const skip = (): StatusQueryReason => {
       entry.skippedRounds = skipped + 1
-      return false
+      return "none"
     }
 
     // ① index mtime 判据。必须用真实 gitdir 而非拼接 `${projectPath}/.git`：
@@ -513,42 +534,48 @@ export function useGitProbe(deps: GitProbeDeps) {
     /** 本轮是否出错（出错不推进退避，避免一次 git 抖动把间隔越拉越长） */
     let failed = false
     try {
-      // `has` 兜底：单测用最小 scheduler 桩（可能不实现 has）时按「已有数据」处理，
-      // 行为与改造前一致；生产调度器一定实现该方法。
-      // 尚未在前台展示过的项目（用户还没点选其分类 / 智能视图没命中）：只建立预筛基线，不跑 git。
-      // 首轮对全部项目真查 = 3N 次进程，而其中大多数项目用户根本没在看（审查报告 §P0-2）。
-      // 基线照常累积（index mtime + HEAD 文本），用户点选分类加载数据后即可按增量判定。
-      const hasShown = isProjectDisplayed ? isProjectDisplayed(project.id) : true
-      if (!hasShown) {
-        // 已有基线（由 ensureWatch 建立）则刷新一次（0 进程）；没有则留到首次展示时再建，
-        // **绝不**为了预筛去 spawn rev-parse —— 未展示项目的轮询成本必须是 0。
-        if (entry.gitDir) establishBaseline(entry, entry.gitDir)
-        // 不推进退避：保持基准节奏，用户一旦开始查看该项目，下一轮即可正常增量判定。
-        return false
-      }
-      if (await needStatusQuery(project, entry)) {
+      // 只有当前可见项目会进入轮询轮（runPollRoundNow 已过滤）；不可见项目不花 stat 基线成本。
+      const reason = await needStatusQuery(project, entry)
+      if (reason !== "none") {
         const before = scheduler.workingTrees.value[project.id]
-        // 与卡片自动刷新共用 2s 节流：探测轮与卡片 focus 刷新可能同时触发，
-        // 不传 minIntervalMs 会让同一项目在一次切换里被查两遍（每次 2~3 个 git 进程）。
-        await scheduler.loadStatus(project.id, { mode: "refresh", minIntervalMs: 2000 })
+        const beforePush = scheduler.pushStatuses?.value[project.id]
+        if (reason === "worktree") {
+          // 只查工作区：与卡片自动刷新共用 2s 节流（探测轮与 focus/卡片刷新可能同时触发）；
+          // 直接走 loadWorkingTree 省掉一次 for-each-ref。
+          if (scheduler.isFresh?.(project.id, "workingTree", 2000) === true) {
+            // 被 2s 新鲜度窗口挡下：下轮仍应尝试兜底，不能退回「跳过两轮再查」的慢路径
+            entry.skippedRounds = MAX_SKIPPED_ROUNDS
+          } else {
+            await scheduler.loadWorkingTree(project.id)
+          }
+        } else {
+          // 与卡片自动刷新共用 2s 节流：探测轮与卡片 focus 刷新可能同时触发，
+          // 不传 minIntervalMs 会让同一项目在一次切换里被查两遍（每次 2~3 个 git 进程）。
+          await scheduler.loadStatus(project.id, { mode: "refresh", minIntervalMs: 2000 })
+        }
         const after = scheduler.workingTrees.value[project.id]
-        // 变化判定：任一计数 / 清单长度 / 分支名不同即视为「有变化」。
+        // 变化判定：任一计数 / 文件总数 / 冲突标志 / 分支名不同即视为「有变化」。
         // 只比较对用户可见的维度，避免把无关字段抖动当成变化而破坏退避。
         // ⚠️ 必须含 branch：`loadStatus` 的 refresh 模式复用缓存分支名而非强制 rev-parse，
         //    故「外部切了分支但 index 未变」（HEAD 被非 checkout 方式改写，或文件监听不可用时）
         //    单凭计数无法察觉，卡片会一直停留在旧分支的数据上。
         changed = !before
-          || before.files.length !== after?.files.length
+          || before.fileCount !== after?.fileCount
           || before.hasChanges !== after?.hasChanges
+          || before.hasConflicts !== after?.hasConflicts
           || before.stagedCount !== after?.stagedCount
           || before.unstagedCount !== after?.unstagedCount
           || before.untrackedCount !== after?.untrackedCount
           || before.branch !== after?.branch
+        // 推送状态只在「两域都查」时可能变化；loadPushStatus 无变化时不替换引用，可直接比引用
+        if (!changed && reason === "both" && scheduler.pushStatuses) {
+          changed = beforePush !== scheduler.pushStatuses.value[project.id]
+        }
         if (changed) {
-          // 工作区变了 → 提交历史/分支也可能变（用户在终端提交过），标脏让卡片按需重载。
-          // workingTree 也一并标脏：loadStatus 虽已写入新值，但脏标记是卡片重载的权威信号，
-          // 补上可覆盖「写入成功却没触发视图更新」的边角情况（代价仅一次幂等重载）。
-          scheduler.invalidate(project.id, "workingTree", "log", "branches", "stash")
+          // 只标 workingTree：轮询检测到的是工作区变化；历史/分支/Stash 若真变了由
+          // GitDirWatcher 精确标脏，监听关闭或漏事件时等用户展开详情走 ensure 取最新，
+          // 不因为一次编辑器保存就给收起卡片重载 log/branches/stash。
+          scheduler.invalidate(project.id, "workingTree")
         }
       }
     } catch {
@@ -603,9 +630,42 @@ export function useGitProbe(deps: GitProbeDeps) {
     const cfg = getConfig()
     if (!cfg.poll.enabled) return
     if (pollTimer !== null) return
-    const intervals = [...pollEntries.values()].map((e) => e.interval)
-    const delay = intervals.length > 0 ? Math.min(...intervals) : cfg.poll.intervalMs
+    // 只让「当前可见」项目参与下一轮间隔：未展示项目不轮询，也不会把全局定时器钉在基准间隔。
+    const eligible = projects.value.filter((p) => isEligible(p.id))
+    if (eligible.length === 0) return
+    const delay = Math.min(...eligible.map((p) => pollEntries.get(p.id)?.interval ?? cfg.poll.intervalMs))
     pollTimer = timers.setTimeout(() => { pollTimer = null; void pollRound() }, delay)
+  }
+
+  /**
+   * 页面可见项目集合变化时调用（切分类/切视图/搜索过滤后）。
+   *
+   * 只把「新进入可见范围」的项目间隔重置回基准；隐藏项目从轮询集合排除并取消待发定时器。
+   * 这样空列表或全部隐藏时探测真正做到 0 定时器，重新可见的项目也不用继承隐藏期间已退避的长间隔。
+   */
+  function refreshVisibility(): void {
+    if (destroyed || !started) return
+    const cfg = getConfig()
+    const eligible = new Set(projects.value.filter((p) => isEligible(p.id)).map((p) => p.id))
+    let changed = false
+    for (const id of [...visibleIds]) {
+      if (!eligible.has(id)) {
+        visibleIds.delete(id)
+        changed = true
+      }
+    }
+    for (const id of eligible) {
+      if (visibleIds.has(id)) continue
+      visibleIds.add(id)
+      changed = true
+      const entry = ensurePollEntry(id)
+      entry.interval = cfg.poll.intervalMs
+      entry.skippedRounds = undefined
+    }
+    if (!changed) return
+    if (!cfg.poll.enabled) return
+    cancelPollTimer()
+    schedulePollRound()
   }
 
   // ── 第 3 层：网络轮询（唯一能发现「需拉取」的层）──
@@ -827,6 +887,7 @@ export function useGitProbe(deps: GitProbeDeps) {
       entry.lastHeadMarker = undefined
       entry.skippedRounds = undefined
     }
+    visibleIds.clear()
     const cfg = getConfig()
     if (cfg.watch.enabled) void ensureWatch()
     if (cfg.poll.enabled) {
@@ -900,7 +961,8 @@ export function useGitProbe(deps: GitProbeDeps) {
         let anyChanged = false
         // 并发跑（见 PROBE_ROUND_CONCURRENCY 说明）：串行 `for...await` 会让 20 个项目
         // 一轮耗掉 8~12s，且单个慢项目堵住整轮。anyChanged 在单线程里并发累加是安全的。
-        await poolProcess(projects.value, PROBE_ROUND_CONCURRENCY, async (project) => {
+        const eligible = projects.value.filter((p) => isEligible(p.id))
+        await poolProcess(eligible, PROBE_ROUND_CONCURRENCY, async (project) => {
           if (destroyed) return
           // 单项目超时按「无变化」处理：整轮不能被一个卡死的仓库拖住（见 PROBE_PROJECT_TIMEOUT_MS）
           if (await withTimeout(pollOnce(project), PROBE_PROJECT_TIMEOUT_MS, false)) anyChanged = true
@@ -926,6 +988,7 @@ export function useGitProbe(deps: GitProbeDeps) {
     watcher = null
     remoteMapping.dispose()
     pollEntries.clear()
+    visibleIds.clear()
     gitDirCache.clear()
     // 显式取消待发的重建定时器：只靠 destroyed 守卫会让闭包被钉住到下次触发（最长 5 分钟）
     if (rebuildTimer !== null) timers.clear(rebuildTimer)
@@ -949,6 +1012,7 @@ export function useGitProbe(deps: GitProbeDeps) {
     destroy,
     probeNow,
     syncProjects,
+    refreshVisibility,
     applyConfig,
     setVisible,
     getWatchedCount,

@@ -15,6 +15,7 @@ import type {
   RepoStateRevisions,
   RunQueryOptions,
   WorkingTreeInfo,
+  WorkingTreeSummary,
 } from "../types"
 import { ref } from "vue"
 // ⚠️ 直连 utils/project.ts 而非 "../utils" 桶：桶经 utils/platform.ts 转出 `PLATFORM_META`
@@ -30,6 +31,8 @@ import {
 import {
   isSamePushStatus,
   isSameWorkingTree,
+  isSameWorkingTreeSummary,
+  toWorkingTreeSummary,
 } from "../utils/queryStateCompare"
 import { PLATFORM_META } from "../types/meta"
 import { getProjectRemoteNames } from "../utils/platform"
@@ -77,8 +80,33 @@ export function useProjectQueryScheduler(
 ): ProjectQueryScheduler {
   /** 推送状态缓存（所有权在此，useGitOps 重导出以保持既有公共面） */
   const pushStatuses = ref<Record<string, PushStatusInfo>>({})
-  /** 工作区状态缓存（所有权在此） */
-  const workingTrees = ref<Record<string, WorkingTreeInfo>>({})
+  /** 工作区状态摘要缓存（所有权在此；轻量，不含文件列表） */
+  const workingTrees = ref<Record<string, WorkingTreeSummary>>({})
+  /** 工作区完整明细（含 files）；只对当前展开/详情引用的项目保留 */
+  const workingTreeDetails = ref<Record<string, WorkingTreeInfo>>({})
+  /** 已登记需要文件明细的项目（展开卡片/详情）；收起或卸载时移除 */
+  const detailInterest = new Set<string>()
+  /**
+   * 最近一次完整工作区结果的有界快照（**非响应式** Map，固定上限淘汰最旧）。
+   *
+   * 为什么需要：摘要轮询已经拿到完整结果，若展开时一律重跑 `git status`，用户会先看到
+   * 一两秒空白（大仓库更久），退化成「点开看不到变更文件」。这里只留最近 N 个原始结果，
+   * 展开/重新展开在命中时同步点亮文件明细；未命中再回落到按需查询（面板显示加载中）。
+   * 不放进 Vue 响应式缓存，不参与无变化比较，内存上限固定。
+   */
+  const workingTreeSnapshots = new Map<string, WorkingTreeInfo>()
+  /** 快照条数上限：覆盖首页默认可见卡片规模，同时给大仓库的完整文件数组设硬上限 */
+  const WORKING_TREE_SNAPSHOT_LIMIT = 16
+
+  function rememberWorkingTreeSnapshot(id: string, tree: WorkingTreeInfo): void {
+    workingTreeSnapshots.delete(id)
+    workingTreeSnapshots.set(id, tree)
+    while (workingTreeSnapshots.size > WORKING_TREE_SNAPSHOT_LIMIT) {
+      const oldest = workingTreeSnapshots.keys().next().value
+      if (oldest === undefined) break
+      workingTreeSnapshots.delete(oldest)
+    }
+  }
   /** 每项目「工作区状态真的查过一次」的代数（diff 缓存失效判据，见类型注释） */
   const workingTreeEpoch = ref<Record<string, number>>({})
   /** 响应式脏信号：任何 invalidate 递增（卡片只 watch 此单值） */
@@ -432,17 +460,66 @@ export function useProjectQueryScheduler(
       if (!isLatest() || !isCurrentGeneration(id, gen)) return
       // 「刚查过一次」是 diff 缓存唯一可靠的失效信号（内容可能变了，即使快照完全相同）
       workingTreeEpoch.value[id] = (workingTreeEpoch.value[id] ?? 0) + 1
-      // 同 pushStatus：无变化轮次保持原引用，避免卡片 watcher / 统计 computed 被无谓触发
-      if (isSameWorkingTree(workingTrees.value[id], tree)) return
-      workingTrees.value[id] = tree
+      const summary = toWorkingTreeSummary(tree)
+      // 摘要按固定字段去重：无变化轮次保持引用稳定；比较成本与变更文件数无关
+      if (!isSameWorkingTreeSummary(workingTrees.value[id], summary)) {
+        workingTrees.value[id] = summary
+      }
+      // 文件明细只给已登记详情兴趣（展开卡片）或已保留明细的项目；摘要轮询不落完整文件数组。
+      // 在结果落地时才读 detailInterest：与在飞摘要查询共享单飞的任务若中途登记了详情兴趣，
+      // 也能在同一次结果里拿到明细，不必再补一次 git status。
+      if (detailInterest.has(id) || id in workingTreeDetails.value) {
+        const previousDetails = workingTreeDetails.value[id]
+        if (!previousDetails || !isSameWorkingTree(previousDetails, tree)) {
+          workingTreeDetails.value[id] = tree
+        }
+        // 明细已在响应式缓存持有，不再保留第二份快照引用
+        workingTreeSnapshots.delete(id)
+      } else {
+        // 折叠态摘要轮询：完整结果仅进有界非响应式快照，供随后展开同步复用
+        rememberWorkingTreeSnapshot(id, tree)
+      }
       // 分支名回填缓存 —— **这是本模块唯一的写入点**（另两处曾各写一次，守卫还不一致，
       // 已移除）。理由：只有这里刚读过 HEAD（v2 路径）或由调用方显式提供，
       // 是当前最可信的分支名来源。仅在非空时写：空串代表 detached / 空仓库 / 路径失效，
       // 缓存会让项目修复后永远拿不到分支名。
       // ⚠️ v1 路径（调用方显式给 branch）也会写，那正是调用方的意图，可接受。
-      const settled = workingTrees.value[id]?.branch
+      const settled = summary.branch
       if (settled) setBranch(id, settled)
     }, { force: opts?.force })
+  }
+
+  /**
+   * 详情路径按需保留文件明细。
+   *
+   * 先登记兴趣再加载：即使已有摘要查询在飞，也能在结果落地时把同一次 `git status`
+   * 的完整文件列表留存到 `workingTreeDetails`；已有明细时直接复用（除非显式 force）。
+   */
+  async function ensureWorkingTreeDetails(id: string, opts?: LoadStatusOptions): Promise<void> {
+    if (!findProject(projects, id)) return
+    detailInterest.add(id)
+    if (workingTreeDetails.value[id] && !opts?.force) return
+    if (!opts?.force) {
+      const snapshot = workingTreeSnapshots.get(id)
+      if (snapshot) {
+        // 同步命中最近一次摘要查询的完整结果：展开即出文件行，无需再等一次 git status
+        workingTreeDetails.value[id] = snapshot
+        workingTreeSnapshots.delete(id)
+        return
+      }
+    }
+    await loadWorkingTree(id, opts)
+  }
+
+  /** 收起/卸载卡片后释放完整文件明细（摘要仍保留，供折叠摘要与统计使用） */
+  function releaseWorkingTreeDetails(id: string): void {
+    detailInterest.delete(id)
+    const detail = workingTreeDetails.value[id]
+    if (detail) {
+      // 释放响应式明细前留一份有界快照：马上重新展开无需再等 git status
+      rememberWorkingTreeSnapshot(id, detail)
+      delete workingTreeDetails.value[id]
+    }
   }
 
   /** ensure 模式是否可跳过（两域都已有成功结果） */
@@ -911,6 +988,9 @@ export function useProjectQueryScheduler(
     recordRepoChange(id, ["config"])
     delete pushStatuses.value[id]
     delete workingTrees.value[id]
+    delete workingTreeDetails.value[id]
+    detailInterest.delete(id)
+    workingTreeSnapshots.delete(id)
     delete workingTreeEpoch.value[id]
     branchCache.delete(id)
     branchOnlyControllers.get(id)?.abort()
@@ -945,6 +1025,7 @@ export function useProjectQueryScheduler(
     recordRepoChange,
     pushStatuses,
     workingTrees,
+    workingTreeDetails,
     workingTreeEpoch,
     run,
     has,
@@ -962,6 +1043,8 @@ export function useProjectQueryScheduler(
     setBranch,
     loadPushStatus,
     loadWorkingTree,
+    ensureWorkingTreeDetails,
+    releaseWorkingTreeDetails,
     loadStatus,
     refreshRemote,
     refreshRemoteDetailed,

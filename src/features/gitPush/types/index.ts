@@ -37,6 +37,7 @@ export type {
   TagInfo,
   TerminalEntry,
   WorkingTreeInfo,
+  WorkingTreeSummary,
 } from "./storage"
 export {
   BODY_LINE_LENGTH_MAX,

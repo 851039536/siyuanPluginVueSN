@@ -190,10 +190,8 @@ const changesTitle = computed(() => {
   return parts.join(" · ")
 })
 
-/** 是否存在合并冲突（porcelain 的 unmerged 状态，无需额外 git 调用） */
-const hasConflicts = computed(() =>
-  workingTree.value?.files.some((f) => f.status === "unmerged") ?? false,
-)
+/** 是否存在合并冲突（摘要字段已由调度器从 unmerged 文件派生，无需读取完整文件清单） */
+const hasConflicts = computed(() => workingTree.value?.hasConflicts ?? false)
 
 /**
  * 远程同步异常（ahead / behind / diverged）。正常同步（synced）不占摘要版面 ——

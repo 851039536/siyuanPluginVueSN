@@ -200,7 +200,7 @@ describe("useProjectQueryScheduler —— clearProject 代际守卫", () => {
   })
 
   it("查询在飞时 clearProject：迟到的 workingTree 与分支名都不得回写", async () => {
-    const tree = deferred<ReturnType<typeof makeWorkingTree>>()
+    const tree = deferred<WorkingTreeInfo>()
     const manager = {
       getBranch: vi.fn(async () => "main"),
       getWorkingTreeStatus: vi.fn(() => tree.promise),
@@ -1059,7 +1059,7 @@ describe("useProjectQueryScheduler —— 无变化轮次不替换状态对象",
     dirty = true
     await scheduler.loadWorkingTree("P1", { force: true })
     expect(scheduler.workingTrees.value.P1).not.toBe(first)
-    expect(scheduler.workingTrees.value.P1?.files).toHaveLength(1)
+    expect(scheduler.workingTrees.value.P1?.fileCount).toBe(1)
   })
 
   it("两次相同的推送状态：对象引用保持不变", async () => {
@@ -1111,6 +1111,140 @@ describe("useProjectQueryScheduler —— 无变化轮次不替换状态对象",
     await scheduler.loadPushStatus("P1", { force: true })
     expect(scheduler.pushStatuses.value.P1).not.toBe(first)
     expect(scheduler.pushStatuses.value.P1?.needsPush).toBe(true)
+  })
+})
+
+// 阶段 2：摘要（折叠卡片/统计）与详情（展开后的完整文件清单）分缓存保留。
+// 折叠卡片只写固定字段摘要，不把 files 数组常驻响应式缓存；展开时才登记详情兴趣。
+describe("useProjectQueryScheduler —— 摘要/明细分缓存", () => {
+  let projects: Ref<GitProject[]>
+
+  beforeEach(() => {
+    projects = ref<GitProject[]>([makeProject()])
+  })
+
+  it("摘要加载不保留文件明细：workingTrees 只有轻量摘要", async () => {
+    const { manager } = makeManager("main")
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    await scheduler.loadWorkingTree("P1", { force: true })
+
+    expect(scheduler.workingTrees.value.P1).toEqual({
+      branch: "main",
+      fileCount: 0,
+      stagedCount: 0,
+      unstagedCount: 0,
+      untrackedCount: 0,
+      hasChanges: false,
+      hasConflicts: false,
+    })
+    expect(scheduler.workingTreeDetails.value.P1).toBeUndefined()
+  })
+
+  it("ensureWorkingTreeDetails 保留完整明细；release 后释放且后续摘要刷新不再留存", async () => {
+    const manager = {
+      getBranch: vi.fn(async () => "main"),
+      getWorkingTreeStatus: vi.fn(async () => ({
+        branch: "main",
+        files: [{ path: "a.ts", status: "modified", staged: false }],
+        stagedCount: 0,
+        unstagedCount: 1,
+        untrackedCount: 0,
+        hasChanges: true,
+      })),
+      checkPushStatus: vi.fn(async () => ({ branch: "main", remotes: {}, needsPush: false })),
+    }
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    await scheduler.ensureWorkingTreeDetails("P1")
+    expect(scheduler.workingTreeDetails.value.P1?.files).toHaveLength(1)
+    expect(scheduler.workingTrees.value.P1?.fileCount).toBe(1)
+
+    scheduler.releaseWorkingTreeDetails("P1")
+    expect(scheduler.workingTreeDetails.value.P1).toBeUndefined()
+    // 摘要仍在（折叠卡片数量徽标不受影响）
+    expect(scheduler.workingTrees.value.P1?.fileCount).toBe(1)
+
+    // 释放后再次摘要刷新：只更新摘要，不重新保留文件数组
+    await scheduler.loadWorkingTree("P1", { force: true })
+    expect(scheduler.workingTrees.value.P1?.fileCount).toBe(1)
+    expect(scheduler.workingTreeDetails.value.P1).toBeUndefined()
+  })
+
+  it("摘要查询的最近快照供展开同步复用；收起后再展开也不重复查 git", async () => {
+    const manager = {
+      getBranch: vi.fn(async () => "main"),
+      getWorkingTreeStatus: vi.fn(async () => ({
+        branch: "main",
+        files: [
+          { path: "a.ts", status: "modified", staged: false },
+          { path: "b.ts", status: "untracked", staged: false },
+        ],
+        stagedCount: 0,
+        unstagedCount: 1,
+        untrackedCount: 1,
+        hasChanges: true,
+      })),
+      checkPushStatus: vi.fn(async () => ({ branch: "main", remotes: {}, needsPush: false })),
+    }
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    // 折叠态摘要轮询：只写摘要，但最近完整快照可复用
+    await scheduler.loadWorkingTree("P1", { force: true })
+    expect(scheduler.workingTreeDetails.value.P1).toBeUndefined()
+    expect(manager.getWorkingTreeStatus).toHaveBeenCalledTimes(1)
+
+    // 展开：同步从快照恢复文件明细，不再等一次 git status
+    await scheduler.ensureWorkingTreeDetails("P1")
+    expect(scheduler.workingTreeDetails.value.P1?.files).toHaveLength(2)
+    expect(manager.getWorkingTreeStatus).toHaveBeenCalledTimes(1)
+
+    // 收起释放响应式明细 → 留快照；再展开仍零查询恢复
+    scheduler.releaseWorkingTreeDetails("P1")
+    expect(scheduler.workingTreeDetails.value.P1).toBeUndefined()
+    await scheduler.ensureWorkingTreeDetails("P1")
+    expect(scheduler.workingTreeDetails.value.P1?.files).toHaveLength(2)
+    expect(manager.getWorkingTreeStatus).toHaveBeenCalledTimes(1)
+  })
+
+  it("摘要查询在飞时登记详情兴趣：共享同一次 git 查询并在结果落地时保留明细", async () => {
+    const tree = deferred<WorkingTreeInfo>()
+    const getWorkingTreeStatus = vi.fn(() => tree.promise)
+    const manager = {
+      getBranch: vi.fn(async () => "main"),
+      getWorkingTreeStatus,
+      checkPushStatus: vi.fn(async () => ({ branch: "main", remotes: {}, needsPush: false })),
+    }
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    const summaryLoad = scheduler.loadWorkingTree("P1", { force: true })
+    const detailLoad = scheduler.ensureWorkingTreeDetails("P1")
+    expect(getWorkingTreeStatus).toHaveBeenCalledTimes(1)
+
+    tree.resolve({
+      branch: "main",
+      files: [{ path: "a.ts", status: "modified", staged: false }],
+      stagedCount: 0,
+      unstagedCount: 1,
+      untrackedCount: 0,
+      hasChanges: true,
+    })
+    await Promise.all([summaryLoad, detailLoad])
+
+    expect(getWorkingTreeStatus).toHaveBeenCalledTimes(1)
+    expect(scheduler.workingTreeDetails.value.P1?.files).toHaveLength(1)
+    expect(scheduler.workingTrees.value.P1?.fileCount).toBe(1)
+  })
+
+  it("clearProject 同时清理摘要与文件明细", async () => {
+    const { manager } = makeManager("main")
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    await scheduler.ensureWorkingTreeDetails("P1")
+    expect(scheduler.workingTreeDetails.value.P1).toBeDefined()
+    scheduler.clearProject("P1")
+    expect(scheduler.workingTrees.value.P1).toBeUndefined()
+    expect(scheduler.workingTreeDetails.value.P1).toBeUndefined()
   })
 })
 

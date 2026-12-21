@@ -10,7 +10,7 @@
 // 判据取「用户可见维度」：文件列表按 path/status/staged/unstaged/oldPath 逐项比。
 // 文件数通常很小（几十到几百），O(F) 字符串比较远低于一次 git 进程（~210ms），
 // 所以这里的比较是纯赚。
-import type { PushStatusInfo, WorkingTreeInfo } from "../types/storage"
+import type { PushStatusInfo, WorkingTreeInfo, WorkingTreeSummary } from "../types/storage"
 
 /** 推送状态是否存在用户可见差异（prev 缺失时视为「不同」，必须写入） */
 export function isSamePushStatus(prev: PushStatusInfo | undefined, next: PushStatusInfo): boolean {
@@ -49,4 +49,32 @@ export function isSameWorkingTree(prev: WorkingTreeInfo | undefined, next: Worki
     if ((a.oldPath ?? "") !== (b.oldPath ?? "")) return false
   }
   return true
+}
+
+/** 完整工作区结果 → 轻量摘要（摘要缓存只保留固定字段，不持有 files 数组） */
+export function toWorkingTreeSummary(info: WorkingTreeInfo): WorkingTreeSummary {
+  return {
+    branch: info.branch,
+    fileCount: info.files.length,
+    stagedCount: info.stagedCount,
+    unstagedCount: info.unstagedCount,
+    untrackedCount: info.untrackedCount,
+    hasChanges: info.hasChanges,
+    hasConflicts: info.files.some((file) => file.status === "unmerged"),
+  }
+}
+
+/** 工作区摘要是否存在用户可见差异（固定字段 O(1) 比较，供探测/缓存去重） */
+export function isSameWorkingTreeSummary(
+  prev: WorkingTreeSummary | undefined,
+  next: WorkingTreeSummary,
+): boolean {
+  if (!prev) return false
+  return prev.branch === next.branch
+    && prev.fileCount === next.fileCount
+    && prev.stagedCount === next.stagedCount
+    && prev.unstagedCount === next.unstagedCount
+    && prev.untrackedCount === next.untrackedCount
+    && prev.hasChanges === next.hasChanges
+    && prev.hasConflicts === next.hasConflicts
 }

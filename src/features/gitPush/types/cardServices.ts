@@ -17,7 +17,7 @@ import type {
   PushStatusInfo,
   RemoteSyncView,
   TerminalEntry,
-  WorkingTreeInfo,
+  WorkingTreeSummary,
 } from "./storage"
 
 /** 跨卡片共享数据（原 ProjectCard props 的静态/共享类，index.vue 持有） */
@@ -41,7 +41,7 @@ export interface CardSharedData {
 /** 父层响应式 Record（原 props 的切片类，卡片经 useCardServices 派生单项目值） */
 export interface CardRecordData {
   pushStatuses: Ref<Record<string, PushStatusInfo>>
-  workingTrees: Ref<Record<string, WorkingTreeInfo>>
+  workingTrees: Ref<Record<string, WorkingTreeSummary>>
   committing: Ref<Record<string, boolean>>
   /** 引用计数（>0 视为 loading），防并发同类操作先完成者提前清除标志 */
   stashLoading: Ref<Record<string, number>>

@@ -454,7 +454,30 @@ export interface FileChange {
  */
 export type DiscardTarget = Pick<FileChange, "path" | "status" | "staged">
 
-/** 工作区状态汇总 */
+/**
+ * 工作区状态摘要（折叠卡片 / 统计聚合 / 探测比较只需这些字段）。
+ *
+ * 与完整 `WorkingTreeInfo` 分离，避免把完整文件清单常驻到所有已加载项目：
+ * 摘要体积固定，无变化比较为 O(1)，不随变更文件数增长。
+ */
+export interface WorkingTreeSummary {
+  /** 当前分支 */
+  branch: string
+  /** 变更文件总数（含冲突文件；与完整明细 files.length 同口径） */
+  fileCount: number
+  /** 已暂存文件数 */
+  stagedCount: number
+  /** 未暂存文件数 */
+  unstagedCount: number
+  /** 未跟踪文件数 */
+  untrackedCount: number
+  /** 是否有任何变更 */
+  hasChanges: boolean
+  /** 是否存在未合并（冲突）文件 */
+  hasConflicts: boolean
+}
+
+/** 工作区状态完整信息（摘要字段 + 文件明细；仅供展开/详情路径保留） */
 export interface WorkingTreeInfo {
   /** 当前分支 */
   branch: string

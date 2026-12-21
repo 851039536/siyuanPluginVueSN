@@ -81,6 +81,13 @@
   margin-bottom: $s-px3;
 }
 
+// 展开后完整明细仍在取数（冷快照未命中 / 首次展开的远端仓库）：与文件列表同宽留白
+.wt-files-loading {
+  padding: $s-2 $s-6;
+  font-size: $t-2xs;
+  opacity: 0.55;
+}
+
 .wt-file-row {
   display: flex;
   align-items: center;
@@ -288,5 +295,4 @@
     opacity: 1;
   }
 }
-
 

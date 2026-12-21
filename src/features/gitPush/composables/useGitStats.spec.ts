@@ -12,7 +12,7 @@
 //   A. behind > 0 / ahead > 0 / noUpstream 有本地提交都必须进入 needsSyncProjects；
 //   B. behind === 0、无 pushStatus、只有未提交变更的项目不得误入（避免假阳性）；
 //   C. diverged（既 ahead 又 behind）只出现一次，两个方向合计都要保留。
-import type { GitProject, ProjectCategory, PushStatusInfo, WorkingTreeInfo } from "../types"
+import type { GitProject, ProjectCategory, PushStatusInfo, WorkingTreeSummary } from "../types"
 import type { Ref } from "vue"
 import {
   describe,
@@ -50,21 +50,22 @@ function makePushStatus(branch: string, remotes: PushStatusInfo["remotes"]): Pus
 }
 
 /** 构造一条工作区状态（有未提交变更） */
-function makeWorkingTree(): WorkingTreeInfo {
+function makeWorkingTree(): WorkingTreeSummary {
   return {
     branch: "main",
-    files: [],
+    fileCount: 3,
     stagedCount: 1,
     unstagedCount: 2,
     untrackedCount: 0,
     hasChanges: true,
+    hasConflicts: false,
   }
 }
 
 function setup(opts: {
   projects: GitProject[]
   pushStatuses?: Record<string, PushStatusInfo>
-  workingTrees?: Record<string, WorkingTreeInfo>
+  workingTrees?: Record<string, WorkingTreeSummary>
 }): {
   needsSyncProjects: Ref<{ project: GitProject }[]>
   uncommittedProjects: Ref<{ project: GitProject }[]>
@@ -73,7 +74,7 @@ function setup(opts: {
   const projects = ref(opts.projects)
   const categories = ref(CATEGORIES)
   const pushStatuses = ref<Record<string, PushStatusInfo>>(opts.pushStatuses ?? {})
-  const workingTrees = ref<Record<string, WorkingTreeInfo>>(opts.workingTrees ?? {})
+  const workingTrees = ref<Record<string, WorkingTreeSummary>>(opts.workingTrees ?? {})
   const stats = useGitStats(
     {} as never,
     projects,

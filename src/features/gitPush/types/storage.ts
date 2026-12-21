@@ -816,6 +816,8 @@ export class GitPushStorage {
   readonly indexMaxCommits: TypedStorage<number>
   /** 上次扫描导入使用的目录（下次打开弹窗预填，避免重复选择同一根目录） */
   readonly scanDir: TypedStorage<string>
+  /** 上次扫描导入使用的目录列表（多路径；旧版单路径槽 scanDir 仍作迁移回退读取） */
+  readonly scanDirs: TypedStorage<string[]>
   /** 实时探测配置（文件监听 / 工作区轮询 / 网络轮询三层，持久化） */
   readonly probeConfig: TypedStorage<ProbeConfig>
   /** 「需同步」后台远程检查只查哪些平台（默认全部；空/非法回落全部） */
@@ -867,6 +869,7 @@ export class GitPushStorage {
     this.indexEnabled = new TypedStorage(storage, "git-push-index-enabled", true)
     this.indexMaxCommits = new TypedStorage(storage, "git-push-index-max-commits", DEFAULT_INDEX_MAX_COMMITS)
     this.scanDir = new TypedStorage(storage, "git-push-scan-dir", "")
+    this.scanDirs = new TypedStorage(storage, "git-push-scan-dirs", [])
     this.probeConfig = new TypedStorage(storage, "git-push-probe-config", DEFAULT_PROBE_CONFIG)
     this.remoteCheckPlatforms = new TypedStorage<PlatformKey[]>(
       storage,

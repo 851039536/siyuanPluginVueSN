@@ -53,11 +53,11 @@ export function useGitTagsConflicts(manager: GitPushManager, projects: Ref<GitPr
 
   // ── 扫描导入 ──
 
-  async function startScan(dirPath: string) {
+  async function startScan(dirPaths: string[]) {
     scanning.value = true
     scanResults.value = []
     try {
-      const repos = await manager.scanForGitRepos(dirPath)
+      const repos = await manager.scanForGitRepos(dirPaths)
       // 已导入判定覆盖主路径 + 多设备备选路径，避免跨设备副本被重复导入
       const existingPaths = new Set(
         projects.value.flatMap((p) => getAllProjectPathsForDedup(p)),

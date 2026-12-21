@@ -330,7 +330,7 @@ GitPushManager (facade)
 | `addRemote / removeRemote / setRemoteUrl / renameRemote` | 远程仓库管理 |
 | `getStashList / stashSave / stashPop / stashApply / stashDrop` | Stash 操作 |
 | `generateStashDescription(path)` | AI 生成 Stash 描述 |
-| `scanForGitRepos(dirPath)` | 递归扫描目录查找 Git 仓库 |
+| `scanForGitRepos(dirPaths)` | 递归扫描一个或多个目录查找 Git 仓库（多根合并去重） |
 | `getGitGlobalConfig / setGitGlobalConfig / unsetGitGlobalConfig` | Git 全局配置查看/写入/删除（设置弹窗内管理） |
 
 ### 共享常量
@@ -368,6 +368,7 @@ GitPushManager (facade)
 - `git-push-index-enabled`：提交索引总开关（默认开启；关闭后统计路径全部回退直接跑 git）
 - `git-push-index-max-commits`：单项目索引提交上限（默认 20000，钳位 1000~100000）
 - `git-push-scan-dir`：上次「导入」使用的扫描目录（下次打开弹窗预填，仅在扫描成功后写入）
+- `git-push-scan-dirs`：上次「导入」使用的多个扫描目录列表（新版优先读写；为空时回退旧版 `git-push-scan-dir`）
 - `git-push-profiles`：推送账号列表（HTTPS 令牌以 `enc:` 密文落盘，明文只在运行时内存）
 - `git-push-default-profile`：全局默认推送账号 ID（空串 = 不套用任何账号）
 

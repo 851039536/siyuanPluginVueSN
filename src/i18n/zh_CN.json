@@ -1944,6 +1944,7 @@
     "importProject": "导入",
     "scanDir": "扫描目录",
     "scanDirPlaceholder": "选择要递归扫描的目录...",
+    "scanDirMultiHint": "可添加多个目录，留空的行自动忽略",
     "startScan": "开始扫描",
     "scanning": "扫描中...",
     "scanResults": "扫描结果",

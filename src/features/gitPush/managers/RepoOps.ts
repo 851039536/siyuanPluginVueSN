@@ -11,6 +11,8 @@ import { getErrorMessage } from "@/utils/stringUtils"
 import type { GitExecutor } from "./GitExecutor"
 import { createCloneAbortError, normalizeCloneUrl, redactCloneOutput, repoDirNameFromUrl } from "../utils/cloneSource"
 import { parseUnmergedFiles } from "../utils/gitOutput"
+import { normalizePathForDedup } from "../utils/project"
+import { normalizeScanDirs } from "../utils/scanImport"
 
 /** 冲突文本读取上限（超过则要求外部处理，避免把几十 MB 文件读进渲染层） */
 const CONFLICT_FILE_SIZE_LIMIT = 2 * 1024 * 1024
@@ -454,19 +456,30 @@ export class RepoOps {
 
   // ── 仓库扫描 ──
 
-  /** 递归扫描目录查找 Git 仓库（异步层级 BFS，不阻塞渲染进程；MAX_DEPTH/MAX_RESULTS 兜底防失控） */
-  async scanForGitRepos(dirPath: string): Promise<ScannedGitRepo[]> {
+  /**
+   * 递归扫描一个或多个目录查找 Git 仓库（异步层级 BFS，不阻塞渲染进程；
+   * MAX_DEPTH/MAX_RESULTS 兜底防失控）。
+   *
+   * 多个扫描目录合并进同一层 BFS：共享 MAX_RESULTS 总上限，并按规范化仓库路径去重
+   * （父目录与其内部的仓库同时作为根时不会重复）。空白路径忽略；有路径不存在时直接报错
+   * 并带上该路径，避免用户不知道是哪一行填错。
+   */
+  async scanForGitRepos(dirPaths: string | readonly string[]): Promise<ScannedGitRepo[]> {
     const nodeModules = getNodeFsPathOs()
     if (!nodeModules) throw new Error("Node 环境不可用")
     const { fs, path } = nodeModules
 
-    if (!fs.existsSync(dirPath)) throw new Error("路径不存在")
-    // stat 包 try-catch：existsSync 与 stat 之间存在 TOCTOU 窗口（目录被删除时抛原始 ENOENT）
-    try {
-      if (!(await fs.promises.stat(dirPath)).isDirectory()) throw new Error("路径不存在或不是目录")
-    } catch (e: unknown) {
-      if (e instanceof Error && e.message.includes("目录")) throw e
-      throw new Error("路径不存在或不是目录")
+    const roots = normalizeScanDirs(typeof dirPaths === "string" ? [dirPaths] : dirPaths)
+    if (roots.length === 0) return []
+    for (const dirPath of roots) {
+      if (!fs.existsSync(dirPath)) throw new Error(`路径不存在：${dirPath}`)
+      // stat 包 try-catch：existsSync 与 stat 之间存在 TOCTOU 窗口（目录被删除时抛原始 ENOENT）
+      try {
+        if (!(await fs.promises.stat(dirPath)).isDirectory()) throw new Error(`路径不存在或不是目录：${dirPath}`)
+      } catch (e: unknown) {
+        if (e instanceof Error && e.message.includes("目录")) throw e
+        throw new Error(`路径不存在或不是目录：${dirPath}`)
+      }
     }
 
     const SKIP_DIRS = new Set([
@@ -478,8 +491,10 @@ export class RepoOps {
     const MAX_RESULTS = 500
 
     const results: ScannedGitRepo[] = []
+    /** 已收录的仓库路径：多个根可能互为父子，结果必须按仓库路径去重 */
+    const seen = new Set<string>()
     // 层级 BFS：每层并行读各目录（fs.promises 异步，不阻塞渲染进程），层内发现 .git 的目录不再下钻
-    let level: { dir: string, depth: number }[] = [{ dir: dirPath, depth: 0 }]
+    let level: { dir: string, depth: number }[] = roots.map((dir) => ({ dir, depth: 0 }))
 
     while (level.length > 0 && results.length < MAX_RESULTS) {
       type LevelScan = { repos: ScannedGitRepo[], nextDirs: { dir: string, depth: number }[] }
@@ -504,7 +519,13 @@ export class RepoOps {
       }))
 
       for (const scan of scans) {
-        results.push(...scan.repos)
+        for (const repo of scan.repos) {
+          const key = normalizePathForDedup(repo.path)
+          if (seen.has(key)) continue
+          seen.add(key)
+          results.push(repo)
+          if (results.length >= MAX_RESULTS) break
+        }
         if (results.length >= MAX_RESULTS) break
       }
       level = results.length >= MAX_RESULTS ? [] : scans.flatMap((s) => s.nextDirs)

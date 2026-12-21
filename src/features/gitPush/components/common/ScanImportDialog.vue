@@ -1,4 +1,4 @@
-<!-- 扫描导入 Git 项目弹窗（自行调用目录选择器） -->
+<!-- 扫描导入 Git 项目弹窗（自行调用目录选择器；支持多个可选扫描目录） -->
 <template>
   <div
     ref="rootRef"
@@ -20,23 +20,52 @@
         </button>
       </div>
       <div class="gp-dialog-body">
-        <!-- 扫描目录输入行 -->
+        <!-- 扫描目录输入行：可添加多个可选目录，空行在扫描时忽略 -->
         <div class="gp-form-group">
           <!-- 标签："扫描目录" -->
-          <label class="gp-label">{{ i18n.scanDir }}</label>
-          <div class="gp-path-row">
-            <!-- 占位符："选择要递归扫描的目录..."；内容由父级 v-model 提供（上次扫描目录持久化预填） -->
-            <Input
-              v-model="scanDir"
-              size="xsmall"
-              :placeholder="i18n.scanDirPlaceholder"
-              @keydown="$event.key === 'Enter' && $emit('startScan', scanDir)"
-            />
-            <button
-              class="vp-btn vp-btn--ghost vp-btn--sm"
-              @click="pickScanDir"
+          <label class="gp-label">
+            {{ i18n.scanDir }}
+            <span class="gp-label-hint">{{ i18n.scanDirMultiHint }}</span>
+          </label>
+          <div class="gp-edit-paths">
+            <div
+              v-for="(dir, idx) in scanDirs"
+              :key="idx"
+              class="gp-edit-path-row"
             >
-              <Icon icon="mdi:folder-open" height="12" />
+              <!-- 占位符："选择要递归扫描的目录..."；内容由父级 v-model 提供（上次扫描目录持久化预填） -->
+              <Input
+                :model-value="dir"
+                size="xsmall"
+                :placeholder="i18n.scanDirPlaceholder"
+                @update:model-value="(value) => setScanDirAt(idx, value)"
+                @keydown="$event.key === 'Enter' && $emit('startScan', scanDirs)"
+              />
+              <button
+                class="vp-btn vp-btn--ghost vp-btn--sm"
+                :title="i18n.selectDir"
+                :aria-label="i18n.selectDir"
+                @click="pickScanDir(idx)"
+              >
+                <Icon icon="mdi:folder-open" height="12" />
+              </button>
+              <button
+                v-if="scanDirs.length > 1"
+                class="vp-btn vp-btn--ghost vp-btn--sm"
+                :title="i18n.removePath"
+                :aria-label="i18n.removePath"
+                @click="removeScanDir(idx)"
+              >
+                <Icon icon="mdi:delete-outline" height="12" />
+              </button>
+            </div>
+            <!-- 按钮："添加路径"（新增的空白行可留空，扫描时自动忽略） -->
+            <button
+              class="vp-btn vp-btn--ghost vp-btn--xs gp-add-path-btn"
+              @click="addScanDir"
+            >
+              <Icon icon="mdi:plus" height="10" />
+              <span>{{ i18n.addLocalPath }}</span>
             </button>
           </div>
         </div>
@@ -44,8 +73,8 @@
           <!-- 按钮："扫描中..." / "开始扫描" -->
           <button
             class="vp-btn vp-btn--primary"
-            :disabled="scanning || !scanDir.trim()"
-            @click="$emit('startScan', scanDir)"
+            :disabled="scanning || !hasScanDir"
+            @click="$emit('startScan', scanDirs)"
           >
             <Icon
               v-if="scanning"
@@ -106,7 +135,7 @@
         </div>
         <!-- 空结果提示："未找到 Git 仓库" -->
         <EmptyState
-          v-else-if="!scanning && scanDir.trim() && results.length === 0"
+          v-else-if="!scanning && hasScanDir && results.length === 0"
           icon="mdi:folder-search-outline"
           :text="i18n.noScanResults"
           icon-size="36"
@@ -159,14 +188,14 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   "close": []
-  "startScan": [dir: string]
+  "startScan": [dirs: string[]]
   "toggleSelectAll": []
   "toggleItem": [path: string]
   "importSelected": []
 }>()
 
-/** 扫描目录：父级持有（持久化预填 + 扫描成功回写），本组件仅双向绑定 */
-const scanDir = defineModel<string>("scanDir", { required: true })
+/** 扫描目录列表：父级持有（持久化预填 + 扫描成功回写），本组件仅双向绑定 */
+const scanDirs = defineModel<string[]>("scanDirs", { required: true })
 
 // 弹窗打开时自动聚焦遮罩，使 Esc 关闭生效
 // ⚠️ `rootRef` 必须保留为本地绑定：模板 `ref="rootRef"` 依赖它把根节点交给 composable 聚焦。
@@ -174,10 +203,31 @@ const scanDir = defineModel<string>("scanDir", { required: true })
 const { rootRef } = useDialogKeyboard()
 void rootRef
 
-// 目录选择器直接写入扫描目录（经 v-model 回传父级，下次扫描成功后一并持久化）
-async function pickScanDir() {
+/** 至少有非空路径才允许扫描；空行只是尚未填写的可选行 */
+const hasScanDir = computed(() => scanDirs.value.some((dir) => dir.trim().length > 0))
+
+/** 更新指定行的路径（Input 的 modelValue 可能是 number/null，这里统一成字符串） */
+function setScanDirAt(idx: number, value: string | number | null): void {
+  const next = [...scanDirs.value]
+  next[idx] = value === null || value === undefined ? "" : String(value)
+  scanDirs.value = next
+}
+
+/** 新增一行空路径（可选，留空扫描时忽略） */
+function addScanDir() {
+  scanDirs.value = [...scanDirs.value, ""]
+}
+
+/** 移除指定路径行（至少保留一行输入） */
+function removeScanDir(idx: number) {
+  if (scanDirs.value.length <= 1) return
+  scanDirs.value = scanDirs.value.filter((_, i) => i !== idx)
+}
+
+// 目录选择器直接写入对应扫描目录行（经 v-model 回传父级，下次扫描成功后一并持久化）
+async function pickScanDir(idx: number) {
   const dir = await pickDirectory(props.i18n.selectScanDirTitle)
-  if (dir) { scanDir.value = dir }
+  if (dir) setScanDirAt(idx, dir)
 }
 
 const selectedCount = computed(() =>

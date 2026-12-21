@@ -250,7 +250,7 @@
     <Transition name="gp-dialog-fade">
       <ScanImportDialog
         v-if="showScanDialog"
-        v-model:scan-dir="scanDir"
+        v-model:scan-dirs="scanDirs"
         :i18n="i18n"
         :scanning="scanning"
         :error="scanError"
@@ -1505,7 +1505,7 @@ const {
   showScanDialog,
   scanError,
   scanSelection,
-  scanDir,
+  scanDirs,
   handleOpenScan,
   handleCloseScan,
   handleStartScan,
@@ -1518,8 +1518,8 @@ const {
   startScan,
   importScanResults,
   loadProjects,
-  getScanDir: () => props.manager.getScanDir(),
-  setScanDir: (dir: string) => props.manager.setScanDir(dir),
+  getScanDirs: () => props.manager.getScanDirs(),
+  setScanDirs: (dirs: string[]) => props.manager.setScanDirs(dirs),
   tf,
 })
 

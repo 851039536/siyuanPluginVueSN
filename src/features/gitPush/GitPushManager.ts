@@ -128,6 +128,7 @@ import {
 } from "./utils"
 import type { ProjectTransferPayload } from "./utils/projectTransferExport"
 import { saveStrict } from "./utils/strictSave"
+import { normalizeScanDirs, resolveSavedScanDirs } from "./utils/scanImport"
 
 /** 索引状态查询的并发上限（旧 meta 回填需数一遍 NDJSON 行数；限流压住设置面板打开时的 IO 峰值） */
 const INDEX_STATUS_LOAD_CONCURRENCY = 4
@@ -827,14 +828,24 @@ export class GitPushManager {
     }
   }
 
-  /** 上次扫描导入使用的目录（空串 = 从未扫描过，弹窗保持占位符提示） */
-  async getScanDir(): Promise<string> { return this.storage.scanDir.loadOrDefault() }
+  /**
+   * 上次扫描导入使用的目录列表。
+   * 新版多路径槽读取失败/为空时回退旧版单路径槽（`git-push-scan-dir`），避免升级后丢失预填。
+   */
+  async getScanDirs(): Promise<string[]> {
+    const saved = await this.storage.scanDirs.loadOrDefault()
+    const legacy = await this.storage.scanDir.loadOrDefault()
+    return resolveSavedScanDirs(saved, legacy)
+  }
 
   /**
    * 记录本次扫描目录并持久化，供下次打开导入弹窗预填。
    * 走严格保存：失败抛错由上层提示，不得静默丢弃本次扫描目录记录。
+   * 空行与规范化后重复的目录在这里再滤一遍，保证落盘的是实际要扫描的目录。
    */
-  async setScanDir(dir: string): Promise<void> { await saveStrict(this.storage.scanDir, dir, "git-push-scan-dir") }
+  async setScanDirs(dirs: string[]): Promise<void> {
+    await saveStrict(this.storage.scanDirs, normalizeScanDirs(dirs), "git-push-scan-dirs")
+  }
 
   // ── 实时探测配置（三层：文件监听 / 工作区轮询 / 网络轮询）──
 
@@ -1793,7 +1804,7 @@ export class GitPushManager {
 
   async getProjectGitConfigFilePath(projectPath: string): Promise<string> { return this.repoOps.getProjectGitConfigFilePath(projectPath) }
 
-  async scanForGitRepos(dirPath: string): Promise<ScannedGitRepo[]> { return this.repoOps.scanForGitRepos(dirPath) }
+  async scanForGitRepos(dirPaths: string | readonly string[]): Promise<ScannedGitRepo[]> { return this.repoOps.scanForGitRepos(dirPaths) }
 
   // ── AI 配置（统一入口 @/utils/aiApi，供卡片级 AI 分析弹窗读取超级面板设置）──
 

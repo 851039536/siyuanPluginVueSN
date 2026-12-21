@@ -117,6 +117,9 @@ export const JSON_SLOTS = [
   jsonSlot("gitPush.indexEnabled", ["gitPush"], "git-push-index-enabled", "提交索引开关"),
   jsonSlot("gitPush.indexMaxCommits", ["gitPush"], "git-push-index-max-commits", "索引最大提交数"),
   jsonSlot("gitPush.scanDir", ["gitPush"], "git-push-scan-dir", "扫描导入目录"),
+  jsonSlot("gitPush.scanDirs", ["gitPush"], "git-push-scan-dirs", "扫描导入目录列表", {
+    notes: "多个可选扫描目录；新版优先读取，空时回退旧版 git-push-scan-dir",
+  }),
   jsonSlot("gitPush.probeConfig", ["gitPush"], "git-push-probe-config", "实时探测配置"),
   jsonSlot("gitPush.profiles", ["gitPush"], "git-push-profiles", "推送账号", {
     sensitive: true,

@@ -177,6 +177,7 @@
     "importProject": "Import Projects",
     "scanDir": "Scan Directory",
     "scanDirPlaceholder": "Select a directory to scan recursively...",
+    "scanDirMultiHint": "Add multiple directories; blank rows are ignored",
     "startScan": "Start Scan",
     "scanning": "Scanning...",
     "scanResults": "Scan Results",

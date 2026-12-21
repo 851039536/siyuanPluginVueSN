@@ -5,7 +5,7 @@
 //    （useProjectQueryScheduler.ts 顶部注释明确警告过该反模式）。
 //
 // 三层成本结构（实测：git 进程启动固定 ~210ms，命令本身仅 ~30ms，故「调用次数」是唯一杠杆）：
-//   第 1 层 GitDirWatcher  —— fs.watch，0 次 spawn，捕获 commit/fetch/切分支/merge/stash
+//   第 1 层 ProjectFsWatcher —— fs.watch，0 次 spawn；.git 捕获引用变化，工作区根捕获保存
 //   第 2 层 本模块 poll    —— stat 预筛（0 spawn）→ 未变则跳过；变了才跑一次 git status
 //   第 3 层 本模块 network —— fetch，绝不进短定时器，默认关闭
 import type { Ref } from "vue"
@@ -19,9 +19,9 @@ import type { TimerHandle } from "@/utils/timerRegistry"
 //    `PLATFORM_META` 这类**值**导出，Vite/Rollup 在转译期即需解析该模块图 ⇒ 拉进运行时
 //    "siyuan" 依赖 ⇒ 本模块无法在 Node 单测环境加载（useGitProbe.spec.ts 会直接报
 //    siyuan 包导出错误）。probeConfig / queryScheduler / storage / project.ts 均无运行时依赖。
-import { getNodeModules } from "@/utils/nodeModules"
+import { getNodeFsPathOs, getNodeModules } from "@/utils/nodeModules"
 import { TimerRegistry } from "@/utils/timerRegistry"
-import { GitDirWatcher } from "../managers/GitDirWatcher"
+import { ProjectFsWatcher, supportsRecursiveWorkspaceWatch } from "../managers/ProjectFsWatcher"
 import { classifyGitDirChanges, hasGitConfigChange } from "../managers/gitDirDomains"
 import { nextProbeInterval } from "../types/probeConfig"
 import { REMOTE_CHECK_FAILURE_BACKOFF_MS, REMOTE_CHECK_FRESH_MS } from "../types/queryScheduler"
@@ -29,6 +29,7 @@ import { resolveValidPath } from "../utils/project"
 import { getProjectRemoteNames } from "../utils/platform"
 import { poolProcess } from "../utils/runtime"
 import { NETWORK_POLL_FETCH_TIMEOUT_MS, planRemoteCheck } from "../utils/remoteCheckPolicy"
+import { selectWorkspaceWatchIds } from "../utils/workspaceWatchPolicy"
 import { useRemoteMappingRefresh } from "./useRemoteMappingRefresh"
 
 /** 单项目轮询运行态 */
@@ -54,6 +55,15 @@ interface PollEntry {
    * 这类 index/HEAD 均不变、预筛无法察觉的改动。undefined = 0。
    */
   skippedRounds?: number
+}
+
+/** 工作区事件查询的尾随状态：查询期间又来信号时，结束后必须再查一次。 */
+interface WorkspaceRefreshState {
+  pending: boolean
+  /** 同一批 pending 里只要有真实文件事件，就必须绕过新鲜度窗口。 */
+  forcePending: boolean
+  inFlight: boolean
+  lastFailedAt: number
 }
 
 /**
@@ -104,17 +114,22 @@ export interface GitProbeDeps {
    * 不能把它们误显示成「上次远程检查」。
    */
   onNetworkResult?: (result: { at: number, checked: number, failed: number }) => void
+  /** 已建立/释放文件源时回调，供设置页显示真实计数（不随每个事件触发）。 */
+  onWatchCountChange?: (counts: { git: number, workspace: number }) => void
 }
 
 /** 监听重建间隔：git gc / 项目增删可能使 watcher 失效，周期重建（5 分钟） */
 const REBUILD_INTERVAL_MS = 5 * 60 * 1000
+
+/** 根监听失败后的重试间隔；失败期间该项目只走轮询，不在每轮探测里反复创建句柄。 */
+const WORKSPACE_WATCH_RETRY_MS = REBUILD_INTERVAL_MS
 
 /**
  * 预筛允许连续跳过的轮数上限（达到即强制真跑一次 `git status`）。
  *
  * 存在的唯一理由：「在编辑器里改了已跟踪文件的内容、但还没 `git add`」这种改动
  * **不会改动 `.git/index` 的 mtime，也不改 HEAD**，两项预筛判据全部命中「无变化」。
- * 而第 1 层 GitDirWatcher 只监听 `.git` 下的文件（工作区改动不写 .git 任何文件），
+ * 而第 1 层 .git 源只监听 `.git` 下的文件（工作区改动不写 .git 任何文件），
  * 轮询层是唯一能发现它的信号源 —— 若这里无限期跳过，该项目的未提交改动将永远不显示。
  *
  * 取值 2 是在「兜底时效」与「空转成本」之间的折中：
@@ -200,8 +215,26 @@ export function useGitProbe(deps: GitProbeDeps) {
 
   /** 定时器统一托管（随 destroy 清理，遵循统一入口原则） */
   const timers = new TimerRegistry()
-  /** 第 1 层：.git 文件监听（0 spawn） */
-  let watcher: GitDirWatcher | null = null
+  /** 第 1 层：.git + 工作区根文件信号（0 spawn；真正查询仍交给调度器） */
+  let watcher: ProjectFsWatcher | null = null
+  /** 界面按「展开优先、视口相交随后」报告的有序候选；探测层仍会再裁剪一次上限 */
+  let workspaceWatchCandidates: string[] = []
+  /** 根监听运行期失败时间；冷却期内不反复重建，项目只靠轮询。 */
+  const workspaceWatchFailedAt = new Map<string, number>()
+  /** .git 监听运行期失效的项目；轮询兜底在该项目上改查两个域，直到重建成功。 */
+  const gitWatchFailedIds = new Set<string>()
+  /** 工作区事件查询的尾随状态（按项目） */
+  const workspaceRefreshes = new Map<string, WorkspaceRefreshState>()
+  /** 当前真正建立了文件源的项目；与「希望监听」分开记账，失败时才能准确释放。 */
+  const gitWatchLeaseIds = new Set<string>()
+  const workspaceWatchLeaseIds = new Set<string>()
+  /** 建立监听时的路径，用于项目改路径后立即释放旧根而不是等 5 分钟重建。 */
+  const gitWatchPaths = new Map<string, string>()
+  const workspaceWatchRoots = new Map<string, string>()
+  /** 文件源曾被隐藏/暂停/禁用而整体释放：重新建立后需要主动对账一次窗口期。 */
+  let needsWatchReconcile = false
+  /** 上次上报的计数签名，避免同一计数因多次重排反复触发父组件响应式更新。 */
+  let lastWatchCountKey = ""
   /** 第 2 层：各项目轮询状态 */
   const pollEntries = new Map<string, PollEntry>()
   /** 第 1/2/3 层各自的待发定时器句柄（null = 无待发） */
@@ -246,119 +279,308 @@ export function useGitProbe(deps: GitProbeDeps) {
     return isProjectDisplayed ? isProjectDisplayed(projectId) : true
   }
 
-  // ── 第 1 层：文件监听（0 次 git 进程）──
+  // ── 第 1 层：文件信号（.git 与可见项目工作区根；0 次 git 进程）──
+
+  /** 当前平台是否允许建立递归工作区根监听；Linux 一律只走轮询。 */
+  function workspaceWatchPlatformAllowed(): boolean {
+    const node = getNodeFsPathOs()
+    return node !== null && supportsRecursiveWorkspaceWatch(node.os.platform())
+  }
 
   /**
-   * 为全部项目建立/刷新 .git 监听（并发去重版本）。
+   * 文件源是否允许存活：隐藏/暂停/未启动时释放句柄，恢复再重建。
+   * 窗口失焦不等于不可见——只有面板本身被遮住或文档隐藏才释放，避免 Alt-Tab 抖动。
+   */
+  function canWatchFiles(): boolean {
+    return !destroyed && started && !isPaused() && lastVisible && isActive()
+  }
+
+  /** 当前有资格保留文件源的项目（只含当前可见项目，不是项目全集）。 */
+  function eligibleProjectIds(): Set<string> {
+    const ids = new Set<string>()
+    for (const p of projects.value) if (isEligible(p.id)) ids.add(p.id)
+    return ids
+  }
+
+  /**
+   * 建立/刷新当前可见项目的文件源（并发去重版本）。
    *
-   * 每项目需一次 `rev-parse --absolute-git-dir`（~250ms），故**只在建立与周期性重建时执行**，
-   * 不进轮询热路径。已在监听的项目跳过，避免重复付这份进程费。
-   * 并发调用合并为同一次：`start()` 与 `syncProjects()`（projects 变化）在同一时机会同时触发，
-   * 不去重会双倍 rev-parse。
+   * `.git` 源跟随轮询可见集合；根监听只占界面报告的有限候选槽位。两者都在隐藏、暂停、
+   * 删除/改路径时立即 release，不再让几百个不可见项目长期持有句柄。
    */
   function ensureWatch(): Promise<void> {
     if (ensureWatchInFlight) {
-      // 在途期间有新请求：标记为脏，结束后补跑一轮（否则新项目/改路径项目要等 5 分钟 rebuild）
       ensureWatchDirty = true
       return ensureWatchInFlight
     }
-    const run = async (): Promise<void> => {
-      ensureWatchDirty = false
-      await ensureWatchOnce()
-      // 期间又有变化（syncProjects/applyConfig）：补跑一次直到稳定；destroyed 后不再自续
-      if (ensureWatchDirty && !destroyed) await run()
-    }
-    const task = run().finally(() => {
-      if (ensureWatchInFlight === task) ensureWatchInFlight = null
-    })
+    // finally 必须在同一个 async 任务里清在途标记。若用 task.finally(...) 返回另一个
+    // Promise，标记会晚一个微任务清掉；此时暂停释放后再恢复会复用已完成任务并丢掉新请求。
+    const task = (async (): Promise<void> => {
+      try {
+        for (;;) {
+          ensureWatchDirty = false
+          await ensureWatchOnce()
+          if (!ensureWatchDirty || destroyed) break
+        }
+      } finally {
+        // 此处仍是唯一在途任务（并发调用只置脏并复用），可直接清标记且没有微任务空窗
+        ensureWatchInFlight = null
+      }
+    })()
     ensureWatchInFlight = task
     return task
   }
 
+  function releaseAllFileSources(): void {
+    if (gitWatchLeaseIds.size > 0 || workspaceWatchLeaseIds.size > 0) needsWatchReconcile = true
+    watcher?.destroy()
+    watcher = null
+    gitWatchLeaseIds.clear()
+    workspaceWatchLeaseIds.clear()
+    gitWatchPaths.clear()
+    workspaceWatchRoots.clear()
+    gitWatchFailedIds.clear()
+    notifyWatchCounts()
+  }
+
+  function notifyWatchCounts(): void {
+    if (destroyed || !deps.onWatchCountChange) return
+    const counts = {
+      git: watcher?.watchedCount ?? 0,
+      workspace: watcher?.workspaceWatchedCount ?? 0,
+    }
+    const key = `${counts.git}:${counts.workspace}`
+    if (key === lastWatchCountKey) return
+    lastWatchCountKey = key
+    deps.onWatchCountChange(counts)
+  }
+
   async function ensureWatchOnce(): Promise<void> {
     const cfg = getConfig()
-    if (!cfg.watch.enabled) {
-      watcher?.destroy()
-      watcher = null
+    const allowed = canWatchFiles()
+    const eligible = allowed ? eligibleProjectIds() : new Set<string>()
+    const desiredGit = new Set<string>()
+    if (allowed && cfg.watch.enabled) for (const id of eligible) desiredGit.add(id)
+    const desiredWorkspace = new Set<string>()
+    if (allowed && cfg.workspaceWatch.enabled && workspaceWatchPlatformAllowed()) {
+      for (const id of selectWorkspaceWatchIds(workspaceWatchCandidates, eligible)) desiredWorkspace.add(id)
+    }
+
+    if (desiredGit.size === 0 && desiredWorkspace.size === 0) {
+      releaseAllFileSources()
       return
     }
     if (!watcher) {
-      watcher = new GitDirWatcher(cfg.watch.debounceMs, handleWatchChange)
+      watcher = new ProjectFsWatcher(cfg.watch.debounceMs, handleWatchChange, {
+        onSourceError: handleFileSourceError,
+      })
     } else {
       watcher.setDebounceMs(cfg.watch.debounceMs)
     }
     const active = watcher
-    const pending = projects.value.filter((p) => !active.isWatching(p.id))
-    if (pending.length === 0) return
-    // 限流并发（而非串行）：每项目一次 rev-parse（~250ms），串行 N=20 时要 5s 以上的
-    // 连续进程创建；并发 6 在 GitExecutor 本地池（默认 10）之内，不挤占卡片查询。
-    await poolProcess(pending, GIT_DIR_RESOLVE_CONCURRENCY, async (project) => {
+
+    // 先释放不再需要的租约（隐藏、删除、改路径、开关关闭）。删除项目在 syncProjects
+    // 立即调用这里，不再等 5 分钟重建。
+    for (const id of [...gitWatchLeaseIds]) {
+      if (desiredGit.has(id)) continue
+      active.unwatchGit(id)
+      gitWatchLeaseIds.delete(id)
+      gitWatchPaths.delete(id)
+    }
+    for (const id of [...workspaceWatchLeaseIds]) {
+      if (desiredWorkspace.has(id)) continue
+      active.unwatchWorkspace(id)
+      workspaceWatchLeaseIds.delete(id)
+      workspaceWatchRoots.delete(id)
+      workspaceWatchFailedAt.delete(id)
+    }
+
+    // 根监听同步建立，失败立即记冷却，之后仅靠轮询（不在这里反复无界重试）。
+    const now = Date.now()
+    for (const id of desiredWorkspace) {
       if (destroyed || watcher !== active) return
-      if (active.isWatching(project.id)) return
-      const projectPath = resolveValidPath(project)
-      // 方法缺失时才回退 getGitDir；解析失败（空串）fallback 也无意义，直接跳过建监听
-      // （注释别写成「运行期失败回退」，Promise 不会是 nullish，那样读会被误导）
-      const gitDir = manager.getGitDirCached
-        ? await manager.getGitDirCached(projectPath)
-        : await manager.getGitDir(projectPath)
-      // await 期间可能已销毁或配置被关掉，双重检查后再落下监听
-      if (!gitDir || destroyed || watcher !== active) return
-      if (!active.watch(project.id, gitDir)) {
-        // 环境不支持（无 Node / 路径不可用）→ 静默降级到第 2 层轮询。
-        // 轮询层仍覆盖全部变化，只是延迟更高，无需打扰用户
-        return
+      if (active.isWatchingWorkspace(id) || workspaceWatchLeaseIds.has(id)) continue
+      const failedAt = workspaceWatchFailedAt.get(id)
+      if (failedAt !== undefined && now - failedAt < WORKSPACE_WATCH_RETRY_MS) continue
+      const project = projects.value.find((p) => p.id === id)
+      if (!project) continue
+      const root = resolveValidPath(project)
+      if (root && active.watchWorkspace(id, root) && watcher === active) {
+        workspaceWatchLeaseIds.add(id)
+        workspaceWatchRoots.set(id, root)
+        workspaceWatchFailedAt.delete(id)
+        // 先挂监听再对账，关掉「查询结束到监听建立」的空档；这里尚无可证明的新事件，
+        // 用普通 loadWorkingTree 与卡片挂载的 ensure/轮询共享单飞。
+        requestWorkspaceRefresh(id, false)
+      } else {
+        workspaceWatchFailedAt.set(id, Date.now())
+        fallbackFromWorkspaceWatch(id)
       }
-      // 建监听时顺手记录 gitdir 与预筛基线（stat + 读 HEAD，均 0 进程），
-      // 后续轮询可直接用，无需为「预筛」再付一次 rev-parse。
-      const entry = ensurePollEntry(project.id)
-      entry.gitDir = gitDir
-      establishBaseline(entry, gitDir)
-      // 建立监听时**不再**额外跑一次 rev-parse HEAD：原实现这里会为每个项目多付一次进程（2N → N）。
-    })
+    }
+
+    const pendingGit = [...desiredGit].filter((id) => !gitWatchLeaseIds.has(id) && !active.isWatching(id))
+    if (pendingGit.length > 0) {
+      // 每项目一次 rev-parse（~250ms），限流并发，不挤占卡片查询。
+      await poolProcess(pendingGit, GIT_DIR_RESOLVE_CONCURRENCY, async (id) => {
+        const project = projects.value.find((p) => p.id === id)
+        if (!project || destroyed || watcher !== active || !canWatchFiles() || !getConfig().watch.enabled) return
+        if (!eligibleProjectIds().has(id) || active.isWatching(id)) return
+        const projectPath = resolveValidPath(project)
+        const gitDir = manager.getGitDirCached
+          ? await manager.getGitDirCached(projectPath)
+          : await manager.getGitDir(projectPath)
+        if (!gitDir || destroyed || watcher !== active || !canWatchFiles()) return
+        if (!active.watch(id, gitDir)) {
+          gitWatchFailedIds.add(id)
+          return
+        }
+        if (watcher !== active) return
+        gitWatchLeaseIds.add(id)
+        gitWatchPaths.set(id, projectPath)
+        gitWatchFailedIds.delete(id)
+        const entry = ensurePollEntry(id)
+        entry.gitDir = gitDir
+        establishBaseline(entry, gitDir)
+      })
+    }
+    if (needsWatchReconcile && canWatchFiles() && watcher === active) {
+      needsWatchReconcile = false
+      // 根监听新建后不会补发休眠期间的事件：先挂上再查一次。隐藏期间发生的工作区变化
+      // 只有 git status 能发现；.git 引用错过的事件则补一次 pushStatus，避免只恢复监听却不补账。
+      // 工作区加速开启时，恢复后的首次对账覆盖全部可见卡片：不仅是被监听槽位，
+      // 超出上限的卡片也可能在隐藏期间被编辑，不能等下一轮预筛跳过后才发现。
+      if (cfg.workspaceWatch.enabled) {
+        for (const id of eligible) {
+          if (!workspaceWatchLeaseIds.has(id)) requestWorkspaceRefresh(id)
+        }
+      }
+      if (cfg.watch.enabled) {
+        for (const id of gitWatchLeaseIds) void scheduler.loadPushStatus(id, { force: true }).catch(() => {})
+      }
+    }
+    notifyWatchCounts()
+  }
+
+  function releaseFileSourcesForHiddenOrPaused(): void {
+    // 直接销毁整个实例，连同尚未触发的侦听定时器一起取消；恢复时按最新租约重建。
+    releaseAllFileSources()
   }
 
   /**
-   * 文件监听命中：按**变化路径**分类，只重载真正受影响的域。
-   *
-   * 旧实现「任何事件都标脏六个域」，问题有二：
-   *   ① `pushStatus` 标记没有任何消费者（卡片侧 applyDirty 只消费 log/branches/stash/tags/conflicts），
-   *      是个死信号 —— fetch 之后 ahead/behind 永远不会因此刷新；
-   *   ② 一旦把 `refs/remotes` 真正监听上，一次 fetch 就会让每张可见卡重载
-   *      log + branches + stash（3 个进程/卡），「实时」换来新的进程风暴。
-   *
-   * 现在：本地/远程/合并三类事件各映射到自己的域（见 gitDirDomains.ts），
-   * 需要**立即拿到新值**的两类（pushStatus / workingTree）直接走调度器重查，
-   * 其余（log / branches / stash / tags / conflicts）只标脏，由卡片按需懒重载。
-   *
-   * 同时重置退避——用户刚动过仓库，接下来大概率还会动。
+   * 某个文件源在运行期失效：立即释放它的租约，工作区源还要触发一次强制查询并恢复
+   * 普通轮询节奏。不能等 5 分钟重建或下一次兜底轮。
    */
-  function handleWatchChange(projectId: string, changedPaths: string[]): void {
-    if (destroyed || isPaused()) return
-    const kinds = classifyGitDirChanges(changedPaths)
-    const entry = pollEntries.get(projectId)
-    if (entry) entry.interval = getConfig().poll.intervalMs
-
-    // `.git/config` 变了：远程可能被终端/其它工具增删改。映射不重算的话，状态查询只会
-    // 看到空远程列表（needsPush=false），卡片推送按钮一直灰且**没有任何自救入口**
-    // （拉取/推送/Fetch 全被 hasAnyRemote 禁用）。这里只做本地探测，随后按需强制重查状态。
-    if (hasGitConfigChange(changedPaths)) {
-      void remoteMapping.refresh(projectId)
+  function handleFileSourceError(projectId: string, source: "git" | "workspace"): void {
+    if (destroyed) return
+    if (source === "git") {
+      gitWatchLeaseIds.delete(projectId)
+      gitWatchPaths.delete(projectId)
+      gitWatchFailedIds.add(projectId)
+      const entry = pollEntries.get(projectId)
+      if (entry) {
+        entry.interval = getConfig().poll.intervalMs
+        entry.skippedRounds = MAX_SKIPPED_ROUNDS
+      }
+      if (getConfig().poll.enabled) schedulePollRound()
+      notifyWatchCounts()
+      return
     }
+    workspaceWatchLeaseIds.delete(projectId)
+    workspaceWatchFailedAt.set(projectId, Date.now())
+    notifyWatchCounts()
+    fallbackFromWorkspaceWatch(projectId)
+  }
 
-    // 这两类没有（或不该依赖）卡片侧消费者：徽章与工作区摘要必须在卡片收起时也保持新鲜。
-    // 走调度器而非直接调 manager：单飞/代数/迟到结果丢弃都由调度器统一保证。
-    // 但刚被显式写后刷新过的域不再重复查（见 WATCH_RELOAD_MIN_INTERVAL_MS）。
+  /** 根监听失败后的降级入口：立即查一次可见项目的工作区，并把轮询节奏调回基准。 */
+  function fallbackFromWorkspaceWatch(projectId: string): void {
+    if (destroyed || isPaused() || !lastVisible || !isEligible(projectId)) return
+    const entry = ensurePollEntry(projectId)
+    entry.interval = getConfig().poll.intervalMs
+    entry.skippedRounds = MAX_SKIPPED_ROUNDS
+    const state = workspaceRefreshState(projectId)
+    state.pending = false
+    state.forcePending = false
+    void scheduler.loadWorkingTree(projectId, { force: true }).catch(() => {})
+    if (getConfig().poll.enabled) schedulePollRound()
+  }
+
+  function workspaceRefreshState(projectId: string): WorkspaceRefreshState {
+    let state = workspaceRefreshes.get(projectId)
+    if (!state) {
+      state = { pending: false, forcePending: false, inFlight: false, lastFailedAt: 0 }
+      workspaceRefreshes.set(projectId, state)
+    }
+    return state
+  }
+
+  /**
+   * 工作区信号请求摘要刷新。查询期间再来信号只置 pending，不并发启动第二条查询；
+   * 当前查询自然结束后尾随一次。单飞/代数/迟到丢弃仍由调度器统一保证。
+   */
+  function requestWorkspaceRefresh(projectId: string, force = true): void {
+    if (destroyed || isPaused() || !lastVisible || !isEligible(projectId)) return
+    const state = workspaceRefreshState(projectId)
+    state.pending = true
+    if (force) state.forcePending = true
+    if (state.inFlight) return
+    void drainWorkspaceRefresh(projectId, state)
+  }
+
+  async function drainWorkspaceRefresh(projectId: string, state: WorkspaceRefreshState): Promise<void> {
+    state.inFlight = true
+    try {
+      while (state.pending && !destroyed && !isPaused() && lastVisible && isEligible(projectId)) {
+        state.pending = false
+        const force = state.forcePending
+        state.forcePending = false
+        try {
+          // 事件是查询开始之后才出现的证据，必须绕过旧查询的新鲜度窗口；一下一上仍
+          // 只有这一条串行链（force 只在外部另有在飞查询时用于抢占旧快照）。
+          await scheduler.loadWorkingTree(projectId, force ? { force: true } : undefined)
+          // 事件成功刷新已经偿还了「预筛看不见纯工作区改动」的部分欠账。保持退避高位，
+          // 不把 interval 降回基准，否则轮询会因此更早回来造成重复查。
+          const entry = pollEntries.get(projectId)
+          if (entry) entry.skippedRounds = 0
+        } catch {
+          state.pending = false
+          state.forcePending = false
+          state.lastFailedAt = Date.now()
+          fallbackFromWorkspaceWatch(projectId)
+          break
+        }
+      }
+    } finally {
+      state.inFlight = false
+    }
+    // 若 finally 前正好又置脏，而 while 的可见性门控退出，保留 pending 没有意义；
+    // 恢复可见会重新对账，下一次事件也会再次进入。
+  }
+
+  /**
+   * 文件监听命中：`.git` 按路径分类，工作区根只标 workingTree。
+   * 两个源同时命中时只在这里合并处理，checkout 不会因为两套定时器各查一次摘要。
+   */
+  function handleWatchChange(projectId: string, changedPaths: string[], workspaceChanged = false): void {
+    if (destroyed || isPaused() || !lastVisible || !isActive()) return
+    if (!isEligible(projectId)) return
+    const kinds = classifyGitDirChanges(changedPaths)
+    if (changedPaths.length === 0) kinds.length = 0
+    const entry = pollEntries.get(projectId)
+    // 工作区事件不应把轮询退避打回基准；是否清兜底欠账由查询成功后的尾随循环处理。
+
+    if (hasGitConfigChange(changedPaths)) void remoteMapping.refresh(projectId)
+
     const isFreshEnough = (kind: "pushStatus" | "workingTree"): boolean =>
       scheduler.isFresh?.(projectId, kind, WATCH_RELOAD_MIN_INTERVAL_MS) === true
     if (kinds.includes("pushStatus") && !isFreshEnough("pushStatus")) {
       void scheduler.loadPushStatus(projectId, { force: true }).catch(() => {})
     }
-    if (kinds.includes("workingTree") && !isFreshEnough("workingTree")) {
+    if (kinds.includes("workingTree") && !workspaceChanged && !isFreshEnough("workingTree")) {
       void scheduler.loadWorkingTree(projectId, { force: true }).catch(() => {})
     }
+    if (workspaceChanged) requestWorkspaceRefresh(projectId)
+    else if (kinds.includes("workingTree") && entry) entry.skippedRounds = 0
 
-    // 其余域只标脏：卡片挂载时由 applyDirty 按需重载（收起/未展示的卡片不付这个成本）。
-    // graph / reflog / branchCompare 目前尚无消费者，落地 F6/F7/F8 后由对应视图消费。
     const lazyKinds = kinds.filter((kind) => kind !== "pushStatus" && kind !== "workingTree")
     if (lazyKinds.length > 0) scheduler.invalidate(projectId, ...lazyKinds)
     onProbeResult?.(true, Date.now())
@@ -417,7 +639,7 @@ export function useGitProbe(deps: GitProbeDeps) {
    *    在编辑器里修改**已跟踪文件的内容而未 `git add`** 时，`.git/index` 的 mtime 毫秒级完全不变
    *    （实测确认，git status 的回写也不改动它），HEAD oid 自然也不变 —— 两项判据同时命中
    *    「无变化」。若此时直接返回 false 且**永不**强制查询，该项目的未提交改动就**永远**发现不了：
-   *    轮询层是唯一能感知「工作区内容变化」的信号源（GitDirWatcher 监听的是 .git 下的文件，
+   *    未开启工作区根监听时，轮询层是唯一能感知「工作区内容变化」的信号源（.git 源监听的只是 .git 下的文件，
    *    工作区改动不写 .git 任何文件，见该类顶部注释的「覆盖边界」），一旦这里漏报即彻底失效。
    *    故引入 `MAX_SKIPPED_ROUNDS` 上限：连续跳过的轮数达到上限后**强制真跑一次 status**。
    *
@@ -441,7 +663,10 @@ export function useGitProbe(deps: GitProbeDeps) {
       // 兜底轮只重查工作区内容（index/HEAD 均未变）：监听开着时引用/历史由第 1 层捕获，
       // 不必每轮再付一次 for-each-ref；用户关掉监听时仍两域都查，避免漏掉终端改引用。
       entry.skippedRounds = 0
-      return cfg.watch.enabled ? "worktree" : "both"
+      const gitWatcherCovers = cfg.watch.enabled
+        && !gitWatchFailedIds.has(project.id)
+        && (!started || gitWatchLeaseIds.has(project.id))
+      return gitWatcherCovers ? "worktree" : "both"
     }
 
     /** 判定本轮需要查询；重跳过计数（下轮重新累积上限额度） */
@@ -573,7 +798,7 @@ export function useGitProbe(deps: GitProbeDeps) {
         }
         if (changed) {
           // 只标 workingTree：轮询检测到的是工作区变化；历史/分支/Stash 若真变了由
-          // GitDirWatcher 精确标脏，监听关闭或漏事件时等用户展开详情走 ensure 取最新，
+          // ProjectFsWatcher 的 .git 源精确标脏，监听关闭或漏事件时等用户展开详情走 ensure 取最新，
           // 不因为一次编辑器保存就给收起卡片重载 log/branches/stash。
           scheduler.invalidate(project.id, "workingTree")
         }
@@ -809,7 +1034,7 @@ export function useGitProbe(deps: GitProbeDeps) {
     started = true
     const cfg = getConfig()
     // 建监听需逐项目 rev-parse，故仅在监听开启时付这份成本
-    if (cfg.watch.enabled) void ensureWatch()
+    if (cfg.watch.enabled || cfg.workspaceWatch.enabled) void ensureWatch()
     if (cfg.poll.enabled) {
       for (const p of projects.value) ensurePollEntry(p.id)
       schedulePollRound()
@@ -832,6 +1057,8 @@ export function useGitProbe(deps: GitProbeDeps) {
     const changed = visible !== lastVisible
     lastVisible = visible
     if (!visible) {
+      // 即使此前已经不可见也调用是一次幂等 no-op；句柄不可在隐藏期间继续消耗内核事件。
+      releaseFileSourcesForHiddenOrPaused()
       if (changed) {
         cancelPollTimer()
         cancelNetworkTimer()
@@ -847,6 +1074,7 @@ export function useGitProbe(deps: GitProbeDeps) {
     schedulePollRound()
     // 隐藏期间网络定时器已被取消：重新可见时按剩余间隔重排（已到期则立即补一轮）。
     scheduleNetworkRound()
+    if (started) void ensureWatch()
   }
 
   /**
@@ -871,14 +1099,50 @@ export function useGitProbe(deps: GitProbeDeps) {
         gitDirCache.delete(id)
         scheduler.clearProject(id)
       }
+      for (const id of [...gitWatchLeaseIds]) {
+        if (alive.has(id)) continue
+        cleanupGitWatch(id)
+      }
+      for (const id of [...workspaceWatchLeaseIds]) {
+        if (alive.has(id)) continue
+        workspaceCleanup(id)
+      }
       void ensureWatch()
       scheduleRebuild()
     }, REBUILD_INTERVAL_MS)
   }
 
-  /** 项目集合变化时重排（新增补监听与轮询状态；删除由下轮 rebuild 清理） */
+  /**
+   * 项目集合/路径变化时立即重排。
+   *
+   * 删除或改路径不能等 5 分钟重建：旧根继续监听既占句柄，也可能把旧项目的变化灌进
+   * 新项目缓存。路径改了就释放对应源，再由同一轮 ensureWatch 按新路径重建。
+   */
   function syncProjects(): void {
     if (destroyed) return
+    const active = watcher
+    let pathChanged = false
+    for (const [id, oldPath] of [...gitWatchPaths]) {
+      const project = projects.value.find((p) => p.id === id)
+      if (project && resolveValidPath(project) === oldPath) continue
+      cleanupGitWatch(id)
+      pathChanged = true
+    }
+    for (const [id, oldRoot] of [...workspaceWatchRoots]) {
+      const project = projects.value.find((p) => p.id === id)
+      if (project && resolveValidPath(project) === oldRoot) continue
+      workspaceCleanup(id)
+      pathChanged = true
+    }
+    // 新根/新 gitdir 没有补发旧变化；下轮 ensureWatch 重建后主动对账一次。
+    if (pathChanged) needsWatchReconcile = true
+    const alive = new Set(projects.value.map((p) => p.id))
+    for (const id of [...pollEntries.keys()]) {
+      if (alive.has(id)) continue
+      active?.unwatch(id)
+      pollEntries.delete(id)
+      scheduler.clearProject(id)
+    }
     // 项目集合变了，gitdir 缓存可能对应已删除/改路径的项目，整体失效重解析
     gitDirCache.clear()
     for (const entry of pollEntries.values()) {
@@ -889,10 +1153,23 @@ export function useGitProbe(deps: GitProbeDeps) {
     }
     visibleIds.clear()
     const cfg = getConfig()
-    if (cfg.watch.enabled) void ensureWatch()
+    if ((cfg.watch.enabled || cfg.workspaceWatch.enabled) && !isPaused()) void ensureWatch()
     if (cfg.poll.enabled) {
       for (const p of projects.value) ensurePollEntry(p.id)
     }
+  }
+
+  /** 只清理单个项目的 .git 源记账（项目级 watcher 同时可能还有工作区源）。 */
+  function cleanupGitWatch(projectId: string): void {
+    watcher?.unwatchGit(projectId)
+    gitWatchLeaseIds.delete(projectId)
+    gitWatchPaths.delete(projectId)
+  }
+
+  function workspaceCleanup(projectId: string): void {
+    watcher?.unwatchWorkspace(projectId)
+    workspaceWatchLeaseIds.delete(projectId)
+    workspaceWatchRoots.delete(projectId)
   }
 
   /** 配置变更后重排（开关/间隔改动立即生效，无需重启面板） */
@@ -905,13 +1182,15 @@ export function useGitProbe(deps: GitProbeDeps) {
     if (pollTimer !== null) { timers.clear(pollTimer); pollTimer = null }
     cancelNetworkTimer()
 
-    if (!cfg.watch.enabled) {
-      watcher?.destroy()
-      watcher = null
-    } else {
+    // 暂停期间不保留任何文件源；隐藏由 setVisible 释放。开关关闭交给 ensureWatch
+    // 精确释放对应源（git 与工作区根互不牵连）。
+    if (isPaused() || !lastVisible || !isActive() || (!cfg.watch.enabled && !cfg.workspaceWatch.enabled)) {
+      releaseFileSourcesForHiddenOrPaused()
+    } else if (started) {
       void ensureWatch()
     }
-    if (cfg.poll.enabled) schedulePollRound()
+    // applyConfig 现在也承担「暂停 → 释放」通知；暂停中不得恢复轮询定时器。
+    if (cfg.poll.enabled && !isPaused() && lastVisible && isActive()) schedulePollRound()
     if (cfg.network.enabled) scheduleNetworkRound()
   }  /**
    * 立即探测一次（用户点「立即检测」/ 解除暂停时调用）。
@@ -984,8 +1263,9 @@ export function useGitProbe(deps: GitProbeDeps) {
     roundPending = false
     window.removeEventListener("focus", handleFocus)
     window.removeEventListener("blur", handleBlur)
-    watcher?.destroy()
-    watcher = null
+    releaseAllFileSources()
+    workspaceRefreshes.clear()
+    workspaceWatchFailedAt.clear()
     remoteMapping.dispose()
     pollEntries.clear()
     visibleIds.clear()
@@ -1007,6 +1287,21 @@ export function useGitProbe(deps: GitProbeDeps) {
     return watcher?.watchedCount ?? 0
   }
 
+  function getWorkspaceWatchedCount(): number {
+    return watcher?.workspaceWatchedCount ?? 0
+  }
+
+  /**
+   * 界面按优先级报告根监听候选（展开项在前，视口相交项随后）。
+   * 上限和可见性仍由本层裁剪，组件不能直接创建或保留 watcher。
+   */
+  function setWorkspaceWatchCandidates(ids: readonly string[]): void {
+    workspaceWatchCandidates = [...new Set(ids)]
+    if (!started || destroyed || !getConfig().workspaceWatch.enabled) return
+    if (isPaused() || !lastVisible || !isActive()) return
+    void ensureWatch()
+  }
+
   return {
     start,
     destroy,
@@ -1016,14 +1311,20 @@ export function useGitProbe(deps: GitProbeDeps) {
     applyConfig,
     setVisible,
     getWatchedCount,
+    getWorkspaceWatchedCount,
+    setWorkspaceWatchCandidates,
     /**
      * 仅测试用：直接触发一次「监听命中」分类与重载。
      *
      * 真实 watcher 受 fs.watch 时序影响，无法稳定断言「新鲜度窗口内不重复查询」；
      * 这里暴露与 `__testRunRound` 同类的显式测试入口，避免测试反射访问私有函数。
      */
-    __testWatchChange: (projectId: string, changedPaths: string[]): void => {
-      handleWatchChange(projectId, changedPaths)
+    __testWatchChange: (projectId: string, changedPaths: string[], workspaceChanged = false): void => {
+      handleWatchChange(projectId, changedPaths, workspaceChanged)
+    },
+    /** 仅测试用：触发一次工作区根信号。 */
+    __testWorkspaceChange: (projectId: string): void => {
+      handleWatchChange(projectId, [], true)
     },
     /**
      * 仅测试用：直接跑一轮并返回本轮状态快照（各项目退避间隔 / 跳过计数）。

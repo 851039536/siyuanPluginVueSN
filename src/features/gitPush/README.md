@@ -414,7 +414,7 @@ GitPushManager (facade)
 
 | 层 | 实现 | 成本 | 能发现 | 不能发现 |
 |---|---|---|---|---|
-| ① 文件监听 | `GitDirWatcher`（`fs.watch`） | **0 次 git 进程** | 提交、切分支、fetch、push、merge/rebase、stash、reset | 编辑器里改了工作区文件（不写 `.git` 任何文件） |
+| ① 文件监听 | `ProjectFsWatcher`（`fs.watch`，.git 源 + 可选工作区根） | **0 次 git 进程**；工作区根会收到系统事件 | .git 源：提交、切分支、fetch、push、merge/rebase、stash、reset；工作区源（仅 Windows、默认关闭）：编辑器保存/新建/删除 | 默认只监听 .git，编辑器保存靠轮询；工作区源覆盖的槽位有限，系统丢事件时也靠轮询兜底 |
 | ② 工作区轮询 | `useGitProbe` + **mtime 预筛** | 未变时 0 次进程；变了才 1 次 | 未提交的改动、未跟踪文件 | 远程新提交（需网络） |
 | ③ 网络轮询 | `useGitProbe` → `refreshRemote` | 1 次网络往返 | **需拉取（behind > 0）** | — |
 
@@ -423,9 +423,9 @@ GitPushManager (facade)
 
 ### 不卡的五个机制
 
-1. **文件监听替代轮询**（第 1 层）：git 操作会改写 `.git` 下文件，监听这些文件即可零成本感知。
-   只监听**具体文件**（`HEAD` / `index` / `refs` / `packed-refs` 等）而非递归目录 —— Windows 的 `fs.watch` 递归不可靠。
-   事件经**防抖合并**：一次 `commit` 会连改 index + refs + logs，不合并会触发 3~5 轮重载（已由集成测试锁住「一次 commit = 一次通知」）。
+1. **文件监听替代轮询**（第 1 层）：git 操作会改写 `.git` 下文件，优先递归监听整个 gitdir，平台不支持时回退到 `HEAD` / `index` / `refs` / `packed-refs` 等显式目标。
+   `.git` 与可选工作区根共用**每项目一份防抖状态**：一次 `commit` 或 checkout 连改 index、refs 与工作树时只发一次通知，避免两套监听各查一次摘要。
+   工作区根仅 Windows、仅展开和视口相交的最多 4 个项目、默认关闭；按稳定期 + 最大等待 + 最小间隔合并，查询期间再变脏会尾随补查一次。构建目录只降频不丢弃（可能有已跟踪文件），隐藏/暂停/删除项目立即释放句柄。
 2. **mtime 预筛**（第 2 层）：先用一次 `fs.stat` 比对 `.git/index` 的 mtime（微秒级、**零子进程**），未变则跳过本轮 `git status`。
    判据同时含 `.git/HEAD` 文件文本（覆盖切分支 / checkout / detached 切换等不动 index 的场景）；
    **HEAD 判据是读文件、不是跑 `rev-parse`** —— 旧实现每轮每项目 spawn 一次 `git rev-parse HEAD`，

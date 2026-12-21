@@ -52,11 +52,21 @@ export interface ProbeNetworkConfig {
   fetchOnRefocusAfterMs: number
 }
 
+/** 可见项目工作区根监听（仅 Windows；事件加速层，轮询仍是兜底） */
+export interface ProbeWorkspaceWatchConfig {
+  /**
+   * 独立开关，默认关闭。它只负责减少编辑器保存到摘要刷新之间的延迟；
+   * 防抖、并发上限与失败降级是内部策略，不暴露成用户需要调的数字。
+   */
+  enabled: boolean
+}
+
 /** 实时探测完整配置 */
 export interface ProbeConfig {
   watch: ProbeWatchConfig
   poll: ProbePollConfig
   network: ProbeNetworkConfig
+  workspaceWatch: ProbeWorkspaceWatchConfig
 }
 
 // ── 钳位范围（设置弹窗输入与此处钳位的单一数据源）──
@@ -102,6 +112,9 @@ export const DEFAULT_PROBE_CONFIG: ProbeConfig = {
     intervalMs: 600000,
     fetchOnRefocusAfterMs: 1800000,
   },
+  workspaceWatch: {
+    enabled: false,
+  },
 }
 
 /** 整数化并钳位到 [min, max]（非法输入回退到 fallback） */
@@ -122,6 +135,7 @@ export function clampProbeConfig(raw: Partial<ProbeConfig> | null | undefined): 
   const watch = raw?.watch ?? d.watch
   const poll = raw?.poll ?? d.poll
   const network = raw?.network ?? d.network
+  const workspaceWatch = raw?.workspaceWatch ?? d.workspaceWatch
 
   const intervalMs = clampInt(poll.intervalMs, PROBE_INTERVAL_MIN, PROBE_INTERVAL_MAX, d.poll.intervalMs)
   // 退避上限不得低于基准间隔：等于基准间隔即「不退避」，仍是合法配置
@@ -155,6 +169,10 @@ export function clampProbeConfig(raw: Partial<ProbeConfig> | null | undefined): 
         PROBE_REFOCUS_MAX,
         d.network.fetchOnRefocusAfterMs,
       ),
+    },
+    // 旧配置没有该键时等于旧行为（只监听 .git，工作区靠轮询）；仅显式 true 开启。
+    workspaceWatch: {
+      enabled: workspaceWatch.enabled === true,
     },
   }
 }

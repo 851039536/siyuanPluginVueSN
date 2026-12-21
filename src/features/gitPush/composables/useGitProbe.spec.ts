@@ -12,8 +12,8 @@ import type { ProbeConfig } from "../types/probeConfig"
 //        `git status`，且**永不**强制查询；
 //     ② `pollOnce` 因此拿到 changed=false，`nextProbeInterval` 把间隔翻倍
 //        （15s→30s→60s→120s），跳过与退避形成恶性循环。
-//     而轮询层是唯一能发现「工作区内容变化」的信号源（GitDirWatcher 只监听 `.git` 下的文件，
-//     工作区改动不写 .git 任何文件 —— 见 GitDirWatcher.git.spec.ts 的「纯工作区改动不触发」）。
+//     默认配置下轮询层是唯一能发现「工作区内容变化」的信号源（.git 源只监听 `.git` 下的文件，
+//     工作区改动不写 .git 任何文件 —— 见 ProjectFsWatcher.git.spec.ts 的「纯工作区改动不触发」）。
 //
 // 修复后必须成立的不变式（本文件的断言）：
 //   A. 连续被预筛跳过达到上限后，必须**强制**真跑一次 `git status`；
@@ -23,7 +23,7 @@ import type { ProbeConfig } from "../types/probeConfig"
 // ⚠️ 测试全部走**真实** useGitProbe 代码路径（经 probeNow 驱动一轮 runPollRoundNow）：
 //    不 mock needStatusQuery / pollOnce 本体，否则测的就不是实现而是测试自己的假设。
 //    git 子进程用假 manager 替代（本机 git 启动约 1s，真实 git 集成测试见
-//    GitDirWatcher.git.spec.ts）。
+//    ProjectFsWatcher.git.spec.ts）。
 import type { ProjectQueryScheduler } from "../types/queryScheduler"
 import type { PlatformKey } from "../types/meta"
 import type { GitProject } from "../types/storage"
@@ -100,6 +100,7 @@ function makeScheduler(statusResult: () => any) {
   const loadWorkingTree = vi.fn(async (id: string) => {
     workingTrees.value[id] = statusResult()
   })
+  const loadPushStatus = vi.fn(async () => {})
   const isFresh = vi.fn(() => false)
   const invalidate = vi.fn()
   const scheduler = {
@@ -107,6 +108,7 @@ function makeScheduler(statusResult: () => any) {
     pushStatuses: ref<Record<string, any>>({}),
     loadStatus,
     loadWorkingTree,
+    loadPushStatus,
     isFresh,
     invalidate,
   } as unknown as ProjectQueryScheduler
@@ -115,6 +117,7 @@ function makeScheduler(statusResult: () => any) {
     workingTrees,
     loadStatus,
     loadWorkingTree,
+    loadPushStatus,
     isFresh,
     invalidate,
   }
@@ -643,6 +646,7 @@ describe("useGitProbe —— 网络轮询首轮与续排", () => {
         fetchOnRefocusAfterMs: 0,
         ...overrides,
       },
+      workspaceWatch: { ...DEFAULT_PROBE_CONFIG.workspaceWatch },
     }
   }
 
@@ -782,5 +786,221 @@ describe("useGitProbe —— 网络轮询首轮与续排", () => {
     } finally {
       probe.destroy()
     }
+  })
+})
+
+describe("useGitProbe —— 工作区根监听是摘要加速层", () => {
+  const isWindows = process.platform === "win32"
+  let root: string
+
+  beforeEach(() => {
+    vi.useRealTimers()
+    stubWindow()
+    root = mkdtempSync(join(tmpdir(), "gp-probe-ws-"))
+    writeFileSync(join(root, "tracked.txt"), "v1\n")
+  })
+
+  afterEach(() => {
+    try { rmSync(root, { recursive: true, force: true }) } catch { /* 清理失败不掩盖断言 */ }
+  })
+
+  function workspaceOnlyConfig(enabled = true): ProbeConfig {
+    const base = makeConfig()
+    return {
+      ...base,
+      watch: { enabled: false, debounceMs: 100 },
+      poll: { ...base.poll, enabled: false },
+      workspaceWatch: { enabled },
+    }
+  }
+
+  function projectAt(id: string, path = root): GitProject {
+    return {
+      id,
+      name: id,
+      path,
+      categoryId: "c1",
+      addedAt: 0,
+    } as GitProject
+  }
+
+  it("工作区信号只查 workingTree，不调用 loadStatus，也不标脏历史域", async () => {
+    const { scheduler, loadStatus, loadWorkingTree, invalidate } = makeScheduler(() => DIRTY)
+    const probe = useGitProbe({
+      manager: { getGitDir: async () => "" } as any,
+      projects: ref([projectAt("A")]),
+      scheduler,
+      getConfig: () => workspaceOnlyConfig(),
+      isPaused: () => false,
+      isActive: () => true,
+    })
+    probe.start()
+    loadStatus.mockClear()
+    loadWorkingTree.mockClear()
+    invalidate.mockClear()
+
+    probe.__testWorkspaceChange("A")
+    await vi.waitFor(() => expect(loadWorkingTree).toHaveBeenCalledWith("A", { force: true }))
+    expect(loadStatus).not.toHaveBeenCalled()
+    expect(invalidate).not.toHaveBeenCalled()
+    probe.destroy()
+  })
+
+  it("查询期间再来的工作区信号会在结束后尾随再查一次", async () => {
+    const { scheduler, loadWorkingTree } = makeScheduler(() => CLEAN)
+    let releaseFirst!: () => void
+    const first = new Promise<void>((resolve) => { releaseFirst = resolve })
+    loadWorkingTree
+      .mockImplementationOnce(() => first)
+      .mockImplementation(async () => {})
+    const probe = useGitProbe({
+      manager: { getGitDir: async () => "" } as any,
+      projects: ref([projectAt("A")]),
+      scheduler,
+      getConfig: () => workspaceOnlyConfig(),
+      isPaused: () => false,
+      isActive: () => true,
+    })
+
+    probe.__testWorkspaceChange("A")
+    await vi.waitFor(() => expect(loadWorkingTree).toHaveBeenCalledTimes(1))
+    probe.__testWorkspaceChange("A")
+    expect(loadWorkingTree).toHaveBeenCalledTimes(1)
+    releaseFirst()
+    await vi.waitFor(() => expect(loadWorkingTree).toHaveBeenCalledTimes(2))
+    expect(loadWorkingTree).toHaveBeenNthCalledWith(2, "A", { force: true })
+    probe.destroy()
+  })
+
+  it("checkout 同时命中 .git 与工作区时摘要只派发一次，推送域仍由 .git 路径触发", async () => {
+    const { scheduler, loadWorkingTree, loadPushStatus } = makeScheduler(() => CLEAN)
+    const probe = useGitProbe({
+      manager: { getGitDir: async () => "" } as any,
+      projects: ref([projectAt("A")]),
+      scheduler,
+      getConfig: () => workspaceOnlyConfig(),
+      isPaused: () => false,
+      isActive: () => true,
+    })
+
+    probe.__testWatchChange("A", ["HEAD", "index"], true)
+    await vi.waitFor(() => expect(loadWorkingTree).toHaveBeenCalledTimes(1))
+    expect(loadPushStatus).toHaveBeenCalledWith("A", { force: true })
+    expect(loadWorkingTree).toHaveBeenCalledWith("A", { force: true })
+    probe.destroy()
+  })
+
+  it("事件成功刷新不清退避间隔，只偿还预筛兜底的欠账", async () => {
+    const { scheduler, loadWorkingTree } = makeScheduler(() => CLEAN)
+    const probe = useGitProbe({
+      manager: { getGitDir: async () => "" } as any,
+      projects: ref([projectAt("A")]),
+      scheduler,
+      getConfig: () => ({ ...makeConfig(), workspaceWatch: { enabled: true } }),
+      isPaused: () => false,
+      isActive: () => true,
+    })
+    let before = 0
+    for (let i = 0; i < 8; i++) {
+      const [snap] = await probe.__testRunRound()
+      before = snap.interval
+    }
+    expect(before).toBe(makeConfig().poll.maxIntervalMs)
+    loadWorkingTree.mockClear()
+    probe.__testWorkspaceChange("A")
+    await vi.waitFor(() => expect(loadWorkingTree).toHaveBeenCalledTimes(1))
+    const [after] = await probe.__testRunRound()
+    expect(after.interval).toBe(before)
+    expect(after.skippedRounds).toBe(0)
+    probe.destroy()
+  })
+
+  it.skipIf(!isWindows)("隐藏面板立即释放根句柄；重新可见后重建并主动对账", async () => {
+    const { scheduler, loadWorkingTree } = makeScheduler(() => CLEAN)
+    const probe = useGitProbe({
+      manager: { getGitDir: async () => "" } as any,
+      projects: ref([projectAt("A")]),
+      scheduler,
+      getConfig: () => workspaceOnlyConfig(),
+      isPaused: () => false,
+      isActive: () => true,
+    })
+    probe.setWorkspaceWatchCandidates(["A"])
+    probe.start()
+    await vi.waitFor(() => expect(probe.getWorkspaceWatchedCount()).toBe(1), { timeout: 3000 })
+    probe.setVisible(false)
+    expect(probe.getWorkspaceWatchedCount()).toBe(0)
+    loadWorkingTree.mockClear()
+    writeFileSync(join(root, "while-hidden.txt"), "x\n")
+    await new Promise((r) => setTimeout(r, 900))
+    expect(loadWorkingTree).not.toHaveBeenCalled()
+
+    probe.setVisible(true)
+    await vi.waitFor(() => expect(probe.getWorkspaceWatchedCount()).toBe(1), { timeout: 3000 })
+    await vi.waitFor(() => expect(loadWorkingTree).toHaveBeenCalledTimes(1), { timeout: 3000 })
+    probe.destroy()
+  })
+
+  it.skipIf(!isWindows)("真实保存已跟踪文件会经根监听进入摘要查询（非轮询）", async () => {
+    const { scheduler, loadWorkingTree } = makeScheduler(() => DIRTY)
+    const probe = useGitProbe({
+      manager: { getGitDir: async () => "" } as any,
+      projects: ref([projectAt("A")]),
+      scheduler,
+      getConfig: () => workspaceOnlyConfig(),
+      isPaused: () => false,
+      isActive: () => true,
+    })
+    probe.setWorkspaceWatchCandidates(["A"])
+    probe.start()
+    await vi.waitFor(() => expect(probe.getWorkspaceWatchedCount()).toBe(1), { timeout: 3000 })
+    // 丢弃「建监听后首次对账」的调用，只观察后续真实 fs 事件。
+    await new Promise((r) => setTimeout(r, 80))
+    loadWorkingTree.mockClear()
+    writeFileSync(join(root, "tracked.txt"), "v2\n")
+    await vi.waitFor(() => expect(loadWorkingTree).toHaveBeenCalledWith("A", { force: true }), { timeout: 4000 })
+    probe.destroy()
+  })
+
+  it.skipIf(!isWindows)("暂停与恢复同样释放/重建根监听，候选上限只保留四个", async () => {
+    const { scheduler } = makeScheduler(() => CLEAN)
+    let paused = false
+    const ids = ["p1", "p2", "p3", "p4", "p5", "p6"].map((id) => projectAt(id))
+    const probe = useGitProbe({
+      manager: { getGitDir: async () => "" } as any,
+      projects: ref(ids),
+      scheduler,
+      getConfig: () => workspaceOnlyConfig(),
+      isPaused: () => paused,
+      isActive: () => true,
+    })
+    probe.setWorkspaceWatchCandidates(ids.map((p) => p.id))
+    probe.start()
+    await vi.waitFor(() => expect(probe.getWorkspaceWatchedCount()).toBe(4), { timeout: 3000 })
+    paused = true
+    probe.applyConfig()
+    expect(probe.getWorkspaceWatchedCount()).toBe(0)
+    paused = false
+    probe.applyConfig()
+    await vi.waitFor(() => expect(probe.getWorkspaceWatchedCount()).toBe(4), { timeout: 3000 })
+    probe.destroy()
+  })
+
+  it("根路径失效时返回轮询：不保留监听，仍立即查一次工作区", async () => {
+    const { scheduler, loadWorkingTree } = makeScheduler(() => CLEAN)
+    const missing = join(root, "does-not-exist")
+    const probe = useGitProbe({
+      manager: { getGitDir: async () => "" } as any,
+      projects: ref([projectAt("A", missing)]),
+      scheduler,
+      getConfig: () => workspaceOnlyConfig(),
+      isPaused: () => false,
+      isActive: () => true,
+    })
+    probe.setWorkspaceWatchCandidates(["A"])
+    probe.start()
+    await vi.waitFor(() => expect(loadWorkingTree).toHaveBeenCalledWith("A", { force: true }))
+    expect(probe.getWorkspaceWatchedCount()).toBe(0)
+    probe.destroy()
   })
 })

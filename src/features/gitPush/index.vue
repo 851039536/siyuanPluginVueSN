@@ -214,6 +214,7 @@
         :year-options="settingsYearOptions"
         :probe-config="probeConfig"
         :probe-watched-count="probeWatchedCount"
+        :probe-workspace-watched-count="probeWorkspaceWatchedCount"
         :probe-network-last-at="probeNetworkStatus.lastAt"
         :probe-network-failures="probeNetworkStatus.failures"
         :categories="categories"
@@ -364,6 +365,7 @@ import GitConfigDialog from "./components/common/GitConfigDialog.vue"
 import GitPushToaster from "./components/GitPushToaster.vue"
 import { useGitPush } from "./composables/useGitPush"
 import { useGitProbe } from "./composables/useGitProbe"
+import { provideWorkspaceWatchLeases } from "./composables/useWorkspaceWatchLease"
 import { useNeedsSyncCheck } from "./composables/useNeedsSyncCheck"
 import { useBatchProgress } from "./composables/useBatchProgress"
 import { useBatchPush } from "./composables/useBatchPush"
@@ -643,6 +645,7 @@ function openSettings() {
   void loadViewSettings()
   // 同步监听状态：该值仅用于弹窗内解释「文件监听是否真的生效」，按需刷新即可
   probeWatchedCount.value = gitProbe.getWatchedCount()
+  probeWorkspaceWatchedCount.value = gitProbe.getWorkspaceWatchedCount()
 }
 
 /** 远程与本地一致性分析弹窗 */
@@ -1642,6 +1645,8 @@ async function saveRemoteCheckPlatforms(next: PlatformKey[]) {
  * 不需要实时跟随（每秒轮询一次反而增加无谓开销）。
  */
 const probeWatchedCount = ref(0)
+/** 已建立工作区根监听的项目数；由探测层计数变化回调刷新，不引入新的轮询。 */
+const probeWorkspaceWatchedCount = ref(0)
 
 /** 面板根元素（可见性门控用：Dock 隐藏时祖先 display:none，不能只看 document.visibilityState） */
 const panelRootEl = ref<HTMLElement | null>(null)
@@ -1745,6 +1750,9 @@ const probeVisibleProjectIds = computed<Set<string>>(() => {
   return new Set()
 })
 
+/** 根监听租约：卡片报告视口相交/展开，探测层再按可见性与上限裁剪。 */
+const workspaceWatchLeases = provideWorkspaceWatchLeases()
+
 const gitProbe = useGitProbe({
   manager: props.manager,
   projects,
@@ -1757,14 +1765,22 @@ const gitProbe = useGitProbe({
   onNetworkResult: (result) => {
     probeNetworkStatus.value = { lastAt: result.at, failures: result.failed }
   },
+  onWatchCountChange: ({ git, workspace }) => {
+    probeWatchedCount.value = git
+    probeWorkspaceWatchedCount.value = workspace
+  },
 })
 /** 可见项目集合变化：同步探测层轮询范围（新可见项目回基准间隔，隐藏项目退出轮询） */
 watch(probeVisibleProjectIds, () => {
   gitProbe.refreshVisibility()
 })
+watch(workspaceWatchLeases.candidates, (ids) => {
+  gitProbe.setWorkspaceWatchCandidates(ids)
+}, { immediate: true })
 /** 手动「立即检测」：清空预筛基准强制真查一轮 */
 async function handleProbeNow() {
   probeWatchedCount.value = gitProbe.getWatchedCount()
+  probeWorkspaceWatchedCount.value = gitProbe.getWorkspaceWatchedCount()
   await gitProbe.probeNow()
 }
 /** 项目编辑弹窗状态 */
@@ -1870,7 +1886,11 @@ watch(projectProbeSignature, () => {
 /** 暂停期间探测不执行（isPaused 已由 getConfig/isPaused 注入），恢复时立即补一轮并重排定时器 */
 watch(gitOpsPaused, (paused) => {
   // 暂停即中止「需同步」的本地/远程检查（恢复时由下方 watch 重新 start）
-  if (paused) needsSyncCheck.cancel({ silent: true })
+  if (paused) {
+    needsSyncCheck.cancel({ silent: true })
+    // 暂停时也立即释放文件源，不能只让回调早退而把句柄留到恢复。
+    gitProbe.applyConfig()
+  }
   if (!paused) {
     void gitProbe.probeNow()
     // 暂停期间网络定时器不保留；恢复后按剩余间隔重排（已到期则立即补一轮）

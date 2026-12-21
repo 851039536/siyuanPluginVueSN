@@ -24,6 +24,25 @@ describe("clampProbeConfig", () => {
     expect(clampProbeConfig({}).network.enabled).toBe(false)
   })
 
+  it("工作区根监听默认关闭；旧配置没有该键时仍保持旧行为", () => {
+    expect(DEFAULT_PROBE_CONFIG.workspaceWatch.enabled).toBe(false)
+    const legacy = clampProbeConfig({
+      watch: { enabled: true, debounceMs: 600 },
+      poll: { ...DEFAULT_PROBE_CONFIG.poll },
+      network: { ...DEFAULT_PROBE_CONFIG.network },
+    })
+    expect(legacy.workspaceWatch.enabled).toBe(false)
+    expect(legacy.watch.enabled).toBe(true)
+    expect(legacy.poll).toEqual(DEFAULT_PROBE_CONFIG.poll)
+  })
+
+  it("工作区根监听只有显式 true 才开启，且与 .git 监听互不牵连", () => {
+    expect(clampProbeConfig({ workspaceWatch: {} as any }).workspaceWatch.enabled).toBe(false)
+    const on = clampProbeConfig({ workspaceWatch: { enabled: true }, watch: { enabled: false, debounceMs: 900 } })
+    expect(on.workspaceWatch.enabled).toBe(true)
+    expect(on.watch).toEqual({ enabled: false, debounceMs: 900 })
+  })
+
   it("轮询间隔低于下限时被抬到下限（防止把 CPU 烧穿）", () => {
     const cfg = clampProbeConfig({ poll: { ...DEFAULT_PROBE_CONFIG.poll, intervalMs: 100 } })
     expect(cfg.poll.intervalMs).toBe(PROBE_INTERVAL_MIN)
@@ -68,6 +87,7 @@ describe("clampProbeConfig", () => {
     // 缺失的层回退默认，而不是整体作废
     expect(cfg.poll).toEqual(DEFAULT_PROBE_CONFIG.poll)
     expect(cfg.network).toEqual(DEFAULT_PROBE_CONFIG.network)
+    expect(cfg.workspaceWatch).toEqual(DEFAULT_PROBE_CONFIG.workspaceWatch)
   })
 
   it("防抖窗口越界被钳位", () => {

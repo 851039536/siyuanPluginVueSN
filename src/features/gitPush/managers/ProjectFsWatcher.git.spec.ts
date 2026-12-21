@@ -1,4 +1,4 @@
-// GitDirWatcher 集成单测：对**真实 git 仓库**断言 .git 文件监听确实能感知各类 git 操作。
+// ProjectFsWatcher 集成单测：对**真实 git 仓库**断言 .git 文件监听确实能感知各类 git 操作。
 //
 // 为什么必须是真实 git + 真实 fs.watch（而非 mock）：
 //   本模块的全部价值都建立在「git 操作会改写 .git 下文件、而 fs.watch 能收到事件」这一前提上。
@@ -16,6 +16,7 @@
 //      （非递归监听 refs 收不到 refs/remotes/origin/main 这类深层文件变化，这正是 P1-1 的修复点）
 import { execFileSync } from "node:child_process"
 import {
+  mkdirSync,
   mkdtempSync,
   rmSync,
   writeFileSync,
@@ -28,7 +29,8 @@ import {
   expect,
   it,
 } from "vitest"
-import { GitDirWatcher } from "./GitDirWatcher"
+import { ProjectFsWatcher } from "./ProjectFsWatcher"
+import { classifyWorkspacePath, supportsRecursiveWorkspaceWatch } from "./ProjectFsWatcher"
 import { classifyGitDirChanges, hasGitConfigChange } from "./gitDirDomains"
 
 /** 屏蔽开发者真实 git 配置的隔离环境（与本目录其它 *.git.spec.ts 同策略） */
@@ -83,9 +85,9 @@ async function waitFor(cond: () => boolean, timeoutMs = 5000): Promise<boolean> 
   return cond()
 }
 
-describe("GitDirWatcher（真实 fs.watch + 真实 git）", () => {
+describe("ProjectFsWatcher（真实 fs.watch + 真实 git）", () => {
   const repos: string[] = []
-  const watchers: GitDirWatcher[] = []
+  const watchers: ProjectFsWatcher[] = []
 
   afterEach(() => {
     for (const w of watchers) w.destroy()
@@ -102,7 +104,7 @@ describe("GitDirWatcher（真实 fs.watch + 真实 git）", () => {
     repos.push(repo.path)
     const events: string[] = []
     const paths: string[] = []
-    const watcher = new GitDirWatcher(debounceMs, (id, changed) => {
+    const watcher = new ProjectFsWatcher(debounceMs, (id, changed) => {
       events.push(id)
       paths.push(...changed)
     })
@@ -189,7 +191,7 @@ describe("GitDirWatcher（真实 fs.watch + 真实 git）", () => {
   })
 
   it("gitdir 不存在时返回 false（调用方据此降级到轮询层）", () => {
-    const watcher = new GitDirWatcher(100, () => {})
+    const watcher = new ProjectFsWatcher(100, () => {})
     watchers.push(watcher)
     expect(watcher.watch("bad", join(tmpdir(), "definitely-not-a-gitdir-xyz"))).toBe(false)
     expect(watcher.watchedCount).toBe(0)
@@ -217,7 +219,7 @@ describe("GitDirWatcher（真实 fs.watch + 真实 git）", () => {
 
     const events: string[] = []
     const paths: string[] = []
-    const watcher = new GitDirWatcher(200, (id, changed) => {
+    const watcher = new ProjectFsWatcher(200, (id, changed) => {
       events.push(id)
       paths.push(...changed)
     })
@@ -281,4 +283,130 @@ describe("GitDirWatcher（真实 fs.watch + 真实 git）", () => {
     // pushStatus 由 config 处理器在**重算映射之后**重查，不能在这里先按旧映射查一次
     expect(kinds).not.toContain("pushStatus")
   }, 60000)
+})
+
+const workspaceTimings = {
+  quietMs: 60,
+  highChurnQuietMs: 100,
+  maxWaitMs: 250,
+  minIntervalMs: 40,
+}
+
+/** 真实工作区根监听的集成测试；Linux 明确不在支持范围，不能靠抛错判定。 */
+describe.skipIf(!supportsRecursiveWorkspaceWatch(process.platform))("ProjectFsWatcher 工作区根（真实 fs.watch）", () => {
+  const roots: string[] = []
+  const watchers: ProjectFsWatcher[] = []
+
+  afterEach(() => {
+    for (const watcher of watchers) watcher.destroy()
+    watchers.length = 0
+    for (const root of roots) {
+      try { rmSync(root, { recursive: true, force: true }) } catch { /* 清理失败不掩盖断言 */ }
+    }
+    roots.length = 0
+  })
+
+  function makeRoot(prefix = "gp-ws-watch-"): string {
+    const root = mkdtempSync(join(tmpdir(), prefix))
+    roots.push(root)
+    return root
+  }
+
+  function attach(root: string, onChange: (id: string, paths: string[], ws: boolean) => void): ProjectFsWatcher {
+    const watcher = new ProjectFsWatcher(80, onChange, { timings: workspaceTimings })
+    watchers.push(watcher)
+    expect(watcher.watchWorkspace("p", root)).toBe(true)
+    return watcher
+  }
+
+  it("编辑器保存已跟踪文件的内容会触发工作区信号", async () => {
+    const root = makeRoot()
+    const events: Array<{ paths: string[], ws: boolean }> = []
+    attach(root, (_id, paths, ws) => events.push({ paths, ws }))
+    writeFileSync(join(root, "tracked.txt"), "v1\n")
+
+    expect(await waitFor(() => events.length > 0)).toBe(true)
+    expect(events[0]).toEqual({ paths: [], ws: true })
+  })
+
+  it("一次连续保存的多个事件合并为一次通知", async () => {
+    const root = makeRoot()
+    const events: boolean[] = []
+    attach(root, (_id, _paths, ws) => events.push(ws))
+    for (let i = 0; i < 12; i++) writeFileSync(join(root, `save-${i}.txt`), `${i}\n`)
+
+    expect(await waitFor(() => events.length > 0)).toBe(true)
+    await new Promise((r) => setTimeout(r, 240))
+    expect(events.length).toBe(1)
+  })
+
+  it("高频构建目录仍会上报（降级调度，不按名字丢弃已跟踪文件）", async () => {
+    const root = makeRoot()
+    mkdirSync(join(root, "dist"))
+    const events: boolean[] = []
+    attach(root, (_id, _paths, ws) => events.push(ws))
+    writeFileSync(join(root, "dist", "tracked.js"), "export {}\n")
+
+    expect(await waitFor(() => events.length > 0)).toBe(true)
+    expect(events[0]).toBe(true)
+  })
+
+  it("当前仓库根下 .git 元数据由 GitDir 源负责，根监听不重复上报", async () => {
+    const root = makeRoot()
+    mkdirSync(join(root, ".git"))
+    const events: boolean[] = []
+    attach(root, (_id, _paths, ws) => events.push(ws))
+    writeFileSync(join(root, ".git", "index"), "internal\n")
+
+    await new Promise((r) => setTimeout(r, 320))
+    expect(events.length).toBe(0)
+  })
+
+  it("destroy 后不再回调", async () => {
+    const root = makeRoot()
+    const events: boolean[] = []
+    const watcher = attach(root, (_id, _paths, ws) => events.push(ws))
+    watcher.destroy()
+    writeFileSync(join(root, "after-destroy.txt"), "x\n")
+
+    await new Promise((r) => setTimeout(r, 260))
+    expect(events.length).toBe(0)
+    expect(watcher.workspaceWatchedCount).toBe(0)
+  })
+
+  it("同一项目的 .git 与工作区事件合并到一个通知，并保留 Git 路径分类依据", async () => {
+    const repo = makeRepo()
+    roots.push(repo.path)
+    const events: Array<{ paths: string[], ws: boolean }> = []
+    const watcher = new ProjectFsWatcher(120, (_id, paths, ws) => events.push({ paths, ws }), {
+      timings: workspaceTimings,
+    })
+    watchers.push(watcher)
+    expect(watcher.watchWorkspace("p", repo.path)).toBe(true)
+    expect(watcher.watch("p", repo.gitDir)).toBe(true)
+
+    writeFileSync(join(repo.path, "a.txt"), "changed\n")
+    git(repo.path, ["add", "a.txt"])
+
+    expect(await waitFor(() => events.length > 0)).toBe(true)
+    await new Promise((r) => setTimeout(r, 180))
+    expect(events.length).toBe(1)
+    expect(events[0].ws).toBe(true)
+    expect(events[0].paths.some((p) => p === "index" || p.startsWith("index/"))).toBe(true)
+  }, 30000)
+})
+
+describe("classifyWorkspacePath", () => {
+  it("只忽略当前仓库根的 .git，不忽略嵌套仓库的工作树", () => {
+    expect(classifyWorkspacePath(".git/index")).toBe("ignored")
+    expect(classifyWorkspacePath(".GIT\\index")).toBe("ignored")
+    expect(classifyWorkspacePath("sub/.git/HEAD")).toBe("changed")
+    expect(classifyWorkspacePath("")).toBe("changed")
+  })
+
+  it("构建目录只作为高频线索，不会被静默丢弃", () => {
+    expect(classifyWorkspacePath("node_modules/a/index.js")).toBe("high-churn")
+    expect(classifyWorkspacePath("packages/app/dist/a.js")).toBe("high-churn")
+    expect(classifyWorkspacePath("src/a.ts")).toBe("changed")
+  })
 })

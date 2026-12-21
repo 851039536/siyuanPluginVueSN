@@ -377,6 +377,7 @@ import { getCardTab, rememberCardTab, useCardData } from "../../composables/useC
 import { provideCardMenu } from "../../composables/useCardMenu"
 import { useCardServices } from "../../composables/useCardServices"
 import { useWorkspaceExplorer } from "../../composables/useWorkspaceExplorer"
+import { useWorkspaceWatchLease } from "../../composables/useWorkspaceWatchLease"
 import {
   getProjectRemoteNames,
   platformLabel,
@@ -515,7 +516,7 @@ const logCountMore = computed(() => logEntries.value.length >= COMMIT_LOG_ALL_LI
  *
  * 挂载**不再**刷新：详细模式下所有卡片都会挂载，切一次视图 = N 张卡各跑 2~3 个 git 进程
  * （v2 status + pushStatus），60 个项目≈150+ 进程，正是「切回收藏 / 有变更还在加载全部仓库」的主因。
- * 新鲜度由探测层兜底（GitDirWatcher 监听 .git + 2s 预筛轮询），卡片重挂载不该承担「重查仓库」的职责；
+ * 新鲜度由探测层兜底（ProjectFsWatcher 监听 .git / 可选工作区源 + 2s 预筛轮询），卡片重挂载不该承担「重查仓库」的职责；
  * 用户真的进入某张卡（展开 / 点卡片 / 切回工作区 Tab）时仍会刷新，只是把最小间隔从 10s 提到 30s。
  */
 const CARD_ENTER_REFRESH_MIN_INTERVAL_MS = 30_000
@@ -539,6 +540,14 @@ function refreshWorkingTreeOnEnter() {
 
 /** 卡片根节点（展开后把焦点交给「收起」按钮，避免键盘用户丢失焦点位置） */
 const rootEl = ref<HTMLElement | null>(null)
+/** 视口相交 -> 根监听租约。observer 只做观察，不查询 Git、不改变业务状态。 */
+const workspaceWatchLease = useWorkspaceWatchLease()
+
+// 只有手风琴模式下的展开卡片才算「常驻展开项」；详细布局所有卡片恒展开，
+// 若按 isExpanded 上报会把整页都当成展开项，绕过视口限额。
+watch([isAccordion, isExpanded], ([accordion, expanded]) => {
+  workspaceWatchLease?.reportPinned(props.project.id, accordion && expanded)
+}, { immediate: true })
 
 /** 摘要已到但完整文件明细仍在取数（冷快照未命中时显示加载态，避免空白被当成无文件） */
 const detailsLoading = ref(false)
@@ -593,10 +602,19 @@ watch(isExpanded, (expanded) => {
  * 以外的项目往往缺一个域，故挂载即按 ensure 补齐；**绝不**升级为 refresh。
  */
 onMounted(() => {
+  if (workspaceWatchLease) {
+    const el = rootEl.value
+    if (!el || !workspaceWatchLease.observeViewport(props.project.id, el)) {
+      // 没有 observer 时由探测层按候选顺序和上限裁剪，语义退化为「前几个卡片」
+      workspaceWatchLease.reportViewport(props.project.id, true)
+    }
+  }
   void ops.ensureProjectStatus(props.project.id)
 })
 
 onUnmounted(() => {
+  workspaceWatchLease?.releaseViewport(props.project.id)
+  workspaceWatchLease?.reportPinned(props.project.id, false)
   // 卡片卸载（切分类/切视图/项目删除）后不能继续保留完整文件清单
   detailsLoading.value = false
   services.scheduler.releaseWorkingTreeDetails(props.project.id)

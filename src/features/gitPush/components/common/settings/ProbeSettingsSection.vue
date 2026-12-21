@@ -1,4 +1,4 @@
-<!-- gitPush 设置弹窗「实时探测」分组：文件监听 / 工作区轮询 / mtime 预筛 / 网络轮询（改动即时保存） -->
+<!-- gitPush 设置弹窗「实时探测」分组：文件信号 / 工作区轮询 / 预筛 / 网络轮询（改动即时保存） -->
 <template>
   <section class="gp-set-section">
     <!-- 分组标题："实时探测（变更 / 推送 / 需拉取）" -->
@@ -26,6 +26,29 @@
           v-if="localProbe.watch.enabled"
           class="gp-set-watched"
         >{{ i18n.probeWatchedCount.replace("{0}", String(probeWatchedCount)) }}</span>
+      </div>
+    </div>
+    <!-- 工作区根监听：只加速当前展开与视口内的少量项目，失败仍由轮询兜底 -->
+    <div class="gp-set-row">
+      <label
+        class="gp-set-label"
+        :title="i18n.probeWorkspaceWatchHint"
+      >{{ i18n.probeWorkspaceWatchLabel }}</label>
+      <div class="gp-set-input-row">
+        <ToggleButton
+          :model-value="localProbe.workspaceWatch.enabled"
+          size="xsmall"
+          dense
+          :on-label="i18n.probeOn"
+          :off-label="i18n.probeOff"
+          :aria-label="i18n.probeWorkspaceWatchLabel"
+          :title="i18n.probeWorkspaceWatchHint"
+          @update:model-value="patchProbe({ workspaceWatch: { enabled: $event } })"
+        />
+        <span
+          v-if="localProbe.workspaceWatch.enabled"
+          class="gp-set-watched"
+        >{{ i18n.probeWorkspaceWatchedCount.replace("{0}", String(probeWorkspaceWatchedCount)) }}</span>
       </div>
     </div>
     <!-- 第 2 层：工作区轮询（stat 预筛 + 指数退避） -->
@@ -172,6 +195,7 @@ const props = defineProps<{
   i18n: Record<string, any>
   probeConfig: ProbeConfig
   probeWatchedCount: number
+  probeWorkspaceWatchedCount: number
   /** 上次网络轮询完成时间（仅当前会话；未提供 = 尚未检查） */
   probeNetworkLastAt?: number | null
   /** 上次网络轮询失败的项目数 */
@@ -199,11 +223,13 @@ function patchProbe(patch: {
   watch?: Partial<ProbeConfig["watch"]>
   poll?: Partial<ProbeConfig["poll"]>
   network?: Partial<ProbeConfig["network"]>
+  workspaceWatch?: Partial<ProbeConfig["workspaceWatch"]>
 }) {
   const next = clampProbeConfig({
     watch: { ...localProbe.value.watch, ...patch.watch },
     poll: { ...localProbe.value.poll, ...patch.poll },
     network: { ...localProbe.value.network, ...patch.network },
+    workspaceWatch: { ...localProbe.value.workspaceWatch, ...patch.workspaceWatch },
   })
   localProbe.value = next
   emit("saveProbeConfig", next)

@@ -2,7 +2,7 @@
 //
 // 背景：`git status` 会「顺手」刷新 index 并把结果**回写** `.git/index`。
 // 这件事在本模块里代价特别大：
-//   ① 回写改掉 `.git/index` 的 mtime → 触发 GitDirWatcher → 标脏 → 又一轮 status（自激循环）；
+//   ① 回写改掉 `.git/index` 的 mtime → 触发 ProjectFsWatcher 的 .git 源 → 标脏 → 又一轮 status（自激循环）；
 //   ② 与 commit / stash / discard / push 争抢 `index.lock`（网络盘 / 杀软环境下更容易放大）。
 // Git 官方文档对后台脚本的建议正是 `git --no-optional-locks status`
 // （等价环境变量 `GIT_OPTIONAL_LOCKS=0`），GitExecutor.buildEnv 已默认注入。

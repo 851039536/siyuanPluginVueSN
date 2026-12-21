@@ -92,6 +92,7 @@
       :project-name="project.name"
       :project-id="project.id"
       action="push"
+      :auto-close-seconds="successAutoCloseSeconds"
       @clear="ops.clearRemoteOutput(project.id, 'push')"
       @retry-stale="ops.retryStaleRemotes(project.id, $event)"
     />
@@ -134,9 +135,11 @@
           v-model:draft="commitDraft"
           :i18n="i18n"
           :tree="workingTreeDetails"
-          :details-loading="detailsLoading"
-          :committing="committing || false"
-          :generating="generatingMsg?.generating || false"
+      :details-loading="detailsLoading"
+      :committing="committing || false"
+      :auto-close-seconds="successAutoCloseSeconds"
+      :commit-auto-close-token="commitSuccessToken"
+      :generating="generatingMsg?.generating || false"
           :deep-generating="generatingMsg?.deepGenerating || false"
           :commit-output="commitOutput || ''"
           :rule-config="commitRuleConfig"
@@ -424,6 +427,8 @@ const {
   committing,
   stashLoading,
   commitOutput,
+  commitSuccessToken,
+  successAutoCloseSeconds,
   generatingMsg,
   gitOpLoading,
   tagPushLoading,

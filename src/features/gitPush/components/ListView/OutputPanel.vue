@@ -53,6 +53,10 @@
       />
       <span class="gp-output-head-text">{{ outcome.text }}</span>
       <span class="gp-output-head-counts">{{ outcome.counts }}</span>
+      <span
+        v-if="autoCloseRemainingSeconds > 0"
+        class="gp-output-autoclose"
+      >{{ i18n.autoCloseIn.replace("{0}", String(autoCloseRemainingSeconds)) }}</span>
       <!-- 关闭按钮：结果（尤其成功输出）会一直留在卡片上占高度，必须给用户显式关闭入口 -->
       <Button
         class="gp-output-close"
@@ -168,9 +172,10 @@ import type { OpPipelineLane } from "../../types/pipeline"
 import type { PlatformKey } from "../../types/meta"
 import { Icon } from "@iconify/vue"
 import { computed, onMounted, onUnmounted, ref, watch } from "vue"
-import type { TimerHandle } from "@/utils/timerRegistry"
 import { TimerRegistry } from "@/utils/timerRegistry"
 import Button from "@/components/Button.vue"
+import { useSuccessAutoClose } from "../../composables/useSuccessAutoClose"
+import { DEFAULT_SUCCESS_AUTO_CLOSE_SECONDS } from "../../types/feedbackPrefs"
 import { formatDuration } from "../../utils/pipelineGraph"
 import AiErrorAnalysisDialog from "./AiErrorAnalysisDialog.vue"
 import OpPipeline from "./OpPipeline.vue"
@@ -213,6 +218,8 @@ const props = defineProps<{
   runningStates?: { key: string, label: string }[]
   /** 运行中的真实阶段流水线（优先于单行过程视图展示） */
   lanes?: OpPipelineLane[]
+  /** 成功结果自动关闭秒数（0 = 不自动关闭）；错误/待重推/未确认结果不进入倒计时 */
+  autoCloseSeconds?: number
 }>()
 
 const emit = defineEmits<{
@@ -376,10 +383,7 @@ function entryToRow(entry: PushOutputEntry): ResultRow {
 /** 全部结果 → 结果行列表 */
 const rows = computed<ResultRow[]>(() => (props.entries ?? []).map(entryToRow))
 
-// ── 推送成功后自动关闭结果 ──
-
-/** 成功结果停留时长：到点自动关闭，避免「推送完成」长期占据卡片高度 */
-const PUSH_SUCCESS_AUTO_CLOSE_MS = 20_000
+// ── 推送成功后倒计时收起结果 ──
 
 /**
  * 自动关闭条件：仅推送、已结束、整体成功，且不存在需要用户处理的状态。
@@ -394,19 +398,10 @@ const autoCloseEligible = computed(() =>
   && !(props.entries ?? []).some((e) => e.verify === "unconfirmed"),
 )
 
-/** 自动关闭定时器（随组件卸载清理；条件失效时立即撤销） */
-const autoCloseTimer = new TimerRegistry()
-let autoCloseHandle: TimerHandle | null = null
-
-watch(autoCloseEligible, (eligible) => {
-  autoCloseTimer.clear(autoCloseHandle)
-  autoCloseHandle = null
-  if (!eligible) return
-  autoCloseHandle = autoCloseTimer.setTimeout(() => {
-    autoCloseHandle = null
-    emit("clear")
-  }, PUSH_SUCCESS_AUTO_CLOSE_MS)
-}, { immediate: true })
-
-onUnmounted(() => autoCloseTimer.clearAll())
+const { remainingSeconds: autoCloseRemainingSeconds } = useSuccessAutoClose({
+  eligible: () => autoCloseEligible.value,
+  seconds: () => props.autoCloseSeconds ?? DEFAULT_SUCCESS_AUTO_CLOSE_SECONDS,
+  resetKey: () => props.entries,
+  onClose: () => emit("clear"),
+})
 </script>

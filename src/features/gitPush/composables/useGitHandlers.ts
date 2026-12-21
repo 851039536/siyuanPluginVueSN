@@ -89,6 +89,31 @@ export function useGitHandlers(deps: {
   /** 提交输出 id → text */
   const commitOutputs = ref<Record<string, string>>({})
   /**
+   * 可自动关闭的提交成功输出：id → 递增令牌。
+   * 只有真正提交成功且无降级告警时才写入；错误/校验提示/主动清除会删掉令牌，永不倒计时。
+   */
+  const commitSuccessTokens = ref<Record<string, number>>({})
+  let commitSuccessTokenSeq = 0
+
+  /**
+   * 提交输出唯一写入口：文本与「是否成功可自动收起」状态同步更新。
+   * 分开写两个 ref 会留下「文本已是失败原因、令牌却还是上一次成功」的竞态，倒计时会误关错误。
+   */
+  function setCommitOutput(id: string, text: string, autoCloseOnSuccess = false) {
+    const outputs = { ...commitOutputs.value }
+    const tokens = { ...commitSuccessTokens.value }
+    if (text) {
+      outputs[id] = text
+      if (autoCloseOnSuccess) tokens[id] = ++commitSuccessTokenSeq
+      else delete tokens[id]
+    } else {
+      delete outputs[id]
+      delete tokens[id]
+    }
+    commitOutputs.value = outputs
+    commitSuccessTokens.value = tokens
+  }
+  /**
    * AI 生成状态 id → { generating, deepGenerating, text, seq }（两标记互斥，仅一个为 true）。
    * seq 每次状态变化递增：文本相同的重复生成也要能写回输入框（见 useGeneratedMsgSync）。
    */
@@ -106,7 +131,7 @@ export function useGitHandlers(deps: {
    * 统一的 git 操作错误处理包装（含 loading 状态）
    */
   async function handleGitOp(label: string, fn: () => Promise<void>, id: string) {
-    commitOutputs.value[id] = ""
+    setCommitOutput(id, "")
     acquireFlag(gitOpLoading.value, id)
     try {
       await fn()
@@ -128,7 +153,7 @@ export function useGitHandlers(deps: {
    * 输出框保留细节」，与远端操作的失败反馈口径一致。
    */
   function reportFailure(id: string, text: string) {
-    commitOutputs.value[id] = text
+    setCommitOutput(id, text)
     showMessage(text, 5000, "error")
   }
 
@@ -176,7 +201,7 @@ export function useGitHandlers(deps: {
   async function doDiscard(id: string, file: string, staged: boolean, status: string, label: string) {
     try {
       await runLocalPipeline(id, "discard", label, DISCARD_STAGE_PLAN, async (stepper) => {
-        commitOutputs.value[id] = ""
+        setCommitOutput(id, "")
         acquireFlag(gitOpLoading.value, id)
         try {
           stepper.step("discardExec", file)
@@ -229,7 +254,7 @@ export function useGitHandlers(deps: {
   async function doDiscardMany(id: string, files: DiscardTarget[]) {
     try {
       await runLocalPipeline(id, "discard", tf("discardChanges"), DISCARD_STAGE_PLAN, async (stepper) => {
-        commitOutputs.value[id] = ""
+        setCommitOutput(id, "")
         acquireFlag(gitOpLoading.value, id)
         try {
           stepper.step("discardExec", `${files.length}`)
@@ -377,10 +402,10 @@ export function useGitHandlers(deps: {
   }
 
   async function handleCommit(id: string, message: string) {
-    commitOutputs.value[id] = ""
+    setCommitOutput(id, "")
     try {
       const result = await doCommit(id, message)
-      commitOutputs.value[id] = result || tf("commitSuccess")
+      setCommitOutput(id, result || tf("commitSuccess"), true)
       pruneRecordCache(commitOutputs.value)
       // 提交日志已下沉卡片，提交后经信号通知重载。
       // 同时标脏 conflicts：提交可能正是「解决冲突后的合并提交」，不重查冲突列表
@@ -426,13 +451,13 @@ export function useGitHandlers(deps: {
     generate: (id: string) => Promise<CommitMsgResult>,
   ) {
     setGenerating(id, mode)
-    commitOutputs.value[id] = ""
+    setCommitOutput(id, "")
     try {
       const result = await generate(id)
       setGenerated(id, result.message)
       if (result.source === "heuristic") {
         // 按降级原因给不同提示：没配密钥 / 无改动 / 调用失败 / 输出不合规，不能都压成「AI 未返回有效信息」
-        commitOutputs.value[id] = describeAiFallback(result, tf)
+        setCommitOutput(id, describeAiFallback(result, tf))
       }
     } catch (e: unknown) {
       reportFailure(id, tf("generateFailed", getErrorMessage(e)))
@@ -454,7 +479,7 @@ export function useGitHandlers(deps: {
    * 生成结果先写回草稿：校验不通过时只填框不提交，避免绕过硬阻止。
    */
   async function handleStageGenerateCommit(id: string) {
-    commitOutputs.value[id] = ""
+    setCommitOutput(id, "")
     // 复用生成中标记：按钮转圈并阻止重复点击
     setGenerating(id, "generating")
     try {
@@ -471,14 +496,14 @@ export function useGitHandlers(deps: {
           const result = await (useDeep ? deepGenerateCommitMsg : generateCommitMsg)(id)
           setGenerated(id, result.message)
           if (!result.message.trim() || result.fallback === "no-diff") {
-            commitOutputs.value[id] = tf("quickCommitNoChanges")
+            setCommitOutput(id, tf("quickCommitNoChanges"))
             return
           }
           if (checkCommitRule(result.message, getCommitRuleConfig())) {
             // 生成降级时把原因一并说出来：否则用户只看到「不符合提交规则」，
             // 会以为是 AI 写坏了，而不是「没配 Key / 调不通 / 输出不合规」
             const reason = result.source === "heuristic" ? `${describeAiFallback(result, tf)}\n` : ""
-            commitOutputs.value[id] = `${reason}${tf("quickCommitInvalid")}`
+            setCommitOutput(id, `${reason}${tf("quickCommitInvalid")}`)
             return
           }
           stepper.step("commitWrite")
@@ -489,7 +514,8 @@ export function useGitHandlers(deps: {
             // 一键提交也要说明消息由启发式降级产出
             output = `${describeAiFallback(result, tf)}\n${output}`
           }
-          commitOutputs.value[id] = output
+          // 启发式降级提示是有价值的告警：保留手动关闭，不把它当纯成功倒计时收起
+          setCommitOutput(id, output, result.source !== "heuristic")
           pruneRecordCache(commitOutputs.value)
           // 同 handleCommit：提交也可能是「解决冲突后的合并提交」，冲突列表要一并重查
           bumpCardRefresh(id, "log", "conflicts")
@@ -504,6 +530,8 @@ export function useGitHandlers(deps: {
 
   return {
     commitOutputs,
+    commitSuccessTokens,
+    clearCommitOutput: (id: string) => setCommitOutput(id, ""),
     generatingMsgs,
     gitOpLoading,
     genStashDescLoading,

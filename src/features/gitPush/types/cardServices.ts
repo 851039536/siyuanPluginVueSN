@@ -36,6 +36,8 @@ export interface CardSharedData {
   searchQuery: Ref<string>
   /** Compare / 创建 PR 深链基线分支（默认 main，设置弹窗可改） */
   compareBaseBranch: Ref<string>
+  /** 推送/提交成功结果的自动关闭秒数；0 = 不自动关闭。错误结果不受它控制。 */
+  successAutoCloseSeconds: Ref<number>
 }
 
 /** 父层响应式 Record（原 props 的切片类，卡片经 useCardServices 派生单项目值） */
@@ -50,6 +52,8 @@ export interface CardRecordData {
   /** 操作流水线（运行中 lane；终态后由 composable 自动清理） */
   opPipelines: Ref<Record<string, OpPipelineLane[]>>
   commitOutputs: Ref<Record<string, string>>
+  /** 提交成功输出的倒计时令牌（仅真正的成功写入；错误/校验提示没有令牌） */
+  commitSuccessTokens: Ref<Record<string, number>>
   /** 提交信息生成状态：generating = 常规生成中，deepGenerating = 深度生成中（互斥）；seq 为生成序号（见 useGeneratedMsgSync） */
   generatingMsgs: Ref<Record<string, { generating: boolean, deepGenerating: boolean, text: string, seq: number }>>
   /** 引用计数（>0 视为 loading） */

@@ -35,6 +35,10 @@ export function useCardServices(project: () => GitProject): {
   pullLanes: ComputedRef<OpPipelineLane[]>
   localLanes: ComputedRef<OpPipelineLane[]>
   commitOutput: ComputedRef<string>
+  /** 提交成功输出的倒计时令牌；0/缺失 = 非成功结果，不自动关闭 */
+  commitSuccessToken: ComputedRef<number>
+  /** 推送/提交成功结果自动关闭秒数（0 = 不自动关闭） */
+  successAutoCloseSeconds: ComputedRef<number>
   generatingMsg: ComputedRef<{ generating: boolean, deepGenerating: boolean, text: string, seq: number }>
   gitOpLoading: ComputedRef<boolean>
   tagPushLoading: ComputedRef<string>
@@ -80,6 +84,8 @@ export function useCardServices(project: () => GitProject): {
     opPipelines.value.filter((lane) => lane.key === "local" && lane.visible),
   )
   const commitOutput = computed(() => byId(records.commitOutputs.value) ?? "")
+  const commitSuccessToken = computed(() => byId(records.commitSuccessTokens.value) ?? 0)
+  const successAutoCloseSeconds = computed(() => services.shared.successAutoCloseSeconds.value)
   const generatingMsg = computed(() => byId(records.generatingMsgs.value) ?? { generating: false, deepGenerating: false, text: "", seq: 0 })
   const gitOpLoading = computed(() => (byId(records.gitOpLoading.value) ?? 0) > 0)
   const tagPushLoading = computed(() => byId(records.tagPushLoading.value) ?? "")
@@ -114,6 +120,8 @@ export function useCardServices(project: () => GitProject): {
     pullLanes,
     localLanes,
     commitOutput,
+    commitSuccessToken,
+    successAutoCloseSeconds,
     generatingMsg,
     gitOpLoading,
     tagPushLoading,

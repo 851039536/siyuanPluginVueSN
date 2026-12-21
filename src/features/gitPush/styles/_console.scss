@@ -48,6 +48,13 @@
     opacity: 0.7;
     font-weight: $fw-normal;
   }
+
+  // 成功倒计时：与结论同显，不能比关闭按钮更抢眼
+  .gp-output-autoclose {
+    opacity: 0.7;
+    font-weight: $fw-normal;
+    white-space: nowrap;
+  }
 }
 
 // 关闭按钮贴右端（header 内正常流，不再绝对定位 —— 摘要行已为它留好位置）

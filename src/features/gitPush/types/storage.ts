@@ -10,6 +10,7 @@ import type { CodeReportData, CodeReportPrefs } from "./report"
 import { DEFAULT_REPORT_PREFS } from "./report"
 import type { ProbeConfig } from "./probeConfig"
 import { DEFAULT_PROBE_CONFIG } from "./probeConfig"
+import { DEFAULT_SUCCESS_AUTO_CLOSE_SECONDS } from "./feedbackPrefs"
 import { DEFAULT_REMOTE_CHECK_PLATFORMS } from "./remoteCheckPlatforms"
 import type { PushProfile } from "./pushProfile"
 import { PluginStorage } from "@/utils/pluginStorage"
@@ -766,6 +767,8 @@ export class GitPushStorage {
   readonly cardLayout: TypedStorage<CardLayout>
   /** 紧凑密度：隐藏 Markdown / 标签 / 备注 / 活动时间等次要信息行（持久化） */
   readonly cardCompact: TypedStorage<boolean>
+  /** 推送/提交成功结果自动关闭秒数；0 = 不自动关闭（错误结果永不自动关闭） */
+  readonly successAutoCloseSeconds: TypedStorage<number>
   /** Compare / 创建 PR 深链的基线分支（默认 main；仓库默认分支为 master 时可改） */
   readonly compareBaseBranch: TypedStorage<string>
   /** diff 查看偏好（布局 / 行号 / 仅改动 / 换行） */
@@ -838,6 +841,11 @@ export class GitPushStorage {
     this.pushBranchMode = new TypedStorage<"all" | "head">(storage, "git-push-branch-mode", "all")
     this.cardLayout = new TypedStorage<CardLayout>(storage, "git-push-card-layout", "detailed")
     this.cardCompact = new TypedStorage<boolean>(storage, "git-push-card-compact", false)
+    this.successAutoCloseSeconds = new TypedStorage<number>(
+      storage,
+      "git-push-success-auto-close-seconds",
+      DEFAULT_SUCCESS_AUTO_CLOSE_SECONDS,
+    )
     this.compareBaseBranch = new TypedStorage(storage, "git-push-compare-base", "main")
     this.diffPrefs = new TypedStorage(storage, "git-push-diff-prefs", DEFAULT_DIFF_VIEW_PREFS)
     this.commitAnalysisCache = new TypedStorage(storage, "git-push-analysis-cache", DEFAULT_ANALYSIS_CACHE)

@@ -391,6 +391,10 @@
           :title="i18n.close"
           @click.stop="$emit('clearOutput')"
         />
+        <span
+          v-if="commitAutoCloseRemainingSeconds > 0"
+          class="wt-commit-autoclose"
+        >{{ i18n.autoCloseIn.replace("{0}", String(commitAutoCloseRemainingSeconds)) }}</span>
         <pre>{{ commitOutput }}</pre>
       </div>
     </div>
@@ -443,6 +447,8 @@ import {
 } from "../../utils/commitPrefix"
 import { useGeneratedMsgSync } from "../../composables/useGeneratedMsgSync"
 import { usePagedList } from "../../composables/usePagedList"
+import { useSuccessAutoClose } from "../../composables/useSuccessAutoClose"
+import { DEFAULT_SUCCESS_AUTO_CLOSE_SECONDS } from "../../types/feedbackPrefs"
 import {
   COMMIT_ANALYSIS_TYPE_META,
   COMMIT_TYPE_VALUES,
@@ -469,6 +475,10 @@ const props = defineProps<{
   /** 深度生成中（读取暂存区完整 diff，耗时高于常规生成） */
   deepGenerating: boolean
   commitOutput: string
+  /** 成功结果自动关闭秒数（0 = 不自动关闭）；错误/校验提示/降级告警不在倒计时内 */
+  autoCloseSeconds?: number
+  /** 仅真正提交成功时存在；令牌变化会重启倒计时，错误文本没有令牌 */
+  commitAutoCloseToken?: number
   /** 提交规则配置（与 AI 生成侧读到的同一份；实时校验与生成结果的校验口径必须一致） */
   ruleConfig: CommitRuleConfig
   fileDiffs: Record<string, string>
@@ -538,6 +548,13 @@ const emit = defineEmits<{
   /** 保存提交模板（模板管理弹窗保存后整表回传） */
   saveCommitTemplates: [templates: CommitTemplate[]]
 }>()
+
+const { remainingSeconds: commitAutoCloseRemainingSeconds } = useSuccessAutoClose({
+  eligible: () => Boolean(props.commitOutput) && (props.commitAutoCloseToken ?? 0) > 0,
+  seconds: () => props.autoCloseSeconds ?? DEFAULT_SUCCESS_AUTO_CLOSE_SECONDS,
+  resetKey: () => props.commitAutoCloseToken ?? 0,
+  onClose: () => emit("clearOutput"),
+})
 
 /** 已写入的 Conventional Commit 前缀文法与「未填写完成」判定统一由 utils/commitPrefix 提供 */
 

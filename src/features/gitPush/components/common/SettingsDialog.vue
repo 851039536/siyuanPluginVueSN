@@ -59,6 +59,11 @@
               @save-branch-mode="$emit('saveBranchMode', $event)"
               @save-compare-base="$emit('saveCompareBase', $event)"
             />
+            <FeedbackSettingsSection
+              :i18n="i18n"
+              :auto-close-seconds="successAutoCloseSeconds"
+              @save="$emit('saveSuccessAutoCloseSeconds', $event)"
+            />
           </template>
 
           <!-- ── 网络与性能分区：手动命令超时 / 并发 / 需同步检查平台 ── -->
@@ -179,6 +184,7 @@ import PerformanceSettingsSection from "./settings/PerformanceSettingsSection.vu
 import ProbeSettingsSection from "./settings/ProbeSettingsSection.vue"
 import PushLinkSettingsSection from "./settings/PushLinkSettingsSection.vue"
 import RuleCheckSettingsSection from "./settings/RuleCheckSettingsSection.vue"
+import FeedbackSettingsSection from "./settings/FeedbackSettingsSection.vue"
 
 type SettingsSection = "workflow" | "network" | "automation" | "rules" | "categories" | "display" | "accounts" | "gitconfig"
 
@@ -197,6 +203,8 @@ defineProps<{
   pushBranchMode: "all" | "head"
   /** Compare / 创建 PR 深链的基线分支（默认 main） */
   compareBaseBranch: string
+  /** 推送/提交成功结果自动关闭秒数；0 = 不自动关闭 */
+  successAutoCloseSeconds: number
   /** 提交分析显示设置（父级预载后下发，与 popover 入口同源） */
   viewSettings: CommitAnalysisViewSettings
   /** 显示设置年份选项（数据年份 ∪ 今年 ∪ 已保存年份） */
@@ -225,6 +233,7 @@ const emit = defineEmits<{
   saveBranchMode: [mode: "all" | "head"]
   /** Compare / 创建 PR 深链的基线分支 */
   saveCompareBase: [value: string]
+  saveSuccessAutoCloseSeconds: [seconds: number]
   updateViewSettings: [patch: Partial<CommitAnalysisViewSettings>]
   /** 实时探测配置变更（即时保存并让运行中的探测按新配置重排） */
   saveProbeConfig: [config: ProbeConfig]

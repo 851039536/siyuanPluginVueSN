@@ -12,6 +12,7 @@ import { BlobCandidates, parseBatchCheckLine, parseCountObjects, parseLsTreeLine
 import type { RepoCleanStep } from "../utils/repoClean"
 import { BFG_MIN_JAVA_MAJOR, blobNameMatcher } from "../utils/repoClean"
 import { buildBfgArgs } from "../utils/bfgPlan"
+import { isCanceledError } from "../utils/errors"
 
 /** 体检扫描超时（大仓库对象遍历耗时较长） */
 const SCAN_TIMEOUT_MS = 120000
@@ -26,11 +27,6 @@ const MAX_ANCESTRY_CHECKS = 50
 
 /** 体检扫描的真实命令阶段（供操作流水线展示；无大文件时 anchor 不会触发） */
 export type RepoScanStage = "repoPackScan" | "repoObjectScan" | "repoPathScan" | "repoAnchorScan" | "repoTimeScan"
-
-/** 取消（而非超时/失败）造成的拒绝：体检的附加事实可以降级，但取消必须一路上抛 */
-function isCanceled(error: unknown): boolean {
-  return error instanceof Error && error.message === "操作已取消"
-}
 
 export class RepoCleanOps {
   private executor: GitExecutor
@@ -110,7 +106,7 @@ export class RepoCleanOps {
     const hasRemoteAnchor = reachable.blobs.some((item) => item.anchor === "remote")
     const coverage = hasRemoteAnchor
       ? await this.getRemoteRefCoverage(projectPath, signal).catch((error: unknown) => {
-        if (isCanceled(error)) throw error
+        if (isCanceledError(error)) throw error
         return null
       })
       : null
@@ -266,7 +262,7 @@ export class RepoCleanOps {
     if (blobs.length === 0) return
     const wanted = new Set(blobs.map((b) => b.hash))
     const degrade = (error: unknown) => {
-      if (isCanceled(error)) throw error
+      if (isCanceledError(error)) throw error
       return null
     }
     const [times, headHashes] = await Promise.all([
@@ -901,7 +897,7 @@ export class RepoCleanOps {
       try {
         await this.executor.execGit(projectPath, ["fetch", "--prune", remote], opts.signal, opts.timeoutMs, opts.onOutput)
       } catch (e) {
-        if (isCanceled(e)) throw e
+        if (isCanceledError(e)) throw e
         fetchErrors.push({ remote, error: e instanceof Error ? e.message : String(e) })
       }
     }

@@ -2,7 +2,7 @@
 //
 // 背景：原实现对每个已跟踪文件 readFileSync 全文只为数 '\n'，且判据是 rootHash
 // （HEAD 一变全部作废）⇒ 一次提交就让整仓库重读。本模块改为：
-//   逐文件 statSync 与已缓存记录比对 (mtimeMs, size)，
+//   逐文件 lstat 与已缓存记录比对 (mtimeMs, size)，
 //   一致 → 直接复用缓存行数（不读文件内容）；不一致 → 才 readFileSync 计数。
 //
 // 正确性论证：(mtimeMs, size) 相同即视为文件未变。
@@ -97,8 +97,8 @@ export function resolveRepoIdentity(projectPath: string): string {
  * @param trackedFiles 已跟踪文件相对路径清单（git ls-files 结果，应按扩展名过滤**之前**传入）
  * @param cached 上次落库的文件记录（Map<path, record>）；空 Map = 首次全量
  * @param changedPaths 可选的「已知变更文件」集合（来自 `git status --porcelain -z`）。
- *   传入时：集合内文件强制重读、集合外文件**直接复用缓存**（不再逐文件 statSync）。
- *   不传时（**生产默认**）：逐文件 statSync 比对 (mtime, size)。
+ *   传入时：集合内文件强制重读、集合外文件**直接复用缓存**（不再逐文件做 stat 检查）。
+ *   不传时（**生产默认**）：逐文件 lstat 比对 (mtime, size)。
  *
  *   ⚠️ 变更集模式的三条已知局限，使用前必须确认场景安全：
  *   1. **看不见 index 自身变化**：切分支（checkout/switch/restore）、`git add`、
@@ -110,7 +110,7 @@ export function resolveRepoIdentity(projectPath: string): string {
  *      故调用方可对 `prev.lines === null` 的条目自行兜底 stat。
  *
  *   成本参考（实测）：`git status --porcelain -uno` 固定成本 ≈ 220 ms（几乎全是进程启动），
- *   逐文件 `statSync` 边际成本 ≈ 93 µs/文件 ⇒ 盈亏平衡点 ≈ 2400 文件，留余量按 2500 文件判断。
+ *   逐文件 stat 类检查的边际成本 ≈ 93 µs/文件 ⇒ 盈亏平衡点 ≈ 2400 文件，留余量按 2500 文件判断。
  *   生产路径目前不用变更集模式，该数字仅供将来在「确认 index 未动」的场景（例如只刷新
  *   某项目的详情弹窗）评估是否值得改走变更集。
  * @note 扩展名过滤**不在本函数内生效**：被过滤掉的文件同样扫描并缓存，
@@ -152,7 +152,7 @@ export function scanProjectFileLines(
 
     // ── 分支 A（方案 B）：已知变更集，未变更且已缓存 → 直接复用，**不 statSync** ──
     // 这在超大仓库上把「N 次系统调用」降成「集合查找」，是本分支的全部收益。
-    // 只有 git 报告为变更的文件才继续往下走（statSync + 必要时读内容）。
+    // 只有 git 报告为变更的文件才继续往下走（lstat + 必要时读内容）。
     if (changedPaths && prev && !changedPaths.has(file)) {
       files.push({
         path: file,

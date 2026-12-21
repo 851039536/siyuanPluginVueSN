@@ -26,6 +26,7 @@ import type {
 } from "../types/indexCache"
 import type { IndexFileIO } from "./indexIo"
 import { INDEX_MAX_PROJECT_SEGMENTS, INDEX_META_VERSION } from "../types/indexCache"
+import { createKeyedSerialQueue } from "../utils/keyedSerialQueue"
 import {
   FsIndexIO,
   INDEX_FILE,
@@ -97,8 +98,8 @@ export class CommitIndex {
   private loaded = new Set<string>()
   /** 索引整体可用性（目录不可写等致命错误后置 false，本次会话不再重试） */
   private available = true
-  /** 每项目的写队列尾（把 ensureLoaded→写入→persistMeta 串成链，消除并发写互相覆盖） */
-  private writeChains = new Map<string, Promise<unknown>>()
+  /** 每项目的写队列（把 ensureLoaded→写入→persistMeta 串成链，消除并发写互相覆盖） */
+  private writeQueue = createKeyedSerialQueue()
   /** 在途的段淘汰任务（供 awaitEvictions 等待结算） */
   private evictionTasks = new Set<Promise<void>>()
   /** 已释放标记（dispose 后拒绝后续写入，防止排队任务把内存重新填满） */
@@ -120,19 +121,7 @@ export class CommitIndex {
    * 各 composable 自己的 running/refreshing 标记不跨视图，挡不住这种并发。
    */
   private withProjectLock<T>(projectId: string, fn: () => Promise<T>): Promise<T> {
-    const prev = this.writeChains.get(projectId) ?? Promise.resolve()
-    // 前序失败不应阻断后续操作，故先吞掉其拒绝再排队
-    const next = prev.catch(() => {}).then(fn)
-    // 队列尾写入的是「吞掉拒绝」版本，后续调用拿到它不会因前序失败而中断
-    const tail = next.catch(() => {})
-    this.writeChains.set(projectId, tail)
-    // 链已排空即回收条目：长期运行的窗口里项目 id 会不断增删，
-    // 不回收则 writeChains 无界增长且每个条目都钉住一个已 settle 的 Promise。
-    // 仅当队尾仍是本笔写入时才删除，防止本笔 settle 时已有后续写入排队（删掉会破坏串行性）。
-    void tail.then(() => {
-      if (this.writeChains.get(projectId) === tail) this.writeChains.delete(projectId)
-    })
-    return next
+    return this.writeQueue.runExclusive(projectId, fn)
   }
 
   /**

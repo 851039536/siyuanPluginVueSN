@@ -63,4 +63,35 @@ describe("createAsyncSemaphore", () => {
     await expect(semaphore.run(async () => { throw new Error("boom") })).rejects.toThrow("boom")
     await expect(semaphore.run(async () => 1)).resolves.toBe(1)
   })
+
+  it("acquire 返回幂等释放函数，重复释放不会多放一个槽位", async () => {
+    const semaphore = createAsyncSemaphore(1)
+    const releaseFirst = await semaphore.acquire()
+    let started = false
+    const queued = semaphore.acquire().then((release) => {
+      started = true
+      return release
+    })
+    await Promise.resolve()
+    expect(started).toBe(false)
+    releaseFirst()
+    releaseFirst()
+    const releaseSecond = await queued
+    expect(started).toBe(true)
+    releaseSecond()
+    await expect(semaphore.acquire()).resolves.toBeTypeOf("function")
+  })
+
+  it("acquire 排队中 abort 不占槽，后续请求仍可执行", async () => {
+    const semaphore = createAsyncSemaphore(1)
+    const release = await semaphore.acquire()
+    const controller = new AbortController()
+    const canceled = semaphore.acquire(controller.signal)
+    controller.abort()
+    await expect(canceled).rejects.toThrow("操作已取消")
+    release()
+    const again = await semaphore.acquire()
+    expect(typeof again).toBe("function")
+    again()
+  })
 })

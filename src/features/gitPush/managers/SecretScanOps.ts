@@ -30,6 +30,7 @@ import {
 import { matchSecretLine, matchSecretPath, secretFingerprint } from "../utils/secretRules"
 import { createSecretLogParser } from "../utils/secretScanParse"
 import type { SecretCommitMeta } from "../utils/secretScanParse"
+import { isCanceledError } from "../utils/errors"
 
 /** 统计提交范围/HEAD 复查的超时（远小于全量扫描，避免附加事实拖住收尾） */
 const META_TIMEOUT_MS = 120_000
@@ -82,7 +83,7 @@ export class SecretScanOps {
       signal,
       META_TIMEOUT_MS,
     ).catch((error: unknown) => {
-      if (isCanceled(error, signal)) throw new Error("操作已取消")
+      if (isCanceledError(error, signal)) throw new Error("操作已取消")
       throw new Error(`无法读取仓库：${getErrorMessage(error) || "路径无效或不是 Git 仓库"}`)
     })
     if (inside.trim() !== "true") throw new Error("目标路径不是 Git 仓库")
@@ -198,7 +199,7 @@ export class SecretScanOps {
     } catch (error: unknown) {
       if (error instanceof SecretScanCapReached) {
         limitReached = true
-      } else if (isCanceled(error, signal)) {
+      } else if (isCanceledError(error, signal)) {
         throw new Error("操作已取消")
       } else if (isLineTooLong(error)) {
         throw new Error("扫描中止：仓库中存在超长单行文件（>8MB），可改用「最近 2000 个提交」或拆分仓库后重试")
@@ -211,7 +212,7 @@ export class SecretScanOps {
     if (findings.length > 0) {
       emit({ phase: "head", scannedCommits, totalCommits: effectiveTotal, findings: findings.length })
       await this.attachHeadPresence(projectPath, findings, signal).catch((error: unknown) => {
-        if (isCanceled(error, signal)) throw new Error("操作已取消")
+        if (isCanceledError(error, signal)) throw new Error("操作已取消")
         // HEAD 复查只是附加事实：失败不阻断主结果
       })
     }
@@ -240,7 +241,7 @@ export class SecretScanOps {
       signal,
       META_TIMEOUT_MS,
     ).catch((error: unknown) => {
-      if (isCanceled(error, signal)) throw new Error("操作已取消")
+      if (isCanceledError(error, signal)) throw new Error("操作已取消")
       return ""
     })
     const count = Number(raw.trim())
@@ -345,12 +346,6 @@ function clampInt(value: number | undefined, min: number, max: number, fallback:
   const n = Number(value)
   if (!Number.isFinite(n)) return fallback
   return Math.min(max, Math.max(min, Math.floor(n)))
-}
-
-function isCanceled(error: unknown, signal?: AbortSignal): boolean {
-  if (signal?.aborted) return true
-  const message = error instanceof Error ? error.message : String(error)
-  return message === "操作已取消" || /操作已取消/.test(message)
 }
 
 function isLineTooLong(error: unknown): boolean {

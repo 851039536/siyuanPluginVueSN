@@ -10,9 +10,9 @@ import { ProjectWriteLock } from "./ProjectWriteLock"
 
 const sleep = (ms: number) => new Promise<void>((r) => { setTimeout(r, ms) })
 
-/** 读取私有 chains（白盒：这里要断言的正是「有没有残留条目」，没有公开访问器也无需为测试加接口） */
-function chainsOf(lock: ProjectWriteLock): Map<string, unknown> {
-  return (lock as unknown as { chains: Map<string, unknown> }).chains
+/** 读取内部串行队列的键数（白盒：这里要断言的正是「有没有残留条目」） */
+function queuedKeyCount(lock: ProjectWriteLock): { size: number } {
+  return (lock as unknown as { queue: { size: number } }).queue
 }
 
 describe("ProjectWriteLock", () => {
@@ -63,9 +63,9 @@ describe("ProjectWriteLock", () => {
     await expect(lock.runExclusive("E:/repo", async () => "ok")).resolves.toBe("ok")
   })
 
-  it("链 settle 后回收键，不随项目数无界增长", async () => {
+  it("队列 settle 后回收键，不随项目数无界增长", async () => {
     const lock = new ProjectWriteLock()
-    const chains = chainsOf(lock)
+    const chains = queuedKeyCount(lock)
 
     await lock.runExclusive("E:/repo", async () => 1)
     await sleep(0)
@@ -75,7 +75,7 @@ describe("ProjectWriteLock", () => {
 
   it("回收不会误删期间挂上的新链尾", async () => {
     const lock = new ProjectWriteLock()
-    const chains = chainsOf(lock)
+    const chains = queuedKeyCount(lock)
 
     const first = lock.runExclusive("E:/repo", async () => {
       await sleep(20)

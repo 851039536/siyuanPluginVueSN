@@ -22,6 +22,8 @@ import { computed, onUnmounted, ref } from "vue"
 import { getErrorMessage } from "@/utils/stringUtils"
 import { resolveValidPath } from "../utils/project"
 import { buildSecretScanView } from "../utils/secretResolution"
+import { isCanceledError } from "../utils/errors"
+import { createRunLease } from "../utils/runLease"
 import type { SecretResolutionAccess } from "./useSecretResolutions"
 
 /** 排行权重：有结果的在前（按命中数排），异常/取消在最后 */
@@ -101,21 +103,13 @@ export function useRepoSecretScanBatch(
   const cachedResolutionRevision = ref<string | null>(null)
   /** 缓存里那一轮的范围（与当前选择不一致时提示过期） */
   const cachedScope = ref<SecretScanScope>("all")
-  let controller: AbortController | null = null
   let cacheLoaded = false
-  /** 等待「当前轮次真正停下」的调用方（下钻时要先取消批量，再启动单项目扫描） */
-  const idleWaiters = new Set<() => void>()
+  /** 当前轮次的取消/收尾与 whenIdle 共用一份租约状态 */
+  const runLease = createRunLease()
 
   /** 当前轮次收敛后 resolve；未运行时立即 resolve */
   function whenIdle(): Promise<void> {
-    if (!running.value) return Promise.resolve()
-    return new Promise((resolve) => idleWaiters.add(resolve))
-  }
-
-  /** 跑完 finally 后唤醒全部等待者（只唤醒一次，清空集合） */
-  function flushIdleWaiters(): void {
-    for (const resolve of idleWaiters) resolve()
-    idleWaiters.clear()
+    return runLease.whenIdle()
   }
 
   /** 展示行：过滤已删除项目 + 排序（命中多的在前） */
@@ -217,8 +211,8 @@ export function useRepoSecretScanBatch(
   async function runAll(nextScope: SecretScanScope = scope.value): Promise<void> {
     if (running.value) return
     running.value = true
-    controller = new AbortController()
-    const signal = controller.signal
+    const ticket = runLease.begin()
+    const signal = ticket.signal
     const snapshot = projects.value.slice()
     await resolutions?.ensureReady().catch(() => undefined)
     // 拿不到本地密钥仍要能扫描，只是本轮结果不能创建持久标记；不能让密钥 I/O 把整轮卡在 running。
@@ -248,7 +242,7 @@ export function useRepoSecretScanBatch(
           )
           rows.value[i] = summaryOf(project, nextScope, result, resolutions?.marksFor(repoPath) ?? {})
         } catch (e: unknown) {
-          const canceled = signal.aborted || (e instanceof Error && e.message === "操作已取消")
+          const canceled = isCanceledError(e, signal)
           rows.value[i] = {
             ...rows.value[i],
             status: canceled ? "canceled" : "error",
@@ -268,14 +262,13 @@ export function useRepoSecretScanBatch(
       }
     } finally {
       running.value = false
-      controller = null
-      flushIdleWaiters()
+      runLease.settle(ticket.token)
     }
   }
 
   /** 取消进行中的批量扫描（当前项目被 kill，剩余项标 canceled） */
   function cancel(): void {
-    controller?.abort()
+    runLease.cancel()
   }
 
   // 组件卸载（切走视图）时取消：批量扫描可能连跑数分钟，不能让它在后台空转

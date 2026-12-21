@@ -1,5 +1,15 @@
-// gitPush 项目抓取失败原因分类（纯函数 + 专用错误类型，供失败明细与预检复用）
+// gitPush 错误工具：失败原因分类、取消判定与专用错误类型（纯函数，供失败明细与预检复用）
 import type { FetchFailureKind } from "../types"
+
+/** 取消操作统一异常的 message；错误对象身份不可跨进程/包装保留，调用方按此常量或 AbortSignal 判定 */
+export const CANCELED_MESSAGE = "操作已取消"
+
+/** 是否为取消（用户取消、切项目或卸载触发）：优先看 signal，兼容被二次包装进 message 的取消文案 */
+export function isCanceledError(error: unknown, signal?: AbortSignal): boolean {
+  if (signal?.aborted) return true
+  const message = error instanceof Error ? error.message : String(error)
+  return message.includes(CANCELED_MESSAGE)
+}
 
 /** 提取失败原因的展示文本（Error → message；其余类型字符串化；无法提取时回退空串） */
 export function fetchFailureReason(reason: unknown): string {

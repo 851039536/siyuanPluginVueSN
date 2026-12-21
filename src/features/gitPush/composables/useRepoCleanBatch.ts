@@ -11,6 +11,8 @@ import { getErrorMessage } from "@/utils/stringUtils"
 import { poolProcess } from "../utils/runtime"
 import { resolveValidPath } from "../utils/project"
 import { batchRowSpace, summarizeBatchRows } from "../utils/repoClean"
+import { isCanceledError } from "../utils/errors"
+import { createRunLease } from "../utils/runLease"
 
 /**
  * 项目级并发（深度模式）。
@@ -90,21 +92,13 @@ export function useRepoCleanBatch(
       revisionSource?.revisionOf(id, "objects") ?? 0,
     ].join(":")
   }
-  let controller: AbortController | null = null
   let cacheLoaded = false
-  /** 等待「当前轮次真正停下」的调用方（下钻时要先取消批量，再启动单项目扫描） */
-  const idleWaiters = new Set<() => void>()
+  /** 当前轮次的取消/收尾与 whenIdle 共用一份租约状态 */
+  const runLease = createRunLease()
 
   /** 当前轮次收敛后 resolve；未运行时立即 resolve */
   function whenIdle(): Promise<void> {
-    if (!running.value) return Promise.resolve()
-    return new Promise((resolve) => idleWaiters.add(resolve))
-  }
-
-  /** 跑完 finally 后唤醒全部等待者（只唤醒一次，清空集合） */
-  function flushIdleWaiters(): void {
-    for (const resolve of idleWaiters) resolve()
-    idleWaiters.clear()
+    return runLease.whenIdle()
   }
 
   /**
@@ -228,8 +222,8 @@ export function useRepoCleanBatch(
     if (running.value) return
     mode.value = scanMode
     running.value = true
-    controller = new AbortController()
-    const signal = controller.signal
+    const ticket = runLease.begin()
+    const signal = ticket.signal
     const threshold = thresholdMb.value
     // 开始即快照：体检期间增删项目不影响本轮行数与下标
     const snapshot = projects.value.slice()
@@ -294,7 +288,7 @@ export function useRepoCleanBatch(
             signatures[project.id] = inputSignature
           }
         } catch (e: unknown) {
-          const canceled = signal.aborted || (e instanceof Error && e.message === "操作已取消")
+          const canceled = isCanceledError(e, signal)
           results[index] = {
             ...rowOf(project, repoPath, canceled ? "canceled" : "error"),
             error: canceled ? undefined : getErrorMessage(e) || String(e),
@@ -330,14 +324,13 @@ export function useRepoCleanBatch(
       rows.value = results.filter((row): row is RepoBatchScanRow => !!row)
     } finally {
       running.value = false
-      controller = null
-      flushIdleWaiters()
+      runLease.settle(ticket.token)
     }
   }
 
   /** 取消进行中的批量体检（在飞子进程被 kill，排队项直接标 canceled） */
   function cancel(): void {
-    controller?.abort()
+    runLease.cancel()
   }
 
   /**

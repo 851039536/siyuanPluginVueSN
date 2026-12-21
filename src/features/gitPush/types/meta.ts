@@ -766,7 +766,10 @@ export interface RepoScanResult {
    * 于是「打包体积很大、大文件列表却是空的」。UI 用这个差值解释口径并提供回收入口。
    */
   reachableObjectCount: number
-  /** 最大 blob Top N（降序，默认 50） */
+  /**
+   * 大文件展示列表（体积降序）：全部可达的超阈值 blob，不设固定上限；
+   * 超阈值条目不足 50 条时用最大的非超阈值 blob 补足到 50 行（保留浏览兜底）。
+   */
   topBlobs: RepoBlobItem[]
   /** 超过阈值的可达 blob 数 */
   oversizedCount: number
@@ -809,7 +812,7 @@ export interface RepoFootprint {
   scannedAt: string
 }
 
-/** 全部项目体检：持久化摘要（不存 Top N 明细，避免 N×50 条目膨胀） */
+/** 全部项目体检：持久化摘要（不存大文件明细，避免多项目明细膨胀） */
 export interface RepoBatchScanSummary {
   packSize: number
   objectCount: number

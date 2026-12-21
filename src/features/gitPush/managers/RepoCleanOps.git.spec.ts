@@ -160,6 +160,34 @@ describe("RepoCleanOps.scan（流式）", () => {
     expect(result.oversizedCount).toBe(0)
   })
 
+  it("超阈值大文件超过 50 条也全部列出，topN 只是不足时的兜底条数", async () => {
+    const repo = newRepo("scan-all-oversized")
+    // 60 个不同内容的非空 blob；阈值 0 时全部算超阈值，旧实现会在这里截成 50 条
+    for (let i = 0; i < 60; i++) writeFileSync(join(repo, `big-${i}.bin`), "x".repeat(1000 + i))
+    git(repo, ["add", "-A"])
+    git(repo, ["commit", "-q", "-m", "many big files"])
+
+    const result = await ops().scan(repo, 0)
+    expect(result.oversizedCount).toBe(60)
+    expect(result.topBlobs).toHaveLength(60)
+    expect(result.topBlobs[0].size).toBeGreaterThanOrEqual(result.topBlobs[59].size)
+    // 时间/HEAD 附加事实必须覆盖到第 50 条之后：UI 靠 inHead 禁用当前提交里的行
+    expect(result.topBlobs.every((blob) => blob.inHead === true)).toBe(true)
+    expect(result.topBlobs.every((blob) => !!blob.lastChangedAt)).toBe(true)
+  })
+
+  it("超阈值不足 50 条时仍保留体积 Top 50 的浏览兜底（含未超阈值的最大文件）", async () => {
+    const repo = newRepo("scan-top-fallback")
+    for (let i = 0; i < 60; i++) writeFileSync(join(repo, `small-${i}.txt`), "y".repeat(100 + i))
+    git(repo, ["add", "-A"])
+    git(repo, ["commit", "-q", "-m", "many small files"])
+
+    const result = await ops().scan(repo, 1000)
+    expect(result.oversizedCount).toBe(0)
+    expect(result.topBlobs).toHaveLength(50)
+    expect(result.topBlobs[0].size).toBe(159)
+  })
+
   it("阶段上报与真实命令一致：空仓库不报时间线阶段，非空仓库才报", async () => {
     const empty = newRepo("stages-empty")
     const emptyStages: string[] = []

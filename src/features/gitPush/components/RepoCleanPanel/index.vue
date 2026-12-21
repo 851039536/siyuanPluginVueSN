@@ -137,7 +137,7 @@
             @reclaim="reclaimOrphanObjects"
           />
 
-          <!-- 大文件 Top 列表（窄窗时排在概览卡之后） -->
+          <!-- 大文件列表（全部超阈值 blob；窄窗时排在概览卡之后） -->
           <LargeBlobSection
             v-if="result && result.objectCount > 0"
             :i18n="i18n"

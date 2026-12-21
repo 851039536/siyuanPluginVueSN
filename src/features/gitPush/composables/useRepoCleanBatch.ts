@@ -18,7 +18,7 @@ import { saveStrict } from "../utils/strictSave"
 /**
  * 项目级并发（深度模式）。
  *
- * 体检单仓库要连跑 4~6 条 git（含对象全表扫描），且候选集与 Top N 明细都驻留内存；
+ * 体检单仓库要连跑 4~6 条 git（含对象全表扫描），且候选集与大文件明细都驻留内存；
  * 取 2（与一致性分析同口径）既能让长尾仓库不空转，又不至于把本地池瞬间占满、
  * 让用户点卡片/暂存时明显变慢。
  */
@@ -40,7 +40,7 @@ const STATUS_WEIGHT: Record<RepoBatchScanStatus, number> = {
   error: 5,
 }
 
-/** 把一次体检结果压成可持久化的摘要（Top N 明细不落盘） */
+/** 把一次体检结果压成可持久化的摘要（大文件明细不落盘） */
 function toSummary(result: RepoScanResult, thresholdMb: number): RepoBatchScanSummary {
   const top = result.topBlobs[0]
   return {

@@ -1,7 +1,7 @@
-<!-- gitPush 仓库清理大文件列表区块（Top N 表格 + 时间/HEAD 标记 + 体积占比条形 + 分页加载） -->
+<!-- gitPush 仓库清理大文件列表区块（全部超阈值 blob + 时间/HEAD 标记 + 体积占比条形 + 分页加载） -->
 <template>
   <div class="grcp-section">
-    <!-- 区块标题："大文件 Top 50" + 条数徽章 + 列口径说明（时间/来源/HEAD 释义）+ 批量清理入口 -->
+    <!-- 区块标题：大文件列表 + 条数徽章 + 列口径说明（时间/来源/HEAD 释义）+ 批量清理入口 -->
     <div class="grcp-section-title">
       {{ i18n.repoCleanTopBlobs }}
       <span class="grcp-section-count">{{ blobs.length }}</span>
@@ -11,7 +11,7 @@
         :items="helpItems"
         placement="down"
       />
-      <!-- 全选 + 清理所选：全选范围是整个 Top N（含尚未「加载更多」出来的行），按钮直接显示计数 -->
+      <!-- 全选 + 清理所选：全选范围是整个列表（含尚未「加载更多」出来的行），按钮直接显示计数 -->
       <span class="grcp-title-actions">
         <Checkbox
           class="grcp-select-all"
@@ -282,7 +282,7 @@ interface BlobRow extends RepoBlobItem {
 
 const props = defineProps<{
   i18n: Record<string, any>
-  /** 最大 blob Top N（降序） */
+  /** 大文件展示列表（体积降序）：全部超阈值 blob，不足 50 条时用最大 blob 补齐 */
   blobs: RepoBlobItem[]
   /** .git 打包体积（占比分母，字节） */
   packSize: number
@@ -387,7 +387,7 @@ function deleteTitle(row: RepoBlobItem): string {
   return String(props.i18n.repoCleanDeleteFromHistory ?? "")
 }
 
-/** 全选范围 = 整个 Top N（包含尚未「加载更多」出来的行） */
+/** 全选范围 = 整个列表（包含尚未「加载更多」出来的行） */
 const selectableBlobs = computed(() => props.blobs.filter(rowSelectable))
 const allSelected = computed(() =>
   selectableBlobs.value.length > 0

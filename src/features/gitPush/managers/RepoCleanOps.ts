@@ -45,22 +45,24 @@ export class RepoCleanOps {
   // ── 体检扫描（纯 git，零外部依赖）──
 
   /**
-   * 仓库体检：.git 体积汇总 + 可达 blob 大文件 Top N。
+   * 仓库体检：.git 体积汇总 + 全部可达超阈值大文件列表。
    *
    * 五条主命令全部流式消费（`execGitLines`），内存只与「超阈值 blob 数 + Top 8N 候选」有关，
    * 与对象总数无关——原实现把 `cat-file`/`rev-list`/`log --raw` 的全量输出读成字符串，
    * 在 >10MB 输出（约 18 万对象）时会被 maxBuffer 直接杀掉，恰好是大仓库场景。
    * 只有存在 remote 锚定时才额外跑一次 refs 覆盖度查询（逐分支 merge-base 有进程成本）。
    *
-   * 口径与旧实现一致：只统计**可达** blob；`oversized*` 只算 `size > threshold` 的可达 blob；
-   * `topBlobs` 降序取前 N；anchor 只用候选集判定。
+   * 只统计**可达** blob：`oversized*` 只算 `size > threshold` 的可达 blob；
+   * `topBlobs` 列出全部超阈值可达 blob（降序），只有不足 N 条时才用最大的非超阈值 blob
+   * 补足 N 行，保留「至少 Top N 浏览」的兜底；anchor 只用候选集判定。
    *
    * 同时统计 `reachableObjectCount`（本次 rev-list 的行数）：列表里只出现 refs 可达 blob，
    * 而 `packSize` 包含仅被 reflog/悬空持有的旧历史。两个数字一起交给 UI 解释口径差，
    * 不然就会出现「打包体积 200MB、超阈值大文件 0」这种看起来像 bug 的组合。
    *
    * @param options.onStage 阶段回调（供操作流水线展示真实命令）
-   * @param options.topN 列表保留的候选条数（默认 50；候选集实际保留 8N 用于去重排序）
+   * @param options.topN 列表兜底条数（默认 50）：超阈值条目全部列出、不受它截断；
+   *   仅当超阈值条目不足时用最大的 blob 补齐。候选集实际保留 8N 用于去重排序
    * @param options.signal 中止信号（面板切换项目/卸载时取消）；取消会 reject("操作已取消")
    */
   async scan(
@@ -95,7 +97,11 @@ export class RepoCleanOps {
     // 附加信息允许缺失（超大仓库 git log --raw 可能超时），失败只降级不阻断体检；取消除外。
     // 没有任何可达 blob（空仓库）时不起这条命令，阶段保持 pending 由流水线标「跳过」，
     // 不能先上报再空跑——那会把没执行的阶段展示成「已完成」。
-    const topBlobs = reachable.blobs.slice(0, topN)
+    // reachable.blobs 已按体积降序：前 N 条恒为最大的 N 个，所以「index < topN || 超阈值」
+    // 等价于「全部超阈值 blob ∪ 体积最大 N 个」——超阈值的不论多少条都全部列出，
+    // 不足 N 条时才用最大的非超阈值 blob 补齐展示。旧实现 slice(0, topN) 会把
+    // 第 51 条起的超阈值大文件截掉，与本页「超阈值大文件」的统计口径不一致。
+    const topBlobs = reachable.blobs.filter((item, index) => index < topN || item.size > thresholdBytes)
     if (topBlobs.length > 0) {
       onStage?.("repoTimeScan")
       await this.attachBlobFacts(projectPath, topBlobs, signal)
@@ -280,7 +286,7 @@ export class RepoCleanOps {
     }
   }
 
-  /** 读取 Top N blob 的变更时间线（`git log --raw` 单次扫描，见 utils/blobTimes） */
+  /** 读取展示列表 blob 的变更时间线（`git log --raw` 单次扫描，见 utils/blobTimes） */
   private async readBlobTimes(
     projectPath: string,
     wanted: ReadonlySet<string>,

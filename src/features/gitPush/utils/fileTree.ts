@@ -71,6 +71,8 @@ interface DirNode<T> {
   depth: number
   /** 子目录（key = 目录段名，同层唯一） */
   dirs: Map<string, DirNode<T>>
+  /** 已排序的子目录（仅工作区路径索引构建后填充；展开/收起复用，不再反复排序） */
+  sortedDirs?: DirNode<T>[]
   /** 直接挂在目录下的文件项（保持插入顺序） */
   files: T[]
   /** 子树内文件总数（构建后填充） */
@@ -109,6 +111,12 @@ function computeCounts<T>(dir: DirNode<T>): number {
   return n
 }
 
+/** 一次性固定工作区索引的子目录顺序；之后每次展开/收起只读取，不再排序。 */
+function sortDirChildren<T>(dir: DirNode<T>): void {
+  dir.sortedDirs = [...dir.dirs.values()].sort((a, b) => a.name.localeCompare(b.name))
+  for (const child of dir.sortedDirs) sortDirChildren(child)
+}
+
 /**
  * 前序遍历输出拉平行列表：
  * - 每个目录先输出自身行（含子树计数），折叠命中则整棵子树跳过；
@@ -133,7 +141,7 @@ function emitRows<T, F extends PathTreeFileRow>(
   pathOf: (entry: T) => string,
   toFileRow: (entry: T, depth: number, key: string, path: string) => F,
 ): void {
-  const children = [...dir.dirs.values()].sort((a, b) => a.name.localeCompare(b.name))
+  const children = dir.sortedDirs ?? [...dir.dirs.values()].sort((a, b) => a.name.localeCompare(b.name))
   for (const child of children) {
     // 链式压缩：沿唯一子目录一路下探，把中间层折叠进一行（VS Code 资源管理器同款行为）。
     // 深度取最外层目录的层级，键取最深路径（折叠这一行即折叠整条链）。
@@ -283,6 +291,32 @@ export interface PathTreeFileRow {
 
 export type PathTreeRow = PathTreeDirRow | PathTreeFileRow
 
+/**
+ * 工作区路径树的不可变索引：只随可见路径列表（或 allDirs 变化）构建一次。
+ * 展开/收起只改变可见行集合，调用方缓存索引后不必重新插树、计数或排序。
+ */
+export interface PathTreeIndex {
+  /** 该索引覆盖的全部目录（含各层父目录），供计算折叠集合 */
+  readonly allDirs: readonly string[]
+}
+
+/** 索引对象 → 内部树根；WeakMap 让调用方丢弃索引后节点可被回收，不把树形暴露到公共类型。 */
+const pathTreeRoots = new WeakMap<PathTreeIndex, DirNode<string>>()
+
+/** 为一批工作区路径建立不可变目录索引（一次插树、一次计数、一次目录排序）。 */
+export function buildPathTreeIndex(
+  paths: readonly string[],
+  allDirs?: readonly string[],
+): PathTreeIndex {
+  const root = makeDir<string>("", "", -1)
+  for (const path of paths) insertFile(root, path, (item) => item)
+  computeCounts(root)
+  sortDirChildren(root)
+  const index: PathTreeIndex = { allDirs: allDirs ?? collectDirectoryPaths(paths) }
+  pathTreeRoots.set(index, root)
+  return index
+}
+
 /** 收集路径列表涉及的**全部目录**（含各层父目录），供「未展开目录」补集计算使用 */
 export function collectDirectoryPaths(paths: readonly string[]): string[] {
   const dirs = new Set<string>()
@@ -307,6 +341,44 @@ export function filterPathsByQuery(paths: readonly string[], query: string): rea
 /**
  * 工作区可见文件路径 → 拉平目录树行（VS Code Explorer 同构：目录展开才输出子树）。
  *
+ * 从索引拉平：只重算「展开集 → 折叠集」并做前序输出，不重建目录树、不重新排序。
+ * 默认全部收起；单子目录链压缩后的键仍按最深路径判定。
+ */
+export function flattenPathTreeRows(
+  index: PathTreeIndex,
+  expandedDirs: ReadonlySet<string>,
+  depthOffset = 0,
+): PathTreeRow[] {
+  const root = pathTreeRoots.get(index)
+  if (!root) throw new TypeError("无效的工作区文件树索引")
+  const collapsed = new Set(index.allDirs.filter((dir) => !expandedDirs.has(dir)))
+  const rows: PathTreeRow[] = []
+  emitRows<string, PathTreeFileRow>(
+    root,
+    collapsed,
+    depthOffset,
+    "",
+    rows,
+    0,
+    true,
+    (path) => path,
+    (_path, depth, key, path) => ({
+      type: "file",
+      // 文件键加类型前缀：已跟踪文件被目录替换时（git 仍列旧文件 `foo`，磁盘上 `foo/bar` 是未跟踪），
+      // 目录行与文件行会同时出现在根层且路径同为 `foo`，不加前缀会导致 v-for 重复 key
+      key: `f:${key}`,
+      name: pathBasename(path),
+      path,
+      depth,
+      count: 1,
+    }),
+  )
+  return rows
+}
+
+/**
+ * 工作区可见文件路径 → 拉平目录树行（VS Code Explorer 同构：目录展开才输出子树）。
+ *
  * 复用变更树的构建算法（`buildFileTreeRows`），差别只在：
  * - 入参是纯路径（无暂存/变更元数据），输出行不带 `file` 字段；
  * - 折叠集由「已展开目录集」反推（`全部目录 - expandedDirs`），默认空集 = 全部收起，
@@ -326,26 +398,7 @@ export function buildPathTreeRows(
   depthOffset = 0,
   allDirs?: readonly string[],
 ): PathTreeRow[] {
-  const collapsed = (allDirs ?? collectDirectoryPaths(paths)).filter((dir) => !expandedDirs.has(dir))
-  // 直接以路径串为树项（不再为每条路径造一个一次性 FileChange：2 万文件会白扔 2 万个对象）
-  return buildRows<string, PathTreeFileRow>(
-    paths,
-    (path) => path,
-    new Set(collapsed),
-    depthOffset,
-    "",
-    true,
-    (_path, depth, key, path) => ({
-      type: "file",
-      // 文件键加类型前缀：已跟踪文件被目录替换时（git 仍列旧文件 `foo`，磁盘上 `foo/bar` 是未跟踪），
-      // 目录行与文件行会同时出现在根层且路径同为 `foo`，不加前缀会导致 v-for 重复 key
-      key: `f:${key}`,
-      name: pathBasename(path),
-      path,
-      depth,
-      count: 1,
-    }),
-  )
+  return flattenPathTreeRows(buildPathTreeIndex(paths, allDirs), expandedDirs, depthOffset)
 }
 
 /**

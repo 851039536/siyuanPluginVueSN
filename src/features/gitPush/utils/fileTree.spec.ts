@@ -7,11 +7,13 @@ import type { FileChange } from "../types"
 import {
   buildFileTreeRows,
   buildFlatPathRows,
+  buildPathTreeIndex,
   buildPathTreeRows,
   buildSectionedTreeRows,
   collectDirectoryPaths,
   filterFilesByQuery,
   filterPathsByQuery,
+  flattenPathTreeRows,
 } from "./fileTree"
 
 /** 快捷构造变更条目（path 必填，其余默认未暂存修改） */
@@ -331,5 +333,24 @@ describe("buildFileTreeRows compact（单子目录链压缩）", () => {
   it("compact 关闭时保持逐层输出（既有调用方行为不变）", () => {
     const rows = buildFileTreeRows([fc("src/features/x.ts")])
     expect(rows.filter((r) => r.type === "dir").map((r) => r.name)).toEqual(["src", "features"])
+  })
+})
+
+describe("buildPathTreeIndex / flattenPathTreeRows", () => {
+  const paths = ["src/features/b.ts", "src/features/a.ts", "src/root.ts", "README.md"]
+
+  it("同一索引按不同展开集拉平，结果与旧 buildPathTreeRows 逐行一致", () => {
+    const index = buildPathTreeIndex(paths)
+    for (const expanded of [new Set<string>(), new Set(["src"]), new Set(["src", "src/features"])]) {
+      expect(flattenPathTreeRows(index, expanded)).toEqual(buildPathTreeRows(paths, expanded))
+      expect(flattenPathTreeRows(index, expanded, 1)).toEqual(buildPathTreeRows(paths, expanded, 1))
+    }
+  })
+
+  it("传入预计算 allDirs 与内部收集等价；非索引对象报错", () => {
+    const index = buildPathTreeIndex(paths, collectDirectoryPaths(paths))
+    expect([...index.allDirs].sort()).toEqual(collectDirectoryPaths(paths).sort())
+    expect(flattenPathTreeRows(index, new Set())).toEqual(buildPathTreeRows(paths, new Set()))
+    expect(() => flattenPathTreeRows({ allDirs: [] }, new Set())).toThrow("无效的工作区文件树索引")
   })
 })

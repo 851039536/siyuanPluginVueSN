@@ -294,12 +294,11 @@ import { Icon } from "@iconify/vue"
 import { computed, ref, watch } from "vue"
 import {
   buildFlatPathRows,
-  buildPathTreeRows,
-  collectDirectoryPaths,
   filterPathsByQuery,
   pickInitialWorkspaceFile,
   resolveValidPath,
 } from "../../utils"
+import { buildPathTreeIndex, collectDirectoryPaths, flattenPathTreeRows } from "../../utils/fileTree"
 import { useCardServices } from "../../composables/useCardServices"
 import { WORKSPACE_SCRIPTS_OPEN_KEY } from "../../composables/useWorkspaceExplorer"
 import { useWorkspaceFiles } from "../../composables/useWorkspaceFiles"
@@ -529,13 +528,11 @@ const searchNotice = computed(() => {
 const changeMap = computed(() => new Map(props.changes.map((f) => [f.path, f])))
 
 /**
- * 可见文件的全部目录集合：只随文件列表 / 筛选词变化（展开、收起目录不会变）。
- * 传给 buildPathTreeRows 复用，避免每次展开/收起都重扫全部路径（2 万文件约 14ms）。
- * 筛选态（平铺列表）不构建目录树，直接返回空集：collectDirectoryPaths 在 2 万文件下
- * 实测约 30ms，若放在每个筛选键击上会明显掉帧，而平铺模式完全用不到它。
+ * 可见文件的不可变目录索引：只随路径列表 / 筛选词变化，展开、收起目录不会触发重建。
+ * 筛选态（平铺列表）用不到树结构，返回 null 避免无谓建索引。
  */
-const allDirs = computed(() => (
-  query.value.trim() ? [] : collectDirectoryPaths(shownFiles.value)
+const treeIndex = computed(() => (
+  query.value.trim() ? null : buildPathTreeIndex(shownFiles.value)
 ))
 
 /**
@@ -546,7 +543,8 @@ const allDirs = computed(() => (
  */
 const rows = computed(() => {
   if (query.value.trim()) return buildFlatPathRows(shownFiles.value)
-  return buildPathTreeRows(shownFiles.value, expandedDirs.value, 0, allDirs.value)
+  const index = treeIndex.value
+  return index ? flattenPathTreeRows(index, expandedDirs.value) : []
 })
 
 /**

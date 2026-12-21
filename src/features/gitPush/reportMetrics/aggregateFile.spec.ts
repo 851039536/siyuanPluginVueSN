@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { compileFileFilter, shouldIncludeFile, sumLineDeltas } from "./aggregateFile"
+import { aggregateFileStats, compileFileFilter, shouldIncludeFile, sumLineDeltas } from "./aggregateFile"
 import type { NumstatCommit } from "./types"
 
 const commit: NumstatCommit = {
@@ -27,5 +27,27 @@ describe("compileFileFilter", () => {
       project: { added: 7, deleted: 3 },
       authors: new Map([["a", { added: 7, deleted: 3 }]]),
     })
+  })
+})
+
+describe("aggregateFileStats", () => {
+  it("按真实时间戳取最后修改，并按作者/文件累计", () => {
+    const older: NumstatCommit = {
+      author: "a",
+      date: "2024-01-15T23:00:00+01:00",
+      files: [{ path: "same.ts", added: 3, deleted: 1 }],
+    }
+    const newer: NumstatCommit = {
+      author: "b",
+      date: "2024-01-15T22:30:00Z",
+      files: [{ path: "same.ts", added: 2, deleted: 0 }],
+    }
+    const agg = aggregateFileStats([older, newer]).get("same.ts")!
+    expect(agg.modCount).toBe(2)
+    expect(agg.added).toBe(5)
+    expect(agg.deleted).toBe(1)
+    expect([...agg.authors]).toEqual(["a", "b"])
+    expect(agg.lastIso).toBe(newer.date)
+    expect(agg.lastMs).toBe(Date.parse(newer.date))
   })
 })

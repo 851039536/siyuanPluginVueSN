@@ -19,6 +19,8 @@ export interface FileAgg {
 export function aggregateFileStats(commits: NumstatCommit[]): Map<string, FileAgg> {
   const map = new Map<string, FileAgg>()
   for (const c of commits) {
+    // 同一提交可能改多个文件；最后修改时间只与提交时间有关，提到文件循环外只解析一次。
+    const ms = parseIsoMs(c.date)
     for (const f of c.files) {
       let agg = map.get(f.path)
       if (!agg) {
@@ -30,7 +32,6 @@ export function aggregateFileStats(commits: NumstatCommit[]): Map<string, FileAg
       agg.deleted += f.deleted
       agg.authors.add(c.author)
       // 按时间戳比较取最后修改：ISO 字符串字典序会因时区偏移符号 +/− 误判先后（如 +08:00 > -07:00）
-      const ms = parseIsoMs(c.date)
       if (ms > agg.lastMs) {
         agg.lastMs = ms
         agg.lastIso = c.date

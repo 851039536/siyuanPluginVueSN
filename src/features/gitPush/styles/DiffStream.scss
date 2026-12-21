@@ -33,6 +33,10 @@
 
 // 嵌入宿主动窗体（如提交信息修正弹窗的「改动审阅」页）：不套 Dialog 遮罩，占满宿主内容区
 .wt-stream-embedded {
+  // 宿主弹窗经 Teleport 到 body 后已脱离 .git-push-panel，取不到面板上的 diff 着色变量；
+  // 与独立弹窗 .wt-stream-dialog 同一口径，在嵌入根上重新注入，覆盖所有嵌入审阅宿主。
+  @include gp-diff-color-vars;
+
   display: flex;
   flex: 1;
   flex-direction: column;

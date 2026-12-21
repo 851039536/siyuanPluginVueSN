@@ -156,9 +156,11 @@ export function useProjectFilters(options: UseProjectFiltersOptions) {
   const filteredGroups = computed(() => (searchActive.value ? searchGroups.value : browseGroups.value))
 
   /** 搜索结果总数（搜索提示条与空态共用，避免各自 reduce 一遍） */
-  const searchResultCount = computed(() =>
-    searchGroups.value.reduce((sum, g) => sum + g.projects.length, 0),
-  )
+  const searchResultCount = computed(() => {
+    // 浏览态不读 searchGroups：否则空查询也会把全部分组匹配、排序一遍，而计数只在搜索态有意义
+    if (!searchActive.value) return 0
+    return searchGroups.value.reduce((sum, g) => sum + g.projects.length, 0)
+  })
 
   /** 切换标签筛选（创建新 Set 确保 Vue 响应式） */
   function toggleTag(tag: string) {

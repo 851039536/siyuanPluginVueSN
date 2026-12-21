@@ -1,8 +1,9 @@
 // gitPush 报告数据操作：numstat 提交日志 + 仓库生命周期 + 已跟踪文件 + 文件历史补丁（代码统计报告 / 行数统计共用）
 import type { GitExecutor } from "./GitExecutor"
 import type { IncrementalScan, KnownHashes } from "./incrementalScan"
-import { parseNumstatBlocks, type NumstatCommit } from "../reportMetrics"
+import { NUMSTAT_HEADER_LEGACY, NUMSTAT_HEADER_WITH_HASH, parseNumstatBlocks, type NumstatCommit } from "../reportMetrics"
 import { classifyFetchFailure, fetchFailureReason, ProjectFetchError } from "../utils/errors"
+import { buildNumstatLogArgs } from "../utils/gitDiffArgs"
 import { buildIncrementalScanArgs, parseIncrementalScanOutput } from "./incrementalScan"
 
 export type { IncrementalScan } from "./incrementalScan"
@@ -176,12 +177,11 @@ export class ReportOps {
    * 由调用方区分「仓库无提交」（合法空数据）与「命令失败」（无效路径/非仓库）。
    */
   async getNumstatLog(projectPath: string, since?: string, maxCount?: number): Promise<NumstatCommit[]> {
-    const args = [
-      "log", "--numstat", "--no-renames",
-      "--pretty=format:%x1e%an%x1f%aI",
-    ]
-    if (maxCount && maxCount > 0) args.push(`-${maxCount}`)
-    if (since) args.push(`--since=${since}`)
+    const args = buildNumstatLogArgs({
+      format: NUMSTAT_HEADER_LEGACY,
+      maxCount,
+      since,
+    })
     // 大仓库历史可能超过默认 30s，放宽到 60s
     const raw = await this.executor.execGit(projectPath, args, undefined, 60000)
     if (!raw) return []
@@ -195,11 +195,10 @@ export class ReportOps {
    * maxCount 仅取最近 N 条提交；git 失败/路径无效时抛出错误。
    */
   async getCommitStatsLog(projectPath: string, maxCount?: number): Promise<NumstatCommit[]> {
-    const args = [
-      "log", "--numstat", "--no-renames",
-      "--pretty=format:%x1e%h%x1f%an%x1f%aI%x1f%s",
-    ]
-    if (maxCount && maxCount > 0) args.push(`-${maxCount}`)
+    const args = buildNumstatLogArgs({
+      format: NUMSTAT_HEADER_WITH_HASH,
+      maxCount,
+    })
     // 与 getNumstatLog 一致的 60s 超时（大仓库历史可能超过默认 30s）
     const raw = await this.executor.execGit(projectPath, args, undefined, 60000)
     if (!raw) return []

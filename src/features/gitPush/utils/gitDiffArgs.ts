@@ -14,6 +14,62 @@ export const DIFF_SAFE_ARGS: readonly string[] = [
   "--no-relative",
 ]
 
+/**
+ * 只读 diff/show 的解析类输出（--numstat）共用防污染开关。
+ * 不含补丁专用的前缀/相对路径参数：numstat 调用方没有这些历史参数，不能借机改输出语义。
+ */
+export const NUMSTAT_SAFE_ARGS: readonly string[] = [
+  "--no-color",
+  "--no-ext-diff",
+  "--no-textconv",
+]
+
+export interface NumstatDiffArgsOptions {
+  /** 对比暂存区（git diff --cached） */
+  staged?: boolean
+  /** 将重命名拆成删旧 + 增新（git diff --no-renames） */
+  noRenames?: boolean
+  /** 两个 ref/树的范围端点（均省略 = 工作区） */
+  from?: string
+  to?: string
+  /** 限定路径（放在 -- 之后） */
+  paths?: readonly string[]
+}
+
+/** `git diff --numstat -z` 参数（变更集/对比范围/文件规模共用） */
+export function buildNumstatDiffArgs(opts: NumstatDiffArgsOptions = {}): string[] {
+  const args = ["diff", "--numstat", "-z"]
+  if (opts.noRenames) args.push("--no-renames")
+  args.push(...NUMSTAT_SAFE_ARGS)
+  if (opts.staged) args.push("--cached")
+  if (opts.from) args.push(opts.from)
+  if (opts.to) args.push(opts.to)
+  if (opts.paths?.length) args.push("--", ...opts.paths)
+  return args
+}
+
+/** `git show --numstat -z` 参数：只看某次提交的文件规模，不输出提交信息头 */
+export function buildShowNumstatArgs(hash: string): string[] {
+  return ["show", "--numstat", "-z", ...NUMSTAT_SAFE_ARGS, "--format=", hash]
+}
+
+export interface NumstatLogArgsOptions {
+  /** `--pretty=format:` 的格式串；必须与 parseNumstatBlocks 的 header 段数匹配 */
+  format: string
+  /** 仅取最近 N 条 */
+  maxCount?: number
+  /** 时间过滤（git 的 --since 语法） */
+  since?: string
+}
+
+/** `git log --numstat --no-renames` 参数（报告/行数统计/增量扫描共用） */
+export function buildNumstatLogArgs(opts: NumstatLogArgsOptions): string[] {
+  const args = ["log", "--numstat", "--no-renames", `--pretty=format:${opts.format}`]
+  if (opts.maxCount && opts.maxCount > 0) args.push(`-${opts.maxCount}`)
+  if (opts.since) args.push(`--since=${opts.since}`)
+  return args
+}
+
 export interface WorktreeDiffArgsOptions {
   /** 暂存区范围（git diff --cached） */
   staged?: boolean

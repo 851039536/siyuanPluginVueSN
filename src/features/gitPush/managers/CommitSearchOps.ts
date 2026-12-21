@@ -6,7 +6,7 @@
 // 性能口径：`-S`（pickaxe）会让 git 对每条历史提交算一遍 diff，大仓库上明显更慢，
 // 所以统一给更长的超时；条数默认 200、上限 500，避免一次把全量历史读进渲染层。
 import type { CommitLogEntry } from "../types/storage"
-import { parseCommitLog } from "../utils/gitOutput"
+import { COMMIT_LOG_FORMAT, parseCommitLog } from "../utils/gitOutput"
 import type { GitExecutor } from "./GitExecutor"
 
 /** 默认返回条数 */
@@ -43,8 +43,6 @@ export interface CommitSearchResult {
   truncated: boolean
 }
 
-/** 与 WorktreeOps.getCommitLog 相同的 6 行格式（改一处必须同步另一处） */
-const LOG_FORMAT = "%H%n%s%n%an%n%ar%n%aI%n%P%x1f%D"
 /** pickaxe 遍历历史较慢，给 120s（本地默认 60s 不够） */
 const SEARCH_TIMEOUT_MS = 120_000
 
@@ -99,7 +97,7 @@ export class CommitSearchOps {
       "log",
       "--no-color",
       `--max-count=${limit}`,
-      `--format=${LOG_FORMAT}`,
+      `--format=${COMMIT_LOG_FORMAT}`,
     ]
     if (message) args.push("--regexp-ignore-case", `--grep=${message}`)
     if (author) args.push(`--author=${author}`)
@@ -128,7 +126,7 @@ export class CommitSearchOps {
     try {
       raw = await this.executor.execGit(
         projectPath,
-        ["log", "-1", "--no-color", `--format=${LOG_FORMAT}`, id],
+        ["log", "-1", "--no-color", `--format=${COMMIT_LOG_FORMAT}`, id],
         undefined,
         SEARCH_TIMEOUT_MS,
       )

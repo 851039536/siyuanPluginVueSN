@@ -40,11 +40,23 @@ export function aggregateFileStats(commits: NumstatCommit[]): Map<string, FileAg
   return map
 }
 
+/**
+ * 编译扩展名黑名单过滤器：空数组/undefined = 不过滤；勾选 = 排除该后缀。
+ * 后缀比较沿用「大小写不敏感 + 任意后缀 endsWith」旧语义（不按扩展名边界重新解释）。
+ * 一次扫描/一次聚合应只编译一次，避免每个文件重复小写化整条路径和整个扩展名列表。
+ */
+export function compileFileFilter(extensions?: readonly string[]): (filePath: string) => boolean {
+  if (!extensions || extensions.length === 0) return () => true
+  const lowered = extensions.map(ext => ext.toLowerCase())
+  return (filePath: string): boolean => {
+    const lower = filePath.toLowerCase()
+    return !lowered.some(ext => lower.endsWith(ext))
+  }
+}
+
 /** 文件路径是否应纳入统计（extensions 黑名单排除语义：空数组/undefined = 不过滤，全部通过；勾选 = 排除该格式） */
 export function shouldIncludeFile(filePath: string, extensions?: string[]): boolean {
-  if (!extensions || extensions.length === 0) return true
-  const lower = filePath.toLowerCase()
-  return !extensions.some(ext => lower.endsWith(ext.toLowerCase()))
+  return compileFileFilter(extensions)(filePath)
 }
 
 /** 行数增量（新增/删除行） */
@@ -62,6 +74,7 @@ export function sumLineDeltas(
 ): { project: LineDelta, authors: Map<string, LineDelta> } {
   const project: LineDelta = { added: 0, deleted: 0 }
   const authors = new Map<string, LineDelta>()
+  const shouldInclude = compileFileFilter(extensions)
   for (const c of commits) {
     let agg = authors.get(c.author)
     if (!agg) {
@@ -69,7 +82,7 @@ export function sumLineDeltas(
       authors.set(c.author, agg)
     }
     for (const f of c.files) {
-      if (!shouldIncludeFile(f.path, extensions)) continue
+      if (!shouldInclude(f.path)) continue
       project.added += f.added
       project.deleted += f.deleted
       agg.added += f.added

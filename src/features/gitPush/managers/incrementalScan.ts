@@ -6,7 +6,8 @@
 // 生产侧改上限、改停止条件、改解析口径，用例照样绿。抽成注入执行器的纯函数后，
 // 用例直接 import 本模块，红线才真正有回归保护。
 import type { NumstatCommit } from "../reportMetrics"
-import { parseNumstatBlock } from "../reportMetrics"
+import { NUMSTAT_HEADER_WITH_HASH, parseNumstatBlock } from "../reportMetrics"
+import { buildNumstatLogArgs } from "../utils/gitDiffArgs"
 
 /** 单次增量扫描的提交上限（首次导入超大仓库时防止把 10MB maxBuffer 撑爆） */
 export const INCREMENTAL_MAX_COMMITS = 20000
@@ -34,11 +35,10 @@ export interface KnownHashes {
  * `-c core.quotepath=false` 由 GitExecutor.applyDefaultConfig 统一注入，此处不重复。
  */
 export function buildIncrementalScanArgs(): string[] {
-  return [
-    "log", "--numstat", "--no-renames",
-    "--pretty=format:%x1e%h%x1f%an%x1f%aI%x1f%s",
-    `-${INCREMENTAL_MAX_COMMITS}`,
-  ]
+  return buildNumstatLogArgs({
+    format: NUMSTAT_HEADER_WITH_HASH,
+    maxCount: INCREMENTAL_MAX_COMMITS,
+  })
 }
 
 /**

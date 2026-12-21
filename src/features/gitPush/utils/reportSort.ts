@@ -53,3 +53,20 @@ export function compareByDesc<T extends SortableRow>(
     return vb - va
   }
 }
+
+/**
+ * 批量按列降序排序，先为每行算一次排序键，避免比较器内重复 Date.parse。
+ * 返回新数组且不修改入参；同键用原始下标保持稳定顺序（与 compareByDesc 的相等返回 0 一致）。
+ */
+export function sortRowsByDesc<T extends SortableRow>(
+  rows: readonly T[],
+  key: HotspotSortKey | DebtSortKey,
+): T[] {
+  return rows
+    .map((row, index) => ({ row, index, value: valueOf(row, key) }))
+    .sort((a, b) => {
+      if (a.value === b.value) return a.index - b.index
+      return b.value - a.value
+    })
+    .map(({ row }) => row)
+}

@@ -145,7 +145,7 @@ import { createCoupledIndex, DEBT_TREND_META, inferDebtTrend } from "../../debtI
 import type { DebtTrend } from "../../debtInsights"
 import { relativeTime } from "../../utils"
 import type { DebtSortKey } from "../../utils/reportSort"
-import { compareByDesc } from "../../utils/reportSort"
+import { sortRowsByDesc } from "../../utils/reportSort"
 import EmptyState from "../common/EmptyState.vue"
 import DebtSummaryBar from "./DebtSummaryBar.vue"
 import DebtFileDetail from "./DebtFileDetail.vue"
@@ -222,8 +222,7 @@ const groups = computed<Array<{ sev: DebtSeverity, rows: DebtGroupRow[] }>>(() =
       sev,
       // 趋势/相对时间一次性预计算：模板只读字段，不调函数，
       // 消除每行每次渲染的 Date.parse 与新 style 对象分配
-      rows: (buckets.get(sev) ?? [])
-        .sort(compareByDesc<DebtFileRow>(sortKey.value))
+      rows: sortRowsByDesc<DebtFileRow>(buckets.get(sev) ?? [], sortKey.value)
         .map((row) => {
           const trend = inferDebtTrend(row)
           const meta = DEBT_TREND_META[trend]

@@ -20,11 +20,14 @@ import { getErrorMessage } from "@/utils/stringUtils"
 import { buildDiffContext, detectBinaryDiff } from "../utils/diffText"
 import { GitBufferOverflowError } from "../utils/errors"
 import {
+  buildNumstatDiffArgs,
   buildNoIndexDiffArgs,
   buildShowPatchArgs,
+  buildShowNumstatArgs,
   buildWorktreeDiffArgs,
 } from "../utils/gitDiffArgs"
 import {
+  COMMIT_LOG_FORMAT,
   parseBranches,
   parseChangesetDiff,
   parseCommitFiles,
@@ -248,9 +251,7 @@ export class WorktreeOps {
    */
   async getChangesetOverview(projectPath: string, staged = false): Promise<Record<string, NumstatEntry> | null> {
     try {
-      const args = ["diff", "--numstat", "-z", "--no-color", "--no-ext-diff", "--no-textconv"]
-      if (staged) args.push("--cached")
-      return parseNumstatZ(await this.executor.execGit(projectPath, args))
+      return parseNumstatZ(await this.executor.execGit(projectPath, buildNumstatDiffArgs({ staged })))
     } catch {
       return null
     }
@@ -576,15 +577,14 @@ export class WorktreeOps {
    * 仓库被删、路径失效、git 报错则抛出，交给调用方呈现错误态并进入失败冷却。
    */
   async getCommitLog(projectPath: string, count: number | "all" = 30): Promise<CommitLogEntry[]> {
-    // 每行一条的格式串；末行 `%P%x1f%D` = 完整父 hash + 引用装饰（0x1f 保证根提交行非空）。
+    // 格式串由 gitOutput.COMMIT_LOG_FORMAT 统一提供（末行 %P%x1f%D = 父 hash + 引用装饰）。
     // 解析见 utils/gitOutput.parseCommitLog。
     // %H 完整 hash 作为单一真源：UI 需要短展示时自行截取前 7 位；修正/删除/打 Tag 等
     // 后续 git 定位直接拿完整 hash（短 hash 在大仓库有歧义风险，见 HistoryRewriter 注释）
-    const format = "%H%n%s%n%an%n%ar%n%aI%n%P%x1f%D"
     // "all" 加上限保护（COMMIT_LOG_ALL_LIMIT）：全量输出在大仓库可能超 10MB maxBuffer 直接 reject
     const args = count === "all"
-      ? ["log", "-n", String(COMMIT_LOG_ALL_LIMIT), `--format=${format}`]
-      : ["log", `-${count}`, `--format=${format}`]
+      ? ["log", "-n", String(COMMIT_LOG_ALL_LIMIT), `--format=${COMMIT_LOG_FORMAT}`]
+      : ["log", `-${count}`, `--format=${COMMIT_LOG_FORMAT}`]
     const raw = await this.executor.execGit(projectPath, args)
     if (!raw) return []
     return parseCommitLog(raw)
@@ -854,16 +854,7 @@ export class WorktreeOps {
    */
   async getCommitChangesetOverview(projectPath: string, hash: string): Promise<Record<string, NumstatEntry> | null> {
     try {
-      const raw = await this.executor.execGit(projectPath, [
-        "show",
-        "--numstat",
-        "-z",
-        "--no-color",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--format=",
-        hash,
-      ])
+      const raw = await this.executor.execGit(projectPath, buildShowNumstatArgs(hash))
       return parseNumstatZ(raw)
     } catch {
       return null

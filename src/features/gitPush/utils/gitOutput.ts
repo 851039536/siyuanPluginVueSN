@@ -389,6 +389,13 @@ export function parseStashList(raw: string): StashEntry[] {
 }
 
 /**
+ * 提交日志格式：固定 6 行一条，须与 {@link parseCommitLog} 严格配套。
+ * 所有调用 `git log --format=...` 并交给 parseCommitLog 的地方共用这份串，
+ * 避免某个调用点单独加字段后把六行结构切错位。
+ */
+export const COMMIT_LOG_FORMAT = "%H%n%s%n%an%n%ar%n%aI%n%P%x1f%D"
+
+/**
  * 解析 `git log --format=%H%n%s%n%an%n%ar%n%aI%n%P%x1f%D`（固定 6 行一条）输出。
  * 依赖 %s(subject) 单行，勿加入 %b(body) 等多行字段，否则固定切分错位。
  *

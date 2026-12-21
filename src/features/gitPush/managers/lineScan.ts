@@ -12,6 +12,7 @@
 // 本模块刻意不 import 任何思源运行时模块，纯函数 + 注入 fs，便于在 Node 单测中直接验证。
 import type { FileLinesRecord } from "./LineStatsStore"
 import { getNodeFsPathOs } from "@/utils/nodeModules"
+import { countTextLines } from "../utils/lineStats"
 
 /** 超过 2MB 的文件不读内容（压缩包/二进制/锁文件），与 reportMetrics.countFileLines 同口径 */
 export const FILE_LINES_MAX_BYTES = 2 * 1024 * 1024
@@ -185,10 +186,11 @@ export function scanProjectFileLines(
         readCount++
         continue
       }
-      const stat = fs.statSync(abs)
-      isFile = stat.isFile()
-      mtimeMs = Math.round(stat.mtimeMs)
-      size = stat.size
+      // lstat 已给出普通文件的全部判据；再 stat 一次只会重复同一 inode 的系统调用。
+      // 符号链接在上一分支已提前返回，故这里不需要跟随链接取靶文件信息。
+      isFile = lstat.isFile()
+      mtimeMs = Math.round(lstat.mtimeMs)
+      size = lstat.size
     } catch {
       // 文件在 ls-files 之后被删除/移动：记 null 并清空判据，下次必然重扫
       files.push({
@@ -232,8 +234,7 @@ export function scanProjectFileLines(
     if (size <= FILE_LINES_MAX_BYTES) {
       try {
         const content = fs.readFileSync(abs, "utf8") as string
-        const parts = content.split("\n")
-        lines = parts.length - (parts[parts.length - 1] === "" ? 1 : 0)
+        lines = countTextLines(content)
       } catch {
         lines = null
       }

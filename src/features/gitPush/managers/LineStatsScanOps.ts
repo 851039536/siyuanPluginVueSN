@@ -8,7 +8,8 @@ import type { LineStatsStore, ProjectStatsRecord } from "./LineStatsStore"
 import type { ReportOps } from "./ReportOps"
 import type { GitProject } from "../types/storage"
 import { resolveValidPath } from "../utils"
-import { resolveRepoIdentity, scanProjectFileLines, sumScannedLines } from "./lineScan"
+import { summarizeLineEntries } from "../utils/lineStats"
+import { resolveRepoIdentity, scanProjectFileLines } from "./lineScan"
 
 export interface LineStatsScanDeps {
   getLineStatsStore(): Promise<LineStatsStore | null>
@@ -68,13 +69,12 @@ export async function scanProjectLineStats(
   // ── 快路径 1：HEAD 未变 → 直接复用（零 ls-files、零 statSync、零读盘）──
   if (identityMatch && !forceRescan) {
     const files = store!.getFileLines(project.id)
-    let totalLines = 0
-    let fileCount = 0
-    for (const [p, rec] of files) {
-      if (rec.lines === null || !shouldInclude(p)) continue
-      totalLines += rec.lines
-      fileCount++
-    }
+    const { totalLines, fileCount, fileLines } = summarizeLineEntries(
+      (function* (): Generator<{ path: string, lines: number | null }> {
+        for (const [path, rec] of files) yield { path, lines: rec.lines }
+      })(),
+      shouldInclude,
+    )
     // 历史根时间：**本次探测值优先，缓存值仅作探测失败时的兜底**。
     //
     // 为什么不能反过来（先用缓存）：旧实现用 `git log --reverse -1` 取「首个提交」，
@@ -96,8 +96,6 @@ export async function scanProjectLineStats(
         // 补写失败不影响返回（下次仍会尝试）
       }
     }
-    const fileLines = new Map<string, number | null>()
-    for (const [p, rec] of files) fileLines.set(p, rec.lines)
     return {
       totalLines,
       fileCount,
@@ -127,13 +125,7 @@ export async function scanProjectLineStats(
   // 大仓库的 stat 成本（约 93µs/文件）已由「只对变化文件读内容」抵消，
   // 且 git status 自身也要付出一次 220ms 级进程启动，收益本就有限。
   const scan = scanProjectFileLines(projectPath, trackedFiles, cachedFiles)
-  const totalLines = sumScannedLines(scan.files, shouldInclude)
-  let fileCount = 0
-  const fileLines = new Map<string, number | null>()
-  for (const f of scan.files) {
-    fileLines.set(f.path, f.lines)
-    if (f.lines !== null && shouldInclude(f.path)) fileCount++
-  }
+  const { totalLines, fileCount, fileLines } = summarizeLineEntries(scan.files, shouldInclude)
 
   // 历史根时间：与快路径同口径 —— **本次探测值优先**，缓存仅在探测失败时兜底。
   // （旧实现是「缓存有值就复用」，会把旧版 `git log --reverse -1` 写错的

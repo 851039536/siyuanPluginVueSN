@@ -207,7 +207,7 @@ import { computed, ref } from "vue"
 import { Icon } from "@iconify/vue"
 import { HOTSPOT_LEVEL_META, HOTSPOT_LEVEL_ORDER } from "../../types"
 import type { HotspotSortKey } from "../../utils/reportSort"
-import { compareByDesc } from "../../utils/reportSort"
+import { sortRowsByDesc } from "../../utils/reportSort"
 import { fmtTemplate } from "../../utils/i18nFormat"
 import { splitPath } from "../../utils/reportFormat"
 import { getNodeFsPathOs } from "@/utils/nodeModules"
@@ -246,8 +246,8 @@ const preparedHotspots = computed(() => {
       lastModifiedText: h.lastModified ? relativeTime(h.lastModified, props.i18n) : "-",
     }
   })
-  rows.sort(compareByDesc<typeof rows[number]>(sortKey.value))
-  return sortAsc.value ? rows.reverse() : rows
+  const sorted = sortRowsByDesc(rows, sortKey.value)
+  return sortAsc.value ? sorted.reverse() : sorted
 })
 
 /**

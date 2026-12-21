@@ -4,6 +4,7 @@
 import type { GitProject } from "../types/storage"
 import { getNodeFsPathOs } from "@/utils/nodeModules"
 import { resolveValidPath } from "../utils/project"
+import { countTextLines } from "../utils/lineStats"
 
 /**
  * 超过 2MB 的文件视为不可读（压缩包/锁文件/二进制，避免整读大文件）。
@@ -31,8 +32,7 @@ function readLineCountAt(fs: typeof import("node:fs"), abs: string): number | nu
     const stat = fs.statSync(abs)
     if (!stat.isFile() || stat.size > LOC_READ_MAX_BYTES) return null
     const content = fs.readFileSync(abs, "utf8") as string
-    const lines = content.split("\n")
-    return lines.length - (lines[lines.length - 1] === "" ? 1 : 0)
+    return countTextLines(content)
   } catch {
     return null
   }

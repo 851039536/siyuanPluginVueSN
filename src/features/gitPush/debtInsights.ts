@@ -67,6 +67,11 @@ export function createCoupledIndex(files: DebtFileRow[]): { get(path: string): C
     if (list) list.push(f)
     else byDate.set(key, [f])
   }
+  // 每个日期桶在索引建立时稳定排序一次；get() 只过滤自身并投影。
+  // 旧实现在每次 get() 重排整桶，同一天有 N 个文件时是 N 次 O(N log N)。
+  for (const bucket of byDate.values()) {
+    bucket.sort((a, b) => b.modCount - a.modCount)
+  }
   const byPath = new Map(files.map((f) => [f.path, f]))
   // 结果缓存：展开行会随父组件重渲染反复取同一 path，避免重复的 filter + sort
   const cache = new Map<string, CoupledFile[]>()
@@ -78,7 +83,6 @@ export function createCoupledIndex(files: DebtFileRow[]): { get(path: string): C
       if (!self) return []
       const peers = (byDate.get(dateKey(self.lastModified)) ?? [])
         .filter((p) => p.path !== path)
-        .sort((a, b) => b.modCount - a.modCount)
       const result = peers.map((p) => ({ path: p.path, modCount: p.modCount, riskScore: p.riskScore, severity: p.severity }))
       cache.set(path, result)
       return result

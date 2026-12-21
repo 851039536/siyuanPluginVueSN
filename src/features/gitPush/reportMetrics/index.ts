@@ -13,10 +13,10 @@
 
 // ── 解析层 ──
 export type { NumstatCommit } from "./types"
-export { parseNumstatBlock, parseNumstatBlocks } from "./parseNumstat"
+export { NUMSTAT_HEADER_LEGACY, NUMSTAT_HEADER_WITH_HASH, parseNumstatBlock, parseNumstatBlocks } from "./parseNumstat"
 
 // ── 聚合层 ──
-export { aggregateFileStats, shouldIncludeFile, sumAuthorLines, sumLineDeltas, sumProjectLines } from "./aggregateFile"
+export { aggregateFileStats, compileFileFilter, shouldIncludeFile, sumAuthorLines, sumLineDeltas, sumProjectLines } from "./aggregateFile"
 export type { LineDelta } from "./aggregateFile"
 export { calcMovingAverage7, collapseDailyStats, MAX_CANDLES } from "./dailyStats"
 

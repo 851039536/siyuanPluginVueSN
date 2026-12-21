@@ -20,7 +20,7 @@ import {
 } from "vue"
 import { getNodeFsPathOs } from "@/utils/nodeModules"
 import { analyzeCommitRuleCompliance } from "../commitRuleChecker"
-import { shouldIncludeFile } from "../reportMetrics"
+import { compileFileFilter } from "../reportMetrics"
 import {
   clampDiffContextBudget,
   clampMaxBodyLineLength,
@@ -325,7 +325,7 @@ export function useCommitAnalysis(
    * HEAD 变化时逐文件 statSync 比对 mtime/size，只重读变化的文件（详见 managers/lineScan.ts）。
    */
   async function fetchProjectLineStats(p: GitProject, _path: string) {
-    return manager.scanProjectLineStats(p, (f) => shouldIncludeFile(f, selectedExtensions.value))
+    return manager.scanProjectLineStats(p, compileFileFilter(selectedExtensions.value))
   }
 
   /**
@@ -856,7 +856,7 @@ export function useCommitAnalysis(
         lastCommit,
       } = await manager.scanProjectLineStats(
         p,
-        (f) => shouldIncludeFile(f, selectedExtensions.value),
+        compileFileFilter(selectedExtensions.value),
         true,
       )
       // 单项目扫描结束，开始更新排行/汇总/缓存

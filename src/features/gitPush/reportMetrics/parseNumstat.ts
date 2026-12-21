@@ -2,6 +2,11 @@
 // 子模块间直连 import（不走 barrel 防环）；Node 单测可加载（禁 import "../utils" / "../types" 桶）。
 import type { NumstatCommit } from "./types"
 
+/** 旧格式 header：作者/日期（报告视图） */
+export const NUMSTAT_HEADER_LEGACY = "%x1e%an%x1f%aI"
+/** 4 段 header：短 hash/作者/日期/主题（行数统计与增量扫描） */
+export const NUMSTAT_HEADER_WITH_HASH = "%x1e%h%x1f%an%x1f%aI%x1f%s"
+
 /**
  * 去除 git 路径的首尾引号（与 WorktreeOps 同策略）。
  * 只剥引号、不解 C 风格转义：路径含换行/制表符/双引号，或非 ASCII 而被 core.quotePath 八进制转义时，

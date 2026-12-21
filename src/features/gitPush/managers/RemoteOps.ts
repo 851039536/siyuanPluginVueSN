@@ -20,8 +20,9 @@ import { redactUrlCredentials } from "../utils/redact"
 // 直连纯模块而非 "../utils" 桶：桶会转出依赖运行时 "siyuan" 的模块，
 // 使 RemoteOps 无法在 Node 单测环境加载（fetchBehind.git.spec.ts 需要真实实例）
 import { getProjectRemoteName, getProjectRemoteNames, hasUnpushedCommits, mayAttemptPush, orderRemotesForBackgroundCheck } from "../utils/platform"
-import { parseAheadBehind, parseCherryMark, parseCommitLog, parseCommitNumstatZ, parseNumstatZ } from "../utils/gitOutput"
+import { COMMIT_LOG_FORMAT, parseAheadBehind, parseCherryMark, parseCommitLog, parseCommitNumstatZ, parseNumstatZ } from "../utils/gitOutput"
 import type { CommitNumstat, NumstatEntry } from "../utils/gitOutput"
+import { buildNumstatDiffArgs } from "../utils/gitDiffArgs"
 import { buildBranchFetchArgs, buildFullFetchArgs, isMissingRemoteRefError, isUnknownOptionError } from "../utils/fetchArgs"
 import { attachCommitStats, markContentEquivalence, splitDivergedFiles } from "../utils/remoteCompare"
 import { enhanceRemoteError } from "../utils/pushError"
@@ -165,12 +166,6 @@ function createRemoteProgressSink(
 
 /** 路径回退告警文案：全部已知路径都不存在、只能退回项目主路径时使用（多处 remote 操作共用一份，避免文案漂移） */
 const PATH_FALLBACK_WARNING = "⚠ 所有已知路径均不存在，已回退主路径，请检查项目路径配置"
-
-/**
- * 提交日志格式：与 `parseCommitLog` 严格配套（固定 6 行一条，勿加 %b 等多行字段）。
- * 与 WorktreeOps.getCommitLog 的格式串保持一致，改一处必须同步另一处。
- */
-const COMMIT_LOG_FORMAT = "%H%n%s%n%an%n%ar%n%aI%n%P%x1f%D"
 
 /**
  * 「远程差异提交」单侧明细上限。
@@ -943,17 +938,7 @@ export class RemoteOps {
    * 这样「远程把 a→b、本地改了 a」也能被重叠集合识别出来（保守判冲突，不漏报）。
    */
   private async numstatRange(cwd: string, from: string, to: string): Promise<Record<string, NumstatEntry>> {
-    const raw = await this.executor.execGit(cwd, [
-      "diff",
-      "--numstat",
-      "-z",
-      "--no-renames",
-      "--no-color",
-      "--no-ext-diff",
-      "--no-textconv",
-      from,
-      to,
-    ])
+    const raw = await this.executor.execGit(cwd, buildNumstatDiffArgs({ noRenames: true, from, to }))
     return parseNumstatZ(raw)
   }
 

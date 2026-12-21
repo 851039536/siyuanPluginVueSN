@@ -8,10 +8,9 @@ import type {
 } from "../types/report"
 import { DEBT_SEVERITY_ORDER, HOTSPOT_LEVEL_ORDER } from "../types/report"
 import type { NumstatCommit } from "./types"
-import { aggregateAuthorStats } from "./aggregateAuthor"
-import { aggregateFileStats, type FileAgg } from "./aggregateFile"
-import { aggregateDailyStats } from "./dailyStats"
-import { buildRhythmStats, emptyRhythmStats } from "./rhythm"
+import { accumulateReportCommits } from "./accumulate"
+import type { FileAgg } from "./aggregateFile"
+import { emptyRhythmStats } from "./rhythm"
 import {
   debtRiskScore,
   debtSeverity,
@@ -46,8 +45,9 @@ export function buildReportData(
   commits: NumstatCommit[],
   rangeLabel: string,
 ): CodeReportData {
-  const authors = aggregateAuthorStats(commits)
-  const fileMap = aggregateFileStats(commits)
+  // 四路聚合一次遍历取齐（原四次全量遍历各扫一遍 commits×files、各解析一次日期）；
+  // 口径等价由 accumulate.spec.ts 对拍锁定，下方组装逻辑不变
+  const { authors, fileMap, dailyStats, rhythm } = accumulateReportCommits(commits)
 
   // 作者 Top 修改文件详情查找表（供文件详情弹窗随机访问；完全由已聚合的 fileMap 派生，零 IO）
   const fileDetailsMap: Record<string, FileStatRow> = {}
@@ -188,8 +188,8 @@ export function buildReportData(
     hotspots: hotspotRows.slice(0, HOTSPOT_LIMIT),
     hotspotSummary,
     suggestionKey: suggestionKeyName,
-    dailyStats: aggregateDailyStats(commits),
-    rhythm: buildRhythmStats(commits),
+    dailyStats,
+    rhythm,
     analyzedFiles: totalFiles,
     fileDetailsMap,
   }

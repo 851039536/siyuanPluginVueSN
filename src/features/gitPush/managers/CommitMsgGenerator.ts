@@ -17,6 +17,7 @@ import { getErrorMessage } from "@/utils/stringUtils"
 import { fixCommitMessageHeuristically, looksLikeAiReasoning, normalizeCommitMessageFormat } from "../commitRuleChecker"
 import { NO_DIFF_COMMIT_MESSAGE } from "../types/commitMsg"
 import { buildDiffContext } from "../utils"
+import { saveStrict } from "../utils/strictSave"
 import {
   buildCommitFixPrompt,
   buildCommitFixPromptDeep,
@@ -413,6 +414,6 @@ export class CommitMsgGenerator {
   }
 
   async saveCommitTemplates(templates: CommitTemplate[]): Promise<void> {
-    await this.storage.commitTemplates.save(templates)
+    await saveStrict(this.storage.commitTemplates, templates, "git-push-commit-templates")
   }
 }

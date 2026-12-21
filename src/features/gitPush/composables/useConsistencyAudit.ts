@@ -16,6 +16,7 @@ import { classifyAheadBehind, getProjectRemoteNames } from "../utils/platform"
 import { resolveValidPath } from "../utils/project"
 import { poolProcess } from "../utils/runtime"
 import { getErrorMessage } from "@/utils/stringUtils"
+import { saveStrict } from "../utils/strictSave"
 
 /**
  * 一致性分析的项目并发上限。
@@ -83,14 +84,14 @@ export function useConsistencyAudit(
   }
   void loadCache()
 
-  /** 保存当前结果到持久化缓存 */
+  /** 保存当前结果到持久化缓存（缓存是纯加速手段：失败只告警，不推翻本次分析结果） */
   async function saveCache() {
     try {
-      await manager.storage.consistencyCache.save({
+      await saveStrict(manager.storage.consistencyCache, {
         analyzedAt: analyzedAt.value,
         projectLimit: projectLimit.value,
         rows: rows.value,
-      })
+      }, "git-push-consistency-cache")
     } catch (e: unknown) {
       console.warn("[gitPush] 一致性分析：保存缓存失败", getErrorMessage(e))
     }

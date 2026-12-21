@@ -6,6 +6,7 @@ import {
   ref,
 } from "vue"
 import { DEFAULT_COMMIT_RULE_CONFIG } from "../types"
+import { saveStrict } from "../utils/strictSave"
 
 /** 修正前置状态（单条与批量弹窗各自采集，判定优先级共用） */
 export interface CommitBlockedState {
@@ -50,10 +51,16 @@ export function useCommitFixCommon(
     ruleConfig.value = rules
   }
 
-  /** 切换提交时间策略并即时持久化（下次打开弹窗恢复选择） */
+  /** 切换提交时间策略并即时持久化（下次打开弹窗恢复选择；保存失败回退并抛错） */
   async function onDateChoiceChange(preserve: boolean) {
+    const previous = preserveDate.value
     preserveDate.value = preserve
-    await manager.storage.commitFixPrefs.save({ preserveDate: preserve })
+    try {
+      await saveStrict(manager.storage.commitFixPrefs, { preserveDate: preserve }, "git-push-commitfix-prefs")
+    } catch (e) {
+      preserveDate.value = previous
+      throw e
+    }
   }
 
   function handleKeydown(e: KeyboardEvent) {

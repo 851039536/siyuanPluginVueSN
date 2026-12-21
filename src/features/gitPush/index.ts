@@ -47,10 +47,15 @@ async function initScriptPidPersistence(plugin: Plugin): Promise<void> {
       if (typeof pid === "number" && !current.has(pid)) killOrphanPid(pid)
     }
   }
-  await storage.save(SCRIPT_PID_KEY, scriptSessions.listRunningPids())
+  // pid 落盘失败不阻断功能（下次启动清扫会按磁盘旧值补杀），但必须告警可见；
+  // 此处用底层布尔契约并检查返回值——本文件走 PluginStorage 直连，非 TypedStorage 槽位
+  const initialSaved = await storage.save(SCRIPT_PID_KEY, scriptSessions.listRunningPids())
+  if (!initialSaved) console.warn("[gitPush] 脚本会话 pid 落盘失败，本次会话进程可能在下次启动被误判为遗留")
   if (pidPersistWired) return
   pidPersistWired = true
   scriptSessions.onPidsChange(() => {
-    void storage.save(SCRIPT_PID_KEY, scriptSessions.listRunningPids())
+    void storage.save(SCRIPT_PID_KEY, scriptSessions.listRunningPids()).then((ok) => {
+      if (!ok) console.warn("[gitPush] 脚本会话 pid 落盘失败")
+    })
   })
 }

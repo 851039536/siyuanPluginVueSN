@@ -13,6 +13,7 @@ import { resolveValidPath } from "../utils/project"
 import { batchRowSpace, summarizeBatchRows } from "../utils/repoClean"
 import { isCanceledError } from "../utils/errors"
 import { createRunLease } from "../utils/runLease"
+import { saveStrict } from "../utils/strictSave"
 
 /**
  * 项目级并发（深度模式）。
@@ -198,13 +199,14 @@ export function useRepoCleanBatch(
       }))
     if (persisted.length === 0) return
     try {
-      await manager.storage.repoCleanBatchCache.save({
+      await saveStrict(manager.storage.repoCleanBatchCache, {
         scannedAt: cachedAt.value || new Date().toISOString(),
         // 顶层阈值只服务旧缓存兼容；真实口径已逐行存在 summary.thresholdMb
         thresholdMb: thresholdMb.value,
         rows: persisted,
-      })
+      }, "git-push-repoclean-batch")
     } catch (e: unknown) {
+      // 缓存是纯加速手段：写入失败只告警，不推翻本次扫描结果
       console.warn("[gitPush] 全部项目体检：保存缓存失败", getErrorMessage(e))
     }
   }

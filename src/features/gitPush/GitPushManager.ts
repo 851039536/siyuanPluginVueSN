@@ -126,6 +126,7 @@ import {
   poolProcess,
 } from "./utils"
 import type { ProjectTransferPayload } from "./utils/projectTransferExport"
+import { saveStrict } from "./utils/strictSave"
 
 /** 索引状态查询的并发上限（旧 meta 回填需数一遍 NDJSON 行数；限流压住设置面板打开时的 IO 峰值） */
 const INDEX_STATUS_LOAD_CONCURRENCY = 4
@@ -387,14 +388,15 @@ export class GitPushManager {
     return store
   }
 
-  /** 索引元数据持久化（索引写盘后由调用方触发；失败仅告警，不影响本次统计结果） */
+  /** 索引元数据持久化（索引写盘后由调用方触发；失败仅告警，不影响本次统计结果——
+   *  索引是纯缓存，下次启动会按 HEAD 判据重建，meta 槽写失败不推翻已算出的统计） */
   async persistIndexMeta(): Promise<void> {
     if (!this.commitIndex) return
     try {
-      await this.storage.indexMeta.save({
+      await saveStrict(this.storage.indexMeta, {
         version: INDEX_META_VERSION,
         projects: this.commitIndex.getProjectMetas(),
-      })
+      }, "git-push-index-meta")
     } catch (e) {
       console.warn("[gitPush] 索引元数据持久化失败", e)
     }
@@ -408,9 +410,9 @@ export class GitPushManager {
     await this.persistIndexMeta()
   }
 
-  /** 索引开关（关闭后统计路径回退直接跑 git） */
+  /** 索引开关（关闭后统计路径回退直接跑 git；保存失败抛错，不谎报已切换） */
   async setIndexEnabled(on: boolean): Promise<void> {
-    await this.storage.indexEnabled.save(on)
+    await saveStrict(this.storage.indexEnabled, on, "git-push-index-enabled")
   }
 
   /** 读取索引开关 */
@@ -423,9 +425,9 @@ export class GitPushManager {
     return clampIndexMaxCommits(await this.storage.indexMaxCommits.loadOrDefault())
   }
 
-  /** 设置单项目索引提交上限（钳位后持久化；下次扫描生效） */
+  /** 设置单项目索引提交上限（钳位后持久化；下次扫描生效；保存失败抛错） */
   async setIndexMaxCommits(n: number): Promise<void> {
-    await this.storage.indexMaxCommits.save(clampIndexMaxCommits(n))
+    await saveStrict(this.storage.indexMaxCommits, clampIndexMaxCommits(n), "git-push-index-max-commits")
   }
 
   // ── 行数统计（存量行数 + 仓库生命周期，增量扫描 + JSON 缓存复用）──
@@ -829,10 +831,9 @@ export class GitPushManager {
 
   /**
    * 记录本次扫描目录并持久化，供下次打开导入弹窗预填。
-   * 注意是 `await` 而非 `return`：`TypedStorage.save` 返回 `Promise<boolean>`，
-   * 直接 return 会让返回类型 `Promise<void>` 不匹配（保存失败无需向上传播）。
+   * 走严格保存：失败抛错由上层提示，不得静默丢弃本次扫描目录记录。
    */
-  async setScanDir(dir: string): Promise<void> { await this.storage.scanDir.save(dir) }
+  async setScanDir(dir: string): Promise<void> { await saveStrict(this.storage.scanDir, dir, "git-push-scan-dir") }
 
   // ── 实时探测配置（三层：文件监听 / 工作区轮询 / 网络轮询）──
 
@@ -841,9 +842,9 @@ export class GitPushManager {
     return clampProbeConfig(await this.storage.probeConfig.loadOrDefault())
   }
 
-  /** 保存实时探测配置（归一化后落盘，保证内存与磁盘口径一致） */
+  /** 保存实时探测配置（归一化后落盘，保证内存与磁盘口径一致；保存失败抛错） */
   async setProbeConfig(config: Partial<ProbeConfig>): Promise<void> {
-    await this.storage.probeConfig.save(clampProbeConfig(config))
+    await saveStrict(this.storage.probeConfig, clampProbeConfig(config), "git-push-probe-config")
   }
 
   /** 读取「需同步」后台检查的平台白名单（缺省/非法回落全部平台） */
@@ -851,9 +852,9 @@ export class GitPushManager {
     return clampRemoteCheckPlatforms(await this.storage.remoteCheckPlatforms.loadOrDefault())
   }
 
-  /** 保存「需同步」后台检查的平台白名单（归一化后落盘） */
+  /** 保存「需同步」后台检查的平台白名单（归一化后落盘；保存失败抛错） */
   async setRemoteCheckPlatforms(platforms: PlatformKey[]): Promise<void> {
-    await this.storage.remoteCheckPlatforms.save(clampRemoteCheckPlatforms(platforms))
+    await saveStrict(this.storage.remoteCheckPlatforms, clampRemoteCheckPlatforms(platforms), "git-push-remote-check-platforms")
   }
 
   cancelOp(id: string, action?: "push" | "pull"): void { return this.executor.cancelOp(id, action) }
@@ -937,7 +938,7 @@ export class GitPushManager {
     try {
       const cache = await this.storage.reportCache.loadOrDefault()
       if (cache.projectId === id) {
-        await this.storage.reportCache.save({ projectId: "", range: cache.range, generatedAt: "", report: null })
+        await saveStrict(this.storage.reportCache, { projectId: "", range: cache.range, generatedAt: "", report: null }, "git-push-report-cache")
       }
     } catch (e) {
       console.warn("[gitPush] 清理已删项目的报告缓存失败", e)

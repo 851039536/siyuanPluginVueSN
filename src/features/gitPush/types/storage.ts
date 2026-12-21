@@ -14,6 +14,7 @@ import { DEFAULT_REMOTE_CHECK_PLATFORMS } from "./remoteCheckPlatforms"
 import type { PushProfile } from "./pushProfile"
 import { PluginStorage } from "@/utils/pluginStorage"
 import { TypedStorage } from "@/utils/typedStorage"
+import { saveStrict } from "../utils/strictSave"
 
 /** 未分组分类的 ID（魔法字符串收敛为单一常量） */
 export const UNGROUPED_ID = "__ungrouped__"
@@ -878,10 +879,10 @@ export class GitPushStorage {
 
   async init(): Promise<void> {
     const cats = await this.categories.loadOrDefault()
-    // 确保默认分类始终存在
+    // 确保默认分类始终存在（严格保存：失败抛错，不谎报初始化完成）
     if (!cats.some((c) => c.id === UNGROUPED_ID)) {
       cats.unshift(DEFAULT_UNGROUPED)
-      await this.categories.save(cats)
+      await saveStrict(this.categories, cats, "git-push-categories")
     }
     // 迁移旧项目：补 categoryId
     const projs = await this.projects.loadOrDefault()
@@ -892,7 +893,7 @@ export class GitPushStorage {
         needsSave = true
       }
     }
-    if (needsSave) await this.projects.save(projs)
+    if (needsSave) await saveStrict(this.projects, projs, "git-push-projects")
     // 一次性迁移：并发数默认值 3 → 10
     await this.migrateGitConcurrency()
   }
@@ -948,11 +949,11 @@ export class GitPushStorage {
     }
     // 仅当仍是历史默认值时才提升；其余值视为用户自定义，原样保留
     if (num === LEGACY_GIT_CONCURRENCY) {
-      // 必须检查写入结果：PluginStorage.save() **失败时不抛错、只返回 false**。
-      // 若忽略返回值继续落标记，会出现「值为 3 + 标记说已迁移」的永久不一致——
-      // 正是本迁移要避免的失效模式。
-      const written = await this.gitConcurrency.save(DEFAULT_GIT_CONCURRENCY)
-      if (!written) {
+      // 写入失败直接抛错到这里捕获并跳过落标记：若继续落标记，会出现
+      // 「值为 3 + 标记说已迁移」的永久不一致——正是本迁移要避免的失效模式。
+      try {
+        await saveStrict(this.gitConcurrency, DEFAULT_GIT_CONCURRENCY, "git-push-concurrency")
+      } catch {
         console.warn("[gitPush] 并发数升级写入失败，本次不落迁移标记（下次启动重试）")
         return
       }

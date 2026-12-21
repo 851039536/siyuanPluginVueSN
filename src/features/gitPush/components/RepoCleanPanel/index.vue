@@ -282,6 +282,7 @@ import RepoCleanOrphanNote from "./RepoCleanOrphanNote.vue"
 import RepoCleanScanBar from "./RepoCleanScanBar.vue"
 import RepoCleanSummary from "./RepoCleanSummary.vue"
 import { getErrorMessage } from "@/utils/stringUtils"
+import { saveStrict } from "../../utils/strictSave"
 import { showMessage } from "siyuan"
 import Button from "@/components/Button.vue"
 
@@ -543,13 +544,13 @@ watch(currentRepoPath, (next, prev) => {
   resetViewState()
 }, { flush: "sync" })
 
-/** 持久化偏好（切换项目/阈值/自动复核勾选时） */
+/** 持久化偏好（切换项目/阈值/自动复核勾选时；保存失败时回退选择并抛错，不谎报已保存） */
 async function persistPrefs() {
-  await props.manager.storage.repoCleanPrefs.save({
+  await saveStrict(props.manager.storage.repoCleanPrefs, {
     projectId: projectId.value,
     thresholdMb: thresholdMb.value,
     autoPruneRemote: autoPruneRemote.value,
-  })
+  }, "git-push-repoclean-prefs")
 }
 
 /** 当前扫描的取消句柄与代号：切换项目/阈值、卸载视图时用它作废在飞结果 */

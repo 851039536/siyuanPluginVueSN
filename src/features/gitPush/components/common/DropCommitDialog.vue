@@ -364,6 +364,7 @@ import { copyToClipboard } from "@/utils/domUtils"
 import { getNodeFsPathOs } from "@/utils/nodeModules"
 import { getErrorMessage } from "@/utils/stringUtils"
 import { useCopyFeedback } from "../../composables/useCopyFeedback"
+import { saveStrict } from "../../utils/strictSave"
 import { useDialogClose } from "../../composables/useDialogClose"
 import { useCommitReviewFiles } from "../../composables/useCommitReviewFiles"
 import { CARD_SERVICES_KEY } from "../../types"
@@ -520,12 +521,14 @@ function openReviewAt(file: FileChange) {
   openReviewTab()
 }
 
-/** 切换删除前自动备份：更新状态并即时持久化（下次打开弹窗恢复该选择） */
+/** 切换删除前自动备份：更新状态并即时持久化（下次打开弹窗恢复该选择；保存失败回退并告警） */
 async function onAutoBackupChange(val: boolean) {
+  const previous = autoBackup.value
   autoBackup.value = val
   try {
-    await manager.storage.dropCommitPrefs.save({ autoBackup: val })
+    await saveStrict(manager.storage.dropCommitPrefs, { autoBackup: val }, "git-push-dropcommit-prefs")
   } catch (e) {
+    autoBackup.value = previous
     console.error("[gitPush] 保存删除备份偏好失败:", e)
   }
 }

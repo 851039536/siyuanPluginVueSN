@@ -87,6 +87,44 @@ describe.skipIf(!hasGit())("ReportOps.getRepoLifecycle", () => {
     expect(lc.head).toBe("")
     expect(lc.lastDate).toBe("")
     expect(lc.rootDate).toBe("")
+    expect(lc.rootProbed).toBe(false)
+  })
+
+  it("headOnly 模式：只取 HEAD，rootDate 为空且 rootProbed 为 false", async () => {
+    const repo = join(dir, "headonly")
+    initRepo(repo, true)
+    const expectedHead = execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).trim()
+
+    const lc = await ops.getRepoLifecycle(repo, { headOnly: true })
+    expect(lc.head).toBe(expectedHead)
+    expect(lc.lastDate).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+    // 轻量模式不探测根时间：必须显式标记未探测，调用方不得据此回填已探测标记
+    expect(lc.rootDate).toBe("")
+    expect(lc.rootProbed).toBe(false)
+
+    // 同一仓库完整模式则应探测成功——证明 headOnly 的空值不是「探测失败」
+    const full = await ops.getRepoLifecycle(repo)
+    expect(full.rootDate).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+    expect(full.rootProbed).toBe(true)
+  })
+
+  it("headOnly 模式下空仓库语义与完整模式一致（不抛错、rootProbed 为 false）", async () => {
+    const repo = join(dir, "headonly-empty")
+    initRepo(repo, false)
+
+    const lc = await ops.getRepoLifecycle(repo, { headOnly: true })
+    expect(lc.head).toBe("")
+    expect(lc.rootDate).toBe("")
+    expect(lc.rootProbed).toBe(false)
+  })
+
+  it("正常仓库完整模式：rootProbed 为 true（根时间探测成功）", async () => {
+    const repo = join(dir, "probed")
+    initRepo(repo, true)
+
+    const lc = await ops.getRepoLifecycle(repo)
+    expect(lc.rootProbed).toBe(true)
+    expect(lc.rootDate).not.toBe("")
   })
 
   it("非仓库目录：**必须抛错**，不能伪装成空仓库", async () => {

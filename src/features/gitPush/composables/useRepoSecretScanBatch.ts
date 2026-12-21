@@ -23,6 +23,7 @@ import { getErrorMessage } from "@/utils/stringUtils"
 import { resolveValidPath } from "../utils/project"
 import { buildSecretScanView } from "../utils/secretResolution"
 import { isCanceledError } from "../utils/errors"
+import { saveStrict } from "../utils/strictSave"
 import { createRunLease } from "../utils/runLease"
 import type { SecretResolutionAccess } from "./useSecretResolutions"
 
@@ -194,15 +195,16 @@ export function useRepoSecretScanBatch(
       .map((row) => ({ ...row }))
     if (persisted.length === 0) return
     try {
-      await manager.storage.secretScanBatchCache.save({
+      await saveStrict(manager.storage.secretScanBatchCache, {
         scannedAt: scannedAt.value || new Date().toISOString(),
         scope: cachedScope.value,
         rows: persisted,
         ...(cachedResolutionRevision.value !== null
           ? { resolutionRevision: cachedResolutionRevision.value }
           : {}),
-      })
+      }, "git-push-secret-scan-batch")
     } catch (e: unknown) {
+      // 缓存是纯加速手段：写入失败只告警，不推翻本次扫描结果
       console.warn("[gitPush] 全部项目敏感信息扫描：保存缓存失败", getErrorMessage(e))
     }
   }

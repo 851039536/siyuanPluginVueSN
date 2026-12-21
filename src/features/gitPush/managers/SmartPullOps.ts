@@ -7,7 +7,7 @@ import type { ProjectStore } from "./ProjectStore"
 import type { ProjectWriteLock } from "./ProjectWriteLock"
 import type { RemoteOpResult } from "./RemoteOps"
 import type { RemoteOpOptions, PipelineStageKey } from "../types/pipeline"
-import { createGitProgressParser } from "../utils/gitProgress"
+import { createDualStreamProgressSink } from "../utils/gitProgress"
 import { parseAheadBehind, parseWorktreeStatusV2, findBlockingUntracked } from "../utils/gitOutput"
 import { getProjectRemoteName } from "../utils/platform"
 import { resolveValidPathWithSource } from "../utils/project"
@@ -104,32 +104,36 @@ export class SmartPullOps {
 
           // 3. 只更新远程跟踪引用，不动工作区（失败时工作区与分支均保持原状）
           emitStage("fetch")
-          // fetch 的真实进度统一映射到 fetch 阶段；stdout/stderr 各持一份解析器
-          const fetchParsers = {
-            stdout: createGitProgressParser(),
-            stderr: createGitProgressParser(),
-          }
-          await this.executor.execGit(
-            cwd,
-            ["fetch", "--progress", "--prune", remoteName],
-            signal,
-            undefined,
-            (chunk, stream) => {
-              for (const line of fetchParsers[stream].push(chunk)) {
-                // 只有数据接收/解包/解析增量的百分比有意义；枚举/计数/压缩的 100% 不能当传输进度
-                const percent = line.stage === "receiving" || line.stage === "unpacking" || line.stage === "resolving"
-                  ? line.percent
-                  : undefined
-                opts?.onProgress?.({
+          // fetch 的真实进度统一映射到 fetch 阶段；双流汇聚与 SmartPull 原手写双 parser 共用同一汇聚器，
+          // 并补上 flush：原实现漏冲刷尾部半行，fetch 收尾进度（如最后一段 Resolving deltas）永不抵达 UI
+          const fetchSink = opts?.onProgress
+            ? createDualStreamProgressSink({
+                mapEvent: (line) => ({
                   target,
-                  kind: "stage",
-                  stage: "fetch",
-                  percent,
+                  kind: "stage" as const,
+                  stage: "fetch" as const,
+                  // 只有数据接收/解包/解析增量的百分比有意义；枚举/计数/压缩的 100% 不能当传输进度
+                  percent: line.stage === "receiving" || line.stage === "unpacking" || line.stage === "resolving"
+                    ? line.percent
+                    : undefined,
                   detail: line.detail,
-                })
-              }
-            },
-          )
+                }),
+                emit: (event) => opts.onProgress?.(event),
+              })
+            : null
+          try {
+            await this.executor.execGit(
+              cwd,
+              ["fetch", "--progress", "--prune", remoteName],
+              signal,
+              undefined,
+              fetchSink ? (chunk, stream) => fetchSink.push(chunk, stream) : undefined,
+            )
+            fetchSink?.flush()
+          } catch (e) {
+            fetchSink?.flush()
+            throw e
+          }
           // 4. 远程分支必须存在，且相对 HEAD 的领先/落后关系可判定
           emitStage("inspect")
           const ref = `${remoteName}/${branch}`

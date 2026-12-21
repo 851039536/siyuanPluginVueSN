@@ -25,6 +25,7 @@ import {
   sanitizeSecretResolutionStore,
   secretMarksForRepo,
 } from "../utils/secretResolution"
+import { saveStrict } from "../utils/strictSave"
 
 /** 单项目扫描与全部项目扫描共用的标记访问面 */
 export interface SecretResolutionAccess {
@@ -72,8 +73,9 @@ export function useSecretResolutions(manager: GitPushManager, i18n: Record<strin
         loadError.value = String(i18n.repoCleanSecretMarkCryptoUnavailable ?? "当前环境不能安全生成标记标识")
         return
       }
-      const saved = await manager.storage.secretResolutionKey.save({ version: 1, secret })
-      if (!saved) {
+      try {
+        await saveStrict(manager.storage.secretResolutionKey, { version: 1, secret }, "secret-resolution-key")
+      } catch {
         loadError.value = String(i18n.repoCleanSecretMarkKeySaveFailed ?? "保存本地标记密钥失败")
         return
       }
@@ -157,11 +159,7 @@ export function useSecretResolutions(manager: GitPushManager, i18n: Record<strin
       }
       if (next === current) return true
       try {
-        const saved = await manager.storage.secretResolutions.save(next)
-        if (!saved) {
-          writeError.value = String(i18n.repoCleanSecretMarkSaveFailed ?? "保存本地标记失败，请重试")
-          return false
-        }
+        await saveStrict(manager.storage.secretResolutions, next, "secret-resolutions")
       } catch (error: unknown) {
         writeError.value = errorText(i18n, "repoCleanSecretMarkSaveFailed", "保存本地标记失败，请重试", error)
         return false

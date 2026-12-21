@@ -21,6 +21,7 @@ import {
   resolveValidPath,
 } from "../utils/project"
 import { normalizePathKey } from "../utils/pushProfile"
+import { saveStrict } from "../utils/strictSave"
 
 /** 递增计数器（与时间戳组合成唯一 ID，避免同毫秒碰撞） */
 let idCounter = 0
@@ -133,7 +134,7 @@ export class ProjectStore {
 
   /** 持久化并失效缓存（mutateProject 后统一调用） */
   private async saveProjects(projects: GitProject[]): Promise<void> {
-    await this.storage.projects.save(projects)
+    await saveStrict(this.storage.projects, projects, "git-push-projects")
     this.invalidateProjectCache()
   }
 
@@ -175,7 +176,7 @@ export class ProjectStore {
       }
       this.applyRemotesToProject(project, await this.detectRemotes(path))
       projects.push(project)
-      await this.storage.projects.save(projects)
+      await saveStrict(this.storage.projects, projects, "git-push-projects")
       this.invalidateProjectCache()
       if (tags && tags.length > 0) await this.syncGlobalTags()
       return project
@@ -196,7 +197,7 @@ export class ProjectStore {
       const idx = projects.findIndex((p) => p.id === id)
       if (idx !== -1) {
         projects.splice(idx, 1)
-        await this.storage.projects.save(projects)
+        await saveStrict(this.storage.projects, projects, "git-push-projects")
         this.invalidateProjectCache()
         await this.syncGlobalTags()
       }
@@ -298,7 +299,7 @@ export class ProjectStore {
     for (const p of projects) {
       if (p.tags) { for (const t of p.tags) { if (t) set.add(t) } }
     }
-    await this.storage.tags.save([...set].sort())
+    await saveStrict(this.storage.tags, [...set].sort(), "git-push-tags")
   }
 
   /** 读取全局标签缓存 */
@@ -445,7 +446,7 @@ export class ProjectStore {
         order: cats.length,
       }
       cats.push(cat)
-      await this.storage.categories.save(cats)
+      await saveStrict(this.storage.categories, cats, "git-push-categories")
       return cat
     })
   }
@@ -462,7 +463,7 @@ export class ProjectStore {
       if (data.name !== undefined) next.name = data.name
       if (data.color !== undefined) next.color = data.color
       cats[idx] = next
-      await this.storage.categories.save(cats)
+      await saveStrict(this.storage.categories, cats, "git-push-categories")
     })
   }
 
@@ -473,7 +474,7 @@ export class ProjectStore {
       const idx = cats.findIndex((c) => c.id === id)
       if (idx === -1) return
       cats.splice(idx, 1)
-      await this.storage.categories.save(cats)
+      await saveStrict(this.storage.categories, cats, "git-push-categories")
 
       const projs = await this.getProjectsForWrite()
       let changed = false
@@ -481,7 +482,7 @@ export class ProjectStore {
         if (p.categoryId === id) { p.categoryId = UNGROUPED_ID; changed = true }
       }
       if (changed) {
-        await this.storage.projects.save(projs)
+        await saveStrict(this.storage.projects, projs, "git-push-projects")
         this.invalidateProjectCache()
       }
     })
@@ -498,7 +499,7 @@ export class ProjectStore {
       const p = projs.find((x) => x.id === projectId)
       if (!p || p.categoryId === categoryId) return
       p.categoryId = categoryId
-      await this.storage.projects.save(projs)
+      await saveStrict(this.storage.projects, projs, "git-push-projects")
       this.invalidateProjectCache()
     })
   }

@@ -15,7 +15,8 @@ import type { ProjectStore } from "./ProjectStore"
 import type { ProjectWriteLock } from "./ProjectWriteLock"
 import type { RemoteOpOptions, RemoteProgressEvent } from "../types/pipeline"
 import type { RemoteCheckOutcome } from "../types/queryScheduler"
-import { createGitProgressParser } from "../utils/gitProgress"
+import { createDualStreamProgressSink } from "../utils/gitProgress"
+import { saveStrict } from "../utils/strictSave"
 import { redactUrlCredentials } from "../utils/redact"
 // 直连纯模块而非 "../utils" 桶：桶会转出依赖运行时 "siyuan" 的模块，
 // 使 RemoteOps 无法在 Node 单测环境加载（fetchBehind.git.spec.ts 需要真实实例）
@@ -131,36 +132,29 @@ function parseRemoteRefShas(raw: string): Map<string, string> {
 /**
  * 为单个远程创建进度发送器（每次命令尝试新建，重试时百分比从头计算）。
  * 未订阅进度时返回 null，调用方退化为普通 execGit，不产生解析开销。
+ * 双流汇聚（双 parser 分发 + flush）已下沉到 utils 的 createDualStreamProgressSink 共用；
+ * 本地只保留远程特有映射：脱敏与 target 归属。
  */
 function createRemoteProgressSink(
   onProgress: ((event: RemoteProgressEvent) => void) | undefined,
   target: PlatformKey | undefined,
 ) {
   if (!onProgress || !target) return null
-  // stdout / stderr 各持一份 carry：两路分块交错时不会把半行拼成畸形阶段
-  const parsers = {
-    stdout: createGitProgressParser(),
-    stderr: createGitProgressParser(),
-  }
   const emit = (event: Omit<RemoteProgressEvent, "target">) => onProgress({ target, ...event })
-  const consume = (events: ReturnType<typeof parsers.stderr.push>) => {
-    for (const line of events) {
+  const core = createDualStreamProgressSink<Omit<RemoteProgressEvent, "target">>({
+    mapEvent: (line) => {
       // 远端 URL 可能带凭据（https://user:token@host），进入任何 UI 文本前先脱敏
       const detail = redactUrlCredentials(line.detail)
-      if (line.stage) {
-        emit({ kind: "stage", stage: line.stage, percent: line.percent, detail })
-      } else {
-        emit({ kind: "detail", detail })
-      }
-    }
-  }
+      return line.stage
+        ? { kind: "stage", stage: line.stage, percent: line.percent, detail }
+        : { kind: "detail", detail }
+    },
+    emit,
+  })
   return {
     prepare: () => emit({ kind: "prepare" }),
-    push: (chunk: string, stream: "stdout" | "stderr") => consume(parsers[stream].push(chunk)),
-    flush: () => {
-      consume(parsers.stdout.flush())
-      consume(parsers.stderr.flush())
-    },
+    push: core.push,
+    flush: core.flush,
   }
 }
 
@@ -254,10 +248,16 @@ export class RemoteOps {
     return this.pushBranchMode
   }
 
-  /** 设置推送分支模式并持久化 */
+  /** 设置推送分支模式并持久化（保存失败回退并抛错，不谎报已保存） */
   async setPushBranchMode(mode: "all" | "head"): Promise<void> {
+    const previous = this.pushBranchMode
     this.pushBranchMode = mode
-    await this.storage.pushBranchMode.save(mode)
+    try {
+      await saveStrict(this.storage.pushBranchMode, mode, "git-push-branch-mode")
+    } catch (e) {
+      this.pushBranchMode = previous
+      throw e
+    }
   }
 
   /** 推送操作的单个远程结果（已跳过） */

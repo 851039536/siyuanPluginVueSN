@@ -100,6 +100,8 @@ export class CommitIndex {
   private available = true
   /** 每项目的写队列（把 ensureLoaded→写入→persistMeta 串成链，消除并发写互相覆盖） */
   private writeQueue = createKeyedSerialQueue()
+  /** 全局 meta 串行队列：meta.json 是全体项目共写一份文件，项目锁挡不住跨项目并发落盘竞态 */
+  private metaQueue = createKeyedSerialQueue()
   /** 在途的段淘汰任务（供 awaitEvictions 等待结算） */
   private evictionTasks = new Set<Promise<void>>()
   /** 已释放标记（dispose 后拒绝后续写入，防止排队任务把内存重新填满） */
@@ -695,9 +697,20 @@ export class CommitIndex {
     }
   }
 
-  /** 落盘元数据（体积恒定，故用覆盖写 + 临时文件改名） */
+  /**
+   * 落盘元数据（体积恒定，故用覆盖写 + 临时文件改名）。
+   *
+   * 必须串行且在出队时才快照：meta.json 是全体项目共写的一份文件，
+   * 而 append/invalidate 只按项目加锁——不同项目的两次 persistMeta 可同时在飞，
+   * 各自在调用时把整份 this.meta 字符串化后写盘，改名完成顺序与快照新旧无关，
+   * 先发起的旧快照可能后落盘，把另一项目刚写入的 meta 覆盖丢失。
+   * 故：入全局队列串行执行，且在任务真正开跑（出队）时才对当前 this.meta 取快照——
+   * 排队期间的新变更自然包含在内；写入期间又有新变更的，由后续排队任务再落一版最终态。
+   */
   private async persistMeta(): Promise<void> {
-    await this.io.writeText(INDEX_FILE.meta, JSON.stringify(this.meta))
+    await this.metaQueue.runExclusive("meta", async () => {
+      await this.io.writeText(INDEX_FILE.meta, JSON.stringify(this.meta))
+    })
   }
 
   /** 按查询条件从段中切片（sinceMs 过滤 + maxCount 尾部截取） */

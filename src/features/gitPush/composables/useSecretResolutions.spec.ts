@@ -45,11 +45,13 @@ function fake(initial?: { resolutions?: unknown, key?: unknown }) {
   const storage = {
     secretResolutionKey: {
       loadSafe: async () => failRead ? { ok: false, error: new Error("disk") } : { ok: true, value: state.key },
-      save: async (value: unknown) => { if (failSave) return false; state.key = value; return true },
+      // 替身须同时满足两层：底层布尔契约（成功 true / 失败抛错供 strictSave 收敛）。
+      // 只抛错不返回 true 会被 strictSave 误判失败（undefined !== true 的否定），故成功时显式 return true
+      save: async (value: unknown) => { if (failSave) throw new Error("disk full"); state.key = value; return true },
     },
     secretResolutions: {
       loadSafe: async () => failRead ? { ok: false, error: new Error("disk") } : { ok: true, value: state.resolutions },
-      save: async (value: unknown) => { if (failSave) return false; state.resolutions = value; return true },
+      save: async (value: unknown) => { if (failSave) throw new Error("disk full"); state.resolutions = value; return true },
     },
   }
   return {

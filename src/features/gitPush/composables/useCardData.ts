@@ -111,6 +111,12 @@ interface CardDataState {
   logLoadingRefCount: number
   /** 日志请求序号守卫（陈旧响应丢弃） */
   logRequestSeq: number
+  /**
+   * 其余数据域的请求序号守卫（与 logRequestSeq 同范式，按查询种类分开记账）：
+   * force 穿透后新旧两笔可并存（调度器只守卫新鲜度时间戳、不守卫卡片赋值），
+   * 无此守卫时旧结果后到会把 force 新结果盖回——表现为写操作后卡片数据回退到写前状态。
+   */
+  loadSeq: Partial<Record<"branches" | "stash" | "tags" | "remoteTags" | "conflicts", number>>
   detailsLoaded: boolean
   detailsPromise: Promise<void> | null
   detailsFailures: number
@@ -171,6 +177,7 @@ function createState(project: () => GitProject): CardDataState {
     mdScanState: ref<"pending" | "ready" | "unavailable">("pending"),
     logLoadingRefCount: 0,
     logRequestSeq: 0,
+    loadSeq: {},
     detailsLoaded: false,
     detailsPromise: null,
     detailsFailures: 0,
@@ -280,7 +287,10 @@ export function useCardData(project: () => GitProject) {
   }
 
   async function loadBranches(force = false) {
-    state.branches.value = await runQuery("branches", () => manager.getBranches(path()), force)
+    const seq = (state.loadSeq.branches = (state.loadSeq.branches ?? 0) + 1)
+    const result = await runQuery("branches", () => manager.getBranches(path()), force)
+    if (seq !== state.loadSeq.branches) return
+    state.branches.value = result
   }
 
   /**
@@ -367,12 +377,18 @@ export function useCardData(project: () => GitProject) {
   }
 
   async function loadStash(force = false) {
-    state.stashList.value = await runQuery("stash", () => manager.stashList(path()), force)
+    const seq = (state.loadSeq.stash = (state.loadSeq.stash ?? 0) + 1)
+    const result = await runQuery("stash", () => manager.stashList(path()), force)
+    if (seq !== state.loadSeq.stash) return
+    state.stashList.value = result
   }
 
   async function loadTags(force = false) {
+    const seq = (state.loadSeq.tags = (state.loadSeq.tags ?? 0) + 1)
     // 一次拉取足够多的 Tag：前 10 条供 TagPanel 展示（保持原 limit 10 行为），全量构建 hash → Tag 名映射供 LOG Tab 使用
     const all = await runQuery("tags", () => manager.getTags(path(), TAG_COMMIT_MAP_LIMIT), force)
+    // tags 与 tagCommitMap 必须同属一笔请求：序号不符整笔丢弃，避免列表与映射跨代混搭
+    if (seq !== state.loadSeq.tags) return
     state.tags.value = all.slice(0, 10)
     const map = new Map<string, string[]>()
     for (const t of all) {
@@ -386,6 +402,8 @@ export function useCardData(project: () => GitProject) {
 
   /** 后台拉取各远程已有的 Tag 名列表（ls-remote 网络命令并行执行，失败远程静默跳过，不阻塞 UI） */
   async function loadRemoteTags(force = false) {
+    // 与其它域同一守卫：force 重取与在途旧查并存时，旧结果后到不得覆盖新结果
+    const seq = (state.loadSeq.remoteTags = (state.loadSeq.remoteTags ?? 0) + 1)
     const names = getProjectRemoteNames(state.project()).map((r) => r.name)
     if (names.length === 0) {
       state.remoteTags.value = new Map()
@@ -400,6 +418,7 @@ export function useCardData(project: () => GitProject) {
           return null
         }
       })), force)
+    if (seq !== state.loadSeq.remoteTags) return
     const map = new Map<string, string[]>()
     for (const r of results) {
       if (r) map.set(r[0], r[1])
@@ -408,7 +427,10 @@ export function useCardData(project: () => GitProject) {
   }
 
   async function loadConflicts(force = false) {
-    state.conflicts.value = await runQuery("conflicts", () => manager.getConflictFiles(path()), force)
+    const seq = (state.loadSeq.conflicts = (state.loadSeq.conflicts ?? 0) + 1)
+    const result = await runQuery("conflicts", () => manager.getConflictFiles(path()), force)
+    if (seq !== state.loadSeq.conflicts) return
+    state.conflicts.value = result
   }
 
   // ── 懒加载与手动刷新入口 ──

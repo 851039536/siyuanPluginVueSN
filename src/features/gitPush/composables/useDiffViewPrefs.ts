@@ -41,6 +41,9 @@ function saveDiffViewPrefs(): void {
   if (saveTimer) clearTimeout(saveTimer)
   saveTimer = setTimeout(() => {
     saveTimer = null
-    void target?.save({ ...prefs }).catch(() => {})
+    // 防抖落盘失败必须告警：静默吞错会让本次偏好变更在重启后消失且无任何线索
+    void target?.save({ ...prefs }).catch((e) => {
+      console.warn("[gitPush] diff 查看偏好保存失败，本次变更未落盘", e)
+    })
   }, 200)
 }

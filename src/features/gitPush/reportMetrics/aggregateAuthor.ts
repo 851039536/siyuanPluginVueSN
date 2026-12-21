@@ -3,8 +3,8 @@ import type { AuthorReportRow } from "../types/report"
 import type { NumstatCommit } from "./types"
 import { parseIsoMs } from "./parseNumstat"
 
-/** 作者聚合中间态 */
-interface AuthorAgg {
+/** 作者聚合中间态（导出供单遍累加器 accumulate.ts 共用，避免两份中间态定义漂移） */
+export interface AuthorAgg {
   commits: number
   added: number
   deleted: number
@@ -32,6 +32,14 @@ export function round2(n: number): number {
 
 /** 聚合作者统计（提交数/行数/活跃天数/文件数；返回数组按提交数降序） */
 export function aggregateAuthorStats(commits: NumstatCommit[]): AuthorReportRow[] {
+  return finalizeAuthorRows(accumulateAuthorMap(commits))
+}
+
+/**
+ * 作者聚合的遍历段（与累加器 accumulate.ts 共用同一芯，避免两份遍历口径漂移）：
+ * 单独导出供累加器复用；buildReportData 走累加器一次取齐四路时不再重复遍历。
+ */
+export function accumulateAuthorMap(commits: NumstatCommit[]): Map<string, AuthorAgg> {
   const map = new Map<string, AuthorAgg>()
   for (const c of commits) {
     let a = map.get(c.author)
@@ -55,6 +63,11 @@ export function aggregateAuthorStats(commits: NumstatCommit[]): AuthorReportRow[
       a.fileMods.set(f.path, (a.fileMods.get(f.path) ?? 0) + 1)
     }
   }
+  return map
+}
+
+/** 作者聚合收尾段：中间态 → 展示行（与累加器共用，保证排序与派生字段单点维护） */
+export function finalizeAuthorRows(map: Map<string, AuthorAgg>): AuthorReportRow[] {
   const rows: AuthorReportRow[] = []
   for (const [author, a] of map) {
     const net = a.added - a.deleted

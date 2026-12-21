@@ -150,6 +150,53 @@ describe("索引并发写串行化", () => {
     expect(index.getProjectMeta("p1")?.rootHash).toBe("h2:g")
   })
 
+  it("跨项目并发写 meta 不丢：后发的旧快照不能覆盖先发的最新整体状态", async () => {
+    // 可控延迟的 meta 写替身：meta.json 的写先登记文本、延迟后才真正落盘。
+    // 无全局 meta 串行时：p1 与 p2 的 persistMeta 各在调用时快照整份 meta 并发写盘，
+    // p1 的快照（不含 p2）若后落盘即把 p2 的 meta 覆盖丢失。
+    // 本用例逆序放行在途写（最后登记的先落盘）：无串行时必然复现覆盖丢失；
+    // 有全局串行时同一时刻至多一笔在途、且出队时才快照当前整体状态，故最终两项目齐全。
+    const io = new InterleavedIndexIO()
+    const index = new CommitIndex(io, { ...DEFAULT_INDEX_META })
+    const metaWrites: Array<{ text: string, resolve: () => void }> = []
+    const originalWrite = io.writeText.bind(io)
+    io.writeText = async (file: string, text: string) => {
+      if (file !== "meta.json") return originalWrite(file, text)
+      await new Promise<void>((resolve) => { metaWrites.push({ text, resolve }) })
+      return originalWrite(file, text)
+    }
+
+    const first = index.append("p1", [commit("a1", "2024-01-01T00:00:00Z", "alice", [["a.ts", 1, 0]])], metaPatch("h1:g"))
+    // 等 p1 的 append 走到 persistMeta（其 writeText 已登记、挂起未落盘）
+    for (let i = 0; i < 200 && metaWrites.length === 0; i++) {
+      await new Promise((r) => setTimeout(r, 0))
+    }
+    expect(metaWrites.length).toBeGreaterThan(0)
+
+    const second = index.append("p2", [commit("b1", "2024-02-01T00:00:00Z", "bob", [["b.ts", 2, 0]])], metaPatch("h2:g"))
+
+    let firstDone = false
+    let secondDone = false
+    void first.then(() => { firstDone = true }, () => { firstDone = true })
+    void second.then(() => { secondDone = true }, () => { secondDone = true })
+
+    // 按完成标志驱动排空在途写（逆序放行）：不能用「meta.json 已非空」判退出——
+    // 第一笔先落盘时文件已非空，但第二笔可能尚未登记写，提前退出会让 append 永久挂起
+    for (let i = 0; i < 500 && !(firstDone && secondDone); i++) {
+      const pending = metaWrites.splice(0)
+      for (const p of [...pending].reverse()) p.resolve()
+      await new Promise((r) => setTimeout(r, 0))
+    }
+    // 仍有挂起写说明修复失效（队列死锁/未串行化时序不合预期），显式失败而非干等超时
+    expect(firstDone && secondDone).toBe(true)
+    await Promise.all([first, second])
+
+    const persisted = JSON.parse(io.raw("meta.json")) as { projects: Array<{ projectId: string }> }
+    expect(persisted.projects.map((p) => p.projectId).sort()).toEqual(["p1", "p2"])
+    expect(persisted.projects.map((p) => p.projectId).sort())
+      .toEqual(index.getProjectMetas().map((p) => p.projectId).sort())
+  })
+
   it("前序 append 失败不阻断后续 append（队列不因异常卡死）", async () => {
     // 注入一次失败：写入抛错后队列必须继续可用
     let failNext = true

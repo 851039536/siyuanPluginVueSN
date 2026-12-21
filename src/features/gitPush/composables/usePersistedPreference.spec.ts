@@ -3,13 +3,13 @@ import { effectScope, nextTick } from "vue"
 import { describe, expect, it } from "vitest"
 import { usePersistedPreference } from "./usePersistedPreference"
 
-function makeStorage<T>(loaded: T) {
+function makeStorage<T>(loaded: T, options?: { failSave?: boolean }) {
   const saves: T[] = []
   const storage = {
     loadOrDefault: async () => loaded,
     save: async (value: T) => {
+      if (options?.failSave) throw new Error("disk full")
       saves.push(value)
-      return true
     },
   } as unknown as TypedStorage<T>
   return { storage, saves }
@@ -43,6 +43,24 @@ describe("usePersistedPreference", () => {
     await nextTick()
 
     expect(saves).toEqual([true, false])
+    scope.stop()
+  })
+
+  it("保存失败时回退到上次已保存值，不静默分叉", async () => {
+    const scope = effectScope()
+    const { storage, saves } = makeStorage(false, { failSave: true })
+    const pref = scope.run(() => usePersistedPreference(storage, false))!
+    await pref.load()
+    await nextTick()
+
+    pref.value.value = true
+    await nextTick()
+    // 失败的异步保存尚未回退前先等一拍（catch 在微任务里完成）
+    await Promise.resolve()
+    await nextTick()
+
+    expect(pref.value.value).toBe(false)
+    expect(saves).toEqual([])
     scope.stop()
   })
 })

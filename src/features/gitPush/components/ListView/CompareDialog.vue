@@ -524,7 +524,13 @@ async function selectFile(path: string) {
 
   fileLoading.value = true
   try {
-    const result = await ops.compareFile(props.project.id, base, target, path, { includeWorktree: worktree })
+    // 透传摘要快照 OID：对话框打开期间 ref 若被移动，补丁仍取打开时刻的同一快照，
+    // 与文件列表同源；不传则 compareFile 会按已漂移的 ref 名重新解析
+    const result = await ops.compareFile(props.project.id, base, target, path, {
+      includeWorktree: worktree,
+      baseOid: summary.value?.baseOid,
+      targetOid: summary.value?.targetOid,
+    })
     if (seq !== fileSeq || activeFile.value !== path) return
     fileCache.value = { ...fileCache.value, [path]: result }
     fileStatus.value = result.status

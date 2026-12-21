@@ -24,10 +24,16 @@ export function usePersistedPreference<T>(
     value.value = loaded
   }
 
-  watch(value, (next) => {
+  watch(value, (next, prev) => {
     if (!hydrated || Object.is(next, persisted)) return
+    const previousPersisted = persisted
     persisted = next
-    storage.save(next).catch(() => {})
+    storage.save(next).catch((e) => {
+      console.warn("[gitPush] 偏好保存失败，已回退到上次保存值", e)
+      persisted = previousPersisted
+      if (!Object.is(value.value, next)) return
+      value.value = prev ?? previousPersisted
+    })
   })
 
   return { value, load }

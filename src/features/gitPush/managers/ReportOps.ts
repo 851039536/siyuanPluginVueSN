@@ -91,6 +91,17 @@ export interface RepoLifecycle {
   lastDate: string
   /** 根提交的 ISO 时间（"新建日期"口径；无提交为空串） */
   rootDate: string
+  /**
+   * 本次是否真正探测过根提交时间（full 模式下 rootResult fulfilled 即 true；
+   * headOnly 轻量模式恒 false——其调用方须改用缓存根时间并自行判断是否可信）。
+   *
+   * 为什么需要：行数缓存命中时若每次都重探根时间，要多付一次 git 进程
+   * （`rev-list --max-parents=0`，本机约 300–500ms/项目），而根提交时间在
+   * 历史不被改写时恒久不变——探测成功一次后即可复用缓存值（见 LineStatsScanOps
+   * 的 rootProbedAt 标记）。rootProbed 让调用方能区分「已尝试且失败」
+   * 与「压根没试」，前者不得标记为已探测。
+   */
+  rootProbed: boolean
 }
 
 export class ReportOps {
@@ -308,9 +319,13 @@ export class ReportOps {
    * 永远相同。`rev-list --max-parents=0` 按「无父提交」定位历史根，与条数无关。
    * 详见 {@link pickEarliestRootDate}。
    *
-   * **根提交时间每次都重新探测**（不读缓存、不加「已尝试」标记）：
-   * 它与 HEAD 打包在同一次生命周期快照里，零额外进程开销；
-   * 而「读缓存优先」会把旧版写错的 firstCommit 永久固化。
+   * **根提交时间的探测策略（headOnly 分工）**：
+   * 本方法默认（full 模式）仍每次探测根时间——旧缓存里可能躺着旧版错误写法的
+   * firstCommit（恒等于 HEAD 时间），若无条件「读缓存优先」会把该错误永久固化。
+   * 但调用方（行数扫描）在缓存命中且根时间已被成功探测过（rootProbedAt 非空）时，
+   * 可走 headOnly 轻量模式只取 HEAD（省 1 次 git），根时间直接复用已纠正的缓存值；
+   * 未探测过 / 强制重扫 / HEAD 变化时仍走本方法的完整双探测并回填标记。
+   * headOnly 返回的 rootProbed 恒 false，调用方不得据此标记已探测。
    *
    * 仓库身份不再由 `rev-parse --absolute-git-dir` 提供：改由纯 fs 探测的
    * `resolveRepoIdentity()` 给出（见 lineScan.ts），零 git 调用。
@@ -325,24 +340,31 @@ export class ReportOps {
    * 区分方式**零额外调用**：`GitExecutor` 已把 stderr 拼进错误 message，
    * 复用既有的 `classifyFetchFailure` 判定 `noCommits` 即可。
    */
-  async getRepoLifecycle(projectPath: string): Promise<RepoLifecycle> {
-    // 两次调用并发发起（互不依赖），任一失败都进入下方统一判定
-    const [headResult, rootResult] = await Promise.allSettled([
-      this.executor.execGit(projectPath, ["log", "-n", "1", "--pretty=format:%H%x1f%aI"]),
-      this.executor.execGit(projectPath, [
-        "rev-list", "--max-parents=0", "--format=%H%x1f%aI", "HEAD",
-      ]),
-    ])
+  async getRepoLifecycle(projectPath: string, opts?: { headOnly?: boolean }): Promise<RepoLifecycle> {
+    // 两次调用并发发起（互不依赖），任一失败都进入下方统一判定；
+    // headOnly 只发 HEAD 查询（根时间由调用方用已探测成功的缓存值），失败语义与 full 模式一致
+    const [headResult, rootResult] = await Promise.allSettled(
+      opts?.headOnly
+        ? [this.executor.execGit(projectPath, ["log", "-n", "1", "--pretty=format:%H%x1f%aI"])]
+        : [
+            this.executor.execGit(projectPath, ["log", "-n", "1", "--pretty=format:%H%x1f%aI"]),
+            this.executor.execGit(projectPath, [
+              "rev-list", "--max-parents=0", "--format=%H%x1f%aI", "HEAD",
+            ]),
+          ],
+    )
 
     // HEAD 取不到：要么空仓库（正常），要么真实故障（必须抛出）
     if (headResult.status === "rejected") {
       const reason = headResult.reason
       if (classifyFetchFailure(reason) === "noCommits") {
-        // 空仓库：无提交、无文件，属合法的空数据
+        // 空仓库：无提交、无文件，属合法的空数据。
+        // rootProbed 在此恒为 false：空仓库没有根时间可标「已探测」，调用方不得据此回填标记
         return {
           head: "",
           lastDate: "",
           rootDate: "",
+          rootProbed: false,
         }
       }
       throw reason
@@ -357,11 +379,14 @@ export class ReportOps {
     const lastDate = (headParts[1] || "").trim()
 
     // 根提交时间：失败不致命（HEAD 已拿到，行数仍可统计），
-    // 但需区分「无提交」与「真实故障」—— 后者记 warn 便于排查
+    // 但需区分「无提交」与「真实故障」—— 后者记 warn 便于排查。
+    // headOnly 模式下 rootResult 不存在（undefined）：跳过整段，rootProbed 保持 false
     let rootDate = ""
-    if (rootResult.status === "fulfilled") {
+    let rootProbed = false
+    if (rootResult?.status === "fulfilled") {
       rootDate = pickEarliestRootDate(rootResult.value)
-    } else if (classifyFetchFailure(rootResult.reason) !== "noCommits") {
+      rootProbed = true
+    } else if (rootResult?.status === "rejected" && classifyFetchFailure(rootResult.reason) !== "noCommits") {
       console.warn(
         `[gitPush] 读取根提交时间失败（${projectPath}）:`
         + fetchFailureReason(rootResult.reason),
@@ -372,6 +397,7 @@ export class ReportOps {
       head,
       lastDate,
       rootDate,
+      rootProbed,
     }
   }
 

@@ -47,6 +47,18 @@ export function buildRhythmStats(commits: ReadonlyArray<{ date: string }>): Comm
     // 本地日历日去重（与 aggregateDailyStats 口径统一；toISOString 取 UTC 日会在非零时区跨日错位）
     days.add(formatLocalDate(d))
   }
+  return finalizeRhythmStats(weekdayCounts, hourlyCounts, days)
+}
+
+/**
+ * 节奏聚合收尾段：桶计数 + 日历日去重集 → 展示结构（与单遍累加器 accumulate.ts 共用，
+ * 保证峰值/连击口径单点维护；桶步长恒为 HOUR_BUCKET_STEP）
+ */
+export function finalizeRhythmStats(
+  weekdayCounts: number[],
+  hourlyCounts: number[],
+  days: Set<string>,
+): CommitRhythmStats {
   const weekday: WeekdayStat[] = weekdayCounts.map((count, dow) => ({ dow, count }))
   const hourly: HourBucketStat[] = hourlyCounts.map((count, i) => ({
     start: i * HOUR_BUCKET_STEP,

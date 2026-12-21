@@ -33,6 +33,7 @@ import {
   resolveValidPath,
 } from "../utils"
 import { getErrorMessage } from "@/utils/stringUtils"
+import { saveStrict } from "../utils/strictSave"
 
 /**
  * 一次生成调用的真实结果：
@@ -129,13 +130,13 @@ export function useCodeReport(manager: GitPushManager, projects: Ref<GitProject[
     projectId.value = saved.projectId
   }
 
-  /** 持久化偏好（生成成功或切换范围时调用，恢复会话选择） */
+  /** 持久化偏好（生成成功或切换范围时调用，恢复会话选择；保存失败时回退选择并抛错） */
   async function savePrefs() {
     const prefs: CodeReportPrefs = {
       projectId: currentProject.value?.id ?? "",
       range: range.value,
     }
-    await manager.storage.reportPrefs.save(prefs)
+    await saveStrict(manager.storage.reportPrefs, prefs, "git-push-report-prefs")
   }
 
   /**
@@ -164,13 +165,14 @@ export function useCodeReport(manager: GitPushManager, projects: Ref<GitProject[
    */
   async function saveReportCache(report: CodeReportData, cacheProjectId: string, cacheRange: ReportRange) {
     try {
-      await manager.storage.reportCache.save({
+      await saveStrict(manager.storage.reportCache, {
         projectId: cacheProjectId,
         range: cacheRange,
         generatedAt: report.generatedAt,
         report,
-      })
+      }, "git-push-report-cache")
     } catch (e) {
+      // 缓存是纯加速手段：写入失败只告警，不推翻已生成的统计结果（与桌面端口径一致）
       console.warn("[gitPush] 报告结果缓存写入失败", e)
     }
   }

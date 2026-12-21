@@ -144,3 +144,42 @@ export function createGitProgressParser() {
     },
   }
 }
+
+/**
+ * 双流进度汇聚器（stdout/stderr 各持一份解析器，交错分块不串流）：
+ * RemoteOps 的 push/pull 进度发送与 SmartPullOps 的 fetch 进度此前各手写一份双 parser，
+ * 只有解析器本体共用、汇聚层重复——且 SmartPull 那份漏了 flush，尾部半行进度永不抵达 UI。
+ *
+ * 本汇聚器只做「双路分发 + 事件映射」，不认识业务事件类型：业务侧通过 mapEvent 决定
+ * 脱敏、阶段映射、百分比过滤，并返回要上报的事件（返回 null = 该行不上报）。
+ * 事件顺序仍按各解析块到达序，与原两处手写实现一致（原也是分别 push 后逐条上报）。
+ */
+export function createDualStreamProgressSink<E>(opts: {
+  /** 把一条解析事件映射为业务事件；返回 null 表示该行不向业务层上报 */
+  mapEvent: (line: GitProgressLineEvent) => E | null
+  /** 业务事件上报口 */
+  emit: (event: E) => void
+}): {
+  /** 喂入一个原始块（标注来源流），内部按流分发到对应解析器并逐条映射上报 */
+  push: (chunk: string, stream: "stdout" | "stderr") => void
+  /** 子进程结束时冲刷两路残留半行（stdout 先、stderr 后，与原 RemoteOps 实现一致） */
+  flush: () => void
+} {
+  const parsers = {
+    stdout: createGitProgressParser(),
+    stderr: createGitProgressParser(),
+  }
+  const consume = (events: GitProgressLineEvent[]): void => {
+    for (const line of events) {
+      const mapped = opts.mapEvent(line)
+      if (mapped !== null) opts.emit(mapped)
+    }
+  }
+  return {
+    push: (chunk, stream) => consume(parsers[stream].push(chunk)),
+    flush: () => {
+      consume(parsers.stdout.flush())
+      consume(parsers.stderr.flush())
+    },
+  }
+}

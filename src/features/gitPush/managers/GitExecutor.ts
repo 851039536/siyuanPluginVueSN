@@ -7,6 +7,7 @@ import { GitBufferOverflowError } from "../utils/errors"
 import { stripGitProgress } from "../utils/gitProgress"
 import { createLineSplitter } from "../utils/lineSplitter"
 import { isNetworkGitCommand } from "../utils/pushProfile"
+import { saveStrict } from "../utils/strictSave"
 
 /** 等待队列条目（本地池/网络池共用结构） */
 interface WaitQueueItem {
@@ -195,11 +196,17 @@ export class GitExecutor {
     return this.gitMaxConcurrent
   }
 
-  /** 设置 git 并发上限并持久化 */
+  /** 设置 git 并发上限并持久化（保存失败回退内存值并抛错，不谎报已保存） */
   async setGitConcurrency(n: number): Promise<void> {
     const clamped = clampGitConcurrency(n)
+    const previous = this.gitMaxConcurrent
     this.gitMaxConcurrent = clamped
-    await this.storage.gitConcurrency.save(clamped)
+    try {
+      await saveStrict(this.storage.gitConcurrency, clamped, "git-push-concurrency")
+    } catch (e) {
+      this.gitMaxConcurrent = previous
+      throw e
+    }
   }
 
   /** 从存储加载网络命令超时（秒 → ms，init 时调用） */
@@ -212,11 +219,17 @@ export class GitExecutor {
     return Math.round(this.networkTimeoutMs / 1000)
   }
 
-  /** 设置网络命令超时（秒）并持久化 */
+  /** 设置网络命令超时（秒）并持久化（保存失败回退内存值并抛错，不谎报已保存） */
   async setNetworkTimeout(n: number): Promise<void> {
     const clamped = clampNetworkTimeout(n)
+    const previous = this.networkTimeoutMs
     this.networkTimeoutMs = clamped * 1000
-    await this.storage.networkTimeout.save(clamped)
+    try {
+      await saveStrict(this.storage.networkTimeout, clamped, "git-push-network-timeout")
+    } catch (e) {
+      this.networkTimeoutMs = previous
+      throw e
+    }
   }
 
   /** 从存储加载本地命令超时（秒 → ms，init 时调用） */
@@ -229,11 +242,17 @@ export class GitExecutor {
     return Math.round(this.localTimeoutMs / 1000)
   }
 
-  /** 设置本地命令超时（秒）并持久化 */
+  /** 设置本地命令超时（秒）并持久化（保存失败回退内存值并抛错，不谎报已保存） */
   async setLocalTimeout(n: number): Promise<void> {
     const clamped = clampLocalTimeout(n)
+    const previous = this.localTimeoutMs
     this.localTimeoutMs = clamped * 1000
-    await this.storage.localTimeout.save(clamped)
+    try {
+      await saveStrict(this.storage.localTimeout, clamped, "git-push-local-timeout")
+    } catch (e) {
+      this.localTimeoutMs = previous
+      throw e
+    }
   }
 
   /** 设置账号环境解析器（传 null 取消；插件卸载时由 destroy 自行失效） */

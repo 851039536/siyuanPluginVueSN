@@ -20,9 +20,14 @@ export function useCompareBaseBranch(storage: TypedStorage<string>): {
   }
 
   function setCompareBaseBranch(branch: string): void {
+    const previous = compareBaseBranch.value
     const next = branch.trim() || "main"
     compareBaseBranch.value = next
-    storage.save(next).catch(() => {})
+    // 保存失败回退内存值并告警：不能让内存与磁盘静默分叉（重启后基线分支「自己变回去」）
+    storage.save(next).catch((e) => {
+      console.warn("[gitPush] 对比基线分支保存失败，已回退", e)
+      if (compareBaseBranch.value === next) compareBaseBranch.value = previous
+    })
   }
 
   return {

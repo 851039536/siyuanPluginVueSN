@@ -216,6 +216,37 @@ describe("CompareOps —— 单文件补丁", () => {
     expect(result.status).toBe("empty")
     expect(result.text).toBe("")
   }, 30_000)
+
+  it("钉住快照：摘要后移动 ref、透传 OID 取补丁仍为打开时刻内容", async () => {
+    const repo = initDivergedRepo()
+    const ops = createOps()
+
+    const summary = await ops.compareRefs(repo, "main", "feature")
+    const baseOidBefore = git(repo, ["rev-parse", "main"]).trim()
+    const targetOidBefore = git(repo, ["rev-parse", "feature"]).trim()
+    expect(summary.baseOid).toBe(baseOidBefore)
+    expect(summary.targetOid).toBe(targetOidBefore)
+
+    // 快照之后把 feature 推到新提交（a.txt 改为 moved）：ref 已漂移
+    git(repo, ["checkout", "-q", "feature"])
+    writeFileSync(join(repo, "a.txt"), "moved\n")
+    git(repo, ["commit", "-q", "-am", "feat: moved"])
+    git(repo, ["checkout", "-q", "main"])
+
+    // 透传快照 OID：补丁应仍为打开时刻的 feature 内容（+feature），
+    // 而非漂移后 ref 的新内容（+moved）——保证列表与补丁同源
+    const pinned = await ops.compareFile(repo, "main", "feature", "a.txt", {
+      baseOid: summary.baseOid,
+      targetOid: summary.targetOid,
+    })
+    expect(pinned.status).toBe("ok")
+    expect(pinned.text).toContain("+feature")
+    expect(pinned.text).not.toContain("+moved")
+
+    // 不传 OID 则按漂移后的 ref 名解析：取到新内容（证明 OID 透传确实改变了取数对象）
+    const live = await ops.compareFile(repo, "main", "feature", "a.txt")
+    expect(live.text).toContain("+moved")
+  }, 30_000)
 })
 
 describe("CompareOps —— 工作区对比", () => {

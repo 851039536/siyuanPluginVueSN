@@ -48,6 +48,16 @@ export interface ProjectStatsRecord {
    * 空串 = 旧数据行（升级前写入，未记录身份）→ 视为不匹配，触发一次重算并补写。
    */
   repoId: string
+  /**
+   * 根提交时间最近一次成功探测的时间戳（ISO，空串 = 尚未探测成功）。
+   *
+   * 为什么需要：根时间在历史不被改写时恒久不变，探测成功后下次扫描可走
+   * headOnly 轻量路径（省一次 `rev-list --max-parents=0` 的 git 进程）。
+   * 探测失败（shallow 未就绪 / git 抖动）不得写入：写一次就被当成「已探测」，
+   * shallow 转完整克隆后根时间永远错（见 LineStatsScanOps 的回填规则）。
+   * 旧 JSON 数据无此字段时按空串收敛（= 未探测），下次扫描完整探测一次并回填。
+   */
+  rootProbedAt: string
   /** 本次统计完成时间（ISO） */
   analyzedAt: string
 }
@@ -116,6 +126,8 @@ function normalizeData(raw: LineStatsStoreData): LineStatsStoreData {
       lastCommit: typeof item.lastCommit === "string" ? item.lastCommit : "",
       headOid: typeof item.headOid === "string" ? item.headOid : "",
       repoId: typeof item.repoId === "string" ? item.repoId : "",
+      // 旧 JSON 无此字段 → 空串 = 未探测（下次扫描完整探测并回填，不影响行数口径）
+      rootProbedAt: typeof item.rootProbedAt === "string" ? item.rootProbedAt : "",
       analyzedAt: typeof item.analyzedAt === "string" ? item.analyzedAt : "",
       files,
     }
@@ -154,6 +166,7 @@ export class LineStatsStore {
       lastCommit: item.lastCommit,
       headOid: item.headOid,
       repoId: item.repoId,
+      rootProbedAt: item.rootProbedAt ?? "",
       analyzedAt: item.analyzedAt,
     }
   }
@@ -196,10 +209,13 @@ export class LineStatsStore {
   }
 
   /**
-   * 仅更新汇总行的生命周期字段（首/末次提交时间）。
+   * 仅更新汇总行的生命周期字段（首/末次提交时间 + 根时间已探测标记）。
    * 供「HEAD 未变、只需补首末提交时间」的快路径使用，避免重建文件明细。
+   * rootProbedAt 仅在调用方已成功探测根时间时传入非空戳；空串时保留旧标记
+   * （探测失败把已成功的标记冲掉会让下次误走完整探测，白付一次 git；
+   * 反之把失败误标已探测会让 shallow 根时间被永久固化，故失败必须不写）。
    */
-  async updateCommitTimes(projectId: string, firstCommit: string, lastCommit: string, analyzedAt: string): Promise<void> {
+  async updateCommitTimes(projectId: string, firstCommit: string, lastCommit: string, analyzedAt: string, rootProbedAt?: string): Promise<void> {
     const item = this.data.projects[projectId]
     if (!item) return
     this.data = {
@@ -211,6 +227,7 @@ export class LineStatsStore {
           firstCommit,
           lastCommit,
           analyzedAt,
+          rootProbedAt: rootProbedAt ? rootProbedAt : (item.rootProbedAt ?? ""),
         },
       },
     }

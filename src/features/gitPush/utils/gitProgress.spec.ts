@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { createGitProgressParser } from "./gitProgress"
+import { createDualStreamProgressSink, createGitProgressParser } from "./gitProgress"
 
 describe("createGitProgressParser", () => {
   it("解析 \\r 原地刷新的多个百分比", () => {
@@ -80,5 +80,64 @@ describe("createGitProgressParser", () => {
     parser.push("Writing objects: 100% (2/2), done.\nTo origin\n")
     const events = parser.push(" Writing objects: 100% (1/1), done.\n")
     expect(events[0]).toMatchObject({ stage: "writing", percent: 100 })
+  })
+})
+
+describe("createDualStreamProgressSink", () => {
+  function makeSink() {
+    const events: Array<{ stage?: string, percent?: number, detail: string }> = []
+    const sink = createDualStreamProgressSink({
+      mapEvent: (line) => ({ stage: line.stage, percent: line.percent, detail: line.detail }),
+      emit: (e) => events.push(e),
+    })
+    return { sink, events }
+  }
+
+  it("stdout/stderr 分块交错不串流：两路半行各自拼回", () => {
+    const { sink, events } = makeSink()
+    // 同一逻辑行被两路交错分块：各自的 carry 必须独立，拼错会产出畸形阶段
+    sink.push("Receiv", "stdout")
+    sink.push("Writ", "stderr")
+    sink.push("ing objects: 60%\r", "stdout")
+    sink.push("ing objects: 30%\r", "stderr")
+    expect(events.map((e) => [e.stage, e.percent])).toEqual([
+      ["receiving", 60],
+      ["writing", 30],
+    ])
+  })
+
+  it("mapEvent 返回 null 时该行不向业务层上报", () => {
+    const events: string[] = []
+    const sink = createDualStreamProgressSink({
+      // 模拟 SmartPull 口径：只把接收/解包/解析阶段的百分比当传输进度，
+      // 其余阶段行（哪怕带 100%）不上报——枚举/计数的 100% 不能冒充传输进度
+      mapEvent: (line) => (
+        line.stage === "receiving" || line.stage === "unpacking" || line.stage === "resolving"
+          ? line.detail
+          : null
+      ),
+      emit: (e) => events.push(e),
+    })
+    sink.push("Counting objects: 100% (1/1), done.\nReceiving objects: 42%\r", "stderr")
+    expect(events).toEqual(["Receiving objects: 42%"])
+  })
+
+  it("flush 冲刷两路残留半行（含尾部无换行的最后一行）", () => {
+    const { sink, events } = makeSink()
+    // 无分隔符的半行：push 不上报，必须靠 flush 补齐（SmartPull 原手写实现缺此步）
+    sink.push("Resolving deltas: 77% (7/9)", "stderr")
+    sink.push("Unpacking objects: 100% (3/3), done.", "stdout")
+    expect(events).toEqual([])
+    sink.flush()
+    expect(events.map((e) => [e.stage, e.percent])).toEqual([
+      ["unpacking", 100],
+      ["resolving", 77],
+    ])
+  })
+
+  it("\\r 原地刷新多段在同一汇聚器内逐段上报且去重同值", () => {
+    const { sink, events } = makeSink()
+    sink.push("Counting objects: 10%\rCounting objects: 10%\rCounting objects: 50%\r", "stderr")
+    expect(events.map((e) => e.percent)).toEqual([10, 50])
   })
 })

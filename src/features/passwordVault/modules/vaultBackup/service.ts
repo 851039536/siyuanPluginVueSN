@@ -20,10 +20,12 @@ import type {
 } from "./types"
 import { S3Client } from "@/utils/s3/s3Client"
 import { getHostname } from "@/utils/s3/concurrency"
+import { isS3ConfigUsable } from "@/utils/s3/configStore"
+import { getS3ConnectionStore } from "@/utils/s3/connectionStore"
 import {
-  isS3ConfigUsable,
-  loadS3ConfigFromSlot,
-} from "@/utils/s3/configStore"
+  findSelectedS3Profile,
+  toS3RuntimeConfig,
+} from "@/utils/s3/connections"
 import { triggerBlobDownload } from "@/utils/domUtils"
 import { getNodeModules } from "@/utils/nodeModules"
 import { backupPluginData } from "@/utils/settingsBackup"
@@ -72,13 +74,25 @@ export async function getVaultS3Context(plugin: Plugin): Promise<VaultS3Context>
   if (!getNodeModules()) {
     throw new VaultBackupError("desktopOnly")
   }
-  const config = await loadS3ConfigFromSlot(plugin)
-  if (!isS3ConfigUsable(config)) {
+  const store = getS3ConnectionStore(plugin)
+  await store.initialize()
+  const scope = await requireStorage().backupSettings.loadOrDefault()
+  const profile = findSelectedS3Profile(store.getProfiles(), {
+    profileId: scope.s3ProfileId,
+    prefix: scope.s3RootPrefix,
+    uploadTimeoutSec: scope.s3UploadTimeoutSec,
+  })
+  if (!profile || !isS3ConfigUsable(profile)) {
     throw new VaultBackupError("notConfigured")
   }
+  const config = toS3RuntimeConfig(profile, {
+    profileId: profile.id,
+    prefix: scope.s3RootPrefix,
+    uploadTimeoutSec: scope.s3UploadTimeoutSec,
+  })
   return {
-    config: config as S3Config,
-    client: new S3Client(config as S3Config),
+    config,
+    client: new S3Client(config),
   }
 }
 

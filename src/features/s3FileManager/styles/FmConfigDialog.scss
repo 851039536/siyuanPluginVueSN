@@ -1,21 +1,8 @@
 /**
- * S3 配置弹窗样式 — 字段网格 + 开关组 + 测试结果（外壳/底部按钮由共享 Dialog 承担）
+ * S3 配置弹窗样式 — 测试/保存反馈（字段由共享 S3ConnectionEditor 承担）
  */
 @use '@/variables.scss' as *;
 @use "./_dialog-footer.scss";
-
-.fm-config-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: $s-3;
-}
-
-.fm-config-switches {
-  display: flex;
-  flex-wrap: wrap;
-  gap: $s-4;
-  margin-top: $s-4;
-}
 
 .fm-config-result {
   margin-top: $s-3;
@@ -34,4 +21,3 @@
     border-color: var(--b3-theme-error);
   }
 }
-

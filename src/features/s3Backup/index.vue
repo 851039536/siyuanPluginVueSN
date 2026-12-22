@@ -187,6 +187,7 @@ onMounted(async () => {
 onUnmounted(() => {
   window.removeEventListener(AUTO_BACKUP_TRIGGER_EVENT, orch.handleAutoBackupTrigger)
   getS3BackupInstance()?.setNativeSyncCheckHandler(null)
+  orch.disposeS3Connections()
   // 卸载时清除状态栏任务，避免残留条目
   orch.statusTask.clear()
 })

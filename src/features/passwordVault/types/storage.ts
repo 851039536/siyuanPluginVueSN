@@ -12,6 +12,8 @@ import type {
 } from "./index"
 import { PluginStorage } from "@/utils/pluginStorage"
 import { TypedStorage } from "@/utils/typedStorage"
+import { DEFAULT_S3_PREFIX } from "@/utils/s3/types"
+import { DEFAULT_UPLOAD_TIMEOUT_SEC } from "@/utils/s3/types"
 
 // ============================================================
 // 常量
@@ -84,6 +86,12 @@ export type StoredCategories = EncryptedBlock | PasswordCategory[]
 export interface BackupSettings {
   autoBackupEnabled: boolean
   keepSnapshotCount: number
+  /** 共享 S3 连接档案引用；credentials 不在此槽 */
+  s3ProfileId: string
+  /** 密码箱在桶中的根目录；只管自己，不再跟随备份目录变化 */
+  s3RootPrefix: string
+  /** 密码箱快照上传超时 */
+  s3UploadTimeoutSec: number
 }
 
 /** 云端备份运行时状态（最近一次成功上传的指纹 / 设备标识 / 最近错误） */
@@ -107,6 +115,9 @@ export interface SecuritySettings {
 export const DEFAULT_BACKUP_SETTINGS: BackupSettings = {
   autoBackupEnabled: false,
   keepSnapshotCount: 10,
+  s3ProfileId: "",
+  s3RootPrefix: DEFAULT_S3_PREFIX,
+  s3UploadTimeoutSec: DEFAULT_UPLOAD_TIMEOUT_SEC,
 }
 
 export const DEFAULT_BACKUP_STATE: BackupState = {

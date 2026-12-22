@@ -17,7 +17,11 @@
 
     <section class="card-section">
       <S3ConfigForm
+        ref="configFormRef"
         :config="orch.s3Config"
+        :profiles="orch.s3Profiles"
+        :revision="orch.s3ConnectionsRevision"
+        :profile-id="orch.s3ProfileId"
         :i18n="i18n"
         :on-test-connection="orch.testConnection"
         @saved="handleConfigSaved"
@@ -59,15 +63,33 @@ interface SaveFeedback {
 }
 
 const saveFeedback = ref<SaveFeedback | null>(null)
+const configFormRef = ref<{ markSaved: (revision: number, profileId?: string) => void } | null>(null)
 
 /** 保存配置：加密落盘成功后才应用；结果写回面板内联提示 */
-async function handleConfigSaved(config: S3Config): Promise<void> {
-  const result = await props.orch.saveS3Config(config)
+async function handleConfigSaved(payload: {
+  config: S3Config
+  profileId?: string
+  name?: string
+  expectedRevision: number
+}): Promise<void> {
+  const result = await props.orch.saveS3Config(
+    payload.config,
+    payload.profileId,
+    payload.expectedRevision,
+    payload.name,
+  )
   if (result.success) {
+    configFormRef.value?.markSaved(result.revision || 0, result.profileId)
     // 提示："配置已保存"
     saveFeedback.value = {
       severity: "success",
       text: props.i18n.configSaved,
+    }
+    return
+  } else if (result.conflict) {
+    saveFeedback.value = {
+      severity: "error",
+      text: props.i18n.profileConflict,
     }
     return
   }

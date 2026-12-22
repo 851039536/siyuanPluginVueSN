@@ -1,89 +1,188 @@
 /**
- * S3 配置持久化 composable
+ * S3 备份的连接档案接线
  *
- * 统一 S3 配置的读取解密与保存加密，存储键与 enc: 格式保持不变；
- * 保存结果以判别对象返回，供配置 Tab 做面板内联反馈。
+ * 凭证、端点与桶由共享连接注册表统一保存；本功能只保存档案引用、
+ * 自己的备份根目录/子目录和上传超时。共享档案更新后，新操作自动使用新连接。
  */
 import type { S3Config } from "../types"
+import type { S3ConnectionProfile } from "@/utils/s3/types"
+import type { S3ConnectionScope } from "@/utils/s3/connections"
 import {
-  loadS3Config as loadS3ConfigFromStorage,
-  saveS3Config as saveS3ConfigToStorage,
-} from "@/utils/s3/configStore"
+  findSelectedS3Profile,
+  toS3RuntimeConfig,
+} from "@/utils/s3/connections"
+import {
+  getS3BackupInstance,
+} from "../instance"
 import { getErrorMessage } from "@/utils/stringUtils"
-import { getS3BackupInstance } from "../instance"
+import { ref } from "vue"
 
 export interface SaveS3ConfigResult {
   success: boolean
   /** 失败时的技术原因（展示层负责拼接 i18n 前缀） */
   error?: string
+  /** 另一个面板已修改同一档案；需重新加载后再保存 */
+  conflict?: boolean
+  profileId?: string
+  revision?: number
 }
 
 export interface S3ConfigStorageDeps {
-  /** 加载后应用（仅 endpoint 有效时生效，保持既有语义） */
+  getScope: () => S3ConnectionScope
+  applyScope: (scope: S3ConnectionScope) => void
+  persistScope: () => Promise<boolean>
+  /** 加载后应用（档案与范围都有效时生效） */
   loadConfig: (config: S3Config) => void
-  /** 保存成功后应用 */
+  /** 当前选中的档案不存在时停用运行时客户端 */
+  clearConfig: () => void
+  /** 保存成功后应用或共享档案变更后重新应用 */
   applyConfig: (config: S3Config) => void
   /** 保存成功后刷新云端列表 */
   refreshBackupList: () => Promise<void>
 }
 
 export function useS3ConfigStorage(deps: S3ConfigStorageDeps) {
-  /** 保存串行链：双击/并发保存时按调用顺序落盘，避免旧配置晚到覆盖新配置 */
   let saveChain: Promise<void> = Promise.resolve()
+  let unsubscribe: (() => void) | null = null
+  const profiles = ref<S3ConnectionProfile[]>([])
+  const revision = ref(0)
 
-  /** 读取并解密已保存配置；失败仅告警，不阻断面板初始化 */
+  function composeConfig(profile: S3ConnectionProfile, scope: S3ConnectionScope): S3Config {
+    return toS3RuntimeConfig(profile, scope)
+  }
+
+  function applySelected(profile: S3ConnectionProfile | null): void {
+    if (!profile) {
+      deps.clearConfig()
+      return
+    }
+    const config = composeConfig(profile, deps.getScope())
+    deps.applyConfig(config)
+    void deps.refreshBackupList()
+  }
+
+  /** 读取共享注册表并订阅变更；首次接入会执行一次性旧配置迁移 */
   async function loadS3Config(): Promise<void> {
     const instance = getS3BackupInstance()
     if (!instance) {
       return
     }
     try {
-      // 槽 → 解密 的样板由共享层统一实现（s3FileManager / 密码箱同源）
-      const saved = await loadS3ConfigFromStorage(instance.getStorage().s3Config)
-      if (saved) {
-        deps.loadConfig(saved)
+      const store = instance.getS3Connections()
+      await store.initialize()
+      profiles.value = store.getProfiles()
+      revision.value = store.getRevision()
+      if (!unsubscribe) {
+        unsubscribe = store.subscribe((snapshot) => {
+          profiles.value = snapshot.profiles
+          revision.value = snapshot.revision
+          const currentProfile = getS3BackupInstance()?.getS3Connections().getProfile(deps.getScope().profileId)
+          applySelected(currentProfile || null)
+        })
+      }
+      const profile = findSelectedS3Profile(store.getProfiles(), deps.getScope())
+      if (profile) {
+        deps.loadConfig(composeConfig(profile, deps.getScope()))
+      } else {
+        deps.clearConfig()
       }
     } catch (err: unknown) {
-      console.error("[S3备份] 加载 S3 配置失败:", err)
+      console.error("[S3备份] 加载 S3 连接档案失败:", getErrorMessage(err))
     }
   }
 
   /**
-   * 实际保存流程（由 saveS3Config 串行调用）；先落盘成功再应用，避免失败时污染当前运行时配置。
-   * PluginStorage.save 会吞掉异常并返回 false，必须检查返回值。
+   * 保存连接档案并切换本功能的目录范围。
+   * profileId 为空表示新档案；expectedRevision 是表单打开时的注册表修订号。
    */
-  async function doSaveS3Config(config: S3Config): Promise<SaveS3ConfigResult> {
+  async function doSaveS3Config(
+    config: S3Config,
+    profileId: string | undefined,
+    expectedRevision: number | undefined,
+    name?: string,
+  ): Promise<SaveS3ConfigResult> {
     const instance = getS3BackupInstance()
     if (!instance) {
       return { success: false }
     }
     try {
-      const saved = await saveS3ConfigToStorage(instance.getStorage().s3Config, config)
-      if (!saved) {
-        return { success: false }
+      const store = instance.getS3Connections()
+      await store.initialize()
+      const expected = expectedRevision ?? store.getRevision()
+      let savedProfile: S3ConnectionProfile | null = null
+      if (profileId) {
+        const existing = store.getProfile(profileId)
+        if (!existing) {
+          return { success: false, error: "profile not found" }
+        }
+        const result = await store.updateProfile({
+          ...existing,
+          name: name?.trim() || existing.name,
+          endpoint: config.endpoint,
+          accessKey: config.accessKey,
+          secretKey: config.secretKey,
+          bucket: config.bucket,
+          region: config.region,
+          pathStyle: config.pathStyle,
+          useSSL: config.useSSL,
+          allowSelfSigned: config.allowSelfSigned,
+        }, expected)
+        if (!result.ok) {
+          return { success: false, conflict: result.conflict, error: result.error || "conflict" }
+        }
+        savedProfile = result.profile
+      } else {
+        const result = await store.createProfile(config, expected, name)
+        if (!result.ok) {
+          return { success: false, conflict: result.conflict, error: result.error || "conflict" }
+        }
+        savedProfile = result.profile
       }
-      deps.applyConfig(config)
+
+      const scope: S3ConnectionScope = {
+        profileId: savedProfile.id,
+        prefix: config.prefix,
+        uploadTimeoutSec: config.uploadTimeoutSec,
+      }
+      const previousScope = deps.getScope()
+      deps.applyScope(scope)
+      if (!await deps.persistScope()) {
+        deps.applyScope(previousScope)
+        return { success: false, error: "scope save failed" }
+      }
+      deps.applyConfig(composeConfig(savedProfile, scope))
+      profiles.value = store.getProfiles()
+      revision.value = store.getRevision()
       void deps.refreshBackupList()
-      return { success: true }
+      return { success: true, profileId: savedProfile.id, revision: store.getRevision() }
     } catch (err: unknown) {
-      console.error("[S3备份] 保存 S3 配置失败:", err)
-      return {
-        success: false,
-        error: getErrorMessage(err),
-      }
+      console.error("[S3备份] 保存 S3 连接档案失败:", err)
+      return { success: false, error: getErrorMessage(err) }
     }
   }
 
-  /** 加密并保存配置（串行执行） */
-  function saveS3Config(config: S3Config): Promise<SaveS3ConfigResult> {
-    const task = saveChain.then(() => doSaveS3Config(config))
-    // 链上兜错，保证一次失败不阻断后续保存
+  /** 接入路由，串行执行；空档案时由表单创建，已有档案时更新 */
+  function saveS3Config(
+    config: S3Config,
+    profileId?: string,
+    expectedRevision?: number,
+    name?: string,
+  ): Promise<SaveS3ConfigResult> {
+    const task = saveChain.then(() => doSaveS3Config(config, profileId, expectedRevision, name))
     saveChain = task.then(() => undefined, () => undefined)
     return task
+  }
+
+  function dispose(): void {
+    unsubscribe?.()
+    unsubscribe = null
   }
 
   return {
     loadS3Config,
     saveS3Config,
+    dispose,
+    profiles,
+    revision,
   }
 }

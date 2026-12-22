@@ -229,5 +229,12 @@
   "errDirNotFound": "目录不存在",
   "errRefuseNonArchive": "拒绝删除非归档文件",
   "errScanDirFailed": "无法读取目录",
-  "errManagerNotInitialized": "备份管理器未初始化"
+  "errManagerNotInitialized": "备份管理器未初始化",
+  "profileLabel": "共享连接档案",
+  "profilePlaceholder": "选择已有 S3 连接",
+  "profileName": "档案名称",
+  "profileNameHint": "便于识别的名称，如 MinIO 备份桶",
+  "newProfile": "新建连接",
+  "profileSharedHint": "端点、凭证和桶由引用此档案的功能共用；目录范围与超时各自独立。",
+  "profileConflict": "连接档案已被其他面板修改，请重新打开后再保存"
 }

@@ -72,10 +72,6 @@ const I18N_KEYS = [
   "configLoadFailed",
   "cancel",
   "confirm",
-  "importFromBackup",
-  "importFromBackupHint",
-  "importSuccess",
-  "importNoBackupConfig",
   "namePlaceholder",
   "invalidName",
   "createFolderSuccess",
@@ -132,6 +128,13 @@ const I18N_KEYS = [
   "omittedPrefix",
   "s3OperationFailedHint",
   "enableS3FileManager",
+  "profileLabel",
+  "profilePlaceholder",
+  "profileName",
+  "profileNameHint",
+  "newProfile",
+  "profileSharedHint",
+  "profileConflict",
 ] as const
 
 /** i18n 键字面量类型 */

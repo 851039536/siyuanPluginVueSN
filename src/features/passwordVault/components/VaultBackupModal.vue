@@ -38,6 +38,19 @@
           <TabPanel value="snapshots">
             <div class="backup-panel">
               <div class="backup-status">
+                <div
+                  v-if="vaultS3Profiles.length > 0"
+                  class="status-row"
+                >
+                  <span class="status-label">{{ t('backupS3Profile') }}</span>
+                  <Select
+                    :model-value="vaultS3ProfileId"
+                    :options="vaultS3ProfileOptions"
+                    size="xsmall"
+                    :aria-label="t('backupS3Profile')"
+                    @update:model-value="selectVaultProfile"
+                  />
+                </div>
                 <div class="status-row">
                   <span class="status-label">{{ t('backupCloudStatus') }}</span>
                   <span class="status-value">
@@ -525,7 +538,10 @@ const {
   vaultCloudAvailable,
   vaultCloudSummary,
   vaultCloudDir,
+  vaultS3Profiles,
+  vaultS3ProfileId,
   refreshCloudStatus,
+  selectVaultProfile,
   refreshLastUploaded,
   refreshSnapshots,
   backupNow,
@@ -534,6 +550,11 @@ const {
   restore,
   exportToFile,
 } = useVaultBackup(plugin)
+
+const vaultS3ProfileOptions = computed(() => vaultS3Profiles.value.map((profile) => ({
+  label: profile.name || profile.bucket || profile.endpoint,
+  value: profile.id,
+})))
 
 // ============ 视图状态 ============
 

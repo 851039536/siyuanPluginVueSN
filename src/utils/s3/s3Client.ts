@@ -9,7 +9,7 @@
  * 支持操作：HeadBucket(测试连接)、PutObject(上传Buffer)、GetObject(流式下载/读文本)、
  * ListObjects(自动翻页列举)、DeleteObject(删除)
  */
-import type { S3Config, S3FileInfo, S3TestResult } from "./types"
+import type { S3ClientConfig, S3FileInfo, S3TestResult } from "./types"
 import { DEFAULT_UPLOAD_TIMEOUT_SEC, MSG_DESKTOP_ONLY } from "./types"
 import { getNodeModules, getNodeHttp } from "@/utils/nodeModules"
 import { getErrorMessage } from "@/utils/stringUtils"
@@ -83,9 +83,9 @@ export function composeS3TestMessage(result: S3TestResult, texts: S3TestTexts): 
 // ========== S3Client 类 ==========
 
 export class S3Client {
-  private config: S3Config
+  private config: S3ClientConfig
 
-  constructor(config: S3Config) {
+  constructor(config: S3ClientConfig) {
     this.config = { ...config }
     // 确保 endpoint 不包含协议前缀
     this.config.endpoint = this.normalizeEndpoint(config.endpoint)
@@ -143,8 +143,8 @@ export class S3Client {
   /** ListObjects 测试（HeadBucket 不可用时的降级方案） */
   private async tryListObjects(): Promise<S3TestResult> {
     try {
-      const prefix = this.config.prefix || ""
-      const query = `prefix=${encodeURIComponent(prefix)}&max-keys=1`
+      // 连接测试只验证桶可读；目录前缀属于各功能自己的范围，不能决定连接是否可用
+      const query = "max-keys=1"
       // 签名用 buildUri("")：path-style → /bucket/, virtual-host → /
       const response = await this.request("GET", this.buildUri(""), query, this.buildUrl(""), null)
 
@@ -523,7 +523,8 @@ export class S3Client {
         })
 
         // 上传请求超时可配置（默认 240s，大文件上传 + 服务端处理；旧配置缺字段时回退默认值），其他请求 30s
-        const uploadTimeoutSec = this.config.uploadTimeoutSec > 0 ? this.config.uploadTimeoutSec : DEFAULT_UPLOAD_TIMEOUT_SEC
+        const configuredTimeout = this.config.uploadTimeoutSec ?? 0
+        const uploadTimeoutSec = configuredTimeout > 0 ? configuredTimeout : DEFAULT_UPLOAD_TIMEOUT_SEC
         const timeoutMs = body ? uploadTimeoutSec * 1000 : 30000
         req.setTimeout(timeoutMs, () => {
           req.destroy(new Error(`Request timeout (${timeoutMs / 1000}s)`))

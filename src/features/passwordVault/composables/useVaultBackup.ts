@@ -2,8 +2,8 @@
 //
 // 管理器（自动备份/空闲锁定）与弹窗（手动操作）共用同一份状态；
 // 服务层只抛错误码，这里负责把它翻成文案。
-import type { S3Config } from "@/utils/s3/types"
 import type { VaultBackupPayload } from "../utils/backupCodec"
+import type { S3ConnectionProfile } from "@/utils/s3/types"
 import type {
   VaultBackupOutcome,
   VaultRestoreOutcome,
@@ -11,7 +11,9 @@ import type {
 } from "../modules/vaultBackup/types"
 import type { Plugin } from "siyuan"
 import { ref } from "vue"
-import { isS3ConfigUsable, loadS3ConfigFromSlot } from "@/utils/s3/configStore"
+import { isS3ConfigUsable } from "@/utils/s3/configStore"
+import { getS3ConnectionStore } from "@/utils/s3/connectionStore"
+import { findSelectedS3Profile, toS3RuntimeConfig } from "@/utils/s3/connections"
 import { summarizeS3ErrorText } from "@/utils/s3/errorText"
 import { joinS3KeyPath } from "@/utils/s3/keys"
 import { getErrorMessage } from "@/utils/stringUtils"
@@ -52,6 +54,9 @@ export const vaultCloudAvailable = ref(false)
 export const vaultCloudSummary = ref("")
 /** 快照所在的云端目录（`s3://bucket/<prefix>/password-vault/`，便于用户定位/复制） */
 export const vaultCloudDir = ref("")
+/** 可供密码箱选择的共享连接档案；密码箱只在备份设置中保存所选的 id */
+export const vaultS3Profiles = ref<S3ConnectionProfile[]>([])
+export const vaultS3ProfileId = ref("")
 
 /**
  * 把服务层异常翻成可展示文案。
@@ -74,8 +79,19 @@ export function useVaultBackup(plugin: Plugin) {
   /** 读取 S3 配置摘要 + 可用性（面板初始化 / 打开设置后调用） */
   async function refreshCloudStatus(): Promise<void> {
     try {
-      const config: S3Config | null = await loadS3ConfigFromSlot(plugin)
-      const usable = isS3ConfigUsable(config)
+      const store = getS3ConnectionStore(plugin)
+      await store.initialize()
+      const settings = await requireStorage().backupSettings.loadOrDefault()
+      vaultS3Profiles.value = store.getProfiles()
+      vaultS3ProfileId.value = settings.s3ProfileId
+      const scope = {
+        profileId: settings.s3ProfileId,
+        prefix: settings.s3RootPrefix,
+        uploadTimeoutSec: settings.s3UploadTimeoutSec,
+      }
+      const profile = findSelectedS3Profile(store.getProfiles(), scope)
+      const config = profile ? toS3RuntimeConfig(profile, scope) : null
+      const usable = Boolean(profile) && isS3ConfigUsable(profile)
       vaultCloudAvailable.value = usable
       vaultCloudSummary.value = usable && config
         ? `${config.endpoint} / ${config.bucket} / ${config.prefix}`
@@ -88,6 +104,28 @@ export function useVaultBackup(plugin: Plugin) {
       vaultCloudSummary.value = ""
       vaultCloudDir.value = ""
       console.warn("[密码箱] 读取 S3 配置失败:", getErrorMessage(err))
+    }
+  }
+
+  /** 切换密码箱使用的共享连接；目录与超时仍保存在密码箱自己的备份设置中 */
+  async function selectVaultProfile(profileId: string | number): Promise<void> {
+    const id = String(profileId || "")
+    try {
+      const storage = requireStorage()
+      const settings = await storage.backupSettings.loadOrDefault()
+      if (settings.s3ProfileId === id) {
+        return
+      }
+      const saved = await storage.backupSettings.save({ ...settings, s3ProfileId: id })
+      if (!saved) {
+        throw new Error("save failed")
+      }
+      await refreshCloudStatus()
+      if (vaultCloudAvailable.value) {
+        await refreshSnapshots()
+      }
+    } catch (err) {
+      vaultBackupError.value = getErrorMessage(err)
     }
   }
 
@@ -211,8 +249,11 @@ export function useVaultBackup(plugin: Plugin) {
     vaultCloudAvailable,
     vaultCloudSummary,
     vaultCloudDir,
+    vaultS3Profiles,
+    vaultS3ProfileId,
     // 动作
     refreshCloudStatus,
+    selectVaultProfile,
     refreshLastUploaded,
     refreshSnapshots,
     backupNow,

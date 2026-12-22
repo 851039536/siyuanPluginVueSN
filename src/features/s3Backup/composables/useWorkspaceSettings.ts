@@ -27,6 +27,8 @@ import {
   DEFAULT_BACKUP_DIR,
   DEFAULT_BACKUP_MODE,
   DEFAULT_NATIVE_SYNC_REFRESH_MINUTES,
+  DEFAULT_S3_PREFIX,
+  DEFAULT_UPLOAD_TIMEOUT_SEC,
 } from "../types"
 import { normalizeNativeSyncRefreshMinutes } from "../utils"
 
@@ -50,6 +52,9 @@ export function useWorkspaceSettings(deps: WorkspaceSettingsDeps) {
   const useDateFolder = ref(true)
   const localBackupDir = ref(DEFAULT_BACKUP_DIR)
   const s3SubPrefix = ref(DEFAULT_BACKUP_DIR)
+  const s3ProfileId = ref("")
+  const s3BasePrefix = ref(DEFAULT_S3_PREFIX)
+  const s3UploadTimeoutSec = ref(DEFAULT_UPLOAD_TIMEOUT_SEC)
   const backupModeLocal = reactive<BackupMode>({ ...DEFAULT_BACKUP_MODE })
   const autoBackupEnabled = ref(false)
   const autoCheckNativeSync = ref(false)
@@ -125,6 +130,9 @@ export function useWorkspaceSettings(deps: WorkspaceSettingsDeps) {
       useDateFolder: useDateFolder.value,
       localBackupDir: localBackupDir.value,
       s3SubPrefix: s3SubPrefix.value,
+      s3ProfileId: s3ProfileId.value,
+      s3BasePrefix: s3BasePrefix.value,
+      s3UploadTimeoutSec: s3UploadTimeoutSec.value,
       backupMode: { ...backupModeLocal },
       autoBackupEnabled: autoBackupEnabled.value,
       autoCheckNativeSync: autoCheckNativeSync.value,
@@ -153,6 +161,11 @@ export function useWorkspaceSettings(deps: WorkspaceSettingsDeps) {
     // 空字符串视为未设置，回退默认目录
     localBackupDir.value = data.localBackupDir || DEFAULT_BACKUP_DIR
     s3SubPrefix.value = data.s3SubPrefix || DEFAULT_BACKUP_DIR
+    s3ProfileId.value = data.s3ProfileId || ""
+    s3BasePrefix.value = data.s3BasePrefix || DEFAULT_S3_PREFIX
+    s3UploadTimeoutSec.value = data.s3UploadTimeoutSec > 0
+      ? data.s3UploadTimeoutSec
+      : DEFAULT_UPLOAD_TIMEOUT_SEC
 
     // 备份模式（同一份数据，无需二次读取存储）
     // 旧数据可能残留已下线的 s3Incremental 字段，读取时直接忽略（不再回填到运行时状态）
@@ -201,17 +214,23 @@ export function useWorkspaceSettings(deps: WorkspaceSettingsDeps) {
       lastBackupTimestamp: getS3BackupInstance()?.getLastBackupTimestamp() ?? 0,
       localBackupDir: localBackupDir.value,
       s3SubPrefix: s3SubPrefix.value,
+      s3ProfileId: s3ProfileId.value,
+      s3BasePrefix: s3BasePrefix.value,
+      s3UploadTimeoutSec: s3UploadTimeoutSec.value,
     }
   }
 
-  async function saveWorkspaceSettings(): Promise<void> {
+  async function saveWorkspaceSettings(): Promise<boolean> {
     try {
       const instance = getS3BackupInstance()
       if (instance) {
         await instance.saveWorkspaceSettings(buildWorkspaceSettings())
+        return true
       }
+      return false
     } catch (err) {
       console.error("[S3备份] 保存工作区设置失败:", err)
+      return false
     }
   }
 
@@ -238,6 +257,9 @@ export function useWorkspaceSettings(deps: WorkspaceSettingsDeps) {
     useDateFolder,
     localBackupDir,
     s3SubPrefix,
+    s3ProfileId,
+    s3BasePrefix,
+    s3UploadTimeoutSec,
     backupModeLocal,
     autoBackupEnabled,
     autoCheckNativeSync,
@@ -249,6 +271,7 @@ export function useWorkspaceSettings(deps: WorkspaceSettingsDeps) {
     detectWorkspacePath,
     openWorkspaceFolder,
     loadWorkspaceSettings,
+    saveWorkspaceSettings,
     markBackupCompleted,
   }
 }

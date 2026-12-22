@@ -140,6 +140,13 @@ export function useS3Backup(options: {
     }
   }
 
+  /** 选中的共享档案已不存在：停用客户端，绝不能让旧连接继续运行 */
+  function clearConfig(): void {
+    s3Config.value = { ...DEFAULT_S3_CONFIG }
+    isConfigured.value = false
+    s3Client = null
+  }
+
   /** 下载 S3 备份文件（onProgress 上报已接收/总字节，供进度条使用） */
   async function downloadBackup(
     s3Key: string,
@@ -250,5 +257,6 @@ export function useS3Backup(options: {
     listExistingKeys,
     downloadBackup,
     loadConfig,
+    clearConfig,
   }
 }

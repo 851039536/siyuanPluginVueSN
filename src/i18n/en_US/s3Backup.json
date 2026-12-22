@@ -229,5 +229,12 @@
   "errDirNotFound": "Directory not found",
   "errRefuseNonArchive": "Refused to delete a non-archive file",
   "errScanDirFailed": "Failed to read directory",
-  "errManagerNotInitialized": "Backup manager is not initialized"
+  "errManagerNotInitialized": "Backup manager is not initialized",
+  "profileLabel": "Shared connection",
+  "profilePlaceholder": "Select an existing S3 connection",
+  "profileName": "Profile name",
+  "profileNameHint": "A recognizable name, such as MinIO backup bucket",
+  "newProfile": "New connection",
+  "profileSharedHint": "Endpoint, credentials and bucket are shared by features using this profile; directory scope and timeout stay independent.",
+  "profileConflict": "The connection was changed in another panel. Reopen it before saving."
 }

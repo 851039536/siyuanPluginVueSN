@@ -1,9 +1,11 @@
 {
   "comment": "audit:storage 例外清单。ignoreKeys 忽略源码侧误报；ignoreZombie 忽略注册表侧暂未接线的条目（如已移除功能保留的旧槽）。每个例外都必须在 reasons 里写清原因，audit 会打印原因并在缺失时报 warning（见 docs/参考/persistence.md §5）。",
   "ignoreKeys": [],
-  "ignoreZombie": ["git-push-custom-ides", "appearance-settings"],
+  "ignoreZombie": ["git-push-custom-ides", "appearance-settings", "s3-backup-config", "s3-file-manager-config"],
   "reasons": {
     "git-push-custom-ides": "IDE 管理功能已在 805a6c16 移除，源码不再读写该槽；保留注册表条目，供数据管理面板查看/清空旧用户残留数据（删除条目会让旧数据在面板中彻底不可见）",
-    "appearance-settings": "通用设置历史占位槽，从未有活动读取方；保留条目供数据管理面板清理旧残留"
+    "appearance-settings": "通用设置历史占位槽，从未有活动读取方；保留条目供数据管理面板清理旧残留",
+    "s3-backup-config": "旧版 S3 备份连接槽：由 connectionStore 的一次性迁移经共享常量动态读取并清除；审计扫描不识别该间接读取，保留注册表供清理旧数据",
+    "s3-file-manager-config": "旧版 S3 文件管理独立凭证槽：由 connectionStore 的一次性迁移经共享常量动态读取并清除；审计扫描不识别该间接读取，保留注册表供清理旧数据"
   }
 }

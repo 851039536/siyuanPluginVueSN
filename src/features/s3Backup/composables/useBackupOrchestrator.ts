@@ -94,6 +94,9 @@ export function useBackupOrchestrator(deps: BackupOrchestratorDeps) {
     useDateFolder,
     localBackupDir,
     s3SubPrefix,
+    s3ProfileId,
+    s3BasePrefix,
+    s3UploadTimeoutSec,
     backupModeLocal,
     autoBackupEnabled,
     autoCheckNativeSync,
@@ -105,6 +108,7 @@ export function useBackupOrchestrator(deps: BackupOrchestratorDeps) {
     detectWorkspacePath,
     openWorkspaceFolder,
     loadWorkspaceSettings,
+    saveWorkspaceSettings,
     markBackupCompleted,
   } = useWorkspaceSettings({
     getBackupManager: () => backupManager,
@@ -132,6 +136,7 @@ export function useBackupOrchestrator(deps: BackupOrchestratorDeps) {
     listExistingKeys,
     downloadBackup,
     loadConfig,
+    clearConfig,
     getListPrefix,
   } = useS3Backup({
     i18n,
@@ -145,8 +150,23 @@ export function useBackupOrchestrator(deps: BackupOrchestratorDeps) {
   const {
     loadS3Config,
     saveS3Config,
+    dispose: disposeS3Connections,
+    profiles: s3Profiles,
+    revision: s3ConnectionsRevision,
   } = useS3ConfigStorage({
+    getScope: () => ({
+      profileId: s3ProfileId.value,
+      prefix: s3BasePrefix.value,
+      uploadTimeoutSec: s3UploadTimeoutSec.value,
+    }),
+    applyScope: (scope) => {
+      s3ProfileId.value = scope.profileId
+      s3BasePrefix.value = scope.prefix
+      s3UploadTimeoutSec.value = scope.uploadTimeoutSec
+    },
+    persistScope: saveWorkspaceSettings,
     loadConfig,
+    clearConfig,
     applyConfig,
     refreshBackupList,
   })
@@ -493,6 +513,8 @@ export function useBackupOrchestrator(deps: BackupOrchestratorDeps) {
   async function init(): Promise<void> {
     await loadS3Config()
     await loadWorkspaceSettings()
+    // 迁移/首次初始化会补写档案引用；设置水合后再按真实范围应用一次
+    await loadS3Config()
     await detectWorkspacePath()
     // 读取思源内置同步配置（不读密钥），供面板展示与只读检查使用
     refreshNativeSyncConfig()
@@ -531,6 +553,11 @@ export function useBackupOrchestrator(deps: BackupOrchestratorDeps) {
     useDateFolder,
     localBackupDir,
     s3SubPrefix,
+    s3ProfileId,
+    s3BasePrefix,
+    s3UploadTimeoutSec,
+    s3Profiles,
+    s3ConnectionsRevision,
     backupModeLocal,
     autoBackupEnabled,
     autoCheckNativeSync,
@@ -560,6 +587,7 @@ export function useBackupOrchestrator(deps: BackupOrchestratorDeps) {
     clearConnectionNotice,
     testConnection,
     saveS3Config,
+    disposeS3Connections,
     clearLogs,
     clearChecksums,
     removeOneChecksum,

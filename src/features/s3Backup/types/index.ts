@@ -6,12 +6,12 @@
  * 使用 PluginStorage + TypedStorage 模式管理配置持久化。
  */
 import type { Plugin } from "siyuan"
-import type {
-  S3Config,
-  S3FileInfo,
+import type { S3FileInfo } from "@/utils/s3/types"
+import {
+  DEFAULT_S3_PREFIX,
+  DEFAULT_UPLOAD_TIMEOUT_SEC,
 } from "@/utils/s3/types"
 import { PluginStorage } from "@/utils/pluginStorage"
-import { S3_BACKUP_CONFIG_KEY } from "@/utils/s3/types"
 import { TypedStorage } from "@/utils/typedStorage"
 
 // ========== S3 共享层再导出（定义已提升至 @/utils/s3/types，保持原路径可用） ==========
@@ -74,6 +74,12 @@ export interface BackupSettings {
   localBackupDir: string
   /** S3 上传子路径（拼在 prefix 之后，默认 "data-backup"） */
   s3SubPrefix: string
+  /** 共享连接档案 id；凭证只存在共享档案注册表中 */
+  s3ProfileId: string
+  /** 备份在桶中的根前缀（原 S3Config.prefix，范围归备份自己所有） */
+  s3BasePrefix: string
+  /** 备份上传使用的超时秒数 */
+  s3UploadTimeoutSec: number
 }
 
 // ========== 本地备份文件信息接口 ==========
@@ -181,6 +187,9 @@ export const DEFAULT_BACKUP_SETTINGS: BackupSettings = {
   lastBackupTimestamp: 0,
   localBackupDir: DEFAULT_BACKUP_DIR,
   s3SubPrefix: DEFAULT_BACKUP_DIR,
+  s3ProfileId: "",
+  s3BasePrefix: DEFAULT_S3_PREFIX,
+  s3UploadTimeoutSec: DEFAULT_UPLOAD_TIMEOUT_SEC,
 }
 
 // ========== 扫描条目 ==========
@@ -389,8 +398,6 @@ export class BackupError extends Error {
 // ========== 存储键常量 ==========
 
 const STORAGE_KEYS = {
-  // S3 配置键提升为共享常量：s3FileManager 的「从 S3 备份导入」只读消费同一键
-  S3_CONFIG: S3_BACKUP_CONFIG_KEY,
   BACKUP_SETTINGS: "s3-backup-settings",
   BACKUP_HISTORY: "s3-backup-history",
   BACKUP_LOG: "s3-backup-log",
@@ -401,7 +408,6 @@ const STORAGE_KEYS = {
 // ========== 存储类 ==========
 
 export class S3BackupStorage {
-  readonly s3Config: TypedStorage<S3Config>
   readonly backupSettings: TypedStorage<BackupSettings>
   readonly backupHistory: TypedStorage<{ list: LocalBackupInfo[] }>
   readonly backupLogs: TypedStorage<{ logs: BackupLog[] }>
@@ -411,7 +417,6 @@ export class S3BackupStorage {
 
   constructor(plugin: Plugin) {
     const storage = new PluginStorage(plugin)
-    this.s3Config = new TypedStorage(storage, STORAGE_KEYS.S3_CONFIG)
     this.backupSettings = new TypedStorage(storage, STORAGE_KEYS.BACKUP_SETTINGS, {
       ...DEFAULT_BACKUP_SETTINGS,
       backupMode: { ...DEFAULT_BACKUP_MODE },

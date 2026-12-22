@@ -1,4 +1,4 @@
-<!-- S3 配置弹窗 — 自包含：onMounted 自加载、保存自持久化（加密凭证）、支持测试连接与从 S3 备份导入（外壳复用共享 Dialog） -->
+<!-- S3 配置弹窗 — 选择/新建共享连接档案、测试草稿连接；保存后由父组件写本功能的浏览范围 -->
 <template>
   <Dialog
     :visible="true"
@@ -6,81 +6,14 @@
     :header="i18n.configTitle"
     @update:visible="emit('close')"
   >
-    <div class="fm-config-grid">
-      <!-- Endpoint -->
-      <Input
-        v-model="form.endpoint"
-        size="small"
-        :label="i18n.endpoint"
-        :placeholder="i18n.endpointHint"
-      />
-      <!-- Access Key -->
-      <Input
-        v-model="form.accessKey"
-        size="small"
-        :label="i18n.accessKey"
-        placeholder="AKIAIOSFODNN7EXAMPLE"
-      />
-      <!-- Secret Key -->
-      <Input
-        v-model="form.secretKey"
-        type="password"
-        show-password
-        size="small"
-        :label="i18n.secretKey"
-        placeholder="wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
-      />
-      <!-- Bucket -->
-      <Input
-        v-model="form.bucket"
-        size="small"
-        :label="i18n.bucket"
-        :placeholder="i18n.bucketHint"
-      />
-      <!-- Region -->
-      <Input
-        v-model="form.region"
-        size="small"
-        :label="i18n.region"
-        :placeholder="i18n.regionHint"
-      />
-      <!-- 目录前缀（浏览根） -->
-      <Input
-        v-model="form.prefix"
-        size="small"
-        :label="i18n.prefix"
-        :placeholder="i18n.prefixHint"
-      />
-      <!-- 上传超时（秒） -->
-      <Input
-        v-model="form.uploadTimeoutSec"
-        type="number"
-        size="small"
-        :label="i18n.uploadTimeoutSec"
-        :placeholder="String(DEFAULT_S3_CONFIG.uploadTimeoutSec)"
-      />
-    </div>
-
-    <div class="fm-config-switches">
-      <!-- 开关："Path Style" -->
-      <Switch
-        v-model="form.pathStyle"
-        size="small"
-        :label="i18n.pathStyle"
-      />
-      <!-- 开关："使用 HTTPS" -->
-      <Switch
-        v-model="form.useSSL"
-        size="small"
-        :label="i18n.useSSL"
-      />
-      <!-- 开关："允许自签名证书" -->
-      <Switch
-        v-model="form.allowSelfSigned"
-        size="small"
-        :label="i18n.allowSelfSigned"
-      />
-    </div>
+    <S3ConnectionEditor
+      v-model="draft"
+      :profiles="profiles"
+      :i18n="i18n"
+      size="small"
+      :timeout-label="i18n.uploadTimeoutSec"
+      @update:model-value="clearFeedback"
+    />
 
     <!-- 连接测试结果 -->
     <div
@@ -90,17 +23,17 @@
     >
       {{ testResult.message }}
     </div>
+    <Message
+      v-if="saveError"
+      severity="error"
+      size="xsmall"
+      closable
+      @close="saveError = null"
+    >
+      {{ saveError }}
+    </Message>
 
     <template #footer>
-      <!-- 按钮："从 S3 备份导入" -->
-      <Button
-        variant="ghost"
-        size="small"
-        :title="i18n.importFromBackupHint"
-        @click="handleImport"
-      >
-        {{ i18n.importFromBackup }}
-      </Button>
       <div class="fm-dialog-footer-right">
         <!-- 按钮："测试连接"（Button 内部已把 loading 并入 disabled） -->
         <Button
@@ -126,18 +59,24 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from "vue"
-import { showMessage } from "siyuan"
+import { onMounted, ref } from "vue"
 import type { S3Config } from "@/utils/s3/types"
+import type { S3ConnectionProfile } from "@/utils/s3/types"
 import { DEFAULT_S3_CONFIG } from "@/utils/s3/types"
+import type { S3ConnectionScope } from "@/utils/s3/connections"
+import {
+  EMPTY_S3_SCOPE,
+  findSelectedS3Profile,
+  normalizeS3UploadTimeoutSec,
+  suggestS3ProfileName,
+} from "@/utils/s3/connections"
 import { S3Client, composeS3TestMessage } from "@/utils/s3/s3Client"
 import type { S3TestTexts } from "@/utils/s3/s3Client"
-import { loadS3Config, saveS3Config } from "@/utils/s3/configStore"
 import { getErrorMessage } from "@/utils/stringUtils"
 import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
-import Input from "@/components/Input.vue"
-import Switch from "@/components/Switch.vue"
+import Message from "@/components/Message.vue"
+import S3ConnectionEditor from "@/components/S3ConnectionEditor.vue"
 import type { S3FileManagerI18n } from "../types"
 import type { S3FileManagerStorage } from "../types/storage"
 
@@ -147,45 +86,93 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  /** 保存成功（携带应用后的配置，父组件据此重建客户端并刷新） */
-  saved: [config: S3Config]
+  /** 共享档案已保存；父组件保存自己的浏览范围、应用配置并刷新 */
+  saved: [{ config: S3Config, profileId: string, revision: number }]
   close: []
 }>()
 
-const form = reactive<S3Config>({ ...DEFAULT_S3_CONFIG })
+interface EditorDraft {
+  profileId: string
+  profileName: string
+  endpoint: string
+  accessKey: string
+  secretKey: string
+  bucket: string
+  region: string
+  pathStyle: boolean
+  useSSL: boolean
+  allowSelfSigned?: boolean
+  prefix: string
+  uploadTimeoutSec: number | string
+}
+
+const draft = ref<EditorDraft>({
+  ...DEFAULT_S3_CONFIG,
+  profileId: "",
+  profileName: "",
+})
 const testing = ref(false)
 const saving = ref(false)
 const testResult = ref<{ success: boolean; message: string } | null>(null)
+const saveError = ref<string | null>(null)
+const profiles = ref<S3ConnectionProfile[]>([])
+const revision = ref(0)
+const scope = ref<S3ConnectionScope>({ ...EMPTY_S3_SCOPE })
 
 // 全文件统一用解构后的 i18n，不再与 props.i18n 混写
 const { i18n } = props
 
 /** 归一化超时字段（空值/非法值回退默认） */
 function normalizeTimeout(value: unknown): number {
-  const timeout = Number(value)
-  return Number.isFinite(timeout) && timeout > 0 ? Math.round(timeout) : DEFAULT_S3_CONFIG.uploadTimeoutSec
+  return normalizeS3UploadTimeoutSec(value)
+}
+
+function clearFeedback(): void {
+  testResult.value = null
+  saveError.value = null
 }
 
 /** 归一化并快照当前表单为 S3Config */
 function snapshot(): S3Config {
-  return { ...form, uploadTimeoutSec: normalizeTimeout(form.uploadTimeoutSec) }
+  const timeout = normalizeTimeout(draft.value.uploadTimeoutSec)
+  draft.value.uploadTimeoutSec = timeout
+  return {
+    endpoint: draft.value.endpoint,
+    accessKey: draft.value.accessKey,
+    secretKey: draft.value.secretKey,
+    bucket: draft.value.bucket,
+    region: draft.value.region,
+    pathStyle: draft.value.pathStyle,
+    useSSL: draft.value.useSSL,
+    allowSelfSigned: draft.value.allowSelfSigned,
+    prefix: draft.value.prefix,
+    uploadTimeoutSec: timeout,
+  }
 }
 
-/** 挂载时自加载已保存配置（解密凭证）；失败时明确告知，不让表单静默停在默认值 */
+/** 将共享档案投影到表单；目录范围只来自本功能自己的设置 */
+function fillForm(profile: S3ConnectionProfile | null): void {
+  draft.value = {
+    ...DEFAULT_S3_CONFIG,
+    prefix: scope.value.prefix,
+    uploadTimeoutSec: scope.value.uploadTimeoutSec,
+    profileId: profile?.id || "",
+    profileName: profile?.name || "",
+    ...profile,
+  }
+}
+
+/** 挂载时读取共享档案与本功能范围 */
 onMounted(async () => {
   try {
-    // 「槽 → 解密」统一走共享层；槽为空时保持默认表单
-    const saved = await loadS3Config(props.storage.config)
-    if (saved) {
-      Object.assign(form, {
-        ...saved,
-        uploadTimeoutSec: normalizeTimeout(saved.uploadTimeoutSec),
-      })
-    }
+    await props.storage.connections.initialize()
+    scope.value = await props.storage.settings.loadOrDefault()
+    profiles.value = props.storage.connections.getProfiles()
+    revision.value = props.storage.connections.getRevision()
+    const selected = findSelectedS3Profile(profiles.value, scope.value)
+    fillForm(selected)
   } catch (err) {
-    const msg = getErrorMessage(err)
-    console.error("[S3文件管理] 配置加载失败:", msg)
-    showMessage(`${i18n.configLoadFailed}: ${msg}`, 4000, "error")
+    saveError.value = `${i18n.configLoadFailed}: ${getErrorMessage(err)}`
   }
 })
 
@@ -214,37 +201,55 @@ async function handleTest(): Promise<void> {
   }
 }
 
-/** 从 s3Backup 配置键导入（只读，解密后回填表单，不自动保存） */
-async function handleImport(): Promise<void> {
-  // 存储读取与解密均在各自实现内收敛失败（返回 null / 原值），此处无异常路径
-  const backupConfig = await loadS3Config(props.storage.backupConfigReadonly)
-  if (!backupConfig || !backupConfig.endpoint) {
-    showMessage(i18n.importNoBackupConfig, 3000, "info")
-    return
-  }
-  Object.assign(form, {
-    ...backupConfig,
-    uploadTimeoutSec: normalizeTimeout(backupConfig.uploadTimeoutSec),
-  })
-  showMessage(i18n.importSuccess, 2000, "info")
-}
-
-/** 保存到自有配置键（凭证加密）并通知父组件应用 */
+/** 保存共享档案并通知父组件写本功能的浏览范围 */
 async function handleSave(): Promise<void> {
   if (saving.value) { return }
   saving.value = true
   try {
     const config = snapshot()
-    // 凭证加密与落盘统一走共享层（严格加密，失败即抛，绝不静默回退明文）；
-    // save 失败时返回 false 而不抛，必须显式转成异常，否则会假报"配置已保存"
-    if (!await saveS3Config(props.storage.config, config)) {
-      throw new Error(i18n.saveFailed)
+    saveError.value = null
+    const store = props.storage.connections
+    let savedId = draft.value.profileId
+    if (savedId) {
+      const existing = store.getProfile(savedId)
+      if (!existing) {
+        throw new Error(i18n.clientNotInitialized)
+      }
+      const result = await store.updateProfile({
+        ...existing,
+        name: draft.value.profileName.trim() || suggestS3ProfileName(config, "S3 File Manager"),
+        endpoint: config.endpoint,
+        accessKey: config.accessKey,
+        secretKey: config.secretKey,
+        bucket: config.bucket,
+        region: config.region,
+        pathStyle: config.pathStyle,
+        useSSL: config.useSSL,
+        allowSelfSigned: config.allowSelfSigned,
+      }, revision.value)
+      if (!result.ok) {
+        saveError.value = result.conflict ? i18n.profileConflict : `${i18n.saveFailed}: ${result.error || ""}`
+        return
+      }
+      revision.value = result.revision
+    } else {
+      const result = await store.createProfile(
+        config,
+        revision.value,
+        draft.value.profileName.trim() || suggestS3ProfileName(config, "S3 File Manager"),
+      )
+      if (!result.ok) {
+        saveError.value = result.conflict ? i18n.profileConflict : `${i18n.saveFailed}: ${result.error || ""}`
+        return
+      }
+      savedId = result.profile.id
+      draft.value.profileId = savedId
+      revision.value = result.revision
     }
-    showMessage(i18n.configSaved, 2000, "info")
-    // 仅发 saved：父组件 handleConfigSaved 会关闭弹窗，重复 emit("close") 会形成两条关闭路径
-    emit("saved", config)
+    profiles.value = store.getProfiles()
+    emit("saved", { config, profileId: savedId, revision: revision.value })
   } catch (err) {
-    showMessage(`${i18n.saveFailed}: ${getErrorMessage(err)}`, 4000, "error")
+    saveError.value = `${i18n.saveFailed}: ${getErrorMessage(err)}`
   } finally {
     saving.value = false
   }

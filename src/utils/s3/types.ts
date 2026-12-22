@@ -5,11 +5,15 @@
  * 供 s3Backup / s3FileManager 等功能模块共用（功能模块间禁止直接互导）。
  */
 
-// ========== S3 配置接口 ==========
+// ========== S3 连接配置接口 ==========
 
-export interface S3Config {
-  /** 存储类型标识 */
-  type: "s3"
+/**
+ * 一次 S3 连接所需的信息。
+ *
+ * 不包含 `prefix`：前缀是各功能自己的目录范围，不是连接身份的一部分。
+ * 也不包含超时：同一个连接可以被备份和文件管理以不同超时使用。
+ */
+export interface S3ConnectionConfig {
   /** S3 服务端点，如 http://localhost:9000 或 https://s3.amazonaws.com */
   endpoint: string
   /** Access Key */
@@ -22,14 +26,33 @@ export interface S3Config {
   region: string
   /** 是否使用路径风格访问 (bucket 在路径中而非域名中) */
   pathStyle: boolean
-  /** 备份文件在桶中的目录前缀 */
-  prefix: string
   /** 是否使用 HTTPS */
   useSSL: boolean
-  /** 上传请求超时秒数（大文件/慢网络可调大，默认 240） */
-  uploadTimeoutSec: number
   /** 允许自签名证书（跳过 TLS 校验；默认开启以兼容 MinIO/OpenList 等自建服务，旧配置缺字段时视为开启） */
   allowSelfSigned?: boolean
+}
+
+/** 共享连接档案：连接信息由 S3 备份、文件管理、密码箱共用 */
+export interface S3ConnectionProfile extends S3ConnectionConfig {
+  id: string
+  name: string
+}
+
+/** 客户端运行时使用的连接信息：连接 + 本功能自己的超时 */
+export interface S3ClientConfig extends S3ConnectionConfig {
+  /** 上传请求超时秒数（大文件/慢网络可调大，默认 240） */
+  uploadTimeoutSec?: number
+}
+
+/**
+ * 功能内部的运行时组合（连接 + 自己的目录范围 + 自己的超时）。
+ * 只由共享档案和功能范围推导，不再作为含凭证的独立配置落盘。
+ */
+export interface S3Config extends S3ConnectionConfig {
+  /** 本功能的根目录前缀 */
+  prefix: string
+  /** 上传请求超时秒数 */
+  uploadTimeoutSec: number
 }
 
 // ========== S3 文件信息接口 ==========
@@ -109,10 +132,24 @@ export const MAX_LOG_DETAIL_FILES = 200
  */
 export const S3_BACKUP_CONFIG_KEY = "s3-backup-config"
 
+/** 共享连接档案槽（多档案注册表） */
+export const S3_CONNECTIONS_KEY = "s3-connections"
+
+/** 各功能只保存「引用哪个档案 + 自己的目录范围」，不再保存第二份凭证 */
+export const S3_FILE_MANAGER_SETTINGS_KEY = "s3-file-manager-settings"
+
+/** 旧版 S3 文件管理配置槽（仅一次性迁移读取，迁移完成后清除） */
+export const LEGACY_S3_FILE_MANAGER_CONFIG_KEY = "s3-file-manager-config"
+
+/** 备份设置的存储槽；迁移时只补写连接引用与目录字段 */
+export const S3_BACKUP_SETTINGS_KEY = "s3-backup-settings"
+
+/** 密码箱云端备份设置的存储槽；迁移时只补写连接引用与目录字段 */
+export const PASSWORD_VAULT_BACKUP_SETTINGS_KEY = "password-vault-backup-settings"
+
 // ========== S3 配置默认值 ==========
 
 export const DEFAULT_S3_CONFIG: S3Config = {
-  type: "s3",
   endpoint: "http://localhost:9000",
   accessKey: "",
   secretKey: "",
@@ -122,5 +159,17 @@ export const DEFAULT_S3_CONFIG: S3Config = {
   prefix: DEFAULT_S3_PREFIX,
   useSSL: false,
   uploadTimeoutSec: DEFAULT_UPLOAD_TIMEOUT_SEC,
+  allowSelfSigned: true,
+}
+
+/** 连接档案默认值（不含目录范围与超时） */
+export const DEFAULT_S3_CONNECTION: S3ConnectionConfig = {
+  endpoint: "http://localhost:9000",
+  accessKey: "",
+  secretKey: "",
+  bucket: "",
+  region: "us-east-1",
+  pathStyle: true,
+  useSSL: false,
   allowSelfSigned: true,
 }

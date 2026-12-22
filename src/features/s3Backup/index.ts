@@ -26,6 +26,7 @@ import {
   TimerRegistry,
 } from "@/utils/timerRegistry"
 import { createModalVueApp } from "@/utils/vueAppHelper"
+import { getS3ConnectionStore } from "@/utils/s3/connectionStore"
 import S3BackupPanel from "./index.vue"
 import {
   getS3BackupInstance,
@@ -275,6 +276,11 @@ export class S3Backup {
     return this.storage
   }
 
+  /** 共享 S3 连接档案（与文件管理、密码箱指向同一个注册表） */
+  getS3Connections() {
+    return getS3ConnectionStore(this.plugin)
+  }
+
   // ========== 自动备份定时器 ==========
 
   private async initAutoBackup(): Promise<void> {
@@ -436,10 +442,13 @@ export class S3Backup {
     // 串行执行 load-merge-save：并发调用交错读写会用过期快照覆盖刚写入的字段
     const task = this.saveChain.then(async () => {
       const existing = await this.storage.backupSettings.loadOrDefault()
-      await this.storage.backupSettings.save({
+      const saved = await this.storage.backupSettings.save({
         ...existing,
         ...settings,
       })
+      if (!saved) {
+        throw new Error("backup settings save failed")
+      }
     })
     // 链上吞错防断链，错误仍通过 task 抛给当前调用方
     this.saveChain = task.catch(() => {})

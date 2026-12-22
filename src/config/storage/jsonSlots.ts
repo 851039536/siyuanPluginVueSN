@@ -181,10 +181,15 @@ export const JSON_SLOTS = [
   jsonSlot("docAnalysis.viewSettings", ["docAnalysis"], "doc-analysis-view-settings", "视图设置"),
 
   // ==================== s3Backup / s3FileManager ====================
-  jsonSlot("s3Backup.config", ["s3Backup", "s3FileManager", "passwordVault"], "s3-backup-config", "S3 连接配置", {
+  jsonSlot("s3.connections", ["s3Backup", "s3FileManager", "passwordVault"], "s3-connections", "S3 共享连接档案", {
     sensitive: true,
     resettable: false,
-    notes: "AK/SK 经 AES-GCM 加密；s3FileManager / passwordVault 只读共享",
+    notes: "多档案注册表；AK/SK 经 AES-GCM 加密，三功能共用；备份/文件管理/密码箱只存档案引用与各自目录",
+  }),
+  jsonSlot("s3Backup.config", ["s3Backup", "s3FileManager", "passwordVault"], "s3-backup-config", "S3 连接配置（已退役）", {
+    sensitive: true,
+    resettable: false,
+    notes: "旧版单档案连接配置；仅由一次性迁移读取，迁移提交并验证后清除，不再写入",
   }),
   jsonSlot("s3Backup.settings", ["s3Backup"], "s3-backup-settings", "S3 备份设置"),
   jsonSlot("s3Backup.history", ["s3Backup"], "s3-backup-history", "本地备份历史", {
@@ -203,11 +208,12 @@ export const JSON_SLOTS = [
     growth: true,
     notes: "上限 200",
   }),
-  jsonSlot("s3FileManager.config", ["s3FileManager"], "s3-file-manager-config", "S3 文件管理配置", {
+  jsonSlot("s3FileManager.config", ["s3FileManager"], "s3-file-manager-config", "S3 文件管理配置（已退役）", {
     sensitive: true,
     resettable: false,
-    notes: "AK/SK 经 AES-GCM 加密",
+    notes: "旧版独立凭证副本；仅由一次性迁移读取，迁移完成后清除，不再写入",
   }),
+  jsonSlot("s3FileManager.settings", ["s3FileManager"], "s3-file-manager-settings", "S3 文件管理连接引用与目录范围"),
   jsonSlot("s3FileManager.prefs", ["s3FileManager"], "s3-file-manager-prefs", "S3 文件管理偏好"),
   jsonSlot("s3FileManager.logs", ["s3FileManager"], "s3-file-manager-log", "S3 文件操作日志", {
     growth: true,

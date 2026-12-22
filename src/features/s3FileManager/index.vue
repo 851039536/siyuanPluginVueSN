@@ -270,7 +270,27 @@ const { storage, i18n } = props
 
 // ========== composables ==========
 
-const { s3Config, isConfigured, applyConfig, requireClient, loadConfig, getRootPrefix } = useS3FmClient({ storage, i18n })
+const {
+  s3Config,
+  isConfigured,
+  applyConfig,
+  requireClient,
+  loadConfig,
+  getRootPrefix,
+  saveScope,
+  dispose: disposeS3Connections,
+} = useS3FmClient({
+  storage,
+  i18n,
+  onProfileChanged: () => {
+    invalidateCache()
+    resetCapabilityProbe()
+    clearSelection()
+    if (isConfigured.value) {
+      void loadDir(getRootPrefix(), true)
+    }
+  },
+})
 
 const {
   currentPrefix, entries, loading, loadError, sortField, sortAsc, sortedEntries, visibleEntries,
@@ -517,7 +537,20 @@ function handleDelete(): void {
 
 // ========== 配置保存回调 ==========
 
-function handleConfigSaved(config: typeof s3Config.value): void {
+async function handleConfigSaved(payload: {
+  config: typeof s3Config.value
+  profileId: string
+  revision: number
+}): Promise<void> {
+  const { config, profileId } = payload
+  const scopeSaved = await saveScope({
+    profileId,
+    prefix: config.prefix,
+    uploadTimeoutSec: config.uploadTimeoutSec,
+  })
+  if (!scopeSaved) {
+    return
+  }
   applyConfig(config)
   showConfig.value = false
   // 旧连接的目录缓存、delimiter 探测与选中态全部失效，避免切换 bucket/endpoint 后展示脏数据
@@ -547,6 +580,7 @@ function loadDirOnFirstOpen(): void {
 window.addEventListener(S3_FM_FIRST_OPEN_EVENT, loadDirOnFirstOpen)
 onUnmounted(() => {
   window.removeEventListener(S3_FM_FIRST_OPEN_EVENT, loadDirOnFirstOpen)
+  disposeS3Connections()
 })
 
 onMounted(async () => {

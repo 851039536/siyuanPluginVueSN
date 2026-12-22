@@ -24,7 +24,7 @@ function git(cwd: string, args: string[]): string {
   return execFileSync("git", args, { cwd, encoding: "utf8", windowsHide: true }).trim()
 }
 
-describe("推送前预检（真实 git + 真实 ls-remote）", () => {
+describe("推送被拒后的分类（真实 git + 真实 ls-remote）", () => {
   let root = ""
   let remote = ""
   let local = ""
@@ -101,7 +101,7 @@ describe("推送前预检（真实 git + 真实 ls-remote）", () => {
   })
 
   it("远程被推进：moved=true 且要求用户决策", async () => {
-    const pre = await ops.preflightPush("main", { timeoutMs: 30000 })
+    const pre = await ops.classifyPushRejections("main", { timeoutMs: 30000 })
     const origin = pre.remotes.find((r) => r.remoteName === "origin")
     expect(origin?.moved).toBe(true)
     expect(origin?.unknown).toBe(false)
@@ -112,7 +112,7 @@ describe("推送前预检（真实 git + 真实 ls-remote）", () => {
 
   it("fetch 更新跟踪 ref 后：moved=false，但本地落后仍要求先拉取", async () => {
     git(local, ["fetch", "-q", "origin"])
-    const pre = await ops.preflightPush("main", { timeoutMs: 30000 })
+    const pre = await ops.classifyPushRejections("main", { timeoutMs: 30000 })
     const origin = pre.remotes.find((r) => r.remoteName === "origin")
     // 远程没推进（moved=false），但本地 HEAD 仍停在 c1、跟踪 ref 已是 c2：
     // 这种状态直接推送同样会被拒绝，必须提示先拉取。
@@ -127,7 +127,7 @@ describe("推送前预检（真实 git + 真实 ls-remote）", () => {
     writeFileSync(join(local, "g.txt"), "1")
     git(local, ["add", "-A"])
     git(local, ["commit", "-qm", "c3"])
-    const pre = await ops.preflightPush("main", { timeoutMs: 30000 })
+    const pre = await ops.classifyPushRejections("main", { timeoutMs: 30000 })
     const origin = pre.remotes.find((r) => r.remoteName === "origin")
     expect(origin?.moved).toBe(false)
     expect(origin?.unknown).toBe(false)
@@ -136,7 +136,7 @@ describe("推送前预检（真实 git + 真实 ls-remote）", () => {
   }, 60000)
 
   it("探测失败：unknown=true 且不阻塞推送", async () => {
-    const pre = await ops.preflightPush("bad", { timeoutMs: 30000 })
+    const pre = await ops.classifyPushRejections("bad", { timeoutMs: 30000 })
     expect(pre.remotes).toHaveLength(1)
     expect(pre.remotes[0].unknown).toBe(true)
     expect(pre.remotes[0].moved).toBe(false)
@@ -144,7 +144,7 @@ describe("推送前预检（真实 git + 真实 ls-remote）", () => {
   }, 60000)
 
   it("项目不存在：空结果，不抛错", async () => {
-    const pre = await ops.preflightPush("missing", { timeoutMs: 30000 })
+    const pre = await ops.classifyPushRejections("missing", { timeoutMs: 30000 })
     expect(pre.remotes).toHaveLength(0)
     expect(pre.needsDecision).toBe(false)
   }, 30000)
@@ -158,7 +158,7 @@ describe("推送前预检（真实 git + 真实 ls-remote）", () => {
   it("本地跟踪 ref 一次批量读取：进程数不随远程数增长", async () => {
     const spy = vi.spyOn(executor, "execGit")
     try {
-      await ops.preflightPush("multi", { timeoutMs: 30000 })
+      await ops.classifyPushRejections("multi", { timeoutMs: 30000 })
       const commands = spy.mock.calls.map((call) => (call[1] as string[]).join(" "))
       expect(commands.filter((c) => c.startsWith("rev-parse --verify"))).toHaveLength(0)
       expect(commands.filter((c) => c.startsWith("for-each-ref") && c.includes("refs/remotes"))).toHaveLength(2)
@@ -174,7 +174,7 @@ describe("推送前预检（真实 git + 真实 ls-remote）", () => {
  * 但本地在旧提交上又提交过 —— 推送仍会被 git 以 non-fast-forward 拒绝。
  * 原实现直接返回 upToDate，用户只有点下去才知道推不了。
  */
-describe("推送前预检 —— 本地落后/分叉（远程未推进）", () => {
+describe("推送被拒后的分类 —— 本地落后/分叉（远程未推进）", () => {
   let root = ""
   let remote = ""
   let local = ""
@@ -240,7 +240,7 @@ describe("推送前预检 —— 本地落后/分叉（远程未推进）", () =
   })
 
   it("远程没推进但本地分叉：localBehind=true，必须交给用户决策", async () => {
-    const pre = await ops.preflightPush("main", { timeoutMs: 30000 })
+    const pre = await ops.classifyPushRejections("main", { timeoutMs: 30000 })
     const origin = pre.remotes.find((r) => r.remoteName === "origin")
 
     expect(origin?.moved).toBe(false)
@@ -254,7 +254,7 @@ describe("推送前预检 —— 本地落后/分叉（远程未推进）", () =
     await ops.checkPushStatus("main")
     const spy = vi.spyOn(executor, "execGit")
     try {
-      const pre = await ops.preflightPush("main", { timeoutMs: 30000 })
+      const pre = await ops.classifyPushRejections("main", { timeoutMs: 30000 })
       const origin = pre.remotes.find((r) => r.remoteName === "origin")
       expect(origin?.localBehind).toBe(true)
       expect(pre.needsDecision).toBe(true)

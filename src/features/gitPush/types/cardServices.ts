@@ -167,8 +167,10 @@ export interface CardOps {
   /** 判断拉取前置确认（fetch 后判断：内容一致则合并保留提交，仅旧副本才对对齐，有独有提交则不动） */
   confirmSmartPull: (id: string, key: PlatformKey) => void
   pushSingle: (id: string, key: PlatformKey) => Promise<{ ok: boolean, stdout: string, stderr: string, canceled?: boolean, durationMs?: number }>
-  /** 只重推未追平的端（推送后逐端校验发现远端 head ≠ 本地 HEAD 时提供） */
-  retryStaleRemotes: (id: string, keys: PlatformKey[]) => Promise<void>
+  /** 同步完成后只重推原先被拒的远程 */
+  retryRejectedRemotes: (id: string, keys: PlatformKey[]) => Promise<void>
+  /** 多个已确认落后的远程：并行取分支、串行快进工作区 */
+  pullBehindTargets: (id: string, keys: PlatformKey[]) => Promise<Record<string, any>>
   pushToAll: (id: string) => Promise<Record<string, any>>
   handleForcePushToAll: (id: string) => void
   cancelPush: (id: string) => void

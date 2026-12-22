@@ -4,7 +4,6 @@ import type {
   DivergedCommitsInfo,
   GitProject,
   PushStatusInfo,
-  PushVerifyState,
   RemotePushStatus,
 } from "../types/storage"
 import type { GitPushStorage } from "../types/storage"
@@ -30,6 +29,8 @@ import { enhanceRemoteError } from "../utils/pushError"
 import { createRefUpdateTracker } from "../utils/refUpdateDetector"
 import { createAsyncSemaphore } from "../utils/asyncSemaphore"
 import { resolveValidPathWithSource } from "../utils/project"
+import { parsePushPorcelain } from "../utils/pushPorcelain"
+import type { PushRejectedRef } from "../utils/pushPorcelain"
 import { getErrorMessage } from "@/utils/stringUtils"
 
 /** 远程操作结果 */
@@ -42,6 +43,8 @@ export interface RemoteOpResult {
   canceled?: boolean
   /** 该远程本次实际耗时；并行执行时不能共用总时长，否则每个平台都显示总耗时 */
   durationMs?: number
+  /** push 被远端拒绝的 ref（来自 `--porcelain`；网络/认证失败为空） */
+  rejections?: PushRejectedRef[]
 }
 
 /** 全平台操作结果类型（按平台 key 索引 + 总体成功标记，新增平台无需改类型） */
@@ -52,11 +55,11 @@ export type AllPlatformResult = {
   allSkipped: boolean
 } & Record<PlatformKey, RemoteOpResult>
 
-/** 远端 head 相对本地 HEAD 的关系（预检分类；对象不在本地时为 unknown） */
-export type PushPreflightRelation = "upToDate" | "localAhead" | "behind" | "diverged" | "unknown"
+/** 远端 head 相对本地 HEAD 的关系（被拒后分类；对象不在本地时为 unknown） */
+export type PushRejectionRelation = "upToDate" | "localAhead" | "behind" | "diverged" | "unknown"
 
-/** 单个远程的推送前预检结论 */
-export interface PushPreflightRemote {
+/** 单个远程的推送被拒后分类结论 */
+export interface PushRejectionRemote {
   key: PlatformKey
   remoteName: string
   /** 远程 head 与本地跟踪引用不一致：其他客户端可能已推过新提交 */
@@ -65,47 +68,29 @@ export interface PushPreflightRemote {
   unknown: boolean
   /**
    * 远程 head 与本地跟踪 ref 一致、但本地跟踪 ref 相对 HEAD 有领先提交：
-   * 即「远程没推进，本地自己落后/分叉」。此时直接推送会被 git 拒绝，
-   * 必须在推送前走拉取/合并处置（`moved` 语义仍是「远程是否推进」，故单独标记）。
+   * 即「远程没推进，本地自己落后/分叉」。此时推送会被 git 拒绝，
+   * 需走拉取/合并处置（`moved` 语义仍是「远程是否推进」，故单独标记）。
    */
   localBehind?: boolean
   /**
-   * 远程 head 与本地 HEAD 的关系（仅用本地对象判定，预检不拉包）：
+   * 远程 head 与本地 HEAD 的关系（仅用本地对象判定，不拉包）：
    * - `upToDate`：无需决策（含首次推送、跟踪引用已同步）
    * - `localAhead`：本地领先，推送即快进，无需决策
    * - `behind`：远端领先，拉取即可
    * - `diverged`：双方各有提交，需合并或判断拉取
    * - `unknown`：远端对象不在本地，无法判定（降级为「先拉取」）
    */
-  relation: PushPreflightRelation
+  relation: PushRejectionRelation
   /** `diverged` 且两侧树 SHA 相同：内容零差异，仅提交历史分叉 */
   equivalent?: boolean
   message?: string
 }
 
-/** 推送前预检结果 */
-export interface PushPreflightResult {
-  /** 至少一个远程需要用户先决策（远程推进，或本地落后/分叉）；false 时调用方可直接推送 */
+/** 推送被拒后的分类结果 */
+export interface PushRejectionResult {
+  /** 至少一个远程需要用户决定是否同步（远程推进，或本地落后/分叉） */
   needsDecision: boolean
-  remotes: PushPreflightRemote[]
-}
-
-/** 推送后逐端校验的单个远程结论 */
-export interface PushVerifyRemote {
-  key: PlatformKey
-  remoteName: string
-  state: PushVerifyState
-  /** 远端该分支的 head sha（读取失败或分支不存在时为空串） */
-  remoteSha: string
-  message?: string
-}
-
-/** 推送后逐端校验结果 */
-export interface PushVerifyResult {
-  branch: string
-  /** 本地 HEAD sha（校验基准） */
-  headSha: string
-  remotes: PushVerifyRemote[]
+  remotes: PushRejectionRemote[]
 }
 
 /** ls-remote 单行输出（`<sha>\t<ref>`）→ sha；空输出表示远程没有该分支 */
@@ -295,12 +280,12 @@ export class RemoteOps {
         // 强制推送默认固定推当前分支（不受「全部分支/仅当前分支」设置影响）；
         // 传了 forceBranches 时逐个显式指定，用于 BFG 清理后同步全部被重写的本地分支。
         args = opts.forceBranches?.length
-          ? ["push", "--progress", "--force-with-lease", remoteName, ...opts.forceBranches]
-          : ["push", "--progress", "--force-with-lease", remoteName, opts.forceBranch || "HEAD"]
+          ? ["push", "--progress", "--porcelain", "--force-with-lease", remoteName, ...opts.forceBranches]
+          : ["push", "--progress", "--porcelain", "--force-with-lease", remoteName, opts.forceBranch || "HEAD"]
       } else {
         args = this.pushBranchMode === "head"
-          ? ["push", "--progress", remoteName, "HEAD"]
-          : ["push", "--progress", remoteName, "--all"]
+          ? ["push", "--progress", "--porcelain", remoteName, "HEAD"]
+          : ["push", "--progress", "--porcelain", remoteName, "--all"]
       }
     } else {
       // 显式指定分支，避免非默认上游远程时 Git 报 "did not specify a branch" 错误
@@ -310,16 +295,21 @@ export class RemoteOps {
     }
 
     /** 单次执行（重试时重新创建解析器，百分比从头计算） */
+    let rawStdout = ""
     const runExec = async (): Promise<string> => {
       const sink = createRemoteProgressSink(opts?.onProgress, opts?.target)
       sink?.prepare()
+      rawStdout = ""
       try {
         const stdout = await this.executor.execGit(
           projectPath,
           args,
           signal,
           undefined,
-          sink ? (chunk, stream) => sink.push(chunk, stream) : undefined,
+          (chunk, stream) => {
+            if (stream === "stdout") rawStdout += chunk
+            sink?.push(chunk, stream)
+          },
         )
         sink?.flush()
         return stdout
@@ -330,9 +320,20 @@ export class RemoteOps {
     }
 
     const tryExec = async (): Promise<RemoteOpResult> => {
+      const pushResult = (ok: boolean, stderr: string, canceled = false): RemoteOpResult => {
+        if (action !== "push") return { ok, stdout: rawStdout, stderr, ...(canceled ? { canceled } : {}) }
+        const parsed = parsePushPorcelain(rawStdout)
+        return {
+          ok,
+          stdout: parsed.stdout,
+          stderr,
+          ...(canceled ? { canceled } : {}),
+          ...(parsed.rejected.length > 0 ? { rejections: parsed.rejected } : {}),
+        }
+      }
       try {
-        const stdout = await runExec()
-        return { ok: true, stdout: stdout || "", stderr: "" }
+        await runExec()
+        return pushResult(true, "")
       } catch (e: unknown) {
         // 取消优先于错误归因：abort 会以子进程被杀的形式抛出，不能记成「推送失败」
         if (signal?.aborted) {
@@ -343,7 +344,7 @@ export class RemoteOps {
         const isTimeoutErr = /(git 命令超时|timed out)/i.test(msg)
         const isNetworkErr = !isTimeoutErr && /(could not resolve|connection refused|connection reset|unable to access|early EOF|RPC failed)/i.test(msg)
         if (!isNetworkErr) {
-          return { ok: false, stdout: "", stderr: msg }
+          return pushResult(false, msg)
         }
         // 重试 1 次（1s 延迟）
         if (signal?.aborted) {
@@ -366,13 +367,13 @@ export class RemoteOps {
           return { ok: false, stdout: "", stderr: "操作已取消", canceled: true }
         }
         try {
-          const stdout = await runExec()
-          return { ok: true, stdout: stdout || "", stderr: "" }
+          await runExec()
+          return pushResult(true, "")
         } catch (e2: unknown) {
           if (signal?.aborted) {
             return { ok: false, stdout: "", stderr: "操作已取消", canceled: true }
           }
-          return { ok: false, stdout: "", stderr: enhanceRemoteError(action, getErrorMessage(e2) || String(e2)) }
+          return pushResult(false, enhanceRemoteError(action, getErrorMessage(e2) || String(e2)))
         }
       }
     }
@@ -408,13 +409,6 @@ export class RemoteOps {
    */
   async pushToAll(id: string, opts?: RemoteOpOptions): Promise<AllPlatformResult> {
     return this.remoteOpAll(id, "push", false, opts)
-  }
-
-  /**
-   * 从全部已配置远程拉取
-   */
-  async pullToAll(id: string, opts?: RemoteOpOptions): Promise<AllPlatformResult> {
-    return this.remoteOpAll(id, "pull", false, opts)
   }
 
   /**
@@ -604,6 +598,21 @@ export class RemoteOps {
           }
         }
 
+        // 只有当前分支被拒才值得提示同步；其他分支无法在不动工作区的前提下自动处置。
+        // 正常推送没有任何 rejection，不为此多跑一次 rev-parse。
+        if (action === "push" && [...resultMap.values()].some((r) => r.rejections?.length)) {
+          const branch = await this.executor.getCurrentBranch(cwd).catch(() => "")
+          const currentRef = branch ? `refs/heads/${branch}` : ""
+          for (const r of resultMap.values()) {
+            if (!r.rejections) continue
+            r.rejections = r.rejections.map((ref) => ({
+              ...ref,
+              // hook 拒绝等其他原因不是「远程领先」，探测并提示同步只会误导。
+              retryable: ref.ref === currentRef && ref.kind !== "other",
+            }))
+          }
+        }
+
         const build = (key: PlatformKey): RemoteOpResult => {
           // 优先返回跳过结果
           if (skippedResults[key]) return skippedResults[key]
@@ -730,6 +739,7 @@ export class RemoteOps {
           stderr: needsPathWarning ? `${warning}\n${result.stderr}` : result.stderr,
           canceled: result.canceled,
           durationMs,
+          ...(result.rejections?.length ? { rejections: result.rejections } : {}),
         }
       }),
     )
@@ -1332,19 +1342,18 @@ export class RemoteOps {
   }
 
   /**
-   * 推送前预检：只读探测每个已配置远程的 head，判断是否已被其他客户端推过。
+   * 推送已被拒后的只读分类：探测指定远程的 head，判断该同步、合并还是无法判定。
    *
-   * 为什么需要：`checkPushStatus` 只比对**本地**跟踪 ref（`for-each-ref refs/remotes`），
-   * 它反映的是上次 fetch 时的快照。远程在此期间被推进时本地无从得知，直接推送只能
-   * 吃 non-fast-forward 报错。这里用一次 `ls-remote`（不写 refs、不拉对象）把窗口补上。
+   * 正常推送不再先跑这里——Git 的推送协商已经给出权威结果，预检只会白付一轮网络往返。
+   * 只有 `--porcelain` 明确报告当前分支被拒后，才对被拒的远程探测；网络/认证失败不进入这里。
    *
-   * 判定口径：
-   * - 远程无该分支（首次推送）→ moved=false，不存在被拒风险；
-   * - 本地无跟踪引用（从未 fetch）→ unknown=true，交给 git 自行裁决，不阻塞；
-   * - 两侧 sha 不同 → moved=true（可能只是落后，也可能被 force-push 改写），需用户决策；
-   * - 命令失败/超时 → unknown=true，同样不阻塞（预检不能变成「网络差就推不出去」）。
+   * 判定口径与原来一致：远端推进记 moved；本地相对跟踪 ref 落后记 localBehind；
+   * 无法判定时 unknown=true，由调用方保留原推送错误，不自动修改工作区。
    */
-  async preflightPush(id: string, opts?: { timeoutMs?: number }): Promise<PushPreflightResult> {
+  async classifyPushRejections(
+    id: string,
+    opts?: { timeoutMs?: number, keys?: PlatformKey[] },
+  ): Promise<PushRejectionResult> {
     const project = await this.store.getProjectById(id)
     if (!project) return { needsDecision: false, remotes: [] }
 
@@ -1353,10 +1362,10 @@ export class RemoteOps {
     // detached HEAD / 空仓库：没有可比对的分支，交给推送本身报错
     if (!branch) return { needsDecision: false, remotes: [] }
 
-    // 5s：正常网络一次 ls-remote 约 0.3~1s；超过这个窗口视为无法判定并降级直推，
-    // 不能让预检把「网络慢」变成「推不出去」
+    // 5s：正常网络一次 ls-remote 约 0.3~1s；超过窗口视为无法判定，不自动处置。
     const timeoutMs = opts?.timeoutMs ?? 5000
-    const remotes = getProjectRemoteNames(project)
+    const wanted = opts?.keys ? new Set(opts.keys) : null
+    const remotes = getProjectRemoteNames(project).filter((r) => !wanted || wanted.has(r.key))
     // 没有配置远程：预检无事可做。放在这里早退，省掉一次纯白跑的 `for-each-ref`（~250ms）
     if (remotes.length === 0) return { needsDecision: false, remotes: [] }
 
@@ -1428,7 +1437,7 @@ export class RemoteOps {
       return localStatusPromise
     }
 
-    const results = await Promise.all(probes.map(async ({ key, name, remoteSha, error }): Promise<PushPreflightRemote> => {
+    const results = await Promise.all(probes.map(async ({ key, name, remoteSha, error }): Promise<PushRejectionRemote> => {
       if (error) return { key, remoteName: name, moved: false, unknown: true, relation: "unknown", message: error }
       // 远程无该分支（首次推送）：不存在被拒风险
       if (!remoteSha) return { key, remoteName: name, moved: false, unknown: false, relation: "upToDate" }
@@ -1492,7 +1501,7 @@ export class RemoteOps {
     cwd: string,
     headSha: string,
     remoteSha: string,
-  ): Promise<Pick<PushPreflightRemote, "relation" | "equivalent">> {
+  ): Promise<Pick<PushRejectionRemote, "relation" | "equivalent">> {
     if (!headSha) return { relation: "unknown" }
     if (headSha === remoteSha) return { relation: "upToDate" }
     const exists = await this.executor
@@ -1518,66 +1527,6 @@ export class RemoteOps {
       relation: "diverged",
       equivalent: Boolean(localTree) && localTree === remoteTree,
     }
-  }
-
-  /**
-   * 推送后逐端校验：各远程分支 head 是否已等于本地 HEAD。
-   *
-   * 只读网络探测（`ls-remote --heads`，不写 refs、不拉包）。任一远程读取失败/超时只记
-   * `unconfirmed`——校验是附加信息，绝不能把已经成功的推送改判成失败。
-   * 远端分支不存在（被删/从未推送成功）记 `mismatch` 且 `remoteSha` 为空串。
-   *
-   * @param opts.keys 只校验这些平台（本次真正推送成功的远程）。单端推送、全部智能跳过时
-   *   不再对全部已配置远程各发一次网络请求；传空数组直接返回空结果。
-   */
-  async verifyRemoteHeads(
-    id: string,
-    opts?: { timeoutMs?: number, keys?: PlatformKey[] },
-  ): Promise<PushVerifyResult> {
-    const empty: PushVerifyResult = { branch: "", headSha: "", remotes: [] }
-    if (opts?.keys && opts.keys.length === 0) return empty
-    const project = await this.store.getProjectById(id)
-    if (!project) return empty
-    const cwd = resolveValidPathWithSource(project).path
-    const branch = await this.executor.getCurrentBranch(cwd).catch(() => "")
-    const headSha = await this.executor
-      .execGit(cwd, ["rev-parse", "HEAD"])
-      .then((raw) => raw.trim())
-      .catch(() => "")
-    if (!branch || !headSha) return empty
-
-    const timeoutMs = opts?.timeoutMs ?? 5000
-    const wanted = opts?.keys ? new Set(opts.keys) : null
-    const remotes = getProjectRemoteNames(project).filter((r) => !wanted || wanted.has(r.key))
-    if (remotes.length === 0) return { branch, headSha, remotes: [] }
-
-    const results = await Promise.all(remotes.map(async ({ key, name }): Promise<PushVerifyRemote> => {
-      try {
-        const raw = await this.executor.execGit(
-          cwd,
-          ["ls-remote", "--heads", name, `refs/heads/${branch}`],
-          undefined,
-          timeoutMs,
-        )
-        const remoteSha = parseLsRemoteSha(raw)
-        return {
-          key,
-          remoteName: name,
-          state: remoteSha === headSha ? "synced" : "mismatch",
-          remoteSha,
-        }
-      } catch (e: unknown) {
-        return {
-          key,
-          remoteName: name,
-          state: "unconfirmed",
-          remoteSha: "",
-          message: getErrorMessage(e) || String(e),
-        }
-      }
-    }))
-
-    return { branch, headSha, remotes: results }
   }
 
   /**

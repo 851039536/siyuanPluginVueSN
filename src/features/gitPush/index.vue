@@ -494,12 +494,13 @@ const {
   addClonedProject,
   removeProject,
   pushToAll,
-  preflightPush,
+  classifyPushRejections,
+  retryRejectedRemotes,
+  pullBehindTargets,
   forcePushToAll,
   pushSingle,
   pullSingle,
   smartPullSingle,
-  retryStaleRemotes,
   cancelPush,
   clearRemoteOutput,
   addCategory: addCategoryFn,
@@ -2564,80 +2565,79 @@ async function handleRefreshRemotes() {
   showMessage(message, 3000, summary.failed > 0 ? "error" : "info")
 }
 
-/** 预检去重：连点「推送全部」不叠加多次 ls-remote（预检只读，但没必要重复发网络请求） */
-const preflightInFlight = new Set<string>()
-
 /**
- * 推送全部（带预检）：先只读探测远程 head 并分类（落后 / 分叉 / 无法判定），按分类给出对应处置，
- * 避免直接推送吃 non-fast-forward 后无路可走：
- *   - 仅历史分叉且内容一致 → 合并远端后推送（保留双方提交记录）；
- *   - 分叉或远端有本地没有的提交 → 判断拉取（旧副本才对齐，有独有提交则中止）后推送；
- *   - 仅落后 → 先拉取再推送（原路径）。
- * 预检自身失败（网络/超时）不阻塞，按原路径直接推送。
+ * 推送全部：直接让 git 推送，由它完成唯一的远程协商。
+ *
+ * 只有 porcelain 明确报告当前分支被拒时，才探测被拒远程并给出同步/合并处置；网络、认证等
+ * 普通失败保留原错误。同步完成后只重推原先被拒的远程，已成功的远程不重复推送。
  */
 async function handlePushToAll(id: string): Promise<Record<string, any>> {
   if (!findProject(projects, id)) return {}
-  if (preflightInFlight.has(id)) return {}
-  preflightInFlight.add(id)
+  const result = await pushToAll(id)
+  const rejectedKeys = PLATFORM_META
+    .filter((pm) => result[pm.key]?.rejections?.some((ref: { retryable?: boolean }) => ref.retryable))
+    .map((pm) => pm.key)
+  if (rejectedKeys.length === 0) return result
+
+  let pre
   try {
-    const pre = await preflightPush(id)
-    // 本地领先（远端被回退）时推送即快进，没有决策必要；
-    // localBehind 是「远程没推进但本地跟踪 ref 领先 HEAD」，同样必须先拉取/合并。
-    const moved = pre.remotes.filter((r) => r.localBehind || (r.moved && r.relation !== "localAhead"))
-    if (moved.length > 0) {
-      const names = moved.map((r) => r.remoteName).join(" / ")
-      const diverged = moved.filter((r) => r.relation === "diverged")
-      const allEquivalent = diverged.length === moved.length && diverged.every((r) => r.equivalent)
-      const unknown = moved.some((r) => r.relation === "unknown")
-      if (allEquivalent) {
-        showConfirm(
-          tf("preflightEquivalentTitle"),
-          tf("preflightEquivalentBody", names),
-          () => { void smartPullThenPush(id, moved) },
-          tf("preflightEquivalentAction"),
-        )
-      } else if (diverged.length > 0 || unknown) {
-        showConfirm(
-          tf("preflightDivergedTitle"),
-          tf("preflightDivergedBody", names),
-          () => { void smartPullThenPush(id, moved) },
-          tf("preflightDivergedAction"),
-        )
-      } else {
-        showConfirm(
-          tf("preflightTitle"),
-          tf("preflightBody", names),
-          () => { void pullThenPush(id, moved) },
-          tf("preflightPullFirst"),
-        )
-      }
-      // 等待用户决策，本次不推送
-      return {}
-    }
+    pre = await classifyPushRejections(id, { keys: rejectedKeys })
   } catch {
-    // 预检异常一律降级：探测失败不能变成「推不出去」
-  } finally {
-    preflightInFlight.delete(id)
+    return result
   }
-  return pushToAll(id)
+  // 本地领先（远端被回退）时推送即快进，没有决策必要；
+  // localBehind 是「远程没推进但本地跟踪 ref 领先 HEAD」，同样必须先拉取/合并。
+  const moved = pre.remotes.filter((r) => r.localBehind || (r.moved && r.relation !== "localAhead"))
+  if (moved.length === 0) return result
+
+  const retryKeys = moved.map((r) => r.key)
+  const names = moved.map((r) => r.remoteName).join(" / ")
+  const diverged = moved.filter((r) => r.relation === "diverged")
+  const allEquivalent = diverged.length === moved.length && diverged.every((r) => r.equivalent)
+  const unknown = moved.some((r) => r.relation === "unknown")
+  if (allEquivalent) {
+    showConfirm(
+      tf("preflightEquivalentTitle"),
+      tf("preflightEquivalentBody", names),
+      () => { void smartPullThenPush(id, moved, retryKeys) },
+      tf("preflightEquivalentAction"),
+    )
+  } else if (diverged.length > 0 || unknown) {
+    showConfirm(
+      tf("preflightDivergedTitle"),
+      tf("preflightDivergedBody", names),
+      () => { void smartPullThenPush(id, moved, retryKeys) },
+      tf("preflightDivergedAction"),
+    )
+  } else {
+    showConfirm(
+      tf("preflightTitle"),
+      tf("preflightBody", names),
+      () => { void pullThenPush(id, retryKeys) },
+      tf("preflightPullFirst"),
+    )
+  }
+  return result
 }
 
-/** 预检命中后的收尾：逐个拉取仍有更新的远程，全部成功后再推送（失败即停，详情在拉取输出面板） */
-async function pullThenPush(id: string, targets: { key: PlatformKey, remoteName: string }[]) {
-  for (const t of targets) {
-    const result = await pullSingle(id, t.key)
-    if (!result.ok) return
-  }
-  await pushToAll(id)
+/** 落后处置：并行取回各目标分支，再串行快进工作区；全部成功后才重推原先被拒的远程 */
+async function pullThenPush(id: string, retryKeys: PlatformKey[]) {
+  const result = await pullBehindTargets(id, retryKeys)
+  if (!result.success) return
+  await retryRejectedRemotes(id, retryKeys)
 }
 
-/** 分叉处置收尾：逐个判断拉取（内容一致则合并、旧副本才对对齐、有独有提交即中止），全部通过后推送 */
-async function smartPullThenPush(id: string, targets: { key: PlatformKey, remoteName: string }[]) {
+/** 分叉处置收尾：逐个判断拉取（内容一致则合并、旧副本才对对齐、有独有提交即中止），全部通过后重推 */
+async function smartPullThenPush(
+  id: string,
+  targets: { key: PlatformKey, remoteName: string }[],
+  retryKeys: PlatformKey[],
+) {
   for (const t of targets) {
     const result = await smartPullSingle(id, t.key)
     if (!result.ok) return
   }
-  await pushToAll(id)
+  await retryRejectedRemotes(id, retryKeys)
 }
 
 /** 强制推送二次确认：--force-with-lease 覆盖远程历史，需明确同意 */
@@ -2866,7 +2866,8 @@ provide(CARD_SERVICES_KEY, {
     confirmSmartPull,
     pushSingle,
     pushToAll: handlePushToAll,
-    retryStaleRemotes,
+    retryRejectedRemotes,
+    pullBehindTargets,
     handleForcePushToAll,
     cancelPush,
     clearRemoteOutput,

@@ -179,17 +179,6 @@
   color: var(--b3-theme-on-surface-light);
 }
 
-// 推送后逐端校验结论：与耗时同行，窄面板下省略而不是换行，完整文案交给 title
-.gp-result-verify {
-  min-width: 0;
-  flex-shrink: 1;
-  @include text-ellipsis;
-  color: var(--b3-theme-on-surface-light);
-
-  &--ok { color: var(--b3-theme-success); }
-  &--fail { color: var(--b3-theme-error); }
-}
-
 // 原始 stdout/stderr：等宽 + 缩进对齐平台名，可换行
 .gp-result-detail {
   padding-left: calc(12px + #{$s-1});

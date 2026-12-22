@@ -231,6 +231,22 @@ describe("判断拉取（真实 git）", { timeout: 120_000 }, () => {
     expect(readFileSync(join(local, "conflict.txt"), "utf8")).toBe("local untracked")
   })
 
+  it("本可快进但被未跟踪文件挡住：保留合并错误，不落入 reset", async () => {
+    write(peer, "conflict.txt", "remote")
+    commitAll(peer, "add conflict")
+    git(peer, ["push", "-q", "origin", "main"])
+    write(local, "conflict.txt", "local untracked")
+    const oldHead = git(local, ["rev-parse", "HEAD"])
+
+    const r = await ops.smartPullSingle("p1", "gitee")
+
+    expect(r.ok).toBe(false)
+    expect(r.stderr).toContain("无法快进")
+    expect(git(local, ["rev-parse", "HEAD"])).toBe(oldHead)
+    expect(readFileSync(join(local, "conflict.txt"), "utf8")).toBe("local untracked")
+    expect(calls.some((a) => a[0] === "reset")).toBe(false)
+  })
+
   it("工作区有未提交的已跟踪改动：中止且改动保留", async () => {
     git(peer, ["commit", "-q", "--amend", "-m", "c1 rewritten"])
     git(peer, ["push", "-q", "--force", "origin", "main"])
@@ -252,6 +268,25 @@ describe("判断拉取（真实 git）", { timeout: 120_000 }, () => {
 
     expect(r.ok).toBe(true)
     expect(git(local, ["rev-parse", "HEAD"])).toBe(git(origin, ["rev-parse", "main"]))
+  })
+
+  it("快进路径只取当前分支，并以 merge --ff-only 直接给出结果", async () => {
+    write(peer, "b.txt", "2")
+    commitAll(peer, "c2")
+    git(peer, ["push", "-q", "origin", "main"])
+
+    const r = await ops.smartPullSingle("p1", "gitee")
+
+    expect(r.ok).toBe(true)
+    const fetchArgs = calls.find((a) => a[0] === "fetch")
+    expect(fetchArgs).toEqual(expect.arrayContaining([
+      "--no-tags",
+      "--no-recurse-submodules",
+      "+refs/heads/main:refs/remotes/origin/main",
+    ]))
+    expect(fetchArgs).not.toContain("--prune")
+    expect(calls.some((a) => a[0] === "for-each-ref")).toBe(false)
+    expect(calls.filter((a) => a[0] === "merge")).toEqual([["merge", "--ff-only", "origin/main"]])
   })
 
   it("分支与工作区一次取齐：只发一次 status（v2 --branch），不额外解析分支", async () => {

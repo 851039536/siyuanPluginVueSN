@@ -33,7 +33,7 @@ function commitAll(cwd: string, message: string): void {
   git(cwd, ["commit", "-qm", message])
 }
 
-describe("推送前预检分类（真实 git）", { timeout: 120_000 }, () => {
+describe("推送被拒后的关系分类（真实 git）", { timeout: 120_000 }, () => {
   let root = ""
   let remote = ""
   let local = ""
@@ -92,7 +92,7 @@ describe("推送前预检分类（真实 git）", { timeout: 120_000 }, () => {
     git(peer, ["push", "-q", "origin", "main"])
     fetchToTempRef()
 
-    const pre = await ops.preflightPush("p1", { timeoutMs: 30000 })
+    const pre = await ops.classifyPushRejections("p1", { timeoutMs: 30000 })
     const origin = pre.remotes[0]
 
     expect(origin?.moved).toBe(true)
@@ -114,7 +114,7 @@ describe("推送前预检分类（真实 git）", { timeout: 120_000 }, () => {
     git(peer, ["push", "-q", "origin", "main"])
     fetchToTempRef()
 
-    const pre = await ops.preflightPush("p1", { timeoutMs: 30000 })
+    const pre = await ops.classifyPushRejections("p1", { timeoutMs: 30000 })
     const origin = pre.remotes[0]
 
     expect(origin?.relation).toBe("diverged")
@@ -129,7 +129,7 @@ describe("推送前预检分类（真实 git）", { timeout: 120_000 }, () => {
     git(peer, ["push", "-q", "origin", "main"])
     fetchToTempRef()
 
-    const pre = await ops.preflightPush("p1", { timeoutMs: 30000 })
+    const pre = await ops.classifyPushRejections("p1", { timeoutMs: 30000 })
     const origin = pre.remotes[0]
 
     expect(origin?.relation).toBe("diverged")
@@ -145,7 +145,7 @@ describe("推送前预检分类（真实 git）", { timeout: 120_000 }, () => {
     git(peer, ["reset", "-q", "--hard", c1])
     git(peer, ["push", "-q", "--force", "origin", "main"])
 
-    const pre = await ops.preflightPush("p1", { timeoutMs: 30000 })
+    const pre = await ops.classifyPushRejections("p1", { timeoutMs: 30000 })
     const origin = pre.remotes[0]
 
     expect(origin?.moved).toBe(true)
@@ -157,7 +157,7 @@ describe("推送前预检分类（真实 git）", { timeout: 120_000 }, () => {
     commitAll(peer, "c2")
     git(peer, ["push", "-q", "origin", "main"])
 
-    const pre = await ops.preflightPush("p1", { timeoutMs: 30000 })
+    const pre = await ops.classifyPushRejections("p1", { timeoutMs: 30000 })
     const origin = pre.remotes[0]
 
     expect(origin?.relation).toBe("unknown")

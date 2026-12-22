@@ -94,7 +94,6 @@
       action="push"
       :auto-close-seconds="successAutoCloseSeconds"
       @clear="ops.clearRemoteOutput(project.id, 'push')"
-      @retry-stale="ops.retryStaleRemotes(project.id, $event)"
     />
 
     <!-- 详情读取失败（仓库被删 / 改名 / 无权限）：不得把「读不到」呈现成「暂无提交记录」 -->

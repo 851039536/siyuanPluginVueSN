@@ -86,45 +86,6 @@ export function useRemoteProgress(
 
   // ── 通用推送/拉取实现 ──
 
-  /**
-   * 回填「推送后逐端校验」结论到已完成的输出条目。
-   *
-   * 只标注本次真正推送成功的平台：失败/跳过的条目自身状态已说明问题，再叠加校验结论只会制造噪音。
-   * 校验本身是附加信息（网络失败只写 `unconfirmed`），不参与推送成败判定。
-   */
-  async function annotatePushVerification(
-    id: string,
-    outputsRef: OutputsRef,
-    keys?: PlatformKey[],
-  ): Promise<void> {
-    // 本次没有任何真实推送（全部被智能跳过/全部失败）时无需校验：省掉一轮 N 次网络往返
-    if (keys && keys.length === 0) return
-    const verify = await manager.verifyRemoteHeads(id, { keys }).catch(() => null)
-    if (!verify || verify.remotes.length === 0) return
-    const current = outputsRef.value[id]
-    if (!current) return
-    const states = new Map(verify.remotes.map((r) => [r.key, r.state]))
-    outputsRef.value = {
-      ...outputsRef.value,
-      [id]: current.map((entry) => (
-        entry.ok && !entry.skipped && states.has(entry.platform)
-          ? { ...entry, verify: states.get(entry.platform) }
-          : entry
-      )),
-    }
-  }
-
-  /** 只重推未追平的端：逐个单端推送（复用进度/输出/取消通道），结束后重新校验回填 */
-  async function retryStaleRemotes(id: string, keys: PlatformKey[]): Promise<void> {
-    for (const key of keys) {
-      await remoteOpSingle(
-        "push", pushProgress, pushOutputs, manager.pushSingle.bind(manager), id, key,
-        PUSH_STAGE_PLAN, "push", pullProgress,
-      )
-    }
-    await annotatePushVerification(id, pushOutputs, keys)
-  }
-
   /** 每项目操作序号（3s 清理时校验，防止清理定时器误删后续操作的进度） */
   const opSeq: Record<string, number> = {}
 
@@ -272,15 +233,6 @@ export function useRemoteProgress(
       for (const key of Object.keys(initProg)) { sharedDurations[key] = totalDuration }
       outputsRef.value[id] = buildOutputEntries(result, action, sharedDurations)
       pruneRecordCache(outputsRef.value)
-      // 推送成功后逐端校验是否追平（附加信息：网络失败只标「未确认」，不改判推送结果）。
-      // 只校验本次真正执行成功的平台：单端/部分智能跳过时不再对全部远程各发一次 ls-remote。
-      if (action === "push") {
-        const verifiedKeys = Object.keys(initProg).filter((key) => {
-          const r = result[key] as any
-          return !!r?.ok && !r.skipped
-        }) as PlatformKey[]
-        if (verifiedKeys.length > 0) void annotatePushVerification(id, outputsRef, verifiedKeys)
-      }
       opts.loadPushStatus(id).catch((e: any) => console.warn(`[gitPush] 刷新${action === "push" ? "推送" : "拉取"}状态失败:`, e?.message || e))
       return result
     } catch (e) {
@@ -439,9 +391,93 @@ export function useRemoteProgress(
     )
   }
 
-  /** 推送前预检（只读网络探测，不写进度、不占写锁；调用方据结果决定是否先拉取） */
-  function preflightPush(id: string, opts?: { timeoutMs?: number }) {
-    return manager.preflightPush(id, opts)
+  /** 推送被拒后的只读分类（只探测被拒远程；调用方据结果决定是否先同步） */
+  function classifyPushRejections(id: string, opts?: { timeoutMs?: number, keys?: PlatformKey[] }) {
+    return manager.classifyPushRejections(id, opts)
+  }
+
+  /** 同步完成后只重推原先被拒的远程；复用单端进度/输出通道，不覆盖其他平台已有结果 */
+  async function retryRejectedRemotes(id: string, keys: PlatformKey[]): Promise<void> {
+    for (const key of keys) {
+      await remoteOpSingle(
+        "push", pushProgress, pushOutputs, manager.pushSingle.bind(manager), id, key,
+        PUSH_STAGE_PLAN, "push", pullProgress,
+      )
+    }
+  }
+
+  /** 多远程已确认落后：并行 fetch、串行快进；只替换这些平台的拉取输出 */
+  async function pullBehindTargets(id: string, keys: PlatformKey[]) {
+    const unique = [...new Set(keys)]
+    if (unique.length === 0) return { success: false }
+    if (isOpInProgress(pullProgress, id) || isOpInProgress(pushProgress, id)) return { success: false }
+    const seq = nextOpSeq(id)
+    const batchId = opts.pipeline.beginRemote(
+      id,
+      "pull",
+      unique.map((key) => ({ key, label: platformLabel(key) })),
+      PULL_STAGE_PLAN,
+    )
+    const activeKey = batchKey("pull", id)
+    activeBatches.set(activeKey, { batchId, keys: unique })
+    progressRefSet(pullProgress, id, unique, "pushing")
+    const startedAt = Date.now()
+    try {
+      const result = await manager.pullBehindTargets(id, unique, {
+        onProgress: (event) => opts.pipeline.applyRemoteEvent(id, batchId, event),
+      })
+      const totalDuration = Date.now() - startedAt
+      const statuses: Record<string, RemoteLaneStatus> = {}
+      const messages: Record<string, string> = {}
+      for (const key of unique) {
+        const r = result[key] as any
+        const status: ProgressStatus = r?.canceled ? "canceled" : r?.ok ? "ok" : "fail"
+        progressRefSet(pullProgress, id, [key], status)
+        const lane: RemoteLaneStatus = r?.skipped ? "skipped" : r?.canceled ? "canceled" : r?.ok ? "done" : "fail"
+        statuses[key] = lane
+        if (lane === "fail") messages[key] = redactUrlCredentials(String(r?.stderr || r?.stdout || "").trim())
+      }
+      opts.pipeline.finishRemote(id, batchId, statuses, messages)
+      activeBatches.delete(activeKey)
+      const durations: Record<string, number> = {}
+      for (const key of unique) durations[key] = totalDuration
+      const wanted = new Set(unique)
+      for (const entry of buildOutputEntries(result, "pull", durations)) {
+        if (wanted.has(entry.platform)) mergeOutputEntry(pullOutputs, id, entry)
+      }
+      pruneRecordCache(pullOutputs.value)
+      opts.loadPushStatus(id).catch((e: any) => console.warn("[gitPush] 刷新拉取状态失败:", e?.message || e))
+      return result
+    } catch (e) {
+      const errText = redactUrlCredentials(String((e as any)?.message || e))
+      const statuses: Record<string, RemoteLaneStatus> = {}
+      for (const key of unique) {
+        progressRefSet(pullProgress, id, [key], "fail")
+        statuses[key] = "fail"
+      }
+      opts.pipeline.finishRemote(id, batchId, statuses, Object.fromEntries(unique.map((key) => [key, errText])))
+      activeBatches.delete(activeKey)
+      return { success: false }
+    } finally {
+      activeBatches.delete(activeKey)
+      scheduleProgressCleanup(pullProgress, id, seq)
+    }
+  }
+
+  /** 只改指定平台的状态，避免为了一个 key 展开整个项目的进度对象 */
+  function progressRefSet(
+    progressRef: ProgressRef,
+    id: string,
+    keys: PlatformKey[],
+    status: ProgressStatus,
+  ): void {
+    progressRef.value = {
+      ...progressRef.value,
+      [id]: {
+        ...progressRef.value[id],
+        ...Object.fromEntries(keys.map((key) => [key, status])),
+      },
+    }
   }
 
   function forcePushToAll(id: string) {
@@ -526,12 +562,13 @@ export function useRemoteProgress(
     isPulling,
     pullOutputs,
     pushToAll,
-    preflightPush,
+    classifyPushRejections,
+    retryRejectedRemotes,
+    pullBehindTargets,
     forcePushToAll,
     pushSingle,
     pullSingle,
     smartPullSingle,
-    retryStaleRemotes,
     cancelPush,
     cancelPull,
     clearOutput,

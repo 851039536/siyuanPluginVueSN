@@ -24,10 +24,7 @@ function setup() {
   let resolvePush!: (value: Record<string, unknown>) => void
   const pending = new Promise<Record<string, unknown>>((resolve) => { resolvePush = resolve })
   const cancelOp = vi.fn()
-  // 推送结束会走「推送后逐端校验」回填（manager.verifyRemoteHeads）；假 manager 少了这个方法会在
-  // 异步链路上抛 Unhandled Rejection（测试本身仍全绿），故显式补一个「校验不可用」的桩
-  const verifyRemoteHeads = vi.fn(async () => null)
-  const manager = { pushToAll: vi.fn(() => pending), cancelOp, verifyRemoteHeads } as never
+  const manager = { pushToAll: vi.fn(() => pending), cancelOp } as never
   const projects = ref([{
     id: "p1",
     name: "P",

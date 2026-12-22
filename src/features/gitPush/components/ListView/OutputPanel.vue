@@ -102,13 +102,6 @@
               class="gp-result-duration"
               :title="row.durationTitle"
             >{{ row.duration }}</span>
-            <!-- 推送后逐端校验结论：紧随耗时同行展示，避免单独占一行把结果列表拉长 -->
-            <span
-              v-if="row.verifyText"
-              class="gp-result-verify"
-              :class="`gp-result-verify--${row.verifyStatus}`"
-              :title="row.verifyText"
-            >{{ row.verifyText }}</span>
           </div>
           <div
             v-for="(text, idx) in row.outLines"
@@ -123,23 +116,11 @@
         </div>
       </div>
     </div>
-    <!-- 存在失败条目时显示 AI 分析按钮；推送后校验发现未追平的端时给出只重推入口 -->
+    <!-- 存在失败条目时显示 AI 分析按钮 -->
     <div
-      v-if="hasFailed || staleKeys.length > 0"
+      v-if="hasFailed"
       class="gp-output-ai"
     >
-      <Button
-        v-if="staleKeys.length > 0"
-        class="gp-output-ai-btn"
-        variant="ghost"
-        size="xsmall"
-        dense
-        icon="refresh"
-        :title="i18n.retryStaleHint"
-        @click="emit('retryStale', staleKeys)"
-      >
-        {{ i18n.retryStale }}
-      </Button>
       <!-- "AI 分析"（tooltip：分析失败原因与解决方案） -->
       <Button
         v-if="hasFailed"
@@ -169,7 +150,6 @@
 <script setup lang="ts">
 import type { PushOutputEntry } from "../../composables/useGitOps"
 import type { OpPipelineLane } from "../../types/pipeline"
-import type { PlatformKey } from "../../types/meta"
 import { Icon } from "@iconify/vue"
 import { computed, onMounted, onUnmounted, ref, watch } from "vue"
 import { TimerRegistry } from "@/utils/timerRegistry"
@@ -198,8 +178,6 @@ interface ResultRow {
   summary: string
   duration: string
   durationTitle: string
-  verifyText: string
-  verifyStatus: ResultRowStatus | "out" | ""
   outLines: string[]
   errLines: string[]
 }
@@ -218,23 +196,14 @@ const props = defineProps<{
   runningStates?: { key: string, label: string }[]
   /** 运行中的真实阶段流水线（优先于单行过程视图展示） */
   lanes?: OpPipelineLane[]
-  /** 成功结果自动关闭秒数（0 = 不自动关闭）；错误/待重推/未确认结果不进入倒计时 */
+  /** 成功结果自动关闭秒数（0 = 不自动关闭）；错误结果不进入倒计时 */
   autoCloseSeconds?: number
 }>()
 
 const emit = defineEmits<{
   /** 关闭当前结果面板（清除该操作的输出记录，避免成功结果长期占据卡片高度） */
   clear: []
-  /** 只重推未追平的端（推送后逐端校验判为 mismatch 的平台） */
-  retryStale: [keys: PlatformKey[]]
 }>()
-
-/** 推送后校验未追平的平台（仅本次推送成功但远端 head 与本地不一致的条目） */
-const staleKeys = computed<PlatformKey[]>(() =>
-  (props.entries ?? [])
-    .filter((e) => e.ok && !e.skipped && e.verify === "mismatch")
-    .map((e) => e.platform),
-)
 
 /** 是否存在失败条目（非跳过、非取消且失败，控制 AI 分析按钮显隐） */
 const hasFailed = computed(() =>
@@ -358,11 +327,6 @@ function entryToRow(entry: PushOutputEntry): ResultRow {
   // 有原始输出时摘要即其首行；无输出且摘要只是整体结论时都不再重复展示
   const summary = !hasDetail && rawSummary && !genericSummaries.value.has(rawSummary) ? rawSummary : ""
   const hasDuration = !entry.skipped && !entry.canceled && entry.duration > 0
-  const verifyText = entry.verify === "synced"
-    ? String(props.i18n.verifySynced ?? "")
-    : entry.verify === "mismatch"
-      ? String(props.i18n.verifyMismatch ?? "")
-      : entry.verify === "unconfirmed" ? String(props.i18n.verifyUnconfirmed ?? "") : ""
 
   return {
     key: entry.platform,
@@ -373,8 +337,6 @@ function entryToRow(entry: PushOutputEntry): ResultRow {
     summary,
     duration: hasDuration ? formatDuration(entry.duration) : "",
     durationTitle: hasDuration ? `${entry.duration}ms` : "",
-    verifyText,
-    verifyStatus: entry.verify === "synced" ? "ok" : entry.verify === "mismatch" ? "fail" : entry.verify ? "out" : "",
     outLines: entry.fullStdout ? truncate(entry.fullStdout).trimEnd().split("\n") : [],
     errLines: entry.fullStderr ? truncate(entry.fullStderr).trimEnd().split("\n") : [],
   }
@@ -386,16 +348,13 @@ const rows = computed<ResultRow[]>(() => (props.entries ?? []).map(entryToRow))
 // ── 推送成功后倒计时收起结果 ──
 
 /**
- * 自动关闭条件：仅推送、已结束、整体成功，且不存在需要用户处理的状态。
- * 未追平（可重推）与未确认（无法读取远端）都必须保留面板，否则用户来不及看到处理入口。
+ * 自动关闭条件：仅推送、已结束且整体成功。
  */
 const autoCloseEligible = computed(() =>
   props.action === "push"
   && !isRunning.value
   && rows.value.length > 0
   && outcome.value.type === "ok"
-  && staleKeys.value.length === 0
-  && !(props.entries ?? []).some((e) => e.verify === "unconfirmed"),
 )
 
 const { remainingSeconds: autoCloseRemainingSeconds } = useSuccessAutoClose({

@@ -143,6 +143,10 @@ export type PipelineStageHistory = Record<string, PipelineRunTimings[]>
 export interface OpFailureInfo {
   /** 失败时间（用于裁剪与「失败晚于成功」判定） */
   at: number
+  /** 失败所属入口（与历史归档共用唯一入口 id，供定位处理视图） */
+  entryId: string
+  /** 失败所属运行目标（远程平台 key / local）；成功只清除同目标的失败 */
+  targetKey: string
   /** 失败时正处于 running 的阶段 */
   stage?: PipelineStageKey
   /** 真实错误文本（远端 stderr / 本地异常消息） */

@@ -235,8 +235,10 @@ describe("pipelineGraph", () => {
   it("失败记录只落在真正失败的阶段，共享节点聚焦后才可判定", () => {
     const push = entryById("push")
     const failures: OpFailureMap = {
-      [failureKey(push.id, "p1")]: {
+      [failureKey(push.id, "p1", "github")]: {
         at: 6000,
+        entryId: "push",
+        targetKey: "github",
         stage: "remote",
         detail: "! [rejected] main -> main (non-fast-forward)",
         scope: "p1",
@@ -254,8 +256,10 @@ describe("pipelineGraph", () => {
     const updating = PIPELINE_GRAPH_LAYOUT.nodeByKey.get("updating")!
     expect(nodeLastFailure(updating, [], failures)).toBeUndefined()
     const atUpdating: OpFailureMap = {
-      [failureKey(push.id, "p1")]: {
+      [failureKey(push.id, "p1", "github")]: {
         at: 7000,
+        entryId: "push",
+        targetKey: "github",
         stage: "updating",
         detail: "remote: error: hook declined",
         scope: "p1",
@@ -270,13 +274,37 @@ describe("pipelineGraph", () => {
   it("同入口不同项目的失败互不覆盖，入口取最新一条", () => {
     const push = entryById("push")
     const failures: OpFailureMap = {
-      [failureKey(push.id, "p1")]: { at: 6000, stage: "writing", detail: "p1 failed", scope: "p1" },
-      [failureKey(push.id, "p2")]: { at: 7000, stage: "remote", detail: "p2 failed", scope: "p2" },
+      [failureKey(push.id, "p1", "github")]: {
+        at: 6000, entryId: "push", targetKey: "github", stage: "writing", detail: "p1 failed", scope: "p1",
+      },
+      [failureKey(push.id, "p2", "github")]: {
+        at: 7000, entryId: "push", targetKey: "github", stage: "remote", detail: "p2 failed", scope: "p2",
+      },
     }
 
     expect(latestEntryFailure(push.id, failures)?.detail).toBe("p2 failed")
     expect(entryLastFailure("push", failures)?.scope).toBe("p2")
     expect(entryLastFailure("pull", failures)).toBeUndefined()
+  })
+
+  it("同入口同项目不同目标的失败各自保留，入口仍取最新一条", () => {
+    const push = entryById("push")
+    const githubKey = failureKey(push.id, "p1", "github")
+    const giteeKey = failureKey(push.id, "p1", "gitee")
+    const failures: OpFailureMap = {
+      [githubKey]: {
+        at: 6000, entryId: "push", targetKey: "github", stage: "remote",
+        detail: "github failed", scope: "p1",
+      },
+      [giteeKey]: {
+        at: 7000, entryId: "push", targetKey: "gitee", stage: "writing",
+        detail: "gitee failed", scope: "p1",
+      },
+    }
+
+    expect(latestEntryFailure(push.id, failures)?.detail).toBe("gitee failed")
+    expect(failures[githubKey]?.detail).toBe("github failed")
+    expect(failures[giteeKey]?.detail).toBe("gitee failed")
   })
 
   it("耗时文案：毫秒 / 秒 / 分钟", () => {

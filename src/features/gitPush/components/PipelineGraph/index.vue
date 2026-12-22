@@ -63,8 +63,16 @@
         </p>
         <div class="gpg-doc-row">
           <span class="gpg-detail-label">{{ i18n.pipelineGraphDiagRaw }}</span>
-          <code class="gpg-doc-code">{{ selectedFailure.detail }}</code>
+          <code class="gpg-doc-code">{{ selectedFailure.detail || i18n.pipelineGraphNoErrorOutput }}</code>
         </div>
+        <button
+          v-if="selectedRemediation"
+          type="button"
+          class="gpg-clear gpg-fail-action"
+          @click="handleFailureAction"
+        >
+          {{ i18n.pipelineGraphHandleFailure ?? "去处理" }}
+        </button>
       </div>
       <div
         v-if="stageDoc"
@@ -95,14 +103,14 @@
             v-for="entryId in selectedNode.entries"
             :key="entryId"
             class="gpg-detail-op"
-            :class="`gpg-detail-op--${entryStatus(entryId)}`"
+            :class="`gpg-detail-op--${viewOf(entryId)?.status ?? 'pending'}`"
           >
             <span
               class="gpg-chip-dot"
-              :class="`gpg-status-dot--${entryStatus(entryId)}`"
+              :class="`gpg-status-dot--${viewOf(entryId)?.status ?? 'pending'}`"
               aria-hidden="true"
             />
-            {{ entryLabels[entryId] }}<template v-if="runningSummary(entryId)"> · {{ runningSummary(entryId) }}</template><template v-else-if="lastStageText(entryId)"> · {{ lastStageText(entryId) }}</template>
+            {{ entryLabels[entryId] }}<template v-if="viewOf(entryId)?.stageText"> · {{ viewOf(entryId)?.stageText }}</template><template v-else-if="lastStageText(entryId)"> · {{ lastStageText(entryId) }}</template>
           </span>
         </div>
       </div>
@@ -160,7 +168,7 @@
             type="button"
             class="gpg-chip"
             :class="[
-              `gpg-chip--${entryStatus(entry.id)}`,
+              `gpg-chip--${viewOf(entry.id)?.status ?? 'pending'}`,
               {
                 'is-locked': lockedEntries.includes(entry.id),
                 'is-hovered': hoveredEntries.includes(entry.id),
@@ -178,23 +186,23 @@
             />
             <span class="gpg-chip-label">{{ entryLabels[entry.id] }}</span>
             <span
-              v-if="chipStageText(entry.id)"
+              v-if="viewOf(entry.id)?.stageText"
               class="gpg-chip-stage"
-            >{{ chipStageText(entry.id) }}</span>
+            >{{ viewOf(entry.id)?.stageText }}</span>
             <span
-              v-if="entryFailure(entry.id)"
+              v-if="viewOf(entry.id)?.failure"
               class="gpg-chip-fail"
-              :title="entryFailureTitle(entry.id)"
+              :title="viewOf(entry.id)?.failureTitle"
             >!</span>
             <span
-              v-if="entryTotalText(entry.id)"
+              v-if="viewOf(entry.id)?.totalText"
               class="gpg-chip-total"
-              :title="entryTotalTitle(entry.id)"
-            >{{ entryTotalText(entry.id) }}</span>
+              :title="viewOf(entry.id)?.totalTitle"
+            >{{ viewOf(entry.id)?.totalText }}</span>
             <span
-              v-if="laneCount(entry.id) > 1"
+              v-if="(viewOf(entry.id)?.laneCount ?? 0) > 1"
               class="gpg-chip-count"
-            >×{{ laneCount(entry.id) }}</span>
+            >×{{ viewOf(entry.id)?.laneCount }}</span>
           </button>
         </div>
       </div>
@@ -227,13 +235,14 @@ import type {
   PipelineStatus,
 } from "../../types/pipeline"
 import { Icon } from "@iconify/vue"
-import { computed, onMounted, onUnmounted, ref } from "vue"
-import { TimerRegistry } from "@/utils/timerRegistry"
+import { computed, ref } from "vue"
 import { fmtTemplate } from "../../utils/i18nFormat"
-import { PIPELINE_STAGE_LABEL_KEY } from "../../utils/opPipeline"
+import { elapsedSeconds, PIPELINE_STAGE_LABEL_KEY } from "../../utils/opPipeline"
 import { diagnosePipelineFailure } from "../../utils/pipelineDiagnosis"
+import { remediationForFailure } from "../../utils/pipelineRemediation"
 import {
   buildPipelineGraphLive,
+  type EntryLive,
   entryLastFailure,
   entryLastTotal,
   formatDuration,
@@ -245,6 +254,7 @@ import {
   PIPELINE_GRAPH_LAYOUT,
 } from "../../utils/pipelineGraph"
 import { resolveStageDoc } from "../../utils/stageDocs"
+import { usePipelineNow } from "../../composables/usePipelineClock"
 import PipelineGraphCanvas from "./PipelineGraphCanvas.vue"
 import PipelineTimeline from "./PipelineTimeline.vue"
 
@@ -258,15 +268,18 @@ const props = defineProps<{
   failures: OpFailureMap
 }>()
 
+const emit = defineEmits<{
+  locateFailure: [failure: OpFailureInfo]
+}>()
+
 const layout = PIPELINE_GRAPH_LAYOUT
 
-/** 每秒刷新运行中阶段耗时；卸载即清理 */
-const timers = new TimerRegistry()
-const now = ref(Date.now())
-onMounted(() => timers.setInterval(() => { now.value = Date.now() }, 1000))
-onUnmounted(() => timers.clearAll())
-
 const live = computed(() => buildPipelineGraphLive(props.lanes))
+
+/** 只在本页确有运行中入口时订阅共享时钟；历史徽标不依赖 now */
+const now = usePipelineNow(() =>
+  [...live.value.entries.values()].some((entry) => entry.status === "running"),
+)
 
 /** 当前悬停的入口 id（节点悬停可同时高亮多个入口，离开即清空） */
 const hoveredEntries = ref<string[]>([])
@@ -306,6 +319,11 @@ const selectedDiagnosis = computed(() =>
   selectedFailure.value
     ? diagnosePipelineFailure(selectedFailure.value.detail, props.i18n)
     : null,
+)
+
+/** 只有已有明确处理入口的失败才显示跳转按钮，未知入口不给假动作 */
+const selectedRemediation = computed(() =>
+  selectedFailure.value ? remediationForFailure(selectedFailure.value) : undefined,
 )
 
 const selectedStageStatus = computed<PipelineStatus>(() => selectedStage.value?.status ?? "pending")
@@ -358,6 +376,12 @@ function onReplay(key: PipelineStageKey | null): void {
   replayKey.value = key
 }
 
+function handleFailureAction(): void {
+  if (selectedFailure.value && selectedRemediation.value) {
+    emit("locateFailure", selectedFailure.value)
+  }
+}
+
 /** 点击图例 chip：锁定 / 解锁该入口路径（可多选叠加） */
 function toggleLock(entryId: string): void {
   lockedEntries.value = lockedEntries.value.includes(entryId)
@@ -369,14 +393,6 @@ function clearLocks(): void {
   lockedEntries.value = []
 }
 
-function entryStatus(entryId: string): PipelineStatus {
-  return live.value.entries.get(entryId)?.status ?? "pending"
-}
-
-function laneCount(entryId: string): number {
-  return live.value.entries.get(entryId)?.laneCount ?? 0
-}
-
 function stageLabel(key: PipelineStageKey): string {
   return props.i18n[PIPELINE_STAGE_LABEL_KEY[key]] ?? props.i18n.pipelineGraphUnknown ?? key
 }
@@ -386,41 +402,63 @@ function statusLabel(status: PipelineStatus): string {
 }
 
 /** 运行中入口的阶段摘要：阶段名 + 真实百分比（未上报不显示）+ 阶段耗时 */
-function runningSummary(entryId: string): string {
-  const item = live.value.entries.get(entryId)
+function entryStageText(item: EntryLive | undefined): string {
   if (!item || item.status !== "running" || !item.stageKey) return ""
   const percent = item.percent !== undefined ? ` ${item.percent}%` : ""
   const elapsed = item.stageStartedAt
-    ? ` ${Math.max(0, Math.floor((now.value - item.stageStartedAt) / 1000))}s`
+    ? ` ${elapsedSeconds(item.stageStartedAt, undefined, now.value)}s`
     : ""
   return `${stageLabel(item.stageKey)}${percent}${elapsed}`
 }
 
-function chipStageText(entryId: string): string {
-  return runningSummary(entryId)
+interface EntryView {
+  readonly status: PipelineStatus
+  readonly laneCount: number
+  readonly stageText: string
+  readonly failure?: OpFailureInfo
+  readonly failureReason: string
+  readonly failureTitle: string
+  readonly totalText: string
+  readonly totalTitle: string
 }
 
-/** 图例 chip 的「上次总耗时」：运行中或最近一次失败时让位 */
-function entryTotalText(entryId: string): string {
-  if (live.value.entries.get(entryId)?.status === "running") return ""
-  if (entryFailure(entryId)) return ""
-  const ms = entryLastTotal(entryId, props.history)
-  return ms === undefined ? "" : formatDuration(ms)
-}
+/**
+ * 图例每项的统一视图：状态、失败诊断和上次耗时只在依赖变化时算一次，
+ * 避免模板中同一个 chip 的 class / 标签 / title 各自重扫失败表。
+ */
+const entryViews = computed(() => {
+  const views = new Map<string, EntryView>()
+  for (const entry of PIPELINE_GRAPH_ENTRIES) {
+    const item = live.value.entries.get(entry.id)
+    const status = item?.status ?? "pending"
+    const failure = entryLastFailure(entry.id, props.failures)
+    const failureReason = failure
+      ? diagnosePipelineFailure(failure.detail, props.i18n)?.title ?? ""
+      : ""
+    const totalMs = status === "running" || failure
+      ? undefined
+      : entryLastTotal(entry.id, props.history)
+    const totalText = totalMs === undefined ? "" : formatDuration(totalMs)
+    views.set(entry.id, {
+      status,
+      laneCount: item?.laneCount ?? 0,
+      stageText: entryStageText(item),
+      failure,
+      failureReason,
+      failureTitle: failure
+        ? fmtTemplate(props.i18n.pipelineGraphLastFailure as string, failureReason)
+        : "",
+      totalText,
+      totalTitle: totalMs === undefined
+        ? ""
+        : fmtTemplate(props.i18n.pipelineGraphLastTotal as string, totalText),
+    })
+  }
+  return views
+})
 
-function entryFailure(entryId: string): OpFailureInfo | undefined {
-  return entryLastFailure(entryId, props.failures)
-}
-
-function entryFailureTitle(entryId: string): string {
-  const failure = entryFailure(entryId)
-  if (!failure) return ""
-  const reason = diagnosePipelineFailure(failure.detail, props.i18n)?.title ?? ""
-  return fmtTemplate(props.i18n.pipelineGraphLastFailure as string, reason)
-}
-
-function entryTotalTitle(entryId: string): string {
-  return fmtTemplate(props.i18n.pipelineGraphLastTotal as string, entryTotalText(entryId))
+function viewOf(entryId: string): EntryView | undefined {
+  return entryViews.value.get(entryId)
 }
 
 /** 选中节点在某入口下的「上次此阶段耗时」 */
@@ -437,7 +475,7 @@ function nodeSummary(key: PipelineStageKey): string {
   if (!stage) return statusLabel("pending")
   const percent = stage.percent !== undefined ? ` ${stage.percent}%` : ""
   const elapsed = stage.status === "running" && stage.startedAt
-    ? ` · ${Math.max(0, Math.floor((now.value - stage.startedAt) / 1000))}s`
+    ? ` · ${elapsedSeconds(stage.startedAt, undefined, now.value)}s`
     : ""
   const stalled = stage.status === "running" && stage.stalled
     ? ` · ${props.i18n.opStageStillWorking ?? "仍在处理"}`
@@ -452,19 +490,17 @@ const infoText = computed(() => {
     const label = entryLabels.value[id] ?? id
     const item = live.value.entries.get(id)
     if (!item) {
-      const failure = entryFailure(id)
-      if (failure) {
-        const reason = diagnosePipelineFailure(failure.detail, props.i18n)?.title
-          ?? (props.i18n.pipelineGraphNodeFailed as string)
+      const view = viewOf(id)
+      if (view?.failure) {
+        const reason = view.failureReason || (props.i18n.pipelineGraphNodeFailed as string)
         const last = fmtTemplate(props.i18n.pipelineGraphLastFailure as string, reason)
         return `${label}（${last}）`
       }
-      const total = entryLastTotal(id, props.history)
-      if (total === undefined) return label
-      const last = fmtTemplate(props.i18n.pipelineGraphLastRun as string, formatDuration(total))
+      if (!view?.totalText) return label
+      const last = fmtTemplate(props.i18n.pipelineGraphLastRun as string, view.totalText)
       return `${label}（${last}）`
     }
-    const summary = item.status === "running" ? runningSummary(id) : statusLabel(item.status)
+    const summary = item.status === "running" ? viewOf(id)?.stageText ?? "" : statusLabel(item.status)
     return summary ? `${label}（${summary}）` : label
   })
   return fmtTemplate(props.i18n.pipelineGraphNodeOps as string, names.join(" / "))

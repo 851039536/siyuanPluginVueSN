@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest"
 import type { OpPipelineLane } from "../types/pipeline"
 import {
   applyDetail,
+  applyRemoteProgress,
   applyStage,
   capStageHistory,
   createLane,
+  elapsedSeconds,
   finalizeLane,
   groupHighlightKey,
   isLaneHighlighted,
@@ -40,6 +42,46 @@ function makeLane(): OpPipelineLane {
 }
 
 describe("opPipeline", () => {
+  it("可排队的远程进度按到达顺序折叠，终态不再变化", () => {
+    let lane = applyRemoteProgress(
+      makeLane(),
+      { target: "github", kind: "stage", stage: "enumerating", percent: 20, detail: "Enumerating 20%" },
+      1500,
+    )
+    lane = applyRemoteProgress(
+      lane,
+      { target: "github", kind: "detail", detail: "remote: checking" },
+      1600,
+    )
+    lane = applyRemoteProgress(
+      lane,
+      { target: "github", kind: "stage", stage: "counting", percent: 10, detail: "Counting 10%" },
+      2000,
+    )
+    expect(lane.stages.find((stage) => stage.key === "enumerating")).toMatchObject({
+      status: "done",
+      startedAt: 1500,
+      endedAt: 2000,
+    })
+    expect(lane.stages.find((stage) => stage.key === "counting")).toMatchObject({
+      status: "running",
+      percent: 10,
+      startedAt: 2000,
+    })
+    const terminal = finalizeLane(lane, "fail", 2500)
+    expect(applyRemoteProgress(
+      terminal,
+      { target: "github", kind: "detail", detail: "late line" },
+      2600,
+    )).toBe(terminal)
+  })
+
+  it("耗时换算只取整秒并避免负值", () => {
+    expect(elapsedSeconds(1000, undefined, 2999)).toBe(1)
+    expect(elapsedSeconds(1000, 2500, 9999)).toBe(1)
+    expect(elapsedSeconds(1000, undefined, 500)).toBe(0)
+  })
+
   it("创建时所有阶段 pending", () => {
     const lane = makeLane()
     expect(lane.status).toBe("running")

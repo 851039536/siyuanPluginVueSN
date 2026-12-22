@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { watch } from "vue"
 import { useOpPipeline } from "./useOpPipeline"
 import { GLOBAL_PIPELINE_SCOPE } from "../types/pipeline"
 import { ANALYSIS_STAGE_PLAN, COMMIT_STAGE_PLAN, FETCH_STAGE_PLAN, PUSH_STAGE_PLAN, QUICK_COMMIT_STAGE_PLAN, REPORT_STAGE_PLAN, STASH_DROP_STAGE_PLAN, STASH_STAGE_PLAN, STATS_STAGE_PLAN } from "../utils/opPipeline"
@@ -43,11 +44,101 @@ describe("useOpPipeline", () => {
     pipeline.applyRemoteEvent("p1", batchId, {
       target: "github", kind: "stage", stage: "writing", percent: 42, detail: "Writing objects: 42%",
     })
+    vi.advanceTimersByTime(16)
     const lane = pipeline.opPipelines.value.p1?.[0]
     expect(lane?.stages.find((s) => s.key === "writing")).toMatchObject({
       status: "running",
       percent: 42,
     })
+  })
+
+  it("同时间片进度合并为一次 lane 写入，最终阶段与 detail 不丢", () => {
+    const pipeline = useOpPipeline()
+    const batchId = pipeline.beginRemote("p1", "push", [{ key: "github", label: "GitHub" }], PUSH_STAGE_PLAN)
+    let writes = 0
+    const stop = watch(pipeline.opPipelines, () => { writes++ }, { flush: "sync" })
+    for (let i = 0; i < 1000; i++) {
+      pipeline.applyRemoteEvent("p1", batchId, {
+        target: "github",
+        kind: "stage",
+        stage: "writing",
+        percent: Math.min(100, Math.floor(i / 10)),
+        detail: `Writing objects: ${i}`,
+      })
+    }
+    expect(writes).toBe(0)
+    vi.advanceTimersByTime(16)
+    stop()
+    expect(writes).toBe(1)
+    expect(pipeline.opPipelines.value.p1?.[0]?.stages.find((stage) => stage.key === "writing")).toMatchObject({
+      status: "running",
+      percent: 99,
+      detail: "Writing objects: 999",
+    })
+  })
+
+  it("同项目多远程同片进度只替换一次项目列表，各 lane 都收敛", () => {
+    const pipeline = useOpPipeline()
+    const batchId = pipeline.beginRemote(
+      "p1",
+      "push",
+      [{ key: "github", label: "GitHub" }, { key: "gitee", label: "Gitee" }],
+      PUSH_STAGE_PLAN,
+    )
+    let writes = 0
+    const stop = watch(pipeline.opPipelines, () => { writes++ }, { flush: "sync" })
+    for (let i = 0; i < 200; i++) {
+      const target = i % 2 === 0 ? "github" : "gitee"
+      pipeline.applyRemoteEvent("p1", batchId, {
+        target,
+        kind: "stage",
+        stage: "writing",
+        percent: Math.floor(i / 2),
+        detail: `${target} ${i}`,
+      })
+    }
+    vi.advanceTimersByTime(16)
+    stop()
+    expect(writes).toBe(1)
+    const lanes = pipeline.opPipelines.value.p1 ?? []
+    expect(lanes.find((lane) => lane.key === "github")?.stages.find((stage) => stage.key === "writing")).toMatchObject({
+      percent: 99,
+      detail: "github 198",
+    })
+    expect(lanes.find((lane) => lane.key === "gitee")?.stages.find((stage) => stage.key === "writing")).toMatchObject({
+      percent: 99,
+      detail: "gitee 199",
+    })
+  })
+
+  it("重试先冲刷排队进度；结束前的排队进度仍参与失败归因", () => {
+    const pipeline = useOpPipeline()
+    const batchId = pipeline.beginRemote("p1", "push", [{ key: "github", label: "GitHub" }], PUSH_STAGE_PLAN)
+    pipeline.applyRemoteEvent("p1", batchId, {
+      target: "github", kind: "stage", stage: "writing", percent: 30, detail: "Writing 30%",
+    })
+    pipeline.applyRemoteEvent("p1", batchId, { target: "github", kind: "retry" })
+    expect(pipeline.opPipelines.value.p1?.[0]?.stages.every((stage) => stage.status === "pending")).toBe(true)
+
+    pipeline.applyRemoteEvent("p1", batchId, {
+      target: "github", kind: "stage", stage: "enumerating", percent: 10, detail: "Enumerating 10%",
+    })
+    pipeline.finishRemote("p1", batchId, { github: "fail" }, { github: "fatal: boom" })
+    expect(pipeline.lastFailures.value[failureKey("push", "p1", "github")]).toMatchObject({
+      stage: "enumerating",
+      detail: "fatal: boom",
+    })
+  })
+
+  it("dispose 丢弃尚未刷新的进度，不再写状态", () => {
+    const pipeline = useOpPipeline()
+    const batchId = pipeline.beginRemote("p1", "push", [{ key: "github", label: "GitHub" }], PUSH_STAGE_PLAN)
+    pipeline.applyRemoteEvent("p1", batchId, {
+      target: "github", kind: "stage", stage: "enumerating", percent: 10, detail: "Enumerating 10%",
+    })
+    pipeline.dispose()
+    vi.advanceTimersByTime(100)
+    expect(pipeline.opPipelines.value).toEqual({})
   })
 
   it("本地嵌套操作只在最外层结束时收敛", async () => {
@@ -158,7 +249,7 @@ describe("useOpPipeline", () => {
 
   it("本地失败记录诊断文本，下一次成功清除", async () => {
     const pipeline = useOpPipeline()
-    const key = failureKey("commit", "p1")
+    const key = failureKey("commit", "p1", "local")
 
     // 先接住拒绝，避免推进假定时器时触发 unhandled rejection
     const failed = pipeline.runLocalPipeline("p1", "commit", "提交", COMMIT_STAGE_PLAN, async (step) => {
@@ -185,7 +276,7 @@ describe("useOpPipeline", () => {
 
   it("远程失败按 stderr 记录；同批成功不覆盖失败", () => {
     const pipeline = useOpPipeline()
-    const key = failureKey("push", "p1")
+    const key = failureKey("push", "p1", "github")
     const batch = pipeline.beginRemote(
       "p1",
       "push",
@@ -206,9 +297,113 @@ describe("useOpPipeline", () => {
     expect(pipeline.stageHistory.value.push?.[0]?.totalMs).toBe(400)
   })
 
+  it("失败按目标记账：另一目标后续成功不清掉失败，两个目标各自保留", () => {
+    const pipeline = useOpPipeline()
+    const githubFail = failureKey("push", "p1", "github")
+    const giteeFail = failureKey("push", "p1", "gitee")
+
+    const oneFails = pipeline.beginRemote(
+      "p1",
+      "push",
+      [{ key: "github", label: "GitHub" }, { key: "gitee", label: "Gitee" }],
+      PUSH_STAGE_PLAN,
+    )
+    vi.advanceTimersByTime(200)
+    pipeline.finishRemote(
+      "p1",
+      oneFails,
+      { github: "fail", gitee: "done" },
+      { github: "github failed" },
+    )
+    expect(pipeline.lastFailures.value[githubFail]).toMatchObject({
+      entryId: "push",
+      targetKey: "github",
+      detail: "github failed",
+    })
+    expect(pipeline.lastFailures.value[giteeFail]).toBeUndefined()
+
+    // 只重推 Gitee 成功，不能清掉 GitHub 的失败
+    const giteeOk = pipeline.beginRemote("p1", "push", [{ key: "gitee", label: "Gitee" }], PUSH_STAGE_PLAN)
+    vi.advanceTimersByTime(100)
+    pipeline.finishRemote("p1", giteeOk, { gitee: "done" })
+    expect(pipeline.lastFailures.value[githubFail]).toBeDefined()
+
+    const bothFail = pipeline.beginRemote(
+      "p1",
+      "push",
+      [{ key: "github", label: "GitHub" }, { key: "gitee", label: "Gitee" }],
+      PUSH_STAGE_PLAN,
+    )
+    vi.advanceTimersByTime(100)
+    pipeline.finishRemote(
+      "p1",
+      bothFail,
+      { github: "fail", gitee: "fail" },
+      { github: "github failed again", gitee: "gitee failed" },
+    )
+    expect(pipeline.lastFailures.value[githubFail]?.detail).toBe("github failed again")
+    expect(pipeline.lastFailures.value[giteeFail]?.detail).toBe("gitee failed")
+
+    // 只有 GitHub 自己重跑成功才清 GitHub 的失败
+    const githubOk = pipeline.beginRemote("p1", "push", [{ key: "github", label: "GitHub" }], PUSH_STAGE_PLAN)
+    vi.advanceTimersByTime(100)
+    pipeline.finishRemote("p1", githubOk, { github: "done" })
+    expect(pipeline.lastFailures.value[githubFail]).toBeUndefined()
+    expect(pipeline.lastFailures.value[giteeFail]).toBeDefined()
+
+    // 下一批两个目标都真实成功，各自的旧失败都应清除（不能只清代表耗时那一条）
+    const bothOk = pipeline.beginRemote(
+      "p1",
+      "push",
+      [{ key: "github", label: "GitHub" }, { key: "gitee", label: "Gitee" }],
+      PUSH_STAGE_PLAN,
+    )
+    vi.advanceTimersByTime(100)
+    pipeline.finishRemote("p1", bothOk, { github: "done", gitee: "done" })
+    expect(pipeline.lastFailures.value[githubFail]).toBeUndefined()
+    expect(pipeline.lastFailures.value[giteeFail]).toBeUndefined()
+  })
+
+  it("空错误文本与缺失终态仍留下失败；明确 skipped 才不记录", () => {
+    const pipeline = useOpPipeline()
+    const batch = pipeline.beginRemote(
+      "p1",
+      "push",
+      [{ key: "github", label: "GitHub" }, { key: "gitee", label: "Gitee" }],
+      PUSH_STAGE_PLAN,
+    )
+    vi.advanceTimersByTime(100)
+    pipeline.finishRemote("p1", batch, { github: "fail" })
+
+    expect(pipeline.lastFailures.value[failureKey("push", "p1", "github")]).toMatchObject({
+      targetKey: "github",
+      detail: "",
+    })
+    expect(pipeline.lastFailures.value[failureKey("push", "p1", "gitee")]).toMatchObject({
+      targetKey: "gitee",
+      detail: "",
+    })
+
+    const skipped = pipeline.beginRemote(
+      "p1",
+      "push",
+      [{ key: "github", label: "GitHub" }, { key: "gitee", label: "Gitee" }],
+      PUSH_STAGE_PLAN,
+    )
+    vi.advanceTimersByTime(100)
+    pipeline.finishRemote("p1", skipped, { github: "done", gitee: "skipped" })
+    expect(pipeline.lastFailures.value[failureKey("push", "p1", "github")]).toBeUndefined()
+    expect(pipeline.lastFailures.value[failureKey("push", "p1", "gitee")]).toBeDefined()
+
+    const freshSkip = pipeline.beginRemote("p2", "push", [{ key: "github", label: "GitHub" }], PUSH_STAGE_PLAN)
+    vi.advanceTimersByTime(100)
+    pipeline.finishRemote("p2", freshSkip, { github: "skipped" })
+    expect(pipeline.lastFailures.value[failureKey("push", "p2", "github")]).toBeUndefined()
+  })
+
   it("取消不进入失败记录", () => {
     const pipeline = useOpPipeline()
-    const key = failureKey("push", "p1")
+    const key = failureKey("push", "p1", "github")
     const batch = pipeline.beginRemote("p1", "push", [{ key: "github", label: "GitHub" }], PUSH_STAGE_PLAN)
     vi.advanceTimersByTime(300)
     pipeline.finishRemote("p1", batch, { github: "canceled" }, { github: "操作已取消" })
@@ -233,8 +428,8 @@ describe("useOpPipeline", () => {
     await okP2
 
     // p2 成功不影响 p1 的失败
-    expect(pipeline.lastFailures.value[failureKey("commit", "p1")]?.detail).toBe("p1 failed")
-    expect(pipeline.lastFailures.value[failureKey("commit", "p2")]).toBeUndefined()
+    expect(pipeline.lastFailures.value[failureKey("commit", "p1", "local")]?.detail).toBe("p1 failed")
+    expect(pipeline.lastFailures.value[failureKey("commit", "p2", "local")]).toBeUndefined()
     // 历史按入口归档，p2 的成功仍计入 commit
     expect(pipeline.stageHistory.value.commit?.[0]?.totalMs).toBe(300)
 
@@ -244,7 +439,7 @@ describe("useOpPipeline", () => {
     })
     await vi.advanceTimersByTimeAsync(300)
     await okP1
-    expect(pipeline.lastFailures.value[failureKey("commit", "p1")]).toBeUndefined()
+    expect(pipeline.lastFailures.value[failureKey("commit", "p1", "local")]).toBeUndefined()
   })
 
   it("共用计划的入口各自归档：analysis 与 lineStats 历史不串台", () => {
@@ -350,10 +545,10 @@ describe("useOpPipeline", () => {
     vi.advanceTimersByTime(100)
     pipeline.finishRemote("p2", p2Batch, { github: "fail" }, { github: "p2 boom" })
 
-    expect(pipeline.lastFailures.value[failureKey("push", "p1")]?.detail).toBe("p1 boom")
+    expect(pipeline.lastFailures.value[failureKey("push", "p1", "github")]?.detail).toBe("p1 boom")
     pipeline.clearProject("p1")
-    expect(pipeline.lastFailures.value[failureKey("push", "p1")]).toBeUndefined()
-    expect(pipeline.lastFailures.value[failureKey("push", "p2")]?.detail).toBe("p2 boom")
+    expect(pipeline.lastFailures.value[failureKey("push", "p1", "github")]).toBeUndefined()
+    expect(pipeline.lastFailures.value[failureKey("push", "p2", "github")]?.detail).toBe("p2 boom")
   })
 
   it("失败文本中的 URL 凭据在入库前脱敏", () => {
@@ -365,7 +560,7 @@ describe("useOpPipeline", () => {
       { github: "fail" },
       { github: "fatal: unable to access 'https://user:token@github.com/a.git/'" },
     )
-    expect(pipeline.lastFailures.value[failureKey("push", "p1")]?.detail)
+    expect(pipeline.lastFailures.value[failureKey("push", "p1", "github")]?.detail)
       .toBe("fatal: unable to access 'https://***@github.com/a.git/'")
   })
 })

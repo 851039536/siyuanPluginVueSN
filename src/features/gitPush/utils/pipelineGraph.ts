@@ -122,12 +122,15 @@ export function historyKeyForLane(lane: OpPipelineLane): string {
   return entryForLane(lane)?.id ?? `op:${lane.op}|${laneSignature(lane)}`
 }
 
-/** 失败记录键：入口 + 项目作用域，项目 A 成功不会清除项目 B 的失败 */
-export function failureKey(entryKey: string, scope: string): string {
-  return `${entryKey}::${scope}`
+/**
+ * 失败记录键：入口 + 项目作用域 + 运行目标。
+ * 同一批多远程里一个成功不能清掉另一个失败的标记，两个目标同时失败也各自保留。
+ */
+export function failureKey(entryKey: string, scope: string, targetKey: string): string {
+  return `${entryKey}::${scope}::${targetKey}`
 }
 
-/** 某入口最近一次失败（跨项目取最新；每个项目自己的成功只清除自己的记录） */
+/** 某入口最近一次失败（跨项目、跨目标取最新；各目标成功只清除自己的记录） */
 export function latestEntryFailure(
   entryId: string,
   failures: OpFailureMap,

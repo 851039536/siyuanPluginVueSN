@@ -7,6 +7,7 @@ import type {
   PipelineStageKey,
   PipelineStageState,
   PipelineStatus,
+  RemoteProgressEvent,
 } from "../types/pipeline"
 
 /** 流水线可见阈值：短于此时间的操作不弹动画，避免瞬时操作闪烁 */
@@ -145,6 +146,17 @@ export const PIPELINE_STAGE_PLANS: readonly (readonly PipelineStageKey[])[] = [
 /** 终态判定：终态 lane 不再接受新事件 */
 export function isLaneTerminal(status: PipelineStatus): boolean {
   return status === "done" || status === "skipped" || status === "fail" || status === "canceled"
+}
+
+/**
+ * 把起止时间换算成展示用整秒数。
+ * @param startedAt - 操作或阶段开始时间。
+ * @param endedAt - 已结束时的结束时间；运行中省略，改用当前时钟。
+ * @param now - 当前时钟。
+ * @returns 不小于 0 的整秒耗时。
+ */
+export function elapsedSeconds(startedAt: number, endedAt: number | undefined, now: number): number {
+  return Math.max(0, Math.floor(((endedAt ?? now) - startedAt) / 1000))
 }
 
 /**
@@ -292,6 +304,27 @@ export function markStalled(lane: OpPipelineLane): OpPipelineLane {
   if (isLaneTerminal(lane.status)) return lane
   const stages = lane.stages.map((s) => (s.status === "running" ? { ...s, stalled: true } : s))
   return { ...lane, stages }
+}
+
+/**
+ * 把一条只更新进度的远程事件应用到 lane。
+ * 控制类事件（开始 / 重试 / 跳过）由状态层同步处理，这里只折叠可排队的阶段与 detail。
+ * @param lane - 当前 lane。
+ * @param event - 已到达的真实进度事件。
+ * @param at - 事件到达时间，合并刷新时不能让耗时按刷新时刻漂移。
+ * @returns 应用后的事件；终态或不含进度的事件原样返回。
+ */
+export function applyRemoteProgress(
+  lane: OpPipelineLane,
+  event: RemoteProgressEvent,
+  at: number,
+): OpPipelineLane {
+  if (isLaneTerminal(lane.status)) return lane
+  if (event.kind === "stage" && event.stage) {
+    return applyStage(lane, event.stage, event.percent, event.detail, at)
+  }
+  if (event.kind === "detail") return applyDetail(lane, event.detail)
+  return lane
 }
 
 /**

@@ -1,6 +1,6 @@
 // 操作流水线状态：远程真实阶段事件 + 本地真实步骤，统一按项目维护 lane
 import type { Ref } from "vue"
-import { computed, ref } from "vue"
+import { computed, shallowRef } from "vue"
 import type {
   OpFailureMap,
   OpPipelineLane,
@@ -14,6 +14,7 @@ import type { TimerHandle } from "@/utils/timerRegistry"
 import { TimerRegistry } from "@/utils/timerRegistry"
 import {
   applyDetail,
+  applyRemoteProgress,
   applyStage,
   capStageHistory,
   capTimedRecord,
@@ -59,8 +60,11 @@ const HISTORY_SIGNATURE_LIMIT = 32
 /** 每个计划签名保留最近几次成功运行（用于时间线对比） */
 const RUN_HISTORY_LIMIT = 6
 
-/** 失败记录保留上限（入口 × 项目；长会话防泄漏） */
+/** 失败记录保留上限（入口 × 项目 × 目标；长会话防泄漏） */
 const FAILURE_RECORD_LIMIT = 64
+
+/** 进度合并时间片：一帧内的高频行只落一次状态，控制事件仍同步处理 */
+const REMOTE_PROGRESS_FLUSH_MS = 16
 
 /** 远程进度桥接：useRemoteProgress 只依赖这三个方法，避免耦合整份状态 */
 export interface OpPipelineBridge {
@@ -80,6 +84,11 @@ export interface OpPipelineBridge {
   ) => void
 }
 
+interface PendingProgress {
+  readonly projectId: string
+  readonly events: { readonly event: RemoteProgressEvent; readonly at: number }[]
+}
+
 /**
  * 操作流水线状态管理。
  *
@@ -89,11 +98,11 @@ export interface OpPipelineBridge {
  * - 远程阶段无输出 6s 后只标「仍在处理」，不伪造阶段完成。
  */
 export function useOpPipeline() {
-  const opPipelines: Ref<Record<string, OpPipelineLane[]>> = ref({})
+  const opPipelines: Ref<Record<string, OpPipelineLane[]>> = shallowRef({})
   /** 计划签名 → 最近一次成功耗时；lane 清理后仍保留，供关系图显示「上次」徽标 */
-  const stageHistory: Ref<PipelineStageHistory> = ref({})
+  const stageHistory: Ref<PipelineStageHistory> = shallowRef({})
   /** 计划签名 → 最近一次失败；用于关系图的持久失败标记与诊断（成功一次即清除） */
-  const lastFailures: Ref<OpFailureMap> = ref({})
+  const lastFailures: Ref<OpFailureMap> = shallowRef({})
   /** 非项目级操作（统计/分析/报告/体检）的 lane；与卡片 lane 共用同一状态机与清理策略 */
   const globalPipelines = computed<OpPipelineLane[]>(() =>
     (opPipelines.value[GLOBAL_PIPELINE_SCOPE] ?? []).filter((lane) => lane.visible),
@@ -106,6 +115,9 @@ export function useOpPipeline() {
   const revealTimers = new Map<string, TimerHandle>()
   const stallTimers = new Map<string, TimerHandle>()
   const cleanupTimers = new Map<string, TimerHandle>()
+  /** lane id → 尚未合并刷新的阶段 / detail 事件（保留到达顺序与到达时间） */
+  const pendingProgress = new Map<string, PendingProgress>()
+  let flushTimer: TimerHandle | undefined
   /** 本地 lane 嵌套深度：只有最外层结束才收敛 lane */
   const localDepth = new Map<string, number>()
   let seq = 0
@@ -130,11 +142,73 @@ export function useOpPipeline() {
     opPipelines.value = copy
   }
 
+  /** 安排一次合并刷新；同一时间片内只保留一个定时器 */
+  function scheduleProgressFlush() {
+    if (flushTimer !== undefined) return
+    flushTimer = timers.setTimeout(() => {
+      flushTimer = undefined
+      flushPendingProgress()
+    }, REMOTE_PROGRESS_FLUSH_MS)
+  }
+
+  /** 合并刷新所有排队进度：同一 lane 折叠后只写一次，陈旧 lane 直接丢弃 */
+  function flushPendingProgress() {
+    if (flushTimer !== undefined) {
+      timers.clear(flushTimer)
+      flushTimer = undefined
+    }
+    if (pendingProgress.size === 0) return
+
+    const byProject = new Map<string, Map<string, PendingProgress>>()
+    for (const [laneId, pending] of pendingProgress) {
+      const group = byProject.get(pending.projectId)
+      if (group) group.set(laneId, pending)
+      else byProject.set(pending.projectId, new Map([[laneId, pending]]))
+    }
+    pendingProgress.clear()
+
+    for (const [projectId, queued] of byProject) {
+      const current = opPipelines.value[projectId]
+      if (!current) continue
+      let changed = false
+      const nextLanes = current.map((lane) => {
+        const pending = queued.get(lane.id)
+        if (!pending || isLaneTerminal(lane.status)) return lane
+        let next = lane
+        for (const item of pending.events) {
+          next = applyRemoteProgress(next, item.event, item.at)
+        }
+        if (next !== lane) changed = true
+        return next
+      })
+      if (changed) {
+        opPipelines.value = { ...opPipelines.value, [projectId]: nextLanes }
+      }
+      // 即便最终状态未变，真实进度仍应重置停滞计时；每个运行 lane 每次刷只重设一次
+      for (const lane of nextLanes) {
+        if (queued.has(lane.id) && !isLaneTerminal(lane.status)) {
+          armStall(projectId, lane.id)
+        }
+      }
+    }
+  }
+
+  /** 丢弃某项目的排队进度，避免删除或卸载后定时器继续写状态 */
+  function discardPendingProgress(projectId: string) {
+    for (const [laneId, pending] of pendingProgress) {
+      if (pending.projectId === projectId) pendingProgress.delete(laneId)
+    }
+    if (pendingProgress.size === 0 && flushTimer !== undefined) {
+      timers.clear(flushTimer)
+      flushTimer = undefined
+    }
+  }
+
   /**
    * 只记录成功结束的 lane；按唯一入口归档（analysis / lineStats 共用计划也不串台），
-   * 并清除同一项目同一入口的失败标记——别的项目失败不因本次成功消失。
+   * 耗时归档只取本批次最慢的一条代表；失败清除另行按每个成功目标逐一处理。
    */
-  function recordHistory(lane: OpPipelineLane, scope: string) {
+  function recordHistory(lane: OpPipelineLane) {
     const timings = laneRunTimings(lane)
     if (!timings) return
     const key = historyKeyForLane(lane)
@@ -143,7 +217,13 @@ export function useOpPipeline() {
       { ...stageHistory.value, [key]: [timings, ...runs].slice(0, RUN_HISTORY_LIMIT) },
       HISTORY_SIGNATURE_LIMIT,
     )
-    const failedKey = failureKey(key, scope)
+  }
+
+  /** 一次真实成功只清同项目、同入口、同目标的旧失败；其他目标或项目的失败保留 */
+  function clearFailure(lane: OpPipelineLane, scope: string) {
+    if (lane.status !== "done") return
+    const key = historyKeyForLane(lane)
+    const failedKey = failureKey(key, scope, lane.key)
     if (failedKey in lastFailures.value) {
       const next = { ...lastFailures.value }
       delete next[failedKey]
@@ -157,19 +237,22 @@ export function useOpPipeline() {
     return typeof error === "string" ? error : ""
   }
 
-  /** 记录失败 lane（取消不算失败）；同一入口同一项目只保留最近一次 */
+  /** 记录失败 lane（取消不算失败）；同一入口、项目、目标只保留最近一次 */
   function recordFailure(lane: OpPipelineLane, scope: string, detail?: string) {
     if (lane.status !== "fail") return
     const failedStage = [...lane.stages].reverse().find((stage) => stage.status === "fail")
     const fallbackDetail = [...lane.stages].reverse().find((stage) => stage.detail)?.detail
     const text = redactUrlCredentials((detail ?? "").trim() || fallbackDetail?.trim() || "")
-    if (!text) return
-    const key = failureKey(historyKeyForLane(lane), scope)
+    // 没有错误文本也必须留下失败：否则流水线一收起，这次失败就没有任何痕迹
+    const entryId = historyKeyForLane(lane)
+    const key = failureKey(entryId, scope, lane.key)
     lastFailures.value = capTimedRecord(
       {
         ...lastFailures.value,
         [key]: {
           at: lane.endedAt ?? Date.now(),
+          entryId,
+          targetKey: lane.key,
           stage: failedStage?.key,
           detail: text,
           scope,
@@ -294,13 +377,33 @@ export function useOpPipeline() {
     return batchId
   }
 
-  /** 应用远程进度事件（来自 RemoteOps 的解析结果） */
+  /**
+   * 应用远程进度事件（来自 RemoteOps 的解析结果）。
+   * 阶段 / detail 合并到下一时间片刷新；控制事件先冲刷此前进度，保持事件顺序。
+   */
   function applyRemoteEvent(projectId: string, batchId: string, event: RemoteProgressEvent) {
     const lane = opPipelines.value[projectId]?.find(
       (item) => item.batchId === batchId && item.key === event.target,
     )
     if (!lane || isLaneTerminal(lane.status)) return
 
+    if ((event.kind === "stage" && event.stage) || event.kind === "detail") {
+      const at = Date.now()
+      const pending = pendingProgress.get(lane.id)
+      if (pending) {
+        pending.events.push({ event, at })
+      } else {
+        pendingProgress.set(lane.id, {
+          projectId,
+          events: [{ event, at }],
+        })
+      }
+      scheduleProgressFlush()
+      return
+    }
+
+    // 重试 / 跳过前必须先把已到达的进度落到旧阶段，不能让控制动作先改写历史
+    flushPendingProgress()
     if (event.kind === "prepare") {
       mutateLane(projectId, lane.id, (item) =>
         applyStage(item, "prepare", undefined, event.detail, Date.now()),
@@ -318,17 +421,6 @@ export function useOpPipeline() {
       mutateLane(projectId, lane.id, markRetry)
       return
     }
-    if (event.kind === "detail") {
-      mutateLane(projectId, lane.id, (item) => applyDetail(item, event.detail))
-      armStall(projectId, lane.id)
-      return
-    }
-    if (event.kind === "stage" && event.stage) {
-      mutateLane(projectId, lane.id, (item) =>
-        applyStage(item, event.stage!, event.percent, event.detail, Date.now()),
-      )
-      armStall(projectId, lane.id)
-    }
   }
 
   /**
@@ -341,12 +433,15 @@ export function useOpPipeline() {
     statuses: Record<string, RemoteLaneStatus>,
     messages?: Record<string, string>,
   ) {
+    // 结束前同步冲刷：最后一帧里到达的真实阶段 / 错误 detail 必须参与失败归因
+    flushPendingProgress()
     const batchLanes = (opPipelines.value[projectId] ?? []).filter((lane) => lane.batchId === batchId)
     // 先收集再统一记账：同一批次「一台成功、一台失败」时，成功不得盖掉失败标记
     const finalizedLanes: OpPipelineLane[] = []
     for (const lane of batchLanes) {
       clearLaneTimers(lane.id)
-      const status = statuses[lane.key] ?? "skipped"
+      // 缺少结果不是「明确跳过」：保留为失败并由上面的空文本路径兜底记录
+      const status = statuses[lane.key] ?? "fail"
       const current = findLane(projectId, lane.id)
       if (current && status !== "skipped") {
         const finalized = finalizeLane(current, status, Date.now())
@@ -365,9 +460,10 @@ export function useOpPipeline() {
       const previousMs = previous ? (previous.endedAt ?? 0) - previous.startedAt : -1
       if (!previous || currentMs > previousMs) doneByEntry.set(entryKey, lane)
     }
-    for (const lane of doneByEntry.values()) recordHistory(lane, projectId)
+    for (const lane of doneByEntry.values()) recordHistory(lane)
     for (const lane of finalizedLanes) {
-      if (lane.status === "fail") recordFailure(lane, projectId, messages?.[lane.key])
+      if (lane.status === "done") clearFailure(lane, projectId)
+      else if (lane.status === "fail") recordFailure(lane, projectId, messages?.[lane.key])
     }
   }
 
@@ -475,8 +571,9 @@ export function useOpPipeline() {
     const lane = findLane(projectId, laneId)
     if (!lane) return
     const finalized = finalizeLane(lane, status, Date.now())
-    recordHistory(finalized, projectId)
-    if (status === "fail") recordFailure(finalized, projectId, failureDetail)
+    recordHistory(finalized)
+    if (status === "done") clearFailure(finalized, projectId)
+    else recordFailure(finalized, projectId, failureDetail)
     mutateLane(projectId, laneId, () => finalized)
     if (!finalized.visible) {
       removeLane(projectId, laneId)
@@ -504,13 +601,13 @@ export function useOpPipeline() {
 
   /** 删除项目时清理全部关联流水线（含该项目的失败记录） */
   function clearProject(projectId: string) {
+    discardPendingProgress(projectId)
     for (const lane of opPipelines.value[projectId] ?? []) {
       clearLaneTimers(lane.id)
       localDepth.delete(lane.id)
     }
-    const suffix = `::${projectId}`
     const remainingFailures = Object.entries(lastFailures.value)
-      .filter(([key]) => !key.endsWith(suffix))
+      .filter(([, failure]) => failure.scope !== projectId)
     if (remainingFailures.length !== Object.keys(lastFailures.value).length) {
       lastFailures.value = Object.fromEntries(remainingFailures)
     }
@@ -523,6 +620,8 @@ export function useOpPipeline() {
   /** 组件卸载：清空所有定时器与状态 */
   function dispose() {
     timers.clearAll()
+    flushTimer = undefined
+    pendingProgress.clear()
     revealTimers.clear()
     stallTimers.clear()
     cleanupTimers.clear()

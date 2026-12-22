@@ -144,6 +144,7 @@
       :lanes="allPipelines"
       :history="stageHistory"
       :failures="lastFailures"
+      @locate-failure="handlePipelineFailure"
     />
 
     <!-- ========== 列表视图 ========== -->
@@ -329,6 +330,7 @@ import type {
   ProbeConfig,
 } from "./types"
 import type { CloneProjectDraft, ProjectAddPayload, ProjectClonePhase } from "./types/projectAdd"
+import type { OpFailureInfo } from "./types/pipeline"
 import type { CloneRunContext } from "./composables/useRepoClone"
 import type { Plugin } from "siyuan"
 import {
@@ -348,6 +350,7 @@ import { buildYearOptions, findProject, platformLabel } from "./utils"
 import { fmtTemplate } from "./utils/i18nFormat"
 import { formatNeedsSyncText } from "./utils/needsSyncText"
 import { ANALYSIS_STAGE_PLAN, isLaneTerminal, REPORT_STAGE_PLAN, STATS_STAGE_PLAN } from "./utils/opPipeline"
+import { remediationForFailure } from "./utils/pipelineRemediation"
 import {
   buildStatisticsTabItems,
   isStatisticsView as checkStatisticsView,
@@ -2375,6 +2378,25 @@ function onViewProject(projectId: string) {
   }
   // 设置搜索词为项目名称，方便快速定位
   searchQuery.value = project.name
+}
+
+/**
+ * 从关系图的失败详情回到已有处理入口。
+ * 只导航，不自动重试：重新执行仍走各入口自己的确认、写锁与防重入检查。
+ */
+function handlePipelineFailure(failure: OpFailureInfo) {
+  const destination = remediationForFailure(failure)
+  if (!destination) return
+  if (destination.view === "list") {
+    onViewProject(destination.projectId)
+    return
+  }
+  if (destination.view === "analysis") {
+    currentView.value = "analysis"
+    analysisSubTab.value = destination.analysisTab
+    return
+  }
+  currentView.value = destination.view
 }
 
 /**

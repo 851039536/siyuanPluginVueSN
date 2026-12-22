@@ -218,6 +218,16 @@ export interface GitProject {
   pushProfileId?: string
 }
 
+/**
+ * 可直接整体覆盖的项目元信息字段。
+ * 收藏不走这里：它由独立的明确目标值写入，避免整表单旧快照把新收藏覆盖掉。
+ */
+export type ProjectMetaPatch = Partial<Pick<GitProject,
+  | "path" | "tags" | "archived" | "note" | "name"
+  | "githubUrl" | "giteeUrl" | "giteaUrl" | "cnbUrl"
+  | "localPaths" | "pathDevices" | "pushProfileId"
+>>
+
 /** 新增项目时的多设备路径附加信息（备选路径 + 设备名映射） */
 export interface ProjectPathExtras {
   /** 备选本地路径（不含主路径） */

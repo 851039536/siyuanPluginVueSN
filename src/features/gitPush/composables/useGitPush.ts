@@ -36,6 +36,7 @@ export function useGitPush(manager: GitPushManager, i18n: Record<string, any>) {
     projects: projectCrud.projects,
     categories: projectCrud.categories,
     allTags: projectCrud.allTags,
+    starSaving: projectCrud.starSaving,
     loadProjects: projectCrud.loadProjects,
     addProject: projectCrud.addProject,
     addClonedProject: projectCrud.addClonedProject,

@@ -2297,6 +2297,7 @@
     "copiedLink": "已复制链接",
     "unstar": "取消收藏",
     "starPin": "收藏置顶",
+    "starSaving": "收藏保存中…",
     "archivedTitle": "已归档",
     "archivedShort": "归档",
     "devicePathsCount": "已配置 {0} 个设备路径",

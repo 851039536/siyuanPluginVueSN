@@ -26,6 +26,7 @@ export type {
   GitProject,
   GitRemoteInfo,
   ProjectCategory,
+  ProjectMetaPatch,
   ProjectPathExtras,
   PushOutputEntry,
   PushStatusInfo,

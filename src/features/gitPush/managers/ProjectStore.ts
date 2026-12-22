@@ -4,6 +4,7 @@ import type {
   GitPushStorage,
   GitRemoteInfo,
   ProjectCategory,
+  ProjectMetaPatch,
   ProjectPathExtras,
 } from "../types/storage"
 import type { GitExecutor } from "./GitExecutor"
@@ -207,10 +208,12 @@ export class ProjectStore {
   /**
    * 更新项目元信息
    */
-  async updateProjectMeta(id: string, patch: Partial<Pick<GitProject, "path" | "tags" | "starred" | "archived" | "note" | "name" | "githubUrl" | "giteeUrl" | "giteaUrl" | "cnbUrl" | "localPaths" | "pathDevices" | "pushProfileId">>): Promise<GitProject | null> {
+  async updateProjectMeta(id: string, patch: ProjectMetaPatch): Promise<GitProject | null> {
     return this.serializeWrite(async () => {
       // patch 中的数组/对象先浅拷贝：避免 Object.assign 后项目与调用方 patch 共享引用，外部改动穿透污染缓存
-      const normalized: typeof patch = { ...patch }
+      const normalized: typeof patch & { starred?: boolean } = { ...patch }
+      // 类型已经禁止，但旧调用方或展开对象仍可能把 starred 带进来；通用字段保存不能成为第二条收藏写入口。
+      delete normalized.starred
       if (patch.tags) normalized.tags = [...patch.tags]
       if (patch.localPaths) normalized.localPaths = [...patch.localPaths]
       if (patch.pathDevices) normalized.pathDevices = { ...patch.pathDevices }
@@ -225,15 +228,19 @@ export class ProjectStore {
     })
   }
 
-  /** 切换收藏状态 */
-  async toggleStar(id: string): Promise<GitProject | null> {
+  /**
+   * 把收藏写成明确的目标值。界面可能持有旧快照，不能再让存储按自己的旧值取反。
+   * 目标已一致时不落盘；成功后返回写入锁内确认的项目，失败向上抛且不失效旧缓存。
+   */
+  async setStarred(id: string, starred: boolean): Promise<GitProject | null> {
     return this.serializeWrite(async () => {
       const r = await this.mutateProject(id, (project) => {
-        project.starred = !project.starred
+        if (project.starred === starred) return false
+        project.starred = starred
         return true
       })
       if (!r) return null
-      await this.saveProjects(r.projects)
+      if (r.changed) await this.saveProjects(r.projects)
       return r.project
     })
   }

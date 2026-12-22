@@ -39,14 +39,16 @@
               <!-- 切换按钮："收藏" -->
               <button
                 class="gp-toggle-chip"
-                :class="{ active: localStarred }"
-                :aria-pressed="localStarred"
-                @click="localStarred = !localStarred"
+                :class="{ active: starred }"
+                :aria-pressed="starred"
+                :disabled="starSaving"
+                :aria-busy="starSaving"
+                @click="emit('toggleStar')"
               >
                 <Icon
-                  :icon="localStarred ? 'mdi:star' : 'mdi:star-outline'"
+                  :icon="starred ? 'mdi:star' : 'mdi:star-outline'"
                   height="10"
-                />{{ i18n.favorite }}
+                />{{ starSaving ? i18n.starSaving : i18n.favorite }}
               </button>
               <!-- 切换按钮："归档" -->
               <button
@@ -196,6 +198,9 @@ import RemoteLinkList from "./RemoteLinkList.vue"
 
 const props = defineProps<{
   projectId: string
+  /** 父层实时收藏状态；星标是即时操作，不属于弹窗的保存草稿 */
+  starred: boolean
+  starSaving: boolean
   manager: GitPushManager
   i18n: Record<string, any>
 }>()
@@ -204,6 +209,7 @@ const emit = defineEmits<{
   close: []
   saved: [] // 通知父组件刷新列表并关闭弹窗
   urlsUpdated: [] // 通知父组件刷新列表（不关闭弹窗）
+  toggleStar: []
 }>()
 
 // 弹窗打开时自动聚焦遮罩，使 Esc 关闭生效
@@ -226,7 +232,6 @@ const project = ref<GitProject | null>(null)
 
 // ── 表单本地状态 ──
 const localName = ref("")
-const localStarred = ref(false)
 const localArchived = ref(false)
 const localNote = ref("")
 const localTagsText = ref("")
@@ -387,7 +392,6 @@ onMounted(async () => {
     }
     project.value = p
     localName.value = p.name
-    localStarred.value = !!p.starred
     localArchived.value = !!p.archived
     localNote.value = p.note || ""
     localTagsText.value = (p.tags || []).join(", ")
@@ -452,7 +456,6 @@ async function save(): Promise<void> {
   try {
     const updated = await props.manager.updateProjectMeta(props.projectId, {
       name,
-      starred: localStarred.value,
       archived: localArchived.value,
       note: localNote.value,
       tags: parseProjectTags(localTagsText.value),

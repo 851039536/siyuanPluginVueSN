@@ -36,6 +36,8 @@ export function requireProject(projects: Ref<GitProject[]>, id: string): GitProj
  *
  * @returns 新数组（引用已换，Vue 可追踪）；映射未变或项目不在列表时返回 null，
  *   调用方据此跳过渲染与「映射变了才重查状态」的后续动作。
+ *   返回项只取 updated 的四个远程字段：探测返回的是整份旧快照，不能拿它覆盖
+ *   探测期间刚发生的收藏、改名等编辑。
  */
 export function applyRemoteMapping(
   list: readonly GitProject[],
@@ -48,7 +50,11 @@ export function applyRemoteMapping(
   const changed = PLATFORM_META.some((pm) => current[pm.remoteProp] !== updated[pm.remoteProp])
   if (!changed) return null
   const next = [...list]
-  next[index] = updated
+  const merged: GitProject = { ...current }
+  for (const pm of PLATFORM_META) {
+    merged[pm.remoteProp] = updated[pm.remoteProp]
+  }
+  next[index] = merged
   return next
 }
 

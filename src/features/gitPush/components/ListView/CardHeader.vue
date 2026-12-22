@@ -24,8 +24,10 @@
           text
           size="xsmall"
           dense
+          :loading="shared.starSaving.has(project.id)"
           :icon="project.starred ? 'star' : 'starOutline'"
-          :title="project.starred ? i18n.unstar : i18n.starPin"
+          :title="shared.starSaving.has(project.id) ? i18n.starSaving : (project.starred ? i18n.unstar : i18n.starPin)"
+          :aria-busy="shared.starSaving.has(project.id)"
           @click.stop="ops.toggleStar(project.id)"
         />
         <!-- 项目名（含搜索命中高亮分段；长名单行省略，完整名称见 tooltip） -->

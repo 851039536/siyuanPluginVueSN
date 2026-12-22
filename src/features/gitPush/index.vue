@@ -267,11 +267,14 @@
       <EditProjectDialog
         v-if="editDialogProjectId"
         :project-id="editDialogProjectId"
+        :starred="!!editDialogProject?.starred"
+        :star-saving="starSaving.has(editDialogProjectId)"
         :manager="manager"
         :i18n="i18n"
         @close="editDialogProjectId = ''"
         @saved="handleEditSaved"
         @urls-updated="handleUrlsUpdated"
+        @toggle-star="toggleStar(editDialogProjectId)"
       />
     </Transition>
     <Transition name="gp-dialog-fade">
@@ -551,6 +554,7 @@ const {
   // 项目聚合管理
   starredProjects,
   allTags,
+  starSaving,
   updateProjectMeta,
   toggleStar,
 } = useGitPush(props.manager, props.i18n)
@@ -2514,6 +2518,9 @@ function openEditDialog(project: GitProject) {
   editDialogProjectId.value = project.id
 }
 
+/** 编辑弹窗的收藏按钮读父层实时项目，不读打开弹窗时的整份快照 */
+const editDialogProject = computed(() => findProject(projects, editDialogProjectId.value))
+
 /** 编辑弹窗保存后同步状态（路径/远程可能已变，清空该项目调度缓存防 ensure 用旧状态短路；
  *  智能跳过缓存已由 manager 的 updateProjectMeta/refreshRemotes 统一失效） */
 async function handleEditSaved() {
@@ -2614,6 +2621,7 @@ provide(CARD_SERVICES_KEY, {
   shared: {
     i18n: props.i18n,
     categories,
+    starSaving,
     detectedTerminals,
     commitTemplates,
     commitDrafts,

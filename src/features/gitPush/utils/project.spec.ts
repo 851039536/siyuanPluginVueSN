@@ -22,13 +22,20 @@ function project(id: string, remotes: Partial<GitProject> = {}): GitProject {
 
 describe("applyRemoteMapping", () => {
   it("远程映射变化：替换该项并返回新数组，原数组不被修改", () => {
-    const list = [project("p1"), project("p2")]
+    const list = [project("p1", { name: "新名字", starred: true }), project("p2")]
     const original = list[0]
 
-    const next = applyRemoteMapping(list, "p1", project("p1", { githubRemote: "origin" }))
+    const next = applyRemoteMapping(
+      list,
+      "p1",
+      project("p1", { name: "旧快照", starred: false, githubRemote: "origin" }),
+    )
 
     expect(next).not.toBe(list)
     expect(next?.[0].githubRemote).toBe("origin")
+    // 探测返回的是整份旧项目，只允许它改自己负责的远程字段。
+    expect(next?.[0].name).toBe("新名字")
+    expect(next?.[0].starred).toBe(true)
     expect(next?.[1]).toBe(list[1])
     // 原数组保持旧对象（调用方负责整体替换 projects.value）
     expect(list[0]).toBe(original)

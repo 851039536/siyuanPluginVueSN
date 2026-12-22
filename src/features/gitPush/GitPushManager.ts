@@ -42,6 +42,7 @@ import type {
   GitProject,
   GitRemoteInfo,
   ProjectCategory,
+  ProjectMetaPatch,
   ProjectPathExtras,
   PushStatusInfo,
   ScannedGitRepo,
@@ -973,7 +974,7 @@ export class GitPushManager {
     }
   }
 
-  async updateProjectMeta(id: string, patch: Partial<Pick<GitProject, "path" | "tags" | "starred" | "archived" | "note" | "name" | "githubUrl" | "giteeUrl" | "giteaUrl" | "cnbUrl" | "localPaths" | "pathDevices" | "pushProfileId">>): Promise<GitProject | null> {
+  async updateProjectMeta(id: string, patch: ProjectMetaPatch): Promise<GitProject | null> {
     // 路径类字段变更后必须失效 gitdir 缓存：否则探测层会继续监听旧目录（最长 5 分钟 TTL）
     const pathFieldsChanged = patch.path !== undefined || patch.localPaths !== undefined
     const before = pathFieldsChanged ? await this.store.getProjectById(id) : undefined
@@ -995,7 +996,7 @@ export class GitPushManager {
     return updated
   }
 
-  async toggleStar(id: string): Promise<GitProject | null> { return this.store.toggleStar(id) }
+  async setStarred(id: string, starred: boolean): Promise<GitProject | null> { return this.store.setStarred(id, starred) }
 
   async appendTag(id: string, tag: string): Promise<GitProject | null> { return this.store.appendTag(id, tag) }
 

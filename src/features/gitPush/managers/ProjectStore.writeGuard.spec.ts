@@ -141,7 +141,7 @@ describe("ProjectStore 写放大守卫", () => {
 
     // 若探测仍在写锁内，这次 toggleStar 会一直等到 release() 之后 —— 用竞速断言
     const starred = await Promise.race([
-      store.toggleStar("p1").then(() => "done" as const),
+      store.setStarred("p1", true).then(() => "done" as const),
       new Promise<"blocked">((resolve) => setTimeout(() => resolve("blocked"), 300)),
     ])
     expect(starred).toBe("done")
@@ -190,6 +190,79 @@ describe("ProjectStore 写放大守卫", () => {
 // P2-9：findProjectByPath 原本每次遍历全部项目、对每个路径做归一化，
 // 而它在**每条 git 命令**执行前都会被调用一次（推送账号环境解析），60 个项目就是「命令数 × 60」次归一化。
 // 改成「归一化路径 → 项目 id」索引后，语义必须完全不变（主路径、多设备备选路径、大小写/斜杠差异、先出现者优先）。
+describe("ProjectStore 收藏明确目标值", () => {
+  it("目标已一致时不重复落盘，仍返回当前项目", async () => {
+    const { store, projects } = makeStore({ projects: [project({ starred: true })] })
+
+    const updated = await store.setStarred("p1", true)
+
+    expect(updated?.starred).toBe(true)
+    expect(projects.box.saves).toBe(0)
+  })
+
+  it("项目不存在返回 null，不写入也不复活", async () => {
+    const { store, projects } = makeStore({ projects: [project()] })
+
+    await expect(store.setStarred("gone", true)).resolves.toBeNull()
+    expect(projects.box.saves).toBe(0)
+    expect(projects.box.value.map((p) => p.id)).toEqual(["p1"])
+  })
+
+  it("并发写按调用顺序排队，最后的目标值胜出", async () => {
+    const { store, projects } = makeStore({ projects: [project({ starred: false })] })
+
+    await Promise.all([
+      store.setStarred("p1", true),
+      store.setStarred("p1", false),
+      store.setStarred("p1", true),
+    ])
+
+    expect(projects.box.value[0].starred).toBe(true)
+    expect(projects.box.saves).toBe(3)
+  })
+
+  it("收藏与整字段更新并发时互不覆盖", async () => {
+    const { store, projects } = makeStore({ projects: [project()] })
+
+    await Promise.all([
+      store.setStarred("p1", true),
+      store.updateProjectMeta("p1", { name: "改名后" }),
+    ])
+
+    expect(projects.box.value[0].starred).toBe(true)
+    expect(projects.box.value[0].name).toBe("改名后")
+  })
+
+  it("通用元信息保存即使运行时夹带 starred 也不能覆盖收藏", async () => {
+    const { store, projects } = makeStore({ projects: [project({ starred: true })] })
+
+    await store.updateProjectMeta("p1", { name: "改名后", starred: false } as never)
+
+    expect(projects.box.value[0].name).toBe("改名后")
+    expect(projects.box.value[0].starred).toBe(true)
+  })
+
+  it("落盘失败向上抛，旧缓存和磁盘都不变；恢复后可重试", async () => {
+    const { store, projects } = makeStore({ projects: [project({ starred: false })] })
+    let attempts = 0
+    projects.slot.save = async (next) => {
+      attempts++
+      if (attempts === 1) return false
+      projects.box.saves++
+      projects.box.value = next
+      return true
+    }
+
+    await expect(store.setStarred("p1", true)).rejects.toThrow("保存存储失败：git-push-projects")
+    expect(projects.box.value[0].starred).toBe(false)
+    await expect(store.getProjects()).resolves.toEqual([expect.objectContaining({ starred: false })])
+
+    await expect(store.setStarred("p1", true)).resolves.toEqual(expect.objectContaining({ starred: true }))
+    expect(projects.box.value[0].starred).toBe(true)
+    expect(attempts).toBe(2)
+  })
+})
+
 describe("ProjectStore.findProjectByPath 路径索引", () => {
   it("主路径命中（大小写与斜杠方向不敏感）", async () => {
     const { store } = makeStore({

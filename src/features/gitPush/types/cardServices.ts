@@ -24,6 +24,8 @@ import type {
 export interface CardSharedData {
   i18n: Record<string, any>
   categories: Ref<ProjectCategory[]>
+  /** 收藏正在保存的项目（id → 目标值）；写入完成前按钮保持加载态并拒绝重复点击 */
+  starSaving: Map<string, boolean>
   detectedTerminals: Ref<TerminalEntry[]>
   commitTemplates: Ref<CommitTemplate[]>
   /** 提交信息草稿（按项目 id；仅会话内存 —— 手风琴折叠/切分类卸载面板时不丢失） */

@@ -54,6 +54,8 @@ describe("workspaceFileIcon", () => {
   it("特殊文件名优先于扩展名", () => {
     expect(workspaceFileIcon("Dockerfile")).toBe("mdi:docker")
     expect(workspaceFileIcon("package.json")).toBe("mdi:npm")
+    expect(workspaceFileIcon("bun.lock")).toBe("mdi:lock-outline")
+    expect(workspaceFileIcon("bun.lockb")).toBe("mdi:lock-outline")
   })
 
   it("未知类型回落通用文件图标；点号开头的文件名不算扩展名", () => {

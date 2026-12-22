@@ -125,6 +125,8 @@ const NAME_ICONS: Record<string, string> = {
   "pnpm-lock.yaml": "mdi:lock-outline",
   "package-lock.json": "mdi:lock-outline",
   "yarn.lock": "mdi:lock-outline",
+  "bun.lock": "mdi:lock-outline",
+  "bun.lockb": "mdi:lock-outline",
 }
 
 /** 取小写扩展名（无扩展名返回空串） */

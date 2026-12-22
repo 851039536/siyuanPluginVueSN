@@ -50,11 +50,12 @@ export function formatCommandLine(command: string, args: string[]): string {
   return [command, ...args.map(shellQuote)].join(" ")
 }
 
-/** 按根目录锁文件判定包管理器（pnpm-lock > yarn.lock > npm 缺省） */
+/** 按根目录锁文件判定包管理器（pnpm-lock > yarn.lock > bun.lock > npm 缺省） */
 export function detectPackageManager(rootFiles: string[]): PackageManager {
   const names = new Set(rootFiles.map((f) => f.toLowerCase()))
   if (names.has("pnpm-lock.yaml")) return "pnpm"
   if (names.has("yarn.lock")) return "yarn"
+  if (names.has("bun.lock") || names.has("bun.lockb")) return "bun"
   return "npm"
 }
 

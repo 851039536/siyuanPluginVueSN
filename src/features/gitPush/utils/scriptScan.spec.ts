@@ -1,6 +1,6 @@
 // 项目脚本识别纯函数单测 —— 识别结果直接决定用户能一键运行哪些命令，
 // 命令构建错误（参数错位/漏 run/错解释器）会让执行失败或跑错目标，逐分支覆盖：
-//   - 包管理器按锁文件判定（pnpm > yarn > npm 缺省）
+//   - 包管理器按锁文件判定（pnpm > yarn > bun > npm 缺省）
 //   - package.json 解析容错（非 JSON / 无 scripts / 非字符串值）
 //   - sln 与 csproj 的 dotnet 动词差异（run 仅 csproj）
 //   - 独立脚本文件按平台选解释器（ps1→powershell/pwsh，bat·cmd→cmd，sh→bash）
@@ -29,6 +29,11 @@ describe("detectPackageManager", () => {
 
   it("仅 yarn.lock 判定为 yarn", () => {
     expect(detectPackageManager(["package.json", "yarn.lock"])).toBe("yarn")
+  })
+
+  it("bun.lock / bun.lockb 判定为 bun", () => {
+    expect(detectPackageManager(["package.json", "bun.lock"])).toBe("bun")
+    expect(detectPackageManager(["package.json", "bun.lockb"])).toBe("bun")
   })
 
   it("无锁文件缺省 npm", () => {
@@ -88,6 +93,13 @@ describe("buildPackageGroup", () => {
     expect(g.source).toBe("packages/ui · @app/ui")
     expect(g.scripts[0].command).toBe("pnpm")
     expect(g.scripts[0].args).toEqual(["run", "build"])
+  })
+
+  it("bun 生成 bun run 命令", () => {
+    const g = buildPackageGroup("/proj", "package.json", "app", { dev: "vite" }, "bun")
+    expect(g.scripts[0].command).toBe("bun")
+    expect(g.scripts[0].args).toEqual(["run", "dev"])
+    expect(g.scripts[0].preview).toBe("bun run dev")
   })
 })
 

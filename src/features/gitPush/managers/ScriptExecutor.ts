@@ -29,7 +29,7 @@ type BufferLike = Uint8Array & { toString: (encoding?: string) => string }
 
 /**
  * 在项目根运行一条识别出的脚本/命令。
- * Windows 下 npm/pnpm/yarn/dotnet 的 shim 需经 shell 解析，统一 shell:true + 参数引用；
+ * Windows 下 npm/pnpm/yarn/bun/dotnet 的 shim 需经 shell 解析，统一 shell:true + 参数引用；
  * 停止时 Windows 走 taskkill /T 杀整棵进程树（否则 cmd→node→dev server 会残留孤儿进程）。
  */
 export function runProjectScript(script: ProjectScript, opts: ScriptRunOptions): ScriptRunHandle | null {

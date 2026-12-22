@@ -3,7 +3,7 @@
 export type ScriptKind = "package" | "dotnet" | "scriptFile"
 
 /** 可识别的包管理器（按锁文件判定，影响 npm 系命令前缀） */
-export type PackageManager = "npm" | "pnpm" | "yarn"
+export type PackageManager = "npm" | "pnpm" | "yarn" | "bun"
 
 /** 单条可运行脚本/命令 */
 export interface ProjectScript {
@@ -12,7 +12,7 @@ export interface ProjectScript {
   kind: ScriptKind
   /** 显示名：npm script 名 / dotnet 子命令 / 脚本文件名 */
   label: string
-  /** 可执行命令（npm/pnpm/yarn/dotnet/cmd/sh/...） */
+  /** 可执行命令（npm/pnpm/yarn/bun/dotnet/cmd/sh/...） */
   command: string
   args: string[]
   /** 运行工作目录（绝对路径，统一为项目根） */

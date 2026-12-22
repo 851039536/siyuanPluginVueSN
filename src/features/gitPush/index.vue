@@ -2526,9 +2526,13 @@ const editDialogProject = computed(() => findProject(projects, editDialogProject
 async function handleEditSaved() {
   const id = editDialogProjectId.value
   editDialogProjectId.value = ""
-  if (id) scheduler.clearProject(id)
   await loadProjects()
-  if (id) void ensureProjectStatus(id)
+  if (id) {
+    // 新路径必须先进入 projects 再清缓存：若在 loadProjects 之前清，清后发起、仍读旧路径的
+    // 查询会拿到新代际并写回旧仓库明细，等新路径落地后反而被 ensure 当成已加载而跳过。
+    scheduler.clearProject(id)
+    void ensureProjectStatus(id).catch(() => {})
+  }
   // 远程配置可能已变：在「需同步」视图时重排检查（clearProject 已清该项目新鲜度与失败冷却；
   // restart 是必须的 —— id 集合没变，幂等 start 会直接复用旧轮）
   if (viewMode.value === "needsSync") void ensureNeedsSyncData({ restart: true })

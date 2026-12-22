@@ -1145,7 +1145,7 @@ export interface SecretFindingLocation {
  * 单条敏感信息命中。
  *
  * 安全约束：`masked` 才是允许渲染的字段。`replaceRule` / `deleteFileGlob` 可能含明文，
- * 只允许交给 BFG 向导构造清理计划；禁止写进模板、console、storage、SQLite 与导出数据。
+ * 只允许交给 BFG 向导构造清理计划；禁止写进模板、console、storage、缓存与导出数据。
  */
 export interface SecretFinding {
   /** 去重后的稳定 id（规则 + 原始值的指纹） */

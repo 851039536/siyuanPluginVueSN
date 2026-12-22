@@ -956,7 +956,7 @@ export class GitPushManager {
     } catch (e) {
       console.warn("[gitPush] 清理已删项目的提交索引失败", e)
     }
-    // 行数统计：SQLite 行按「现存项目 id」反选删除，与完整分析后的 prune 同一入口
+    // 行数统计：缓存项按「现存项目 id」反选删除，与完整分析后的 prune 同一入口
     try {
       const keepIds = (await this.store.getProjects()).map((p) => p.id)
       await this.pruneLineStats(keepIds)
@@ -1988,7 +1988,7 @@ export class GitPushManager {
   /**
    * 敏感信息扫描：只读遍历可达提交的新增行（密钥/令牌/账号口令/敏感文件）。
    *
-   * 与体检一样不取写锁；结果只驻留调用方内存，本方法不写 storage/SQLite。
+   * 与体检一样不取写锁；结果只驻留调用方内存，本方法不写 storage/行数缓存。
    * @param options 范围（全部历史 / 最近 N 个提交）与命中上限
    * @param callbacks.onProgress 进度（统计范围 → 扫描 → HEAD 复查）
    * @param signal 取消信号；取消时 reject("操作已取消")

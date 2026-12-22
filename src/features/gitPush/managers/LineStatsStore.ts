@@ -261,16 +261,20 @@ export class LineStatsStore {
 
     this.savePending = (async () => {
       let ok = true
-      while (this.dirty) {
-        this.dirty = false
-        // data 为不可变结构：传给 saveData 的引用不会被后续修改
-        const saved = await this.storage.save(this.data)
-        if (!saved) {
-          ok = false
-          console.warn(`${LOG_TAG} 行数统计数据落盘失败（内存态仍可用，下次修改会重试）`)
+      try {
+        while (this.dirty) {
+          this.dirty = false
+          // data 为不可变结构：传给 saveData 的引用不会被后续修改
+          const saved = await this.storage.save(this.data)
+          if (!saved) {
+            ok = false
+            console.warn(`${LOG_TAG} 行数统计数据落盘失败（内存态仍可用，下次修改会重试）`)
+          }
         }
+      } finally {
+        // 即使宿主实现意外抛错，也不能让后续修改永久复用失败的 Promise。
+        this.savePending = null
       }
-      this.savePending = null
       return ok
     })()
     return this.savePending

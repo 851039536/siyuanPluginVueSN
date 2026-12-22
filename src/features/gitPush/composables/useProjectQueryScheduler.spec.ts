@@ -1246,6 +1246,34 @@ describe("useProjectQueryScheduler —— 摘要/明细分缓存", () => {
     expect(scheduler.workingTrees.value.P1).toBeUndefined()
     expect(scheduler.workingTreeDetails.value.P1).toBeUndefined()
   })
+
+  it("已展开卡片经历 clearProject 后，下一次摘要刷新仍保留完整文件明细", async () => {
+    const manager = {
+      getBranch: vi.fn(async () => "main"),
+      getWorkingTreeStatus: vi.fn(async () => ({
+        branch: "main",
+        files: [{ path: "a.ts", status: "modified", staged: false }],
+        stagedCount: 0,
+        unstagedCount: 1,
+        untrackedCount: 0,
+        hasChanges: true,
+      })),
+      checkPushStatus: vi.fn(async () => ({ branch: "main", remotes: {}, needsPush: false })),
+    }
+    const scheduler = useProjectQueryScheduler(manager as any, projects)
+
+    await scheduler.ensureWorkingTreeDetails("P1")
+    scheduler.clearProject("P1")
+    await scheduler.loadWorkingTree("P1", { force: true })
+
+    expect(scheduler.workingTrees.value.P1?.fileCount).toBe(1)
+    expect(scheduler.workingTreeDetails.value.P1?.files).toHaveLength(1)
+
+    // 收起/卸载才释放兴趣：之后的摘要刷新不再保留文件数组。
+    scheduler.releaseWorkingTreeDetails("P1")
+    await scheduler.loadWorkingTree("P1", { force: true })
+    expect(scheduler.workingTreeDetails.value.P1).toBeUndefined()
+  })
 })
 
 // 写代数（markWrite）：跨写操作的旧查询

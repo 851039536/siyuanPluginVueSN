@@ -84,7 +84,7 @@ export function useProjectQueryScheduler(
   const workingTrees = ref<Record<string, WorkingTreeSummary>>({})
   /** 工作区完整明细（含 files）；只对当前展开/详情引用的项目保留 */
   const workingTreeDetails = ref<Record<string, WorkingTreeInfo>>({})
-  /** 已登记需要文件明细的项目（展开卡片/详情）；收起或卸载时移除 */
+  /** 已登记需要文件明细的项目（展开卡片/详情）；清数据不清订阅，仅在收起或卸载时移除 */
   const detailInterest = new Set<string>()
   /**
    * 最近一次完整工作区结果的有界快照（**非响应式** Map，固定上限淘汰最旧）。
@@ -989,7 +989,9 @@ export function useProjectQueryScheduler(
     delete pushStatuses.value[id]
     delete workingTrees.value[id]
     delete workingTreeDetails.value[id]
-    detailInterest.delete(id)
+    // detailInterest 是已展开卡片的订阅，不是缓存：编辑路径/导入/清缓存不能把订阅一起删掉。
+    // 卡片仍展开时 watch(isExpanded) 不会再触发，删掉后摘要能回来、文件明细却无人认领，
+    // 只能折叠重开才恢复。收起和卸载统一由 releaseWorkingTreeDetails 释放。
     workingTreeSnapshots.delete(id)
     delete workingTreeEpoch.value[id]
     branchCache.delete(id)

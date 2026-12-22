@@ -140,12 +140,16 @@
               :auto-load="autoLoadOf ? autoLoadOf(file) : undefined"
               :read-only="readOnly || false"
               :line-link="lineLinkOf ? lineLinkOf(file) : undefined"
+              :measurement="measureOf ? measureOf(file) : undefined"
+              :images-enabled="!!imageStateOf"
+              :image="imageStateOf ? imageStateOf(file, scopeOf(file)) : undefined"
               @stage-toggle="(f: FileChange) => $emit('stageToggle', f)"
               @discard="(f: FileChange) => $emit('discard', f)"
               @hunk-action="(f: FileChange, action: DiffHunkAction, patch: string, partial: boolean) => $emit('hunkAction', f, action, patch, partial)"
               @scope-change="(f: FileChange, staged: boolean) => $emit('scopeChange', f, staged)"
               @expand-context="emit('expandContext', file)"
               @retry="(f: FileChange) => $emit('retry', f)"
+              @image-load="(f: FileChange, scope: 'staged' | 'unstaged', force: boolean) => $emit('imageLoad', f, scope, force)"
             />
             <!-- 文件数分页：一次只挂前 N 个文件段，避免上百个文件同时建 DOM -->
             <LoadMoreButton
@@ -165,8 +169,8 @@
 
 <script setup lang="ts">
 // gitPush 审阅流展示壳：不直接读 manager，不区分数据来源；每文件补丁与动作全部由宿主适配器提供。
-import type { DiffHunkAction, DiffStatus, FileChange } from "../../types"
-import type { DiffLayout } from "../../utils"
+import type { DiffHunkAction, DiffImageState, DiffStatus, FileChange } from "../../types"
+import type { DiffLayout, DiffMeasure } from "../../utils"
 import type { DiffLineLinkContext } from "../../utils/repoLinks"
 import { Icon } from "@iconify/vue"
 import {
@@ -206,6 +210,10 @@ const props = defineProps<{
   /** 每文件增删统计；键由 statsKey 决定 */
   stats: Record<string, { add: number, del: number }>
   statsKey?: (file: FileChange) => string
+  /** 当前文件段（含范围 / 上下文档位）的摘要；缺省时文件段自行从文本测量 */
+  measureOf?: (file: FileChange) => DiffMeasure | undefined
+  /** 适配器提供的图片预览状态；不传（提交只读 / 无此能力）时保持二进制提示 */
+  imageStateOf?: (file: FileChange, scope: "staged" | "unstaged") => DiffImageState | undefined
   /** 打开时要定位到的文件（null = 不定位，停在该次打开的首个文件） */
   focusFile: FileChange | null
   gitOpLoading?: boolean
@@ -237,6 +245,8 @@ const emit = defineEmits<{
   retry: [file: FileChange]
   /** 当前实际挂载（分页后）的文件列表变化：工作区适配器只对这些文件触发逐文件回退取数 */
   visibleChange: [files: FileChange[]]
+  /** 图片段进入可视 / 需要重试：由适配器决定缓存、版本与取数 */
+  imageLoad: [file: FileChange, scope: "staged" | "unstaged", force: boolean]
 }>()
 
 /** 一次挂载的文件段数量 / 每次「加载更多」的步长 */
@@ -301,11 +311,18 @@ const streamFiles = computed<FileChange[]>(() => {
 const visibleStreamFiles = computed(() => streamFiles.value.slice(0, streamLimit.value))
 const streamHasMore = computed(() => streamLimit.value < streamFiles.value.length)
 
+/** 滚动联动与定位都按路径取下标，避免每次换当前文件都线性扫整张列表 */
+const streamIndexByPath = computed(() => {
+  const index = new Map<string, number>()
+  for (let i = 0; i < streamFiles.value.length; i++) index.set(streamFiles.value[i].path, i)
+  return index
+})
+
 /** 是否已有任何可渲染内容（决定首屏是否显示整页加载态） */
 const hasAnyContent = computed(() => props.files.some((file) => !!props.diffOf(file)))
 
 /** 当前文件在流中的下标（用于标题栏位置指示与 ←/→ 边界） */
-const activeIndex = computed(() => streamFiles.value.findIndex((f) => f.path === activePath.value))
+const activeIndex = computed(() => streamIndexByPath.value.get(activePath.value) ?? -1)
 
 /** 分页后实际挂载的列表变化：通知适配器继续补取可见文件的补丁 */
 watch(visibleStreamFiles, (files) => emit("visibleChange", files), { immediate: true })
@@ -317,7 +334,7 @@ watch(visibleStreamFiles, (files) => emit("visibleChange", files), { immediate: 
  */
 async function gotoFile(file: FileChange, focusRetry = false): Promise<boolean> {
   if (!focusRetry) pendingFocusPath = ""
-  const index = streamFiles.value.findIndex((f) => f.path === file.path)
+  const index = streamIndexByPath.value.get(file.path) ?? -1
   if (index < 0) return false
   activePath.value = file.path
   if (index >= streamLimit.value) {

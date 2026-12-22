@@ -11,7 +11,8 @@
     :subtitle-title="projectPath"
     :counts="{ total: files.length, staged: stagedCount, unstaged: unstagedCount }"
     :files="files"
-    :stats="changesetStats"
+    :stats="measurements"
+    :measure-of="measureOf"
     :focus-file="focusFile"
     :git-op-loading="gitOpLoading"
     :initial-loading="changesetLoading && !hasAnyContent"
@@ -24,10 +25,10 @@
     :context-of="contextOf"
     :auto-load-of="shouldAutoLoad"
     @close="$emit('close')"
-    @stage-file="(path: string) => $emit('stageFile', path)"
-    @unstage-file="(path: string) => $emit('unstageFile', path)"
-    @stage-all="$emit('stageAll')"
-    @unstage-all="$emit('unstageAll')"
+    @stage-file="handleSidebarStageFile"
+    @unstage-file="handleSidebarUnstageFile"
+    @stage-all="handleSidebarStageAll"
+    @unstage-all="handleSidebarUnstageAll"
     @stage-toggle="handleSectionStageToggle"
     @discard="handleSectionDiscard"
     @hunk-action="handleSectionHunkAction"
@@ -51,8 +52,16 @@ import {
   watch,
 } from "vue"
 import { CARD_SERVICES_KEY } from "../../types"
-import type { NumstatEntry } from "../../utils"
-import { countRawDiffLines, diffCacheKey, isSamePatchMap, nextDiffContext, shouldAutoLoadDiff } from "../../utils"
+import type { DiffMeasure, NumstatEntry } from "../../utils"
+import {
+  diffCacheKey,
+  isSamePatchMap,
+  measureDiffText,
+  nextDiffContext,
+  planMissingDiffRequests,
+  reconcileScopeOverrides,
+  shouldAutoLoadDiff,
+} from "../../utils"
 import DiffReviewStream from "./DiffReviewStream.vue"
 
 const props = defineProps<{
@@ -65,6 +74,10 @@ const props = defineProps<{
   diffLoading: Record<string, boolean>
   /** 单文件取数状态（与 fileDiffs 同键；变更集路径的二进制由内容识别） */
   diffStatus: Record<string, DiffStatus>
+  /** 单文件补丁摘要（数据层落表时一次算好；避免文件段再扫全文） */
+  diffMeasures: Record<string, DiffMeasure>
+  /** 单文件补丁缓存是否与当前工作区代数一致 */
+  isDiffFresh: (key: string) => boolean
   /**
    * 工作区代数（调度器「查过一次」的计数）。
    * 文件清单没变、内容却变了（同一文件再改一次）时，只有它能触发变更集重取。
@@ -78,7 +91,7 @@ const props = defineProps<{
    * 未跟踪文件不在结果中，由本组件对缺失路径回退 loadDiff。
    * 返回 `null` 表示取数失败（超 maxBuffer / git 报错），用于区分「空变更集」。
    */
-  getChangeset: (staged: boolean, opts?: { force?: boolean }) => Promise<Record<string, string> | null>
+  getChangeset: (staged: boolean, opts?: { force?: boolean }) => Promise<Record<string, string> | null | undefined>
   /** 项目绝对路径（各文件段据此拼出所在目录，供「打开所在文件夹」用） */
   projectPath: string
 }>()
@@ -133,10 +146,13 @@ const overview = shallowRef<{ staged: Record<string, NumstatEntry>, unstaged: Re
 })
 const overviewLoaded = ref(false)
 const overviewStarted = ref(false)
+/** 概览请求代次：文件集合变了以后，上一份清单的 numstat 不能再设加载门槛 */
+let overviewSeq = 0
 
 async function loadOverview() {
   if (overviewStarted.value) return
   overviewStarted.value = true
+  const seq = ++overviewSeq
   if (!services) {
     overviewLoaded.value = true
     return
@@ -145,6 +161,7 @@ async function loadOverview() {
     services.manager.getChangesetOverview(props.projectPath, false).catch(() => null),
     services.manager.getChangesetOverview(props.projectPath, true).catch(() => null),
   ])
+  if (seq !== overviewSeq) return
   overview.value = {
     staged: staged ?? EMPTY_OVERVIEW,
     unstaged: unstaged ?? EMPTY_OVERVIEW,
@@ -172,6 +189,65 @@ const scopeOverride = ref<Record<string, boolean>>({})
 /** 已展开上下文的文件（path → 上下文行数），缺省 = git 默认 3 行 */
 const contextByPath = ref<Record<string, number>>({})
 
+interface PendingScope {
+  /** 操作前的手动选择（失败 / 取消时回滚到它） */
+  previous: boolean | undefined
+  /** 操作发起时的工作区代数；结束时没前进说明没写成功或用户取消 */
+  atVersion: number
+  /** 是否观察到写操作进入 loading（确认框取消不会进 loading） */
+  sawLoading: boolean
+}
+
+/** hunk 暂存 / 取消暂存的范围意图，等写操作生命周期结束后再确认或回滚 */
+const pendingScopes = new Map<string, PendingScope>()
+
+function setScopeOverride(path: string, staged: boolean | undefined) {
+  const next = { ...scopeOverride.value }
+  if (staged === undefined) delete next[path]
+  else next[path] = staged
+  scopeOverride.value = next
+}
+
+function beginScopeIntent(file: FileChange, target: boolean) {
+  const pending = pendingScopes.get(file.path)
+  pendingScopes.set(file.path, {
+    previous: pending ? pending.previous : scopeOverride.value[file.path],
+    atVersion: props.treeVersion,
+    sawLoading: props.gitOpLoading || !!pending?.sawLoading,
+  })
+  setScopeOverride(file.path, target)
+}
+
+/**
+ * 写操作结束：版本前进了说明改动已落地，按新的文件状态裁剪；
+ * 版本没动（`--check` 失败、写失败或取消确认）就回滚到操作前的查看范围。
+ */
+watch(() => props.gitOpLoading, (loading) => {
+  if (loading) {
+    for (const pending of pendingScopes.values()) pending.sawLoading = true
+    return
+  }
+  let settled = false
+  for (const [path, pending] of pendingScopes) {
+    if (!pending.sawLoading) continue
+    pendingScopes.delete(path)
+    if (props.treeVersion === pending.atVersion) {
+      setScopeOverride(path, pending.previous)
+      settled = true
+    }
+  }
+  if (settled) scopeOverride.value = reconcileScopeOverrides(scopeOverride.value, props.files)
+})
+
+/** 文件真实状态变了：任何已不存在的那一侧意图都立即作废 */
+watch([() => props.files, () => props.treeVersion], () => {
+  scopeOverride.value = reconcileScopeOverrides(scopeOverride.value, props.files)
+  for (const [path, pending] of pendingScopes) {
+    // 成功写后 treeVersion 已前进，保留目标侧等写操作收尾；失败路径仍在 loading 结束时回滚。
+    if (props.treeVersion !== pending.atVersion) pendingScopes.delete(path)
+  }
+})
+
 /** 变更文件总数分布（标题栏展示） */
 const stagedCount = computed(() => props.files.filter((f) => f.staged).length)
 const unstagedCount = computed(() => props.files.filter((f) => !f.staged).length)
@@ -190,19 +266,39 @@ const changesetNotice = computed(() => changesetFailed.value
 
 /**
  * 每个文件的增删行数（侧栏右侧那列 +N −N）。
- * 直接扫原始补丁的行首字符，不走 parseDiffLines —— 上百个文件只为拿一个数字，
- * 没必要建行对象、跑词级对齐。变更集变化时重算一次。
+ * 直接扫原始补丁的行首字符，不走 parseDiffLines —— 上百个文件只为拿数字 / 阈值，
+ * 没必要建行对象、跑词级对齐。变更集变化时重算一次，文件段不再重复扫。
  */
-const changesetStats = computed<Record<string, { add: number, del: number }>>(() => {
-  const out: Record<string, { add: number, del: number }> = {}
+const changesetMeasures = computed<Record<string, DiffMeasure>>(() => {
+  const out: Record<string, DiffMeasure> = {}
   for (const scope of ["staged", "unstaged"] as const) {
     const map = changesets.value[scope]
     for (const [path, raw] of Object.entries(map)) {
-      out[diffCacheKey(path, scope === "staged")] = countRawDiffLines(raw)
+      out[diffCacheKey(path, scope === "staged")] = measureDiffText(raw)
     }
   }
   return out
 })
+
+/**
+ * 侧栏与文件段共用的一份摘要：变更集优先，单文件回退补丁（未跟踪 / 展开档）补进来。
+ * 两者都按「文本只算一次」生成，不在每个可见文件段里重复扫。
+ */
+const measurements = computed<Record<string, DiffMeasure>>(() => {
+  const out = { ...changesetMeasures.value }
+  for (const [key, measure] of Object.entries(props.diffMeasures)) {
+    if (!(key in out)) out[key] = measure
+  }
+  return out
+})
+
+/** 当前文件段（沿用手动范围 / 上下文档位）对应的摘要 */
+function measureOf(file: FileChange): DiffMeasure | undefined {
+  const staged = scopeOf(file) === "staged"
+  const context = contextOf(file)
+  return measurements.value[diffCacheKey(file.path, staged, context)]
+    ?? measurements.value[diffCacheKey(file.path, staged)]
+}
 
 /** 是否已有任何可渲染内容（决定首屏是否显示整页加载态） */
 const hasAnyContent = computed(() => Object.keys(changesets.value.staged).length > 0
@@ -254,7 +350,8 @@ function loadingOf(file: FileChange): boolean {
   const context = contextOf(file)
   if (context > 0) {
     const key = diffCacheKey(file.path, staged, context)
-    if (key in props.fileDiffs) return !!props.diffLoading[key]
+    // 旧内容在刷新期间继续显示（数据层会在新版本到达后整体替换），不要闪成骨架屏。
+    if (key in props.fileDiffs) return false
     // 展开档未到但变更集里有默认档内容：不切骨架，先展示默认档（与 diffOf 的兜底同口径）
     const map = changesets.value[scope]
     return !(file.path in map)
@@ -262,8 +359,7 @@ function loadingOf(file: FileChange): boolean {
   const map = changesets.value[scope]
   if (file.path in map) return false
   const key = diffCacheKey(file.path, staged)
-  if (!(key in props.fileDiffs)) return true
-  return !!props.diffLoading[key]
+  return !(key in props.fileDiffs)
 }
 
 /**
@@ -272,15 +368,22 @@ function loadingOf(file: FileChange): boolean {
  * force=false 时由数据层按工作区版本判断是否真的需要重取。
  *
  * ⚠️ 引用相等短路：树刷新（自动刷新 / 暂存 / 提交后）会再次调用本函数，但数据层按树版本
- * 命中同一份记录。原样再赋值一次会让 `changesetStats` 全量重算（两个范围每个文件 split 一遍）、
+ * 命中同一份记录。原样再赋值一次会让 `changesetMeasures` 全量重算（两个范围每个文件扫一遍）、
  * 全部文件段重渲染 —— 内容没变时这全是白付的开销。
  */
+/** 视图层刷新代次：旧调用即使等到了结果，也不能修改比它更新的调用所拥有的状态 */
+let changesetRequestSeq = 0
+
 async function refreshChangesets(force = false) {
+  const seq = ++changesetRequestSeq
   try {
     const [unstagedRaw, stagedRaw] = await Promise.all([
       props.getChangeset(false, { force }),
       props.getChangeset(true, { force }),
     ])
+    // undefined = 这轮请求已被更新的代次取代（force / 版本前进另起了新请求）。
+    // 旧调用方不能把「被取代」当失败，否则会先清空/报错，再等新请求救回来。
+    if (seq !== changesetRequestSeq || unstagedRaw === undefined || stagedRaw === undefined) return
     // null = 该范围取数失败（超 maxBuffer / git 报错），与「空变更集」区分
     changesetFailed.value = unstagedRaw === null || stagedRaw === null
     // 值未变化时 watch 不会触发：刷新后仍失败要主动重取概览，避免沿用旧规模的加载门槛
@@ -296,6 +399,7 @@ async function refreshChangesets(force = false) {
       && isSamePatchMap(changesets.value.unstaged, next.unstaged)) return
     changesets.value = next
   } catch {
+    if (seq !== changesetRequestSeq) return
     // 意外拒绝（数据层已把 git 失败包成 null，这里兜的是更上游的编程错误）：
     // 置为空映射而不是保留 null —— 空映射让 ensureMissingDiffs 按「变更集里没有该路径」
     // 逐文件回退 loadDiff，退化为逐个取但始终能看到内容。
@@ -307,7 +411,7 @@ async function refreshChangesets(force = false) {
       }
     }
   } finally {
-    changesetLoading.value = false
+    if (seq === changesetRequestSeq) changesetLoading.value = false
   }
 }
 
@@ -316,7 +420,7 @@ function statusOf(file: FileChange): DiffStatus | undefined {
   return props.diffStatus[diffCacheKey(file.path, scopeOf(file) === "staged", contextOf(file))]
 }
 
-/** 失败/超限重试：force 绕过缓存与在飞去重，按当前范围与档位重取 */
+/** 失败/超限重试：force 另起代次（不等同一键的旧请求），按当前范围与档位重取 */
 function handleSectionRetry(file: FileChange) {
   emit("loadDiff", file.path, scopeOf(file) === "staged", {
     force: true,
@@ -379,60 +483,52 @@ function handleVisibleChange(files: FileChange[]) {
  * ② 缓存里已有（含「空串 = 取数失败」的占位）就不再请求，避免渲染期反复 emit。
  */
 function ensureMissingDiffs() {
-  for (const file of visibleFiles.value) {
-    const staged = scopeOf(file) === "staged"
-    const context = contextOf(file)
-    // 展开过上下文的文件：内容只可能来自按档位的单文件取数
-    if (context > 0) {
-      const key = diffCacheKey(file.path, staged, context)
-      if (key in props.fileDiffs) continue
-      if (props.diffLoading[key]) continue
-      emit("loadDiff", file.path, staged, { status: file.status, context })
-      continue
-    }
-    // 变更集未到：此时「不在 map 里」不代表缺失，跳过，等取数完成后这里会再被触发一次
-    if (changesetLoading.value) continue
-    const map = changesets.value[scopeOf(file)]
-    if (file.path in map) continue
-    // 变更集失败后的超大/二进制文件：等用户点击加载，避免一次性 spawn 全部
-    if (!shouldAutoLoad(file)) continue
-    const key = diffCacheKey(file.path, staged)
-    if (key in props.fileDiffs) continue
-    // 已在途：同一轮 flush 里被重复触及时不再 emit 一次（否则同一个文件 spawn 两个 git 进程）
-    if (props.diffLoading[key]) continue
-    emit("loadDiff", file.path, staged, { status: file.status })
+  const requests = planMissingDiffRequests({
+    visibleFiles: visibleFiles.value,
+    scopeOf,
+    contextOf,
+    hasCached: (key) => key in props.fileDiffs,
+    isFresh: (key) => props.isDiffFresh(key),
+    isLoading: (key) => !!props.diffLoading[key],
+    inChangeset: (file, scope) => file.path in changesets.value[scope],
+    isChangesetLoading: () => changesetLoading.value,
+    shouldAutoLoad,
+  })
+  for (const request of requests) {
+    emit("loadDiff", request.file.path, request.scope === "staged", {
+      status: request.file.status,
+      context: request.context,
+    })
   }
 }
 
 // changesetLoading 也要监听：变更集为空/失败时 changesets 可能不发生引用变化，
 // 只靠它无法触发第二轮；「取数结束」这个信号才是让逐文件回退真正启动的那个。
-watch([visibleFiles, changesets, contextByPath, changesetLoading, overview], ensureMissingDiffs)
-
-// 文件集合变化（暂存 / 丢弃 / 提交 / 外部改动刷新）→ 重取变更集（数据层按版本决定是否真的重跑）；
-// 同时收起已展开的上下文：展开档位的内容是按旧版本取的，回到默认档才能跟着变更集一起刷新
-watch(() => props.files, () => {
-  if (Object.keys(contextByPath.value).length) contextByPath.value = {}
-  // 文件集合变化 → 旧 numstat 概览失效（下次失败时按新树重新取）
-  overviewStarted.value = false
-  overviewLoaded.value = false
-  overview.value = {
-    staged: EMPTY_OVERVIEW,
-    unstaged: EMPTY_OVERVIEW,
-  }
-  void refreshChangesets()
-})
+// treeVersion 也要在依赖里：清单和内容都没变引用时，展开档/未跟踪文件仍需按新版本重取。
+watch(
+  [visibleFiles, changesets, contextByPath, changesetLoading, overview, () => props.treeVersion],
+  ensureMissingDiffs,
+)
 
 /**
- * 工作区代数变化 → 重取变更集。
+ * 文件集合或工作区代数变化 → 只走这一条刷新入口。
  *
- * 为什么需要：文件清单没变、内容却变了（同一个文件再改一次）时 `props.files` 引用不变
- * （isSameWorkingTree 判定值未变就不替换对象），上面那个 watch 不会触发，弹窗会一直
- * 展示旧补丁 —— 用户看到的就是「没有改动却还显示差异」。
- *
- * 这里**不**收起已展开的上下文：每轮探测都折叠一次会把正在看的位置打散；展开档位
- * 由用户下次展开时按当前版本重取。
+ * 两个输入同轮变化时不能各触发一次（会重复等同一批 Promise、重复比对整张变更集）；
+ * `props.files` 换引用才重置上下文与概览，只有 `treeVersion` 前进时保留展开档位，
+ * 由 ensureMissingDiffs 按新版本重取（版本门会丢弃旧响应）。
  */
-watch(() => props.treeVersion, () => {
+watch([() => props.files, () => props.treeVersion], ([files], [previousFiles]) => {
+  if (files !== previousFiles) {
+    // 文件集合变化（暂存 / 丢弃 / 提交 / 外部改动刷新）→ 回到默认档并作废旧概览。
+    if (Object.keys(contextByPath.value).length) contextByPath.value = {}
+    overviewStarted.value = false
+    overviewLoaded.value = false
+    overviewSeq++
+    overview.value = {
+      staged: EMPTY_OVERVIEW,
+      unstaged: EMPTY_OVERVIEW,
+    }
+  }
   void refreshChangesets()
 })
 
@@ -443,31 +539,56 @@ onMounted(() => {
 /** 文件段内操作转发（模板里不写带类型的行内箭头，避免可读性下降） */
 function handleSectionStageToggle(file: FileChange) {
   // 暂存状态翻转后旧的「手动范围」不再成立（另一侧的 diff 内容已被并入），清掉让它回到跟随文件状态
-  if (file.path in scopeOverride.value) {
-    const next = { ...scopeOverride.value }
-    delete next[file.path]
-    scopeOverride.value = next
-  }
+  pendingScopes.delete(file.path)
+  setScopeOverride(file.path, undefined)
   emit("stageToggle", file)
 }
 
 function handleSectionDiscard(file: FileChange) {
+  // 丢弃不是范围切换，不预先改用户正在看的另一侧；文件若留下由状态刷新后按真实性裁剪。
   emit("discard", file)
 }
 
 /**
  * 按代码块操作：本层不碰 git，也不改本地缓存 —— 写成功后工作区重载会推高 treeVersion，
- * 下方 `watch(treeVersion)` 会重取变更集，补丁自然按新内容刷新。
+ * 同一条刷新入口会重取变更集，补丁自然按新内容刷新。
  *
- * 但**当前范围要钉住**：按块暂存后文件会变成「已暂存 + 工作区仍有改动」，
+ * 但**当前范围要暂钉住**：按块暂存后文件会变成「已暂存 + 工作区仍有改动」，
  * `scopeOf` 跟随 `file.staged` 会把用户正看着的剩余 hunk 藏到另一侧去；
  * 逐块处理的目标就是留在原侧继续操作，所以这里不复用整文件暂存的「跟随文件状态」策略。
+ * 这是操作意图而不是事实：写失败 / 取消要回滚，文件状态更新后不存在的那一侧要裁掉。
  */
 function handleSectionHunkAction(file: FileChange, action: DiffHunkAction, patch: string, partial: boolean) {
-  scopeOverride.value = {
-    ...scopeOverride.value,
-    [file.path]: action === "unstage",
-  }
+  // 丢弃不改变用户正在看的范围；只有暂存 / 取消暂存需要留在操作目标侧。
+  if (action !== "discard") beginScopeIntent(file, action === "stage")
   emit("hunkAction", file, action, patch, partial)
 }
+
+function handleSidebarStageFile(path: string) {
+  pendingScopes.delete(path)
+  setScopeOverride(path, undefined)
+  emit("stageFile", path)
+}
+
+function handleSidebarUnstageFile(path: string) {
+  pendingScopes.delete(path)
+  setScopeOverride(path, undefined)
+  emit("unstageFile", path)
+}
+
+function clearAllScopeIntents() {
+  pendingScopes.clear()
+  if (Object.keys(scopeOverride.value).length) scopeOverride.value = {}
+}
+
+function handleSidebarStageAll() {
+  clearAllScopeIntents()
+  emit("stageAll")
+}
+
+function handleSidebarUnstageAll() {
+  clearAllScopeIntents()
+  emit("unstageAll")
+}
+
 </script>

@@ -317,8 +317,8 @@
 
 <script setup lang="ts">
 // gitPush 审阅流单文件段（自含折叠 / 范围切换 / 复制；行解析与渲染交给共享 DiffLines）
-import type { DiffHunkAction, DiffStatus, FileChange } from "../../types"
-import type { DiffLayout } from "../../utils"
+import type { DiffHunkAction, DiffImageState, DiffStatus, FileChange } from "../../types"
+import type { DiffLayout, DiffMeasure, FilePatch } from "../../utils"
 import type { DiffLineLinkContext } from "../../utils/repoLinks"
 import { Icon } from "@iconify/vue"
 import { showMessage } from "siyuan"
@@ -335,13 +335,13 @@ import { copyToClipboard } from "@/utils/domUtils"
 import { openFolderInExplorer } from "@/utils/electronDialog"
 import { TimerRegistry } from "@/utils/timerRegistry"
 import {
-  countRawDiffLines,
   detectBinaryDiff,
   fileStatusIcon,
   fileStatusIconKey,
   fileStatusTitle,
   filterOnlyChanges,
   isIconFileStatus,
+  measureDiffText,
   nextDiffContext,
   parseDiffLines,
 } from "../../utils"
@@ -372,6 +372,12 @@ const props = defineProps<{
   readOnly?: boolean
   /** 行链接上下文覆盖；不传沿用工作区语义（无稳定版本，只给纯文本引用） */
   lineLink?: DiffLineLinkContext | null
+  /** 适配器已按当前文本算好的摘要；缺省时本段自行测量（统计 / 阈值 / 二进制同一次扫描） */
+  measurement?: DiffMeasure
+  /** 是否启用图片预览（由适配器能力决定；插件侧当前没有该能力） */
+  imagesEnabled?: boolean
+  /** 当前版本下的图片状态（由适配器缓存与失效；插件侧不传） */
+  image?: DiffImageState
 }>()
 
 const emit = defineEmits<{
@@ -389,6 +395,8 @@ const emit = defineEmits<{
    * 父层直接交给 manager，不需要再解析。`partial` 表示只选了部分行。
    */
   hunkAction: [file: FileChange, action: DiffHunkAction, patch: string, partial: boolean]
+  /** 图片段进入可视 / 需要重试：由适配器决定缓存、版本与取数（插件侧无图片能力时不触发） */
+  imageLoad: [file: FileChange, scope: "staged" | "unstaged", force: boolean]
 }>()
 
 /** 视图偏好由弹窗统一持有，逐段透传（一条工具条控制所有文件段） */
@@ -449,20 +457,14 @@ const INLINE_DIFF_MAX_LINES = 3000
 const STREAM_AUTO_COLLAPSE_LINES = 2000
 
 /**
- * 原始行数是否超过阈值。
- * 数到阈值即返回（不数完全文、不建行数组）：只需要一个布尔判断，没必要为它 split 一遍。
+ * 同一次测量供统计、折叠阈值与二进制判定共用；适配器已按当前版本算好时直接使用，
+ * 不再在文件段里扫第二遍全文。
  */
-function exceedsLineCount(text: string, limit: number): boolean {
-  if (!text) return false
-  let count = 1
-  for (let i = 0; i < text.length; i++) {
-    if (text.charCodeAt(i) === 10 /* '\n' */ && ++count > limit) return true
-  }
-  return false
-}
-
-const isHugeDiff = computed(() => exceedsLineCount(props.diffText, INLINE_DIFF_MAX_LINES))
-const largeDiff = computed(() => exceedsLineCount(props.diffText, STREAM_AUTO_COLLAPSE_LINES))
+const localMeasure = computed<DiffMeasure | null>(() =>
+  props.measurement ?? (props.diffText ? measureDiffText(props.diffText) : null),
+)
+const isHugeDiff = computed(() => (localMeasure.value?.lineCount ?? 0) > INLINE_DIFF_MAX_LINES)
+const largeDiff = computed(() => (localMeasure.value?.lineCount ?? 0) > STREAM_AUTO_COLLAPSE_LINES)
 
 // 变更集到达后才知道行数：大文件自动折叠；门槛文件（autoLoad=false）保持折叠等用户点击。
 // 用户手动展开/折叠后不再覆盖其选择。
@@ -489,8 +491,11 @@ const filteredLines = computed(() => {
 const visibleLines = computed(() => filteredLines.value.slice(0, lineCap.value))
 /** 未渲染的行数（0 = 已全部展示） */
 const hiddenCount = computed(() => Math.max(0, filteredLines.value.length - lineCap.value))
-/** 增删统计：直接扫原文行首，不复用行数组（省掉为数字付的解析成本） */
-const stats = computed(() => countRawDiffLines(props.diffText))
+/** 增删统计：与阈值 / 二进制判定同一份测量，不再独立扫原文 */
+const stats = computed(() => ({
+  add: localMeasure.value?.add ?? 0,
+  del: localMeasure.value?.del ?? 0,
+}))
 
 /**
  * 有效展示状态：取数层给出的 binary/tooLarge/error 优先；
@@ -498,7 +503,8 @@ const stats = computed(() => countRawDiffLines(props.diffText))
  */
 const effectiveStatus = computed<DiffStatus>(() => {
   if (props.status === "tooLarge" || props.status === "error") return props.status
-  if (props.status === "binary" || detectBinaryDiff(props.diffText)) return "binary"
+  const binary = localMeasure.value ? localMeasure.value.binary : detectBinaryDiff(props.diffText)
+  if (props.status === "binary" || binary) return "binary"
   return props.status ?? "ok"
 })
 
@@ -512,11 +518,30 @@ const noticeText = computed(() => {
  * 当前段的单文件补丁模型（按块操作的补丁源）。
  * 只在「恰好一个 diff 块」时启用：变更集按路径下发，正常就是一块；
  * 出现多块时按块序号定位容易错，宁可不开入口。
+ *
+ * 解析不放在渲染路径：未点击按块/按行操作前只做一次轻量的补丁形态判断，
+ * 真正需要重建 patch 时才 `parsePatch`，避免与 `parseDiffLines` 对同一文本各解析一遍。
  */
-const filePatch = computed(() => {
+let patchCacheText: string | null = null
+let patchCache: FilePatch[] = []
+
+function getFilePatch(): FilePatch | null {
   if (props.readOnly) return null
-  const patches = parsePatch(props.diffText)
-  return patches.length === 1 ? patches[0] : null
+  if (patchCacheText !== props.diffText) {
+    patchCacheText = props.diffText
+    patchCache = parsePatch(props.diffText)
+  }
+  return patchCache.length === 1 ? patchCache[0] : null
+}
+
+/** 轻量判断是否可能是单文件、带 hunk 的文本补丁（不解析行） */
+const singlePatchCandidate = computed(() => {
+  if (props.readOnly || props.file.status === "untracked" || effectiveStatus.value !== "ok") return false
+  const raw = props.diffText
+  if (!raw) return false
+  const first = raw.indexOf("diff --git ")
+  if (first >= 0 && raw.indexOf("diff --git ", first + 1) >= 0) return false
+  return raw.startsWith("@@") || raw.includes("\n@@")
 })
 
 /**
@@ -526,16 +551,14 @@ const filePatch = computed(() => {
  * - 已折叠时行还没建，插槽本来也不会渲染。
  */
 const hunkActionable = computed(() =>
-  !!filePatch.value
-  && !filePatch.value.binary
-  && filePatch.value.hunks.length > 0
-  && props.file.status !== "untracked"
-  && effectiveStatus.value === "ok",
+  singlePatchCandidate.value,
 )
 
 /** 按块操作：补丁在这里重建（父层不再持有 diff 文本），空补丁直接忽略 */
 function handleHunkAction(hunkIndex: number, action: DiffHunkAction) {
-  const patch = filePatch.value ? buildHunkPatch(filePatch.value, hunkIndex) : ""
+  const filePatch = getFilePatch()
+  if (!filePatch || filePatch.binary || !filePatch.hunks[hunkIndex]) return
+  const patch = buildHunkPatch(filePatch, hunkIndex)
   if (!patch) return
   emit("hunkAction", props.file, action, patch, false)
 }
@@ -553,7 +576,7 @@ const lineSelected = ref<ReadonlySet<number>>(new Set())
 /** 当前 hunk 里允许勾选的行 id（只有 add / del 可选） */
 const selectableLineIds = computed<ReadonlySet<number>>(() => {
   const hunkIndex = lineSelectHunk.value
-  const patch = filePatch.value
+  const patch = hunkIndex === null ? null : getFilePatch()
   if (hunkIndex === null || !patch) return new Set()
   const hunk = patch.hunks[hunkIndex]
   if (!hunk) return new Set()
@@ -575,6 +598,8 @@ const unstageSelectedTitle = computed(() => selectedTitle("hunkUnstageSelected")
 const discardSelectedTitle = computed(() => selectedTitle("hunkDiscardSelected"))
 
 function startLineSelect(hunkIndex: number) {
+  const patch = getFilePatch()
+  if (!patch || !patch.hunks[hunkIndex]) return
   lineSelectHunk.value = hunkIndex
   lineSelected.value = new Set()
 }
@@ -593,7 +618,7 @@ function toggleLine(id: number) {
 
 /** 用「选中行」重建补丁：未选中的 + 丢弃、未选中的 - 降为上下文（见 hunkPatch） */
 function applySelected(hunkIndex: number, action: DiffHunkAction) {
-  const patch = filePatch.value
+  const patch = getFilePatch()
   if (!patch || lineSelected.value.size === 0) return
   const text = buildSelectedPatch(patch, lineSelected.value, new Set([hunkIndex]))
   if (!text) return

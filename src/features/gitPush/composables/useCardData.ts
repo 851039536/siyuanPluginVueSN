@@ -25,11 +25,14 @@ import {
   watch,
 } from "vue"
 import { CARD_SERVICES_KEY } from "../types"
+import type { DiffMeasure } from "../utils"
 import { getErrorMessage } from "@/utils/stringUtils"
 import {
   createSemaphore,
   diffCacheKey,
   getProjectRemoteNames,
+  loadLatestAtVersion,
+  measureDiffText,
   pruneRecordCache,
   resolveValidPath,
 } from "../utils"
@@ -131,8 +134,11 @@ interface CardDataState {
   detailsError: Ref<string>
   remoteTagsRequested: boolean
   /** 差异缓存的在飞去重表与版本记录 */
-  diffInflight: Map<string, Promise<unknown>>
+  diffInflight: Map<string, { seq: number, promise: Promise<unknown> }>
+  diffSeq: Record<string, number>
   diffMeta: Record<string, number>
+  /** 单文件补丁的摘要（统计/阈值/二进制），随补丁落表时一次算好 */
+  diffMeasures: Ref<Record<string, DiffMeasure>>
 }
 
 /** 项目 id + 主路径 → 卡片态（路径变更视为另一个项目，避免复用旧仓库数据） */
@@ -184,8 +190,10 @@ function createState(project: () => GitProject): CardDataState {
     detailsCooldownUntil: 0,
     detailsError: ref(""),
     remoteTagsRequested: false,
-    diffInflight: new Map<string, Promise<unknown>>(),
+    diffInflight: new Map<string, { seq: number, promise: Promise<unknown> }>(),
+    diffSeq: {},
     diffMeta: {},
+    diffMeasures: ref<Record<string, DiffMeasure>>({}),
   }
 }
 
@@ -559,46 +567,84 @@ export function useCardData(project: () => GitProject) {
   async function loadDiff(file: string, staged: boolean, opts?: { force?: boolean, status?: string, context?: number }) {
     const key = diffCacheKey(file, staged, opts?.context ?? 0)
     if (!opts?.force && key in state.fileDiffs.value && state.diffMeta[key] === treeVersion.value) return
+    // 非强制调用可复用正在收敛到最新版本的请求；force 必须另起代次，
+    // 否则写后刷新会接到写前发出的旧请求，旧结果落表后再也没有触发点纠正它。
     const inflight = state.diffInflight.get(key)
-    if (inflight) return inflight
-    // 取数时快照版本：响应期间工作区若刷新，本条结果自动降级为「过期」（下次读取重新取）
-    const fetchedAtVersion = treeVersion.value
+    if (!opts?.force && inflight) return inflight.promise
+    const seq = (state.diffSeq[key] ?? 0) + 1
+    state.diffSeq[key] = seq
+    const isCurrent = () => state.diffSeq[key] === seq
     const exec = (async () => {
       const release = await diffLoadSemaphore.acquire()
       try {
-        const result = await manager.getFileDiffResult(path(), file, staged, opts?.status, opts?.context ?? 0)
+        // 排队等并发槽位期间若已被 force 新请求取代，就不必再发放一次取数。
+        if (!isCurrent()) return
+        // 取数期间版本前进就按新版本再取；返回时一定与当前工作区代数一致，
+        // 不再出现「旧快照写回后没人再刷新」的缺口。
+        let attempt = 0
+        const done = await loadLatestAtVersion({
+          getVersion: () => treeVersion.value,
+          isCurrent,
+          load: async () => {
+            try {
+              // status 只是取数快路径的提示（如未跟踪走 --no-index）。版本前进后文件可能已
+              // 被暂存，旧提示会走错分支；重试时一律退回不依赖状态的普通 diff。
+              const statusHint = attempt++ === 0 ? opts?.status : undefined
+              return await manager.getFileDiffResult(path(), file, staged, statusHint, opts?.context ?? 0)
+            } catch {
+              return {
+                status: "error" as const,
+                text: "",
+              }
+            }
+          },
+        })
+        if (!done || !isCurrent()) return
+        const result = done.value
         // 失败不写 fileDiffs / diffMeta：写空串会让 ensureMissingDiffs 误以为已加载而永不重试，
         // 只在状态表留 error，由视图层提供「重试」；下次打开也会因未命中自动重取。
         if (result.status === "error") {
           delete state.fileDiffs.value[key]
           state.diffStatus.value[key] = "error"
           delete state.diffMeta[key]
+          delete state.diffMeasures.value[key]
           return
         }
         state.fileDiffs.value[key] = result.text
         state.diffStatus.value[key] = result.status
-        state.diffMeta[key] = fetchedAtVersion
+        state.diffMeta[key] = done.version
+        state.diffMeasures.value[key] = measureDiffText(result.text)
         pruneRecordCache(state.fileDiffs.value, FILE_DIFF_CACHE_LIMIT)
-        // 与 fileDiffs 同步淘汰：prune 删掉的键不再保留版本/状态记录
+        // 与 fileDiffs 同步淘汰：prune 删掉的键不再保留版本/状态/摘要记录
         for (const k of Object.keys(state.diffMeta)) {
           if (!(k in state.fileDiffs.value)) delete state.diffMeta[k]
         }
         for (const k of Object.keys(state.diffStatus.value)) {
           if (!(k in state.fileDiffs.value)) delete state.diffStatus.value[k]
         }
+        for (const k of Object.keys(state.diffMeasures.value)) {
+          if (!(k in state.fileDiffs.value)) delete state.diffMeasures.value[k]
+        }
       } catch {
+        if (!isCurrent()) return
         // 编程错误（取数层已把 git 失败状态化）：同样不写缓存，保留可重试的 error 状态
         delete state.fileDiffs.value[key]
         state.diffStatus.value[key] = "error"
         delete state.diffMeta[key]
+        delete state.diffMeasures.value[key]
       } finally {
         release()
-        delete state.diffLoading.value[key]
-        state.diffInflight.delete(key)
+        if (isCurrent()) {
+          delete state.diffLoading.value[key]
+          if (state.diffInflight.get(key)?.seq === seq) state.diffInflight.delete(key)
+        }
       }
     })()
     // 创建与登记之间是同步段（首个 await 前不可能有别的调用方插进来），登记必然先于任何并发清理
-    state.diffInflight.set(key, exec)
+    state.diffInflight.set(key, {
+      seq,
+      promise: exec,
+    })
     state.diffLoading.value[key] = true
     return exec
   }
@@ -613,8 +659,12 @@ export function useCardData(project: () => GitProject) {
     s: null,
     u: null,
   }
-  /** 同范围在途请求（打开弹窗时连点两次不重复 spawn） */
-  const changesetInflight = new Map<"s" | "u", Promise<Record<string, string> | null>>()
+  /** 同范围在途请求（打开弹窗时连点两次不重复 spawn；force 另起代次） */
+  const changesetInflight = new Map<"s" | "u", { seq: number, promise: Promise<Record<string, string> | null | undefined> }>()
+  const changesetSeq: Record<"s" | "u", number> = {
+    s: 0,
+    u: 0,
+  }
 
   /**
    * 取整个变更集的补丁并按文件切分（审阅流用）。
@@ -622,25 +672,56 @@ export function useCardData(project: () => GitProject) {
    * 把上百个文件的补丁灌进去只会互相挤出，反而让未跟踪文件的缓存反复失效。
    * 未跟踪文件不在 `git diff` 输出中（结果里没有该路径），由视图层回退 loadDiff 逐个取。
    *
-   * 返回 `null` = 取数失败（已缓存，同一树版本内不重试）；返回空对象 = 确实没有改动。
+   * 返回 `null` = 取数失败（已缓存，同一树版本内不重试）；返回空对象 = 确实没有改动；
+   * 返回 `undefined` = 本次请求已被更新的代次取代，调用方不得再改视图状态。
    */
-  async function loadChangeset(staged: boolean, opts?: { force?: boolean }): Promise<Record<string, string> | null> {
+  async function loadChangeset(
+    staged: boolean,
+    opts?: { force?: boolean },
+  ): Promise<Record<string, string> | null | undefined> {
     const scope = staged ? "s" : "u"
     const cached = changesetCache[scope]
     if (!opts?.force && cached && cached.at === treeVersion.value) return cached.diffs
     const inflight = changesetInflight.get(scope)
-    if (inflight) return inflight
-    const fetchedAtVersion = treeVersion.value
+    if (!opts?.force && inflight) return inflight.promise
+    const seq = changesetSeq[scope] + 1
+    changesetSeq[scope] = seq
+    const isCurrent = () => changesetSeq[scope] === seq
     const exec = (async () => {
-      const diffs = await manager.getChangesetDiff(path(), staged)
-      changesetCache[scope] = {
-        at: fetchedAtVersion,
-        diffs,
+      try {
+        const done = await loadLatestAtVersion({
+          getVersion: () => treeVersion.value,
+          isCurrent,
+          load: () => manager.getChangesetDiff(path(), staged),
+        })
+        if (!done) return undefined
+        if (!isCurrent()) return undefined
+        changesetCache[scope] = {
+          at: done.version,
+          diffs: done.value,
+        }
+        return done.value
+      } catch {
+        if (!isCurrent()) return undefined
+        changesetCache[scope] = {
+          at: treeVersion.value,
+          diffs: null,
+        }
+        return null
+      } finally {
+        if (changesetInflight.get(scope)?.seq === seq) changesetInflight.delete(scope)
       }
-      return diffs
-    })().finally(() => { changesetInflight.delete(scope) })
-    changesetInflight.set(scope, exec)
+    })()
+    changesetInflight.set(scope, {
+      seq,
+      promise: exec,
+    })
     return exec
+  }
+
+  /** 单文件补丁缓存是否与当前工作区代数一致（调用方仍需确认键存在于 fileDiffs） */
+  function isDiffFresh(key: string): boolean {
+    return state.diffMeta[key] === treeVersion.value
   }
 
   // ── 父层脏标记响应（提交/stash/tag/冲突/批量刷新完成后按域重载）──
@@ -721,6 +802,9 @@ export function useCardData(project: () => GitProject) {
     fileDiffs: state.fileDiffs,
     diffLoading: state.diffLoading,
     diffStatus: state.diffStatus,
+    diffMeasures: state.diffMeasures,
+    /** 单文件补丁版本是否仍与当前工作区一致（视图据此决定是否重取） */
+    isDiffFresh,
     /** 工作区代数（diff 缓存失效判据；审阅流按它判断「内容可能已变」） */
     treeVersion,
     mdFiles: state.mdFiles,

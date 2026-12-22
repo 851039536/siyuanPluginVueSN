@@ -250,6 +250,51 @@ export function countRawDiffLines(raw: string): { add: number, del: number } {
   }
 }
 
+/** 审阅流一次扫描要拿到的全部摘要信息（避免 stats / 阈值 / 二进制各扫一遍全文） */
+export interface DiffMeasure {
+  add: number
+  del: number
+  /** 与 `exceedsLineCount(raw, n)` 同口径：非空时 1 + 换行符个数 */
+  lineCount: number
+  binary: boolean
+}
+
+/**
+ * 单次扫描取得增删统计、原始行数、二进制标记。
+ *
+ * 统计口径与 `countRawDiffLines` 一致：只数首个 hunk 之后以 `+` / `-` 开头的行；
+ * 行数口径与审阅流原来逐行数换行符一致（包含末尾换行产生的空行位置）。
+ */
+export function measureDiffText(raw: string): DiffMeasure {
+  let add = 0
+  let del = 0
+  let lineCount = 0
+  let inBody = false
+  if (raw) {
+    let start = 0
+    while (true) {
+      const end = raw.indexOf("\n", start)
+      lineCount++
+      const head = raw.charCodeAt(start)
+      if (!inBody) {
+        if (head === 64 /* '@' */ && raw.startsWith("@@", start)) inBody = true
+      } else if (head === 43 /* '+' */) {
+        add++
+      } else if (head === 45 /* '-' */) {
+        del++
+      }
+      if (end < 0) break
+      start = end + 1
+    }
+  }
+  return {
+    add,
+    del,
+    lineCount,
+    binary: detectBinaryDiff(raw),
+  }
+}
+
 /**
  * 两份「路径 → 补丁」映射是否逐字相同。
  *

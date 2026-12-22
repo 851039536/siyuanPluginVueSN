@@ -76,6 +76,11 @@ function makeHarness(opts?: { fail?: string }) {
     getConflictFiles: calls.conflicts,
     getRemoteTags: vi.fn(async () => []),
     getCommitShortStat: calls.stat,
+    getChangesetDiff: vi.fn(async () => ({}) as Record<string, string> | null),
+    getFileDiffResult: vi.fn(async () => ({
+      status: "ok" as const,
+      text: "",
+    })),
   }
   /** 脏域集合（applyDirty 消费后清空，由用例填充后递增 epoch 触发） */
   const dirty = new Set<string>()
@@ -107,6 +112,7 @@ function makeHarness(opts?: { fail?: string }) {
     project,
     scheduler,
     dirty,
+    manager,
   }
 }
 
@@ -301,6 +307,127 @@ describe("提交行数按需取数（ensureCommitStat）", () => {
     // 旧结果被丢弃：既不进缓存，也不留「读取失败」状态
     expect(card.commitStatOf(HASH)).toBeUndefined()
     expect(card.commitStatStatusOf(HASH)).toBeUndefined()
+  })
+})
+
+function deferredValue<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return {
+    promise,
+    resolve,
+    reject,
+  }
+}
+
+describe("审阅流版本化取数", () => {
+  it("变化集取数期间版本前进：按新版本重取，只返回稳定结果", async () => {
+    const { card, manager, scheduler, project } = makeHarness()
+    const first = deferredValue<Record<string, string> | null>()
+    const second = deferredValue<Record<string, string> | null>()
+    let calls = 0
+    ;(manager.getChangesetDiff as ReturnType<typeof vi.fn>).mockImplementation(
+      () => (++calls === 1 ? first.promise : second.promise),
+    )
+
+    const pending = card.loadChangeset(false)
+    await vi.waitFor(() => expect(manager.getChangesetDiff).toHaveBeenCalledTimes(1))
+    scheduler.workingTreeEpoch.value[project.id] = 1
+    await nextTick()
+    first.resolve({ "a.ts": "old" })
+    await vi.waitFor(() => expect(manager.getChangesetDiff).toHaveBeenCalledTimes(2))
+    second.resolve({ "a.ts": "new" })
+
+    await expect(pending).resolves.toEqual({ "a.ts": "new" })
+    // 再次非强制调用应命中新版本的缓存，不再发进程
+    await expect(card.loadChangeset(false)).resolves.toEqual({ "a.ts": "new" })
+    expect(manager.getChangesetDiff).toHaveBeenCalledTimes(2)
+  })
+
+  it("force 另起代次：旧请求晚到不覆盖新结果，也不能把新结果清掉", async () => {
+    const { card, manager } = makeHarness()
+    const oldRequest = deferredValue<Record<string, string> | null>()
+    const newRequest = deferredValue<Record<string, string> | null>()
+    ;(manager.getChangesetDiff as ReturnType<typeof vi.fn>)
+      .mockImplementationOnce(() => oldRequest.promise)
+      .mockImplementationOnce(() => newRequest.promise)
+
+    const oldPending = card.loadChangeset(false)
+    await vi.waitFor(() => expect(manager.getChangesetDiff).toHaveBeenCalledTimes(1))
+    const newPending = card.loadChangeset(false, { force: true })
+    await vi.waitFor(() => expect(manager.getChangesetDiff).toHaveBeenCalledTimes(2))
+
+    newRequest.resolve({ "a.ts": "new" })
+    await expect(newPending).resolves.toEqual({ "a.ts": "new" })
+    oldRequest.resolve({ "a.ts": "old" })
+    await expect(oldPending).resolves.toBeUndefined()
+    await expect(card.loadChangeset(false)).resolves.toEqual({ "a.ts": "new" })
+    expect(manager.getChangesetDiff).toHaveBeenCalledTimes(2)
+  })
+
+  it("单文件 force 不等旧请求；旧响应不写回，也不提前清掉 loading", async () => {
+    const { card, manager } = makeHarness()
+    const oldRequest = deferredValue<{ status: "ok", text: string }>()
+    const newRequest = deferredValue<{ status: "ok", text: string }>()
+    ;(manager.getFileDiffResult as ReturnType<typeof vi.fn>)
+      .mockImplementationOnce(() => oldRequest.promise)
+      .mockImplementationOnce(() => newRequest.promise)
+
+    const oldPending = card.loadDiff("a.ts", false)
+    await vi.waitFor(() => expect(manager.getFileDiffResult).toHaveBeenCalledTimes(1))
+    const newPending = card.loadDiff("a.ts", false, { force: true })
+    await vi.waitFor(() => expect(manager.getFileDiffResult).toHaveBeenCalledTimes(2))
+
+    oldRequest.resolve({
+      status: "ok",
+      text: "old",
+    })
+    await oldPending
+    expect(card.fileDiffs.value["u::a.ts"]).toBeUndefined()
+    expect(card.diffLoading.value["u::a.ts"]).toBe(true)
+
+    newRequest.resolve({
+      status: "ok",
+      text: "new",
+    })
+    await newPending
+    expect(card.fileDiffs.value["u::a.ts"]).toBe("new")
+    expect(card.diffLoading.value["u::a.ts"]).toBeUndefined()
+    expect(card.isDiffFresh("u::a.ts")).toBe(true)
+  })
+
+  it("单文件取数期间版本前进：重取不再沿用旧的 status 快路径提示", async () => {
+    const { card, manager, scheduler, project } = makeHarness()
+    const first = deferredValue<{ status: "ok", text: string }>()
+    const second = deferredValue<{ status: "ok", text: string }>()
+    let calls = 0
+    ;(manager.getFileDiffResult as ReturnType<typeof vi.fn>).mockImplementation(
+      () => (++calls === 1 ? first.promise : second.promise),
+    )
+
+    const pending = card.loadDiff("u.ts", false, { status: "untracked" })
+    await vi.waitFor(() => expect(manager.getFileDiffResult).toHaveBeenCalledTimes(1))
+    expect((manager.getFileDiffResult as ReturnType<typeof vi.fn>).mock.calls[0][3]).toBe("untracked")
+    scheduler.workingTreeEpoch.value[project.id] = 1
+    await nextTick()
+    first.resolve({
+      status: "ok",
+      text: "old",
+    })
+    await vi.waitFor(() => expect(manager.getFileDiffResult).toHaveBeenCalledTimes(2))
+    expect((manager.getFileDiffResult as ReturnType<typeof vi.fn>).mock.calls[1][3]).toBeUndefined()
+    second.resolve({
+      status: "ok",
+      text: "new",
+    })
+
+    await pending
+    expect(card.fileDiffs.value["u::u.ts"]).toBe("new")
+    expect(card.isDiffFresh("u::u.ts")).toBe(true)
   })
 })
 

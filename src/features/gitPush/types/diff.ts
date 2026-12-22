@@ -22,3 +22,26 @@ export interface FileDiffResult {
  * - discard：丢弃工作区改动（未暂存范围，破坏性）
  */
 export type DiffHunkAction = "stage" | "unstage" | "discard"
+
+/** 图片差异的一侧（与 ImageDiffOps 的返回结构兼容，避免类型层反向依赖 manager） */
+export interface DiffImageSide {
+  status: "ok" | "missing" | "tooLarge"
+  dataUrl?: string
+  bytes?: number
+}
+
+export interface DiffImagePair {
+  before: DiffImageSide
+  after: DiffImageSide
+}
+
+/**
+ * 审阅流适配器提供给文件段的图片预览状态。
+ * version 用于让文件段在版本前进后重新发起取数；数据本身由适配器缓存。
+ */
+export interface DiffImageState {
+  version: number
+  loading: boolean
+  error: string
+  data?: DiffImagePair
+}

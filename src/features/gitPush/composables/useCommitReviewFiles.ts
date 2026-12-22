@@ -20,32 +20,51 @@ export function useCommitReviewFiles(
   const files = ref<FileChange[]>([])
   const loading = ref(false)
   const error = ref("")
-  /** 最近一次成功加载对应的提交 hash；空串 = 尚未加载 */
-  let loadedHash = ""
-  /** 正在加载的提交 hash；避免同一提交的重复触发（模板中的 open 与点击可能同轮到达） */
-  let pendingHash = ""
+  /** 最近一次成功加载对应的「路径 + 提交」；空串 = 尚未加载 */
+  let loadedKey = ""
+  /** 正在加载对应的「路径 + 提交」；同键重复触发只复用已有请求 */
+  let pendingKey = ""
+  /** 请求代次：提交或项目路径变化后，旧响应无论成功失败都不得写回 */
+  let requestSeq = 0
 
   async function ensure() {
     const hash = getHash()
-    if (!hash || loadedHash === hash || pendingHash === hash) return
     const project = getProject()
-    if (!project) return
-    const path = resolveValidPath(project)
-    if (!path) {
+    const path = project ? resolveValidPath(project) : ""
+    const key = hash && path ? `${path}\0${hash}` : ""
+    if (!key) {
+      requestSeq++
+      pendingKey = ""
+      loadedKey = ""
+      loading.value = false
+      error.value = ""
       files.value = []
       return
     }
-    pendingHash = hash
+    if (loadedKey === key || pendingKey === key) return
+    // 目标已变：先清掉上一提交的清单和错误，旧请求由代次直接作废，
+    // 不再靠「最后返回者覆盖」这种会串提交的约定。
+    requestSeq++
+    const seq = requestSeq
+    pendingKey = key
+    loadedKey = ""
     loading.value = true
     error.value = ""
+    files.value = []
     try {
-      files.value = await manager.getCommitFiles(path, hash)
-      loadedHash = hash
+      const result = await manager.getCommitFiles(path, hash)
+      if (seq !== requestSeq) return
+      files.value = result
+      loadedKey = key
     } catch (e: unknown) {
+      if (seq !== requestSeq) return
+      files.value = []
       error.value = getErrorMessage(e) || String(e)
     } finally {
-      pendingHash = ""
-      loading.value = false
+      if (seq === requestSeq) {
+        pendingKey = ""
+        loading.value = false
+      }
     }
   }
 

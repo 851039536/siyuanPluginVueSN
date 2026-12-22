@@ -148,6 +148,8 @@
           :file-diffs="fileDiffs"
           :diff-loading="diffLoading"
           :diff-status="diffStatus"
+          :diff-measures="diffMeasures"
+          :is-diff-fresh="isDiffFresh"
           :tree-version="treeVersion"
           :git-op-loading="gitOpLoading || false"
           :refreshing-working-tree="refreshingWorkingTree || false"
@@ -479,6 +481,8 @@ const {
   fileDiffs,
   diffLoading,
   diffStatus,
+  diffMeasures,
+  isDiffFresh,
   treeVersion,
   mdFiles,
   missingRootDocs,

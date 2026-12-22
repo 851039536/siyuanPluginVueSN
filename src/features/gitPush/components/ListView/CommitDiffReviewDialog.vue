@@ -14,8 +14,9 @@
     copy-subtitle
     :counts="{ total: files.length }"
     :files="files"
-    :stats="fileStats"
+    :stats="fileMeasures"
     :stats-key="statsKeyOf"
+    :measure-of="measureOf"
     :focus-file="focusFile ?? null"
     :initial-loading="changesetLoading && !hasAnyContent"
     :notice="changesetNotice"
@@ -42,20 +43,20 @@ import type {
   GitProject,
 } from "../../types"
 import type { DiffLineLinkContext } from "../../utils/repoLinks"
-import type { NumstatEntry } from "../../utils"
+import type { DiffMeasure, NumstatEntry } from "../../utils"
 import {
   computed,
   inject,
-  onMounted,
   ref,
   shallowRef,
   watch,
 } from "vue"
 import { CARD_SERVICES_KEY } from "../../types"
 import {
-  countRawDiffLines,
   diffCacheKey,
+  measureDiffText,
   nextDiffContext,
+  planMissingDiffRequests,
   resolveValidPath,
   shouldAutoLoadDiff,
 } from "../../utils"
@@ -86,6 +87,10 @@ const { manager } = services
 const projectPath = computed(() => resolveValidPath(props.project))
 const shortHash = computed(() => props.hash.slice(0, 7))
 
+/** 目标（项目路径 + hash）代次：切换目标后旧变化集 / 概览 / 单文件响应全部作废 */
+let targetGeneration = 0
+let loadedTarget = ""
+
 /** 本弹窗内提交不可变：默认档整包补丁 + 展开档 / 回退路径的单文件补丁分别缓存 */
 const changeset = shallowRef<Record<string, string>>({})
 const changesetLoading = ref(true)
@@ -104,6 +109,7 @@ const diffLoading = ref<Record<string, boolean>>({})
 const diffStatus = ref<Record<string, DiffStatus>>({})
 /** 同一键的请求序号：只应用最后一次（强制重试与首轮并发时防旧响应回写） */
 const loadSeq = new Map<string, number>()
+let changesetSeq = 0
 
 /** 当前挂载（分页后）的文件：只为可见文件触发逐文件回退 */
 const visibleFiles = ref<FileChange[]>([])
@@ -154,19 +160,49 @@ function statsKeyOf(file: FileChange): string {
   return file.path
 }
 
-/** 侧栏每文件增删统计：默认档补丁（整包优先，回退时用已取到的单文件补丁） */
-const fileStats = computed<Record<string, { add: number, del: number }>>(() => {
-  const out: Record<string, { add: number, del: number }> = {}
+/** 整包补丁摘要：提交不可变，同一份变化集只扫一次 */
+const changesetMeasures = computed<Record<string, DiffMeasure>>(() => {
+  const out: Record<string, DiffMeasure> = {}
   for (const [path, raw] of Object.entries(changeset.value)) {
-    out[path] = countRawDiffLines(raw)
-  }
-  for (const file of props.files) {
-    if (file.path in out) continue
-    const raw = diffs.value[keyOf(file, 0)]
-    if (raw) out[file.path] = countRawDiffLines(raw)
+    out[path] = measureDiffText(raw)
   }
   return out
 })
+
+/** 整包缺失时补进来的单文件默认档摘要（不随展开档新增而重扫整包） */
+const fallbackMeasures = computed<Record<string, DiffMeasure>>(() => {
+  const out: Record<string, DiffMeasure> = {}
+  for (const file of props.files) {
+    if (file.path in changesetMeasures.value) continue
+    const raw = diffs.value[keyOf(file, 0)]
+    if (raw) out[file.path] = measureDiffText(raw)
+  }
+  return out
+})
+
+/** 侧栏与文件段共用的默认档摘要 */
+const fileMeasures = computed<Record<string, DiffMeasure>>(() => ({
+  ...fallbackMeasures.value,
+  ...changesetMeasures.value,
+}))
+
+/** 展开档按实际文本测量（默认档摘要不能代表更大的上下文，阈值判定必须用当前展示文本） */
+const contextMeasures = computed<Record<string, DiffMeasure>>(() => {
+  const out: Record<string, DiffMeasure> = {}
+  for (const [key, raw] of Object.entries(diffs.value)) {
+    if (/@\d+$/.test(key)) out[key] = measureDiffText(raw)
+  }
+  return out
+})
+
+function measureOf(file: FileChange): DiffMeasure | undefined {
+  const context = contextOf(file)
+  if (context > 0) {
+    const measure = contextMeasures.value[keyOf(file, context)]
+    if (measure) return measure
+  }
+  return fileMeasures.value[file.path]
+}
 
 const hasAnyContent = computed(() =>
   Object.keys(changeset.value).length > 0 || Object.keys(diffs.value).length > 0,
@@ -176,7 +212,7 @@ const changesetNotice = computed(() => changesetFailed.value
   ? {
     text: props.i18n.diffChangesetUnavailable,
     actionText: props.i18n.diffRetry,
-    onAction: () => { void loadChangeset() },
+    onAction: () => { void loadChangeset(targetGeneration) },
   }
   : null)
 
@@ -200,45 +236,56 @@ function lineLinkOf(file: FileChange): DiffLineLinkContext {
   }
 }
 
-async function loadOverview() {
+async function loadOverview(gen: number) {
   if (overviewStarted.value) return
   overviewStarted.value = true
+  const path = projectPath.value
+  const hash = props.hash
   try {
-    const result = await manager.getCommitChangesetOverview(projectPath.value, props.hash).catch(() => null)
+    const result = await manager.getCommitChangesetOverview(path, hash).catch(() => null)
+    if (gen !== targetGeneration) return
     overview.value = result ?? EMPTY_OVERVIEW
   } finally {
-    overviewLoaded.value = true
+    if (gen === targetGeneration) overviewLoaded.value = true
   }
 }
 
 /** 整包补丁取数（一次 git show）；失败 / 超限则按文件逐个回退 */
-async function loadChangeset() {
+async function loadChangeset(gen: number) {
+  const seq = ++changesetSeq
   const path = projectPath.value
+  const hash = props.hash
   if (!path) {
-    changesetLoading.value = false
-    changesetFailed.value = true
+    if (gen === targetGeneration && seq === changesetSeq) {
+      changesetLoading.value = false
+      changesetFailed.value = true
+    }
     return
   }
   changesetLoading.value = true
   changesetFailed.value = false
   try {
-    const map = await manager.getCommitChangesetDiff(path, props.hash)
+    const map = await manager.getCommitChangesetDiff(path, hash)
+    if (gen !== targetGeneration || seq !== changesetSeq) return
     if (map === null) {
       changesetFailed.value = true
-      void loadOverview()
+      void loadOverview(gen)
       return
     }
     changeset.value = map
   } catch {
+    if (gen !== targetGeneration || seq !== changesetSeq) return
     changesetFailed.value = true
-    void loadOverview()
+    void loadOverview(gen)
   } finally {
-    changesetLoading.value = false
+    if (gen === targetGeneration && seq === changesetSeq) changesetLoading.value = false
   }
 }
 
 async function loadFile(file: FileChange, context: number, force = false) {
+  const gen = targetGeneration
   const path = projectPath.value
+  const hash = props.hash
   if (!path) return
   const key = keyOf(file, context)
   if (!force) {
@@ -252,16 +299,16 @@ async function loadFile(file: FileChange, context: number, force = false) {
   loadSeq.set(key, seq)
   diffLoading.value = { ...diffLoading.value, [key]: true }
   try {
-    const result = await manager.getCommitFilePatchResult(path, props.hash, file.path, context, file.oldPath ?? "")
-    if (loadSeq.get(key) !== seq) return
+    const result = await manager.getCommitFilePatchResult(path, hash, file.path, context, file.oldPath ?? "")
+    if (gen !== targetGeneration || loadSeq.get(key) !== seq) return
     diffs.value = { ...diffs.value, [key]: result.text }
     diffStatus.value = { ...diffStatus.value, [key]: result.status }
   } catch {
-    if (loadSeq.get(key) !== seq) return
+    if (gen !== targetGeneration || loadSeq.get(key) !== seq) return
     diffs.value = { ...diffs.value, [key]: "" }
     diffStatus.value = { ...diffStatus.value, [key]: "error" }
   } finally {
-    if (loadSeq.get(key) === seq) {
+    if (gen === targetGeneration && loadSeq.get(key) === seq) {
       diffLoading.value = { ...diffLoading.value, [key]: false }
     }
   }
@@ -287,19 +334,20 @@ function handleVisibleChange(files: FileChange[]) {
 
 /** 只对当前挂载的文件补取缺失补丁（整包缺失、展开档、重命名回退等） */
 function ensureMissingDiffs() {
-  for (const file of visibleFiles.value) {
-    const context = contextOf(file)
-    const key = keyOf(file, context)
-    if (context > 0) {
-      if (key in diffs.value || diffLoading.value[key]) continue
-      void loadFile(file, context)
-      continue
-    }
-    if (changesetLoading.value) continue
-    if (file.path in changeset.value) continue
-    if (!shouldAutoLoad(file)) continue
-    if (key in diffs.value || diffLoading.value[key]) continue
-    void loadFile(file, context)
+  const requests = planMissingDiffRequests({
+    visibleFiles: visibleFiles.value,
+    scopeOf: () => "unstaged",
+    contextOf,
+    hasCached: (key) => key in diffs.value,
+    // 提交内容在目标不变期间不可变；切 hash 由代次整批丢弃，不参与逐键版本比较。
+    isFresh: () => true,
+    isLoading: (key) => !!diffLoading.value[key],
+    inChangeset: (file) => file.path in changeset.value,
+    isChangesetLoading: () => changesetLoading.value,
+    shouldAutoLoad,
+  })
+  for (const request of requests) {
+    void loadFile(request.file, request.context)
   }
 }
 
@@ -308,7 +356,34 @@ watch(
   ensureMissingDiffs,
 )
 
-onMounted(() => {
-  void loadChangeset()
-})
+/**
+ * 目标（项目路径 + 提交 hash）变化：整批重置内部缓存并重取。
+ * 组件不再假设「挂载后 hash 永远不变」，宿主复用一个实例切换提交也不会串内容。
+ */
+function resetForTarget() {
+  const key = `${projectPath.value}\0${props.hash}`
+  if (key === loadedTarget) return
+  loadedTarget = key
+  targetGeneration++
+  changesetSeq++
+  loadSeq.clear()
+  changeset.value = {}
+  diffs.value = {}
+  diffStatus.value = {}
+  diffLoading.value = {}
+  contextByPath.value = {}
+  visibleFiles.value = []
+  overviewStarted.value = false
+  overviewLoaded.value = false
+  overview.value = EMPTY_OVERVIEW
+  changesetFailed.value = false
+  changesetLoading.value = true
+  void loadChangeset(targetGeneration)
+}
+
+watch(
+  [projectPath, () => props.hash],
+  resetForTarget,
+  { immediate: true },
+)
 </script>

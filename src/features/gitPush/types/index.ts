@@ -69,7 +69,14 @@ export {
 } from "./storage"
 
 // ── 差异取数结果（二进制 / 超限 / 失败与「无差异」区分）──
-export type { DiffHunkAction, DiffStatus, FileDiffResult } from "./diff"
+export type {
+  DiffHunkAction,
+  DiffImagePair,
+  DiffImageSide,
+  DiffImageState,
+  DiffStatus,
+  FileDiffResult,
+} from "./diff"
 
 // ── AI 提交信息生成结果契约 ──
 export { NO_DIFF_COMMIT_MESSAGE } from "./commitMsg"

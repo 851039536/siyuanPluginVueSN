@@ -257,6 +257,8 @@
         :file-diffs="fileDiffs"
         :diff-loading="diffLoading"
         :diff-status="diffStatus"
+        :diff-measures="diffMeasures"
+        :is-diff-fresh="isDiffFresh"
         :tree-version="treeVersion"
         :git-op-loading="gitOpLoading"
         :focus-file="activeDiffFile"
@@ -454,6 +456,7 @@ import {
   COMMIT_TYPE_VALUES,
 } from "../../types"
 import type { CommitRuleConfig, DiffStatus } from "../../types"
+import type { DiffMeasure } from "../../utils"
 import {
   fileStatusIcon,
   fileStatusIconKey,
@@ -486,6 +489,10 @@ const props = defineProps<{
   diffLoading: Record<string, boolean>
   /** 差异取数状态（二进制 / 超限 / 失败与无差异区分） */
   diffStatus: Record<string, DiffStatus>
+  /** 单文件补丁摘要（数据层落表时一次算好，文件段与侧栏共用） */
+  diffMeasures: Record<string, DiffMeasure>
+  /** 单文件补丁缓存版本是否仍新鲜 */
+  isDiffFresh: (key: string) => boolean
   /**
    * 工作区代数（调度器「查过一次」的计数）。
    * diff 内容可能变而文件清单不变（同一文件再改一次），审阅流按它判断要不要重取变更集。
@@ -511,7 +518,7 @@ const props = defineProps<{
    * 未跟踪文件不在结果中，由审阅流对缺失路径回退 loadDiff。
    * 返回 `null` 表示取数失败（超 maxBuffer / git 报错），审阅流据此显示降级提示。
    */
-  getChangeset: (staged: boolean, opts?: { force?: boolean }) => Promise<Record<string, string> | null>
+  getChangeset: (staged: boolean, opts?: { force?: boolean }) => Promise<Record<string, string> | null | undefined>
   /** 项目绝对路径（审阅流按文件拼出所在目录，供「打开所在文件夹」用） */
   projectPath: string
 }>()

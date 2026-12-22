@@ -60,11 +60,13 @@ export {
   DIFF_CONTEXT_LEVELS,
   DIFF_SIGN,
   isSamePatchMap,
+  measureDiffText,
   nextDiffContext,
   pairChangeBlock,
   parseDiffLines,
 } from "./diffText"
 export type {
+  DiffMeasure,
   DiffLine,
   DiffLineType,
   DiffSegment,
@@ -94,6 +96,7 @@ export type {
 
 export { createSemaphore } from "./semaphore"
 export type { Semaphore } from "./semaphore"
+export { loadLatestAtVersion } from "./versionedRequest"
 
 export {
   parseAheadBehind,
@@ -129,6 +132,9 @@ export type { DivergedCommitPairRow, DivergedFileGroups, RemoteDiffAdvice } from
 
 export { DIFF_AUTO_MAX_CHANGED_LINES, shouldAutoLoadDiff } from "./diffPolicy"
 export { normalizeDiffViewPrefs } from "./diffPrefs"
+export { isReviewScopeAvailable, reconcileScopeOverrides } from "./reviewScope"
+export { planMissingDiffRequests } from "./reviewRequestPlan"
+export type { MissingDiffPlanOptions, MissingDiffRequest, ReviewScope } from "./reviewRequestPlan"
 export {
   DEEP_COMMIT_FILE_THRESHOLD,
   DEEP_COMMIT_LINE_THRESHOLD,

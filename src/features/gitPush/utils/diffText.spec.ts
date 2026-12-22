@@ -11,6 +11,7 @@ import {
   detectBinaryDiff,
   diffCacheKey,
   isSamePatchMap,
+  measureDiffText,
   nextDiffContext,
   pairChangeBlock,
   DIFF_SIGN,
@@ -30,6 +31,38 @@ describe("diffCacheKey", () => {
 
   it("同一路径的两种态产出不同键", () => {
     expect(diffCacheKey("a.ts", true)).not.toBe(diffCacheKey("a.ts", false))
+  })
+})
+
+describe("measureDiffText", () => {
+  const samples = [
+    "",
+    "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1 @@\n-old\n+new\n",
+    "diff --git a/a.ts b/a.ts\n@@ -1,2 +1,2 @@\n--- old body\n+++ new body\n context\n",
+    "diff --git a/pic.png b/pic.png\nBinary files a/pic.png and b/pic.png differ",
+    "diff --git a/a.ts b/a.ts\n@@ -1 +1 @@\n-a\n+b",
+    "",
+  ]
+
+  it("与旧统计 / 二进制 / 行数口径一致", () => {
+    for (const raw of samples) {
+      expect(measureDiffText(raw)).toEqual({
+        ...countRawDiffLines(raw),
+        lineCount: raw ? raw.split("\n").length : 0,
+        binary: detectBinaryDiff(raw),
+      })
+    }
+  })
+
+  it("空文本与末尾换行不改变口径", () => {
+    expect(measureDiffText("")).toEqual({
+      add: 0,
+      del: 0,
+      lineCount: 0,
+      binary: false,
+    })
+    expect(measureDiffText("a\n").lineCount).toBe(2)
+    expect(measureDiffText("a").lineCount).toBe(1)
   })
 })
 

@@ -781,6 +781,11 @@ export class GitPushStorage {
   readonly successAutoCloseSeconds: TypedStorage<number>
   /** Compare / 创建 PR 深链的基线分支（默认 main；仓库默认分支为 master 时可改） */
   readonly compareBaseBranch: TypedStorage<string>
+  /**
+   * 自建 Gitea 站点地址（空串 = 使用默认地址）。
+   * 只影响平台官网入口与 Gitea 远程识别；不会自动改写项目 giteaUrl 或 git remote。
+   */
+  readonly giteaSiteUrl: TypedStorage<string>
   /** diff 查看偏好（布局 / 行号 / 仅改动 / 换行） */
   readonly diffPrefs: TypedStorage<DiffViewPrefs>
   /** 提交分析结果缓存（跨会话复用，进入分析视图直接展示上次结果，手动重新分析后更新） */
@@ -859,6 +864,7 @@ export class GitPushStorage {
       DEFAULT_SUCCESS_AUTO_CLOSE_SECONDS,
     )
     this.compareBaseBranch = new TypedStorage(storage, "git-push-compare-base", "main")
+    this.giteaSiteUrl = new TypedStorage(storage, "git-push-gitea-site-url", "")
     this.diffPrefs = new TypedStorage(storage, "git-push-diff-prefs", DEFAULT_DIFF_VIEW_PREFS)
     this.commitAnalysisCache = new TypedStorage(storage, "git-push-analysis-cache", DEFAULT_ANALYSIS_CACHE)
     this.lineStatsCache = new TypedStorage(storage, "git-push-line-stats-cache", DEFAULT_LINE_STATS_CACHE)

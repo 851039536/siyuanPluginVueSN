@@ -12,9 +12,12 @@ import {
 } from "vitest"
 import { ProjectStore } from "./ProjectStore"
 
-function makeStore(execGit: (cwd: string, args: string[]) => Promise<string>): ProjectStore {
+function makeStore(
+  execGit: (cwd: string, args: string[]) => Promise<string>,
+  giteaSiteUrl = "",
+): ProjectStore {
   const executor = { execGit } as unknown as GitExecutor
-  return new ProjectStore({} as GitPushStorage, executor)
+  return new ProjectStore({} as GitPushStorage, executor, async () => giteaSiteUrl)
 }
 
 const REMOTE_OUTPUT = [
@@ -62,5 +65,21 @@ describe("ProjectStore.detectRemotesStrict", () => {
   it("空输出（仓库存在但无远程）返回空数组且不抛错", async () => {
     const store = makeStore(async () => "")
     await expect(store.detectRemotesStrict("E:/empty")).resolves.toEqual([])
+  })
+
+  it("配置的 Gitea 站点主机也参与识别，即使域名不含 gitea 字样", async () => {
+    const customHost = "git.kai.example"
+    const output = [
+      `origin\tgit@${customHost}:me/repo.git (fetch)`,
+      `origin\tgit@${customHost}:me/repo.git (push)`,
+    ].join("\n")
+
+    const unconfigured = await makeStore(async () => output).detectRemotesStrict("E:/repos/p1")
+    expect(unconfigured[0]?.isGitea).toBe(false)
+
+    const configured = await makeStore(async () => output, `https://${customHost}/gitea/`)
+      .detectRemotesStrict("E:/repos/p1")
+    expect(configured).toHaveLength(1)
+    expect(configured[0]?.isGitea).toBe(true)
   })
 })

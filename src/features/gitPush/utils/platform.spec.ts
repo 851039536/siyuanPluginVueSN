@@ -11,8 +11,12 @@ import {
   classifyRemoteSync,
   getProjectRemoteNames,
   hasUnpushedCommits,
+  isGiteaSiteHost,
   mayAttemptPush,
+  normalizeGiteaSiteUrl,
   orderRemotesForBackgroundCheck,
+  platformWebUrl,
+  resolveGiteaSiteUrl,
   resolveRemoteMapping,
 } from "./platform"
 
@@ -183,5 +187,52 @@ describe("buildCompareUrl —— Compare / 创建 PR 深链", () => {
     expect(buildCompareUrl("github", "git://github.com/o/r.git", "main", "dev")).toBeNull()
     expect(buildCompareUrl("github", "https://github.com/o/r", "", "dev")).toBeNull()
     expect(buildCompareUrl("github", "https://github.com/o/r", "main", "  ")).toBeNull()
+  })
+})
+
+describe("Gitea 站点地址 —— 归一化、回退与官网入口", () => {
+  it("空白或历史坏值回退原默认地址，默认值也做同样归一化", () => {
+    expect(resolveGiteaSiteUrl("")).toBe("http://kaigitea.s.3q.hair")
+    expect(resolveGiteaSiteUrl("  ")).toBe("http://kaigitea.s.3q.hair")
+    expect(resolveGiteaSiteUrl("not-a-url")).toBe("http://kaigitea.s.3q.hair")
+    expect(resolveGiteaSiteUrl("ftp://git.example.com")).toBe("http://kaigitea.s.3q.hair")
+    expect(resolveGiteaSiteUrl("https://git.example.com/gitea/")).toBe("https://git.example.com/gitea")
+  })
+
+  it("保留端口与子路径，去掉尾部斜杠并规范主机大小写", () => {
+    expect(normalizeGiteaSiteUrl("  https://Git.Example.com:8443/gitea///  "))
+      .toBe("https://git.example.com:8443/gitea")
+    expect(normalizeGiteaSiteUrl("http://example.com/")).toBe("http://example.com")
+    expect(normalizeGiteaSiteUrl("https://example.com/a/b/")).toBe("https://example.com/a/b")
+  })
+
+  it("拒绝非 http/https、凭据、查询参数与锚点", () => {
+    expect(normalizeGiteaSiteUrl("")).toBeNull()
+    expect(normalizeGiteaSiteUrl("git@git.example.com:o/r.git")).toBeNull()
+    expect(normalizeGiteaSiteUrl("ftp://git.example.com")).toBeNull()
+    expect(normalizeGiteaSiteUrl("javascript:alert(1)")).toBeNull()
+    expect(normalizeGiteaSiteUrl("https://user:pass@git.example.com")).toBeNull()
+    expect(normalizeGiteaSiteUrl("https://git.example.com/repo?tab=1")).toBeNull()
+    expect(normalizeGiteaSiteUrl("https://git.example.com/#top")).toBeNull()
+  })
+
+  it("平台官网只替换 Gitea，其他平台保持官方站点", () => {
+    expect(platformWebUrl("gitea", "https://git.example.com/gitea/")).toBe("https://git.example.com/gitea")
+    expect(platformWebUrl("gitea", "")).toBe("http://kaigitea.s.3q.hair")
+    expect(platformWebUrl("github", "https://git.example.com")).toBe("https://github.com")
+    expect(platformWebUrl("gitee", "https://git.example.com")).toBe("https://gitee.com")
+    expect(platformWebUrl("cnb", "https://git.example.com")).toBe("https://cnb.cool")
+  })
+
+  it("识别配置站点主机：兼容无 gitea 字样域名、scp/ssh、端口与大小写", () => {
+    const site = "https://git.kai.example/gitea/"
+    expect(isGiteaSiteHost("https://git.kai.example/o/r.git", site)).toBe(true)
+    expect(isGiteaSiteHost("git@git.kai.example:o/r.git", site)).toBe(true)
+    expect(isGiteaSiteHost("ssh://git@GIT.KAI.EXAMPLE:2222/o/r.git", site)).toBe(true)
+    expect(isGiteaSiteHost("https://other.example/o/r.git", site)).toBe(false)
+    expect(isGiteaSiteHost("https://github.com/o/r.git", site)).toBe(false)
+    expect(isGiteaSiteHost("not-a-remote", site)).toBe(false)
+    // 未配置时默认站点也参与识别（不依赖设置是否已落盘）
+    expect(isGiteaSiteHost("https://kaigitea.s.3q.hair/kai/r.git", "")).toBe(true)
   })
 })

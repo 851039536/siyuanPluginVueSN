@@ -277,6 +277,13 @@
   width: 160px;
 }
 
+// Gitea 站点地址是完整 URL，需要比基线分支输入框更宽；窄弹窗下允许收缩
+.gp-set-url-input {
+  width: 260px;
+  max-width: 100%;
+  min-width: 0;
+}
+
 // 探测已监听项目数（跟随开关的旁注，不另占一行）
 .gp-set-watched {
   font-size: $t-2xs;

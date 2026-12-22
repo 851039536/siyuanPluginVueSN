@@ -3,7 +3,7 @@ import type { GitProject, GitRemoteInfo, RemotePushStatus, RemoteSyncKind } from
 // PlatformKey 与 PLATFORM_META 同属 meta.ts；直连纯模块（不经过 "../types" 桶）：
 // 桶里的 `export { GitPushManager }` 是值导出，会把 "siyuan" 运行时依赖拉进 Node 单测环境
 import type { PlatformKey } from "../types/meta"
-import { PLATFORM_META } from "../types/meta"
+import { DEFAULT_GITEA_SITE_URL, PLATFORM_META } from "../types/meta"
 import { gitUrlToWebUrl } from "./project"
 
 /** 平台 key → GitRemoteInfo 检测标志属性名映射（供 ProjectStore.applyRemotesToProject 等按检测标志匹配复用） */
@@ -83,6 +83,65 @@ export function resolveRepoWebRoot(repoUrl: string): string | null {
   if (/^https?:\/\//i.test(web)) return web.replace(/\/+$/, "")
   const ssh = repoUrl.match(/^ssh:\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/(.+?)(?:\.git)?\/?$/)
   return ssh ? `https://${ssh[1]}/${ssh[2].replace(/\/+$/, "")}` : null
+}
+
+/**
+ * 归一化 Gitea 站点地址：只接受 http/https，保留端口与子路径，去掉尾部斜杠。
+ * 空白或非法返回 null，由调用方分别处理「恢复默认」与「提示输入错误」。
+ */
+export function normalizeGiteaSiteUrl(raw: string): string | null {
+  const input = raw.trim()
+  if (!input) return null
+  try {
+    const parsed = new URL(input)
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null
+    if (!parsed.hostname || parsed.username || parsed.password) return null
+    if (parsed.search || parsed.hash) return null
+    return `${parsed.protocol}//${parsed.host}${parsed.pathname.replace(/\/+$/, "")}`
+  } catch {
+    return null
+  }
+}
+
+/** 读取生效的 Gitea 站点地址：空白/非法/历史坏值回退默认，避免平台菜单产生死链 */
+export function resolveGiteaSiteUrl(stored: string | null | undefined): string {
+  return normalizeGiteaSiteUrl(stored ?? "")
+    ?? normalizeGiteaSiteUrl(DEFAULT_GITEA_SITE_URL)
+    ?? DEFAULT_GITEA_SITE_URL
+}
+
+/** 平台官网入口地址：Gitea 跟随设置，其余平台仍用官方站点 */
+export function platformWebUrl(key: PlatformKey, giteaSiteUrl?: string): string {
+  const meta = PLATFORM_META.find((pm) => pm.key === key)
+  if (!meta) return ""
+  return key === "gitea" ? resolveGiteaSiteUrl(giteaSiteUrl) : meta.webUrl
+}
+
+/** 从 git 远程 URL 提取小写主机名（兼容 https、ssh:// 与 scp 短形式） */
+function remoteHostname(rawUrl: string): string | null {
+  const input = rawUrl.trim()
+  if (!input) return null
+  let parsedUrl = input
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(input)) {
+    const scp = input.match(/^(?:[^@/\s]+@)?(\[[^\]]+\]|[^:/\s]+):(.+)$/)
+    if (!scp) return null
+    parsedUrl = `ssh://${scp[1]}/`
+  }
+  try {
+    return new URL(parsedUrl).hostname.toLowerCase().replace(/^\[|\]$/g, "")
+  } catch {
+    return null
+  }
+}
+
+/**
+ * 远程 URL 的主机是否就是用户配置的 Gitea 站点。
+ * 按主机名（忽略协议与端口）比较，让动态域名即使不含 `gitea` 字样也能被识别。
+ */
+export function isGiteaSiteHost(rawUrl: string, giteaSiteUrl?: string): boolean {
+  const siteHost = remoteHostname(resolveGiteaSiteUrl(giteaSiteUrl))
+  const remoteHost = remoteHostname(rawUrl)
+  return !!siteHost && siteHost === remoteHost
 }
 
 /**

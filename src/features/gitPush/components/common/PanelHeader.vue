@@ -72,7 +72,7 @@
           @escape="showPlatformMenu = false"
         >
           <button
-            v-for="pl in PLATFORM_META"
+            v-for="pl in platformSites"
             :key="pl.key"
             class="gp-platform-item"
             role="menuitem"
@@ -199,12 +199,14 @@
 
 <script setup lang="ts">
 import { Icon } from "@iconify/vue"
+import { computed } from "vue"
 import { PLATFORM_META, type PanelView } from "../../types"
+import { platformWebUrl } from "../../utils"
 import type { LoadProgress } from "../../types/batchProgress"
 import MenuPopover from "./MenuPopover.vue"
 import SearchBox from "./SearchBox.vue"
 
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
   i18n: Record<string, any>
   projectCount?: number
   /** 当前是否运行在独立浮动窗口中（浮动窗口内隐藏「在独立窗口打开」按钮） */
@@ -215,11 +217,14 @@ withDefaults(defineProps<{
   progress?: LoadProgress
   /** 是否显示命令面板入口（面板启用；默认关闭保持工具栏原样） */
   showCommandPalette?: boolean
+  /** 当前生效的 Gitea 站点地址；未传时回退默认，兼容无 Gitea 设置的旧调用 */
+  giteaSiteUrl?: string
 }>(), {
   projectCount: 0,
   isFloating: false,
   showProjectSearch: false,
   showCommandPalette: false,
+  giteaSiteUrl: "",
 })
 
 // ── 双向绑定（defineModel 收敛 props + update: emit 样板） ──
@@ -227,6 +232,14 @@ const currentView = defineModel<PanelView>("currentView", { required: true })
 const showPlatformMenu = defineModel<boolean>("showPlatformMenu", { default: false })
 const showAddMenu = defineModel<boolean>("showAddMenu", { default: false })
 const searchQuery = defineModel<string>("searchQuery", { default: "" })
+
+/** 平台官网入口：Gitea 使用设置中的站点地址，其余平台保持官方地址 */
+const platformSites = computed(() =>
+  PLATFORM_META.map((pl) => ({
+    ...pl,
+    webUrl: platformWebUrl(pl.key, props.giteaSiteUrl),
+  })),
+)
 
 const emit = defineEmits<{
   openSettings: []

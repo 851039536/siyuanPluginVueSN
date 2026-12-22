@@ -16,6 +16,7 @@
       :show-project-search="currentView === 'list'"
       :progress="progressState"
       :show-command-palette="true"
+      :gitea-site-url="giteaSiteUrl"
       @open-settings="openSettings"
       @open-add-project="showAddDialog = true"
       @open-scan="handleOpenScan"
@@ -212,6 +213,7 @@
         :rule-config="ruleConfig"
         :push-branch-mode="pushBranchMode"
         :compare-base-branch="compareBaseBranch"
+        :gitea-site-url="giteaSiteUrl"
         :success-auto-close-seconds="successAutoCloseSeconds"
         :view-settings="analysisViewSettings"
         :year-options="settingsYearOptions"
@@ -229,6 +231,7 @@
         @save-rule-config="updateCommitRuleConfig"
         @save-branch-mode="handleSaveBranchMode"
         @save-compare-base="setCompareBaseBranch"
+        @save-gitea-site-url="handleSaveGiteaSiteUrl"
         @save-success-auto-close-seconds="saveSuccessAutoCloseSeconds"
         @update-view-settings="updateViewSettings"
         @save-probe-config="saveProbeConfig"
@@ -331,6 +334,7 @@ import type {
 } from "./types"
 import type { CloneProjectDraft, ProjectAddPayload, ProjectClonePhase } from "./types/projectAdd"
 import type { OpFailureInfo } from "./types/pipeline"
+import type { GiteaSiteUpdatePlan, GiteaSiteUpdateResult } from "./types/giteaSiteUpdate"
 import type { CloneRunContext } from "./composables/useRepoClone"
 import type { Plugin } from "siyuan"
 import {
@@ -393,6 +397,7 @@ import { useCardCompact } from "./composables/useCardCompact"
 import { useCardLayout } from "./composables/useCardLayout"
 import { initializeListStartup } from "./utils/listStartup"
 import { useCompareBaseBranch } from "./composables/useCompareBaseBranch"
+import { useGiteaSiteUrl } from "./composables/useGiteaSiteUrl"
 import { useScanImport } from "./composables/useScanImport"
 import { useProjectTransferExport } from "./composables/useProjectTransferExport"
 import { useGitConfigDialog } from "./composables/useGitConfigDialog"
@@ -1058,6 +1063,127 @@ const listStartupReady = ref(false)
 const { compareBaseBranch, loadCompareBaseBranch, setCompareBaseBranch } = useCompareBaseBranch(
   props.manager.storage.compareBaseBranch,
 )
+
+/** 自建 Gitea 站点地址（设置弹窗内显式保存） */
+const { giteaSiteUrl, loadGiteaSiteUrl, setGiteaSiteUrl } = useGiteaSiteUrl(
+  props.manager.storage.giteaSiteUrl,
+)
+
+/** 每次站点保存递增：旧扫描/旧提示晚到时不覆盖用户刚改的新值 */
+let giteaSiteUpdateSeq = 0
+/** 连续保存被合并时，从最早尚未迁移的站点地址开始扫描，避免漏掉中间旧地址 */
+let pendingGiteaSiteFrom: string | null = null
+
+/**
+ * 保存 Gitea 站点地址：只有磁盘保存成功且地址确实变化时才扫描旧项目地址。
+ * 扫描只读；发现受影响项目后经通用确认弹窗由用户点击确认，绝不自动改写 git remote。
+ */
+async function handleSaveGiteaSiteUrl(value: string): Promise<void> {
+  const seq = ++giteaSiteUpdateSeq
+  const previous = pendingGiteaSiteFrom ?? giteaSiteUrl.value
+  pendingGiteaSiteFrom = previous
+  if (!(await setGiteaSiteUrl(value))) {
+    if (seq === giteaSiteUpdateSeq) pendingGiteaSiteFrom = null
+    return
+  }
+  const next = giteaSiteUrl.value
+  if (seq !== giteaSiteUpdateSeq) return
+  if (next === previous) {
+    pendingGiteaSiteFrom = null
+    return
+  }
+
+  let plan: GiteaSiteUpdatePlan
+  try {
+    plan = await props.manager.scanGiteaSiteUpdates(previous, next)
+  } catch (e) {
+    if (seq !== giteaSiteUpdateSeq) return
+    // 保留最早旧站点：扫描失败后用户继续改址还能再次检查
+    showMessage(tf("giteaSiteUpdateCheckFailed", getErrorMessage(e)), 5000, "error")
+    return
+  }
+  if (seq !== giteaSiteUpdateSeq || giteaSiteUrl.value !== next) return
+
+  if (!plan.items.length) {
+    pendingGiteaSiteFrom = null
+    if (plan.unreadable.length) {
+      showMessage(
+        tf("giteaSiteUpdateUnreadableOnly", plan.unreadable.length, giteaUpdateNames(plan.unreadable.map((p) => p.projectName))),
+        5000,
+        "info",
+      )
+    } else {
+      showMessage(tf("giteaSiteNoUpdates"), 2500, "info")
+    }
+    return
+  }
+
+  const lines = [tf("giteaSiteUpdateIntro", next, plan.items.length)]
+  for (const item of plan.items.slice(0, 8)) {
+    lines.push(tf(
+      "giteaSiteUpdateProjectLine",
+      item.projectName,
+      item.link ? 1 : 0,
+      item.remotes.length,
+    ))
+  }
+  if (plan.items.length > 8) lines.push(tf("giteaSiteUpdateMore", plan.items.length - 8))
+  if (plan.unreadable.length) {
+    lines.push(tf(
+      "giteaSiteUpdateUnreadable",
+      plan.unreadable.length,
+      giteaUpdateNames(plan.unreadable.map((p) => p.projectName)),
+    ))
+  }
+  lines.push(tf("giteaSiteUpdateWarning"))
+  showConfirm(
+    tf("giteaSiteUpdateTitle"),
+    lines.join("\n"),
+    () => { void applyGiteaSiteUpdates(plan) },
+    tf("giteaSiteUpdateConfirm"),
+  )
+}
+
+/** 旧地址项目清单里最多展示几个名字，避免确认弹窗被长项目列表撑爆 */
+function giteaUpdateNames(names: string[]): string {
+  return names.length > 5 ? `${names.slice(0, 5).join("、")}…` : names.join("、")
+}
+
+/** 执行已确认的 Gitea 换址计划；逐项报告失败与扫描后被手动修改而跳过的项 */
+async function applyGiteaSiteUpdates(plan: GiteaSiteUpdatePlan): Promise<void> {
+  showMessage(tf("giteaSiteUpdating"), 2000, "info")
+  let result: GiteaSiteUpdateResult
+  try {
+    result = await props.manager.applyGiteaSiteUpdates(plan)
+  } catch (e) {
+    showMessage(tf("giteaSiteUpdateRunFailed", getErrorMessage(e)), 6000, "error")
+    return
+  }
+  // 已执行过本轮迁移（成败均计）：结束旧站点跟踪，后续改址从刚保存的地址继续比较
+  if (pendingGiteaSiteFrom === plan.oldSiteUrl) {
+    pendingGiteaSiteFrom = null
+  }
+  if (result.updatedLinks > 0 || result.updatedRemotes > 0) {
+    // 与编辑弹窗的链接变更同口径：刷新项目快照，卡片才能立刻拿到新的 giteaUrl
+    await loadProjects()
+  }
+  const parts = [tf(
+    "giteaSiteUpdateDone",
+    result.updatedProjectIds.length,
+    result.updatedLinks,
+    result.updatedRemotes,
+  )]
+  if (result.skipped > 0) parts.push(tf("giteaSiteUpdateSkipped", result.skipped))
+  if (result.failed.length > 0) {
+    const first = result.failed[0]
+    parts.push(tf(
+      "giteaSiteUpdateFailedCount",
+      result.failed.length,
+      `${first.projectName}：${first.message}`,
+    ))
+  }
+  showMessage(parts.join("；"), result.failed.length > 0 ? 6000 : 3500, result.failed.length > 0 ? "error" : "info")
+}
 
 /**
  * 「需同步」视图的专用补载。
@@ -1881,6 +2007,7 @@ onMounted(async () => {
   loadCommitTemplates()
   scanTerminals() // 扫描当前平台可用的内置终端
   await loadCompareBaseBranch() // 恢复 Compare 深链基线分支（默认 main）
+  await loadGiteaSiteUrl() // 恢复 Gitea 站点地址（默认沿用原地址）
   loadGitConcurrency()
   loadNetworkTimeout()
   loadLocalTimeout()

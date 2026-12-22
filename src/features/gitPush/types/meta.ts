@@ -1,6 +1,9 @@
 // gitPush 平台、状态、文件变更的元数据常量（独立模块，切断 types/index ↔ GitPushManager 循环引用）
 import type { FileChangeStatus, GitProject, RemoteSyncKind } from "./storage"
 
+/** 自建 Gitea 站点的原默认地址；设置里留空或存储值无效时回退到这里 */
+export const DEFAULT_GITEA_SITE_URL = "http://kaigitea.s.3q.hair/"
+
 // ── 远程平台元数据（共享常量）──
 export const PLATFORM_META = [
   {
@@ -25,7 +28,7 @@ export const PLATFORM_META = [
     label: "Gitea",
     remoteProp: "giteaRemote" as const,
     urlProp: "giteaUrl" as const,
-    webUrl: "http://kaigitea.s.3q.hair/",
+    webUrl: DEFAULT_GITEA_SITE_URL,
   },
   {
     key: "cnb" as const,

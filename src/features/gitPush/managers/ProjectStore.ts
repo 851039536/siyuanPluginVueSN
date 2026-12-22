@@ -14,7 +14,7 @@ import { UNGROUPED_ID } from "../types/storage"
 // 直连纯模块而非 "../utils" 桶：桶会转出 utils/fileStatus，其 `../types` 桶从
 // "GitPushManager" 拉入运行时 siyuan 包，使 ProjectStore 无法在 Node 单测环境加载
 // （ProjectStore.writeGuard.spec.ts 需要真实实例）。与 WorktreeOps/RemoteOps 同一处理口径。
-import { PLATFORM_FLAG_BY_KEY } from "../utils/platform"
+import { isGiteaSiteHost, PLATFORM_FLAG_BY_KEY } from "../utils/platform"
 import {
   duplicateProjectMessage,
   findProjectByAnyPath,
@@ -39,7 +39,12 @@ export class ProjectStore {
   /** 项目写操作串行链（防止并发 mutate 的 lost update：后写覆盖先写） */
   private writeLock = new ProjectWriteLock()
 
-  constructor(storage: GitPushStorage, executor: GitExecutor) {
+  constructor(
+    storage: GitPushStorage,
+    executor: GitExecutor,
+    /** 当前配置的 Gitea 站点地址；不传时只有默认地址参与主机匹配 */
+    private getGiteaSiteUrl: () => Promise<string> = async () => "",
+  ) {
     this.storage = storage
     this.executor = executor
   }
@@ -404,6 +409,8 @@ export class ProjectStore {
   async detectRemotesStrict(projectPath: string): Promise<GitRemoteInfo[]> {
     const remotes = await this.executor.execGit(projectPath, ["remote", "-v"])
     if (!remotes) return []
+    // 读不到设置时仍保留原有识别规则，不能让远程检测整体失败
+    const giteaSiteUrl = await this.getGiteaSiteUrl().catch(() => "")
 
     const result: GitRemoteInfo[] = []
     const lines = remotes.trim().split("\n").filter(Boolean)
@@ -418,7 +425,9 @@ export class ProjectStore {
           const isGithub = lowerUrl.includes("github.com") || lowerName === "github"
           const isGitee = lowerUrl.includes("gitee.com") || lowerUrl.includes("gitcode.com") || lowerName === "gitee"
           const isCnb = lowerUrl.includes("cnb.cool") || lowerName === "cnb"
-          const isGitea = lowerUrl.includes("gitea.") || lowerName === "gitea"
+          const isGitea = lowerUrl.includes("gitea.")
+            || lowerName === "gitea"
+            || isGiteaSiteHost(url, giteaSiteUrl)
           result.push({
             name,
             url,

@@ -56,8 +56,10 @@
               :i18n="i18n"
               :push-branch-mode="pushBranchMode"
               :compare-base-branch="compareBaseBranch"
+              :gitea-site-url="giteaSiteUrl"
               @save-branch-mode="$emit('saveBranchMode', $event)"
               @save-compare-base="$emit('saveCompareBase', $event)"
+              @save-gitea-site-url="$emit('saveGiteaSiteUrl', $event)"
             />
             <FeedbackSettingsSection
               :i18n="i18n"
@@ -203,6 +205,8 @@ defineProps<{
   pushBranchMode: "all" | "head"
   /** Compare / 创建 PR 深链的基线分支（默认 main） */
   compareBaseBranch: string
+  /** 当前生效的 Gitea 站点地址（设置弹窗内可改，留空恢复默认） */
+  giteaSiteUrl: string
   /** 推送/提交成功结果自动关闭秒数；0 = 不自动关闭 */
   successAutoCloseSeconds: number
   /** 提交分析显示设置（父级预载后下发，与 popover 入口同源） */
@@ -233,6 +237,8 @@ const emit = defineEmits<{
   saveBranchMode: [mode: "all" | "head"]
   /** Compare / 创建 PR 深链的基线分支 */
   saveCompareBase: [value: string]
+  /** Gitea 站点地址；空串代表恢复默认 */
+  saveGiteaSiteUrl: [value: string]
   saveSuccessAutoCloseSeconds: [seconds: number]
   updateViewSettings: [patch: Partial<CommitAnalysisViewSettings>]
   /** 实时探测配置变更（即时保存并让运行中的探测按新配置重排） */

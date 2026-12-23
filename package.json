@@ -27,7 +27,7 @@
     "release:minor": "node ./release.js --mode=minor",
     "release:major": "node ./release.js --mode=major",
     "build": "vite build",
-    "typecheck": "vue-tsc --noEmit && pnpm audit:dialogs",
+    "typecheck": "vue-tsc --noEmit && pnpm audit:dialogs && pnpm audit:zindex",
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "eslint .",
@@ -40,7 +40,8 @@
     "audit:scss": "node scripts/audit-scss.mjs",
     "audit:encoding": "node scripts/audit-encoding.mjs",
     "audit:storage": "node scripts/audit-storage.mjs",
-    "audit:dialogs": "node scripts/audit-card-dialogs.mjs"
+    "audit:dialogs": "node scripts/audit-card-dialogs.mjs",
+    "audit:zindex": "node scripts/audit-zindex.mjs"
   },
   "dependencies": {
     "@iconify-json/mdi": "^1.2.3",

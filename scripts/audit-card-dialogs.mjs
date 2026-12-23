@@ -1,17 +1,19 @@
 #!/usr/bin/env node
 /**
- * 卡内弹窗结构审计（硬性约定 11）。
+ * 卡内弹窗结构审计（硬性约定 11）+ 浮层 Teleport 覆盖审计。
  *
- * 规则不是靠记忆执行：所有 features/gitPush/components 下的 <Dialog> 必须
- *   1. 位于 <Teleport to="body"> 内；
- *   2. 显式 :closable="false"；
- *   3. 提供自定义 <template #header>；
- *   4. 自定义 header 内有 icon="close" 的关闭按钮。
+ * 规则不是靠记忆执行：features/gitPush 下的
+ *   1. <Dialog> 必须位于 <Teleport to="body"> 内、显式 :closable="false"、
+ *      提供自定义 <template #header> 且 header 内有 icon="close" 的关闭按钮；
+ *   2. <ConfirmDialog> / <Drawer> 必须位于 <Teleport to="body"> 内；
+ *   3. 自定义遮罩弹窗（模板里含 gp-mask / gca-mask / gpr-fm-overlay / gp-cmd-overlay 类）：
+ *      遮罩要么在本文件内被 Teleport 包住，要么所有使用该组件的地方都在 Teleport 内。
+ * 扫描范围是 features/gitPush 整个目录（含 index.vue 与组件），避免遗漏顶层使用点。
  *
- * 存量 9 个例外已全部迁移，门禁不接受任何白名单豁免；漏一条结构规则就直接失败。
+ * 存量例外：无。漏一条结构规则就直接失败。
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
-import { dirname, join, relative, resolve } from "node:path"
+import { basename, dirname, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { parse } from "vue/compiler-sfc"
 
@@ -26,14 +28,15 @@ if (!FEATURE_ROOT) {
   process.exit(2)
 }
 
-const COMPONENTS_ROOT = join(FEATURE_ROOT, "components")
-
 const RULE_DESCRIPTIONS = {
   teleport: "必须在 <Teleport to=\"body\"> 内",
   closable: "Dialog 必须显式 :closable=\"false\"",
   header: "必须提供自定义 <template #header>",
   close: "自定义 header 内必须有 icon=\"close\" 的关闭按钮",
 }
+
+/** 共享遮罩基座的类名：带这些类的元素就是全屏遮罩根 */
+const MASK_CLASSES = new Set(["gp-mask", "gca-mask", "gpr-fm-overlay", "gp-cmd-overlay"])
 
 function walkFiles(dir) {
   const out = []
@@ -91,8 +94,24 @@ function containsCloseButton(node) {
   return (node.branches ?? []).some((branch) => (branch.children ?? []).some(containsCloseButton))
 }
 
-function collectDialogViolations(root) {
+function elementClasses(node) {
+  const attr = staticAttr(node, "class")
+  if (attr?.value?.type !== 2) return []
+  return attr.value.content.trim().split(/\s+/).filter(Boolean)
+}
+
+function isMaskElement(node) {
+  if (node.type !== 1) return false
+  return elementClasses(node).some((cls) => MASK_CLASSES.has(cls))
+}
+
+/**
+ * 收集 Dialog 结构违规，以及文件内遮罩元素是否被本文件的 Teleport 包住。
+ * 返回值里的 maskElements 用于判断该组件是否需要在「使用点」补 Teleport。
+ */
+function collectViolations(root) {
   const violations = []
+  const maskElements = []
 
   function walk(node, teleported) {
     if (!node || typeof node !== "object") return
@@ -113,6 +132,16 @@ function collectDialogViolations(root) {
           rules: missing,
         })
       }
+    } else if (isElement && (node.tag === "ConfirmDialog" || node.tag === "Drawer")) {
+      if (!teleported) {
+        violations.push({
+          line: node.loc.start.line,
+          rules: ["teleport"],
+        })
+      }
+    }
+    if (isElement && isMaskElement(node)) {
+      maskElements.push({ line: node.loc.start.line, teleported })
     }
     const nextTeleported = teleported || (isElement && isBodyTeleport(node))
     for (const child of node.children ?? []) walk(child, nextTeleported)
@@ -122,7 +151,22 @@ function collectDialogViolations(root) {
   }
 
   walk(root, false)
-  return violations
+  return { violations, maskElements }
+}
+
+/** 遍历模板里的组件使用点（用于检查「遮罩组件」的使用处是否 Teleport） */
+function walkUsages(root, visit) {
+  function walk(node, teleported) {
+    if (!node || typeof node !== "object") return
+    const isElement = node.type === 1
+    if (isElement) visit(node, teleported)
+    const nextTeleported = teleported || (isElement && isBodyTeleport(node))
+    for (const child of node.children ?? []) walk(child, nextTeleported)
+    for (const branch of node.branches ?? []) {
+      for (const child of branch.children ?? []) walk(child, nextTeleported)
+    }
+  }
+  walk(root, false)
 }
 
 function formatMissing(rules) {
@@ -130,21 +174,37 @@ function formatMissing(rules) {
 }
 
 function main() {
-  const files = walkFiles(COMPONENTS_ROOT)
+  const files = walkFiles(FEATURE_ROOT)
     .filter((file) => statSync(file).isFile())
     .sort()
   const errors = []
+  const parsedFiles = []
 
   for (const file of files) {
     const source = readFileSync(file, "utf8")
     const descriptor = parse(source, { filename: file }).descriptor
     if (!descriptor.template?.ast) continue
-    const violations = collectDialogViolations(descriptor.template.ast)
-    if (!violations.length) continue
+    parsedFiles.push({ file, descriptor, result: collectViolations(descriptor.template.ast) })
+  }
 
-    for (const violation of violations) {
+  // 自定义遮罩弹窗：遮罩没在本文件 Teleport 包住 → 记下组件名，要求所有使用点都在 Teleport 内
+  const maskComponentNames = new Map()
+  for (const { file, result } of parsedFiles) {
+    if (!result.maskElements.some((element) => !element.teleported)) continue
+    const name = basename(file, ".vue")
+    if (name === "index" || name === "App") continue
+    maskComponentNames.set(name, file)
+  }
+
+  for (const { file, descriptor, result } of parsedFiles) {
+    for (const violation of result.violations) {
       errors.push(`${relative(REPO_ROOT, file)}:${violation.line}  ${formatMissing(violation.rules)}`)
     }
+    if (!maskComponentNames.size) continue
+    walkUsages(descriptor.template.ast, (node, teleported) => {
+      if (!maskComponentNames.has(node.tag) || teleported) return
+      errors.push(`${relative(REPO_ROOT, file)}:${node.loc.start.line}  <${node.tag}> 未位于 <Teleport to="body"> 内（该组件是遮罩弹窗）`)
+    })
   }
 
   if (errors.length) {

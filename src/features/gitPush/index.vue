@@ -201,117 +201,131 @@
       :on-add="handleAddFromDialog"
       :on-clone-and-add="handleAddFromClone"
     />
-    <Transition name="gp-dialog-fade">
-      <SettingsDialog
-        v-if="showSettings"
-        :i18n="i18n"
-        :manager="props.manager"
-        :concurrency="gitConcurrency"
-        :network-timeout="networkTimeout"
-        :local-timeout="localTimeout"
-        :remote-check-platforms="remoteCheckPlatforms"
-        :rule-config="ruleConfig"
-        :push-branch-mode="pushBranchMode"
-        :compare-base-branch="compareBaseBranch"
-        :gitea-site-url="giteaSiteUrl"
-        :success-auto-close-seconds="successAutoCloseSeconds"
-        :view-settings="analysisViewSettings"
-        :year-options="settingsYearOptions"
-        :probe-config="probeConfig"
-        :probe-watched-count="probeWatchedCount"
-        :probe-workspace-watched-count="probeWorkspaceWatchedCount"
-        :probe-network-last-at="probeNetworkStatus.lastAt"
-        :probe-network-failures="probeNetworkStatus.failures"
-        :categories="categories"
-        @close="showSettings = false"
-        @save="setGitConcurrency"
-        @save-network-timeout="setNetworkTimeout"
-        @save-local-timeout="setLocalTimeout"
-        @save-remote-check-platforms="saveRemoteCheckPlatforms"
-        @save-rule-config="updateCommitRuleConfig"
-        @save-branch-mode="handleSaveBranchMode"
-        @save-compare-base="setCompareBaseBranch"
-        @save-gitea-site-url="handleSaveGiteaSiteUrl"
-        @save-success-auto-close-seconds="saveSuccessAutoCloseSeconds"
-        @update-view-settings="updateViewSettings"
-        @save-probe-config="saveProbeConfig"
-        @probe-now="handleProbeNow"
-        @add-category="handleAddCategory"
-        @update-category="handleUpdateCategory"
-        @delete-category="handleDeleteCategory"
+    <Teleport to="body">
+      <Transition name="gp-dialog-fade">
+        <SettingsDialog
+          v-if="showSettings"
+          :i18n="i18n"
+          :manager="props.manager"
+          :concurrency="gitConcurrency"
+          :network-timeout="networkTimeout"
+          :local-timeout="localTimeout"
+          :remote-check-platforms="remoteCheckPlatforms"
+          :rule-config="ruleConfig"
+          :push-branch-mode="pushBranchMode"
+          :compare-base-branch="compareBaseBranch"
+          :gitea-site-url="giteaSiteUrl"
+          :success-auto-close-seconds="successAutoCloseSeconds"
+          :view-settings="analysisViewSettings"
+          :year-options="settingsYearOptions"
+          :probe-config="probeConfig"
+          :probe-watched-count="probeWatchedCount"
+          :probe-workspace-watched-count="probeWorkspaceWatchedCount"
+          :probe-network-last-at="probeNetworkStatus.lastAt"
+          :probe-network-failures="probeNetworkStatus.failures"
+          :categories="categories"
+          @close="showSettings = false"
+          @save="setGitConcurrency"
+          @save-network-timeout="setNetworkTimeout"
+          @save-local-timeout="setLocalTimeout"
+          @save-remote-check-platforms="saveRemoteCheckPlatforms"
+          @save-rule-config="updateCommitRuleConfig"
+          @save-branch-mode="handleSaveBranchMode"
+          @save-compare-base="setCompareBaseBranch"
+          @save-gitea-site-url="handleSaveGiteaSiteUrl"
+          @save-success-auto-close-seconds="saveSuccessAutoCloseSeconds"
+          @update-view-settings="updateViewSettings"
+          @save-probe-config="saveProbeConfig"
+          @probe-now="handleProbeNow"
+          @add-category="handleAddCategory"
+          @update-category="handleUpdateCategory"
+          @delete-category="handleDeleteCategory"
+        />
+      </Transition>
+    </Teleport>
+    <!-- 通用确认弹窗（删除/丢弃/恢复/分类/拉取等需二次确认的操作）：Teleport 到 body，避免被面板 overflow 裁切/被 body 浮层盖住 -->
+    <Teleport to="body">
+      <ConfirmDialog
+        :visible="genericConfirm.visible"
+        :header="genericConfirm.title"
+        :message="genericConfirm.message"
+        :accept-label="genericConfirm.confirmText"
+        :reject-label="i18n.cancel"
+        @confirm="doGenericConfirm"
+        @cancel="cancelGenericConfirm"
       />
-    </Transition>
-    <!-- 通用确认弹窗（删除/丢弃/恢复/分类/拉取等需二次确认的操作） -->
-    <ConfirmDialog
-      :visible="genericConfirm.visible"
-      :header="genericConfirm.title"
-      :message="genericConfirm.message"
-      :accept-label="genericConfirm.confirmText"
-      :reject-label="i18n.cancel"
-      @confirm="doGenericConfirm"
-      @cancel="cancelGenericConfirm"
-    />
-    <Transition name="gp-dialog-fade">
-      <ScanImportDialog
-        v-if="showScanDialog"
-        v-model:scan-dirs="scanDirs"
-        :i18n="i18n"
-        :scanning="scanning"
-        :error="scanError"
-        :results="scanResults"
-        :selection="scanSelection"
-        @close="handleCloseScan"
-        @start-scan="handleStartScan"
-        @toggle-select-all="handleToggleSelectAll"
-        @toggle-item="toggleScanItem"
-        @import-selected="handleImportSelected"
-      />
-    </Transition>
-    <Transition name="gp-dialog-fade">
-      <EditProjectDialog
-        v-if="editDialogProjectId"
-        :project-id="editDialogProjectId"
-        :starred="!!editDialogProject?.starred"
-        :star-saving="starSaving.has(editDialogProjectId)"
-        :manager="manager"
-        :i18n="i18n"
-        @close="editDialogProjectId = ''"
-        @saved="handleEditSaved"
-        @urls-updated="handleUrlsUpdated"
-        @toggle-star="toggleStar(editDialogProjectId)"
-      />
-    </Transition>
-    <Transition name="gp-dialog-fade">
-      <MarkdownPreviewDialog
-        v-if="markdownPreviewProject"
-        :project="markdownPreviewProject"
-        :i18n="i18n"
-        :initial-file="markdownPreviewInitialFile"
-        @close="closeMarkdownPreview"
-      />
-    </Transition>
-    <Transition name="gp-dialog-fade">
-      <GitConfigDialog
-        v-if="showGitConfig"
-        :i18n="i18n"
-        :manager="props.manager"
-        :scope="gitConfigScope"
-        :project-path="gitConfigProjectPath"
-        :title="gitConfigTitle"
-        @close="closeGitConfig"
-      />
-    </Transition>
+    </Teleport>
+    <Teleport to="body">
+      <Transition name="gp-dialog-fade">
+        <ScanImportDialog
+          v-if="showScanDialog"
+          v-model:scan-dirs="scanDirs"
+          :i18n="i18n"
+          :scanning="scanning"
+          :error="scanError"
+          :results="scanResults"
+          :selection="scanSelection"
+          @close="handleCloseScan"
+          @start-scan="handleStartScan"
+          @toggle-select-all="handleToggleSelectAll"
+          @toggle-item="toggleScanItem"
+          @import-selected="handleImportSelected"
+        />
+      </Transition>
+    </Teleport>
+    <Teleport to="body">
+      <Transition name="gp-dialog-fade">
+        <EditProjectDialog
+          v-if="editDialogProjectId"
+          :project-id="editDialogProjectId"
+          :starred="!!editDialogProject?.starred"
+          :star-saving="starSaving.has(editDialogProjectId)"
+          :manager="manager"
+          :i18n="i18n"
+          @close="editDialogProjectId = ''"
+          @saved="handleEditSaved"
+          @urls-updated="handleUrlsUpdated"
+          @toggle-star="toggleStar(editDialogProjectId)"
+        />
+      </Transition>
+    </Teleport>
+    <Teleport to="body">
+      <Transition name="gp-dialog-fade">
+        <MarkdownPreviewDialog
+          v-if="markdownPreviewProject"
+          :project="markdownPreviewProject"
+          :i18n="i18n"
+          :initial-file="markdownPreviewInitialFile"
+          @close="closeMarkdownPreview"
+        />
+      </Transition>
+    </Teleport>
+    <Teleport to="body">
+      <Transition name="gp-dialog-fade">
+        <GitConfigDialog
+          v-if="showGitConfig"
+          :i18n="i18n"
+          :manager="props.manager"
+          :scope="gitConfigScope"
+          :project-path="gitConfigProjectPath"
+          :title="gitConfigTitle"
+          @close="closeGitConfig"
+        />
+      </Transition>
+    </Teleport>
     <!-- 远程与本地一致性分析弹窗（自包含：仅传 manager + i18n，内部自行取项目快照与分析） -->
-    <Transition name="gp-dialog-fade">
-      <ConsistencyAuditDialog
-        v-if="showConsistencyDialog"
-        :i18n="i18n"
-        :manager="props.manager"
-        :scheduler="scheduler"
-        @close="showConsistencyDialog = false"
-        @view-project="handleViewProjectFromConsistency"
-      />
-    </Transition>
+    <Teleport to="body">
+      <Transition name="gp-dialog-fade">
+        <ConsistencyAuditDialog
+          v-if="showConsistencyDialog"
+          :i18n="i18n"
+          :manager="props.manager"
+          :scheduler="scheduler"
+          @close="showConsistencyDialog = false"
+          @view-project="handleViewProjectFromConsistency"
+        />
+      </Transition>
+    </Teleport>
     <CommandPalette
       v-if="showCommandPalette"
       :i18n="i18n"

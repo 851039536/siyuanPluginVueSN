@@ -9,10 +9,6 @@ $opacity-dimmed: 0.7;
 $opacity-overlay: 0.8;
 $opacity-subtle: 0.9;
 
-// ========== 语义化 z-index ==========
-$z-local-overlay: 10;
-$z-select-dropdown: 1000;
-
 // ========== 非标准间距（组件内部语义别名，取值统一来自全局 Token） ==========
 // 6px：$s-1(4px) 偏小、$s-2(8px) 偏大 → 全局 $s-px6 即为此档
 $gap-xs: $s-px6;

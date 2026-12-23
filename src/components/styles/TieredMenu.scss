@@ -65,7 +65,7 @@
     // popup 模式：视口坐标定位（就地 fixed，不 Teleport）
     &--popup {
       position: fixed;
-      z-index: 10001; // 高于全屏遮罩（10000），使菜单在弹窗内也能显示
+      z-index: $z-popover; // 高于遮罩与二次确认，使菜单在弹窗内也能显示
       overflow-y: auto;
       // popup 面板是浮层，宽度固定以避免随内容抖动
       width: var(--si-tm-min-width, 180px);

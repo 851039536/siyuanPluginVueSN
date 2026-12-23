@@ -4,7 +4,7 @@
 @use '../kit/variables.scss' as *;
 @use './_overlay.scss' as overlay;
 
-@include overlay.overlay-mask('si-confirm-mask');
+@include overlay.overlay-mask('si-confirm-mask', $z-confirm);
 @include overlay.overlay-positions('si-confirm-mask');
 
 .si-confirm {

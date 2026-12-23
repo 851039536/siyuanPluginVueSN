@@ -1,6 +1,6 @@
 // ========== Tooltip.scss ==========
 // 文字提示气泡：视口定位（position: fixed）+ 指向三角 + 四档尺寸
-// 与 ConfirmPopup 同一套定位范式（fixed + 视口坐标、不 Teleport），但**无遮罩、非模态、不可交互**
+// 与 ConfirmPopup 同一套定位范式（fixed + 视口坐标）；本组件经 Tooltip.vue Teleport 到 body，无遮罩、非模态、不可交互
 @use '../kit/variables.scss' as *;
 
 .si-tooltip {
@@ -9,7 +9,7 @@
   --si-tooltip-pad: #{$s-px6} #{$s-2};
 
   position: fixed;
-  z-index: 10001; // 高于全屏遮罩（10000），使气泡在弹窗内也能显示
+  z-index: $z-popover; // 高于遮罩与二次确认，使气泡在弹窗内也能显示
   display: block;
   font-family: $ff-zh;
   font-size: var(--si-tooltip-font, #{$t-xs});

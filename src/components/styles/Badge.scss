@@ -16,7 +16,7 @@
     white-space: nowrap;
     font-family: $ff-zh;
     font-weight: $fw-medium;
-    z-index: m.$z-local-overlay;
+    z-index: $z-local;
 
     // 尺寸变体（字号阶梯：XS 10px / S·M·L 12px，最小可读字号受 $t-2xs 约束）
     &--xsmall {

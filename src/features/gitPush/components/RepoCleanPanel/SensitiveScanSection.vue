@@ -309,35 +309,38 @@
       @run="emit('runPlan')"
     />
 
-    <Drawer
-      v-if="narrow"
-      :visible="!!activeItem"
-      position="right"
-      size="medium"
-      :show-header="false"
-      :close-label="i18n.repoCleanSecretCloseDetail"
-      :aria-label="i18n.repoCleanSecretDetailTitle"
-      @update:visible="onDrawerVisible"
-    >
-      <div
-        v-if="activeItem"
-        class="grcp-secret-drawer-body"
+    <!-- 详情抽屉 Teleport 到 body：脱离面板 overflow 与层叠上下文，不被其他 body 浮层盖住 -->
+    <Teleport to="body">
+      <Drawer
+        v-if="narrow"
+        :visible="!!activeItem"
+        position="right"
+        size="medium"
+        :show-header="false"
+        :close-label="i18n.repoCleanSecretCloseDetail"
+        :aria-label="i18n.repoCleanSecretDetailTitle"
+        @update:visible="onDrawerVisible"
       >
-        <SecretFindingDetail
-          :i18n="i18n"
-          :item="activeItem"
-          :entry="entryOf(activeItem.finding.id)"
-          :busy="actionsDisabled"
-          :marks-usable="marksUsable"
-          :mark-error="marksError"
-          @close="activeId = null"
-          @mark="onMarkOne"
-          @unmark="emit('unmark', $event)"
-          @set-plan="onSetPlan"
-          @open-commit-diff="emit('openCommitDiff', $event)"
-        />
-      </div>
-    </Drawer>
+        <div
+          v-if="activeItem"
+          class="grcp-secret-drawer-body"
+        >
+          <SecretFindingDetail
+            :i18n="i18n"
+            :item="activeItem"
+            :entry="entryOf(activeItem.finding.id)"
+            :busy="actionsDisabled"
+            :marks-usable="marksUsable"
+            :mark-error="marksError"
+            @close="activeId = null"
+            @mark="onMarkOne"
+            @unmark="emit('unmark', $event)"
+            @set-plan="onSetPlan"
+            @open-commit-diff="emit('openCommitDiff', $event)"
+          />
+        </div>
+      </Drawer>
+    </Teleport>
   </section>
 </template>
 

@@ -51,7 +51,7 @@
     align-items: center;
     justify-content: center;
     background: rgb(from var(--b3-theme-background, #{$c-bg}) r g b / #{m.$opacity-subtle});
-    z-index: m.$z-local-overlay;
+    z-index: $z-local;
   }
 
   &__spinner {

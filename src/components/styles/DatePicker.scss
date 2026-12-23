@@ -130,7 +130,7 @@
   &__panel {
     position: absolute;
     left: 0;
-    z-index: m.$z-select-dropdown;
+    z-index: $z-dropdown;
     width: max-content;
     min-width: 100%;
     background: var(--b3-theme-background, $c-bg);

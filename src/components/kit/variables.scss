@@ -118,3 +118,19 @@ $codeblock-padding: 4px;
 $codeblock-font-size: 13px;
 $codeblock-border-radius: $r-base; // 6px — 贴近 GitHub 代码块真实圆角
 $codeblock-line-height: 1.6; // 代码行高，贴合思源代码块基线
+
+// ========== 层叠（$z-*） ==========
+// 全局层叠的唯一真源：跨组件 / 全局浮层一律引用这里的 Token，禁止再写 10000 这类字面量。
+// 组件内部的局部叠层（sticky 表头、角标、图表控件等的 1/2/10/20/-1）仍就地声明，不在此列。
+// 层级语义（自下而上）：菜单 100 → 下拉 1000 → 遮罩 10000 → 二次确认 10001
+// → 遮罩之上的浮层 10002 → 全局消息 10003 → 帮助浮层 11000。
+// 同级（同为 $z-modal 的多个 Dialog）不靠数值差，而靠 body 下 Teleport 的声明/挂载顺序；
+// 带遮罩的弹窗必须 Teleport 到 body，否则会被祖先 overflow / stacking context 裁切。
+$z-local: 10;         // 组件内部局部叠层（Badge / Card / Chart 的加载遮罩）
+$z-menu: 100;         // 就地菜单 / 浮层侧栏 / feature popover
+$z-dropdown: 1000;    // 表单下拉 / 速度拨盘
+$z-modal: 10000;      // 全屏遮罩 / 模态根（Dialog / Drawer / gitPush overlay-base）
+$z-confirm: 10001;    // 二次确认：永远高于发起它的弹窗
+$z-popover: 10002;    // 遮罩之上的非模态浮层（Tooltip / TieredMenu popup / ConfirmPopup）
+$z-toast: 10003;      // 全局消息：必须盖过遮罩
+$z-help: 11000;       // 帮助浮层（现有最高）

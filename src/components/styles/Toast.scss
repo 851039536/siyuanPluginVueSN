@@ -20,7 +20,7 @@
   --si-toast-width: 320px; // 消息卡宽度，无对应 Token
 
   position: fixed;
-  z-index: 10000; // 全库统一：全屏级浮层取 10000
+  z-index: $z-toast; // 全局消息必须盖过遮罩（见 kit/variables.scss 的 $z-* 层级表）
   display: flex;
   flex-direction: column;
   gap: var(--si-toast-gap, #{$s-2});

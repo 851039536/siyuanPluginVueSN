@@ -95,7 +95,7 @@
   background: var(--b3-theme-surface);
   border: 1px solid var(--b3-border-color);
   border-radius: $r-md;
-  z-index: 11000;
+  z-index: $z-help;
 
   // 列表/顶部入口用：向下展开（向上会被滚动容器顶部裁切）
   &--down {

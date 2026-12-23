@@ -5,7 +5,7 @@
 .si-confirm-popup {
   // 视口坐标由 confirm/position.ts 计算后内联写入
   position: fixed;
-  z-index: 10000;
+  z-index: $z-popover; // 非模态浮层：高于遮罩与二次确认
   width: 320px; // 气泡宽度，尺寸级固定值无对应 Token
   max-width: calc(100vw - 16px); // 两侧各留 8px 视口留白，无对应 Token
   max-height: calc(100vh - 16px);

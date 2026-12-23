@@ -78,7 +78,7 @@
 
   &__dropdown {
     position: absolute;
-    z-index: m.$z-select-dropdown;
+    z-index: $z-dropdown;
     display: flex;
     flex-direction: column;
     width: 100%;

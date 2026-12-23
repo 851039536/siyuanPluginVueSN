@@ -257,7 +257,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    z-index: m.$z-local-overlay;
+    z-index: $z-local;
   }
 
   &__loading-spinner {

@@ -150,7 +150,7 @@
     // 默认贴根项下方（horizontal）；vertical 档在下方单独覆盖
     top: calc(100% + #{$s-1});
     left: 0;
-    z-index: 100;
+    z-index: $z-menu;
     min-width: 100%;
     overflow-y: auto;
     padding: var(--si-mm-pad-y) var(--si-mm-pad-x);

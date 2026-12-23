@@ -334,16 +334,18 @@
       @close="showCommitHelp = false"
     />
 
-    <!-- 拣选 / 还原的二次确认 -->
-    <ConfirmDialog
-      :visible="genericConfirm.visible"
-      :header="genericConfirm.title"
-      :message="genericConfirm.message"
-      :accept-label="genericConfirm.confirmText"
-      :reject-label="i18n.cancel"
-      @confirm="doGenericConfirm"
-      @cancel="cancelGenericConfirm"
-    />
+    <!-- 拣选 / 还原的二次确认：Teleport 到 body，与卡片内其他弹窗同级且不被 body 浮层盖住 -->
+    <Teleport to="body">
+      <ConfirmDialog
+        :visible="genericConfirm.visible"
+        :header="genericConfirm.title"
+        :message="genericConfirm.message"
+        :accept-label="genericConfirm.confirmText"
+        :reject-label="i18n.cancel"
+        @confirm="doGenericConfirm"
+        @cancel="cancelGenericConfirm"
+      />
+    </Teleport>
   </div>
 </template>
 

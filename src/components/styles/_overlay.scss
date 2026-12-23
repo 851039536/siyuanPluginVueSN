@@ -17,11 +17,12 @@ $overlay-alignments:
   ("bottomright", flex-end, flex-end);
 
 // 遮罩基础：铺满视口 + 半透明黑底 + 定位基准（$prefix 为各组件的遮罩类名）
-@mixin overlay-mask($prefix) {
+// $z 默认 $z-modal；二次确认（ConfirmDialog）传 $z-confirm 以永远高于发起它的弹窗。
+@mixin overlay-mask($prefix, $z: $z-modal) {
   .#{$prefix} {
     position: fixed;
     inset: 0;
-    z-index: 10000; // 全屏遮罩统一层级
+    z-index: $z;
     display: flex;
     padding: $s-4;
     background: rgba(0, 0, 0, 0.5);

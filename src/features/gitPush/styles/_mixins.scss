@@ -68,13 +68,13 @@
 // ── 全屏遮罩基座（Dialog / LogDetailDialog / FileDetailModal / ConsistencyAuditDialog 共用）──
 // 收敛三个此前各写各的维度（见 AGENTS_STYLE §强制规则：背景与过渡对齐 gitPush 范式）：
 //   1. 底色统一 rgba(0,0,0,0.5) —— 原为 0.4 / 0.45 / 0.5 三档并存
-//   2. z-index 统一 10000 —— 原为 9999 / 10000 / 99999 三档并存，叠弹窗时层级不可预测
+//   2. z-index 取 kit 的 $z-modal —— 原为 9999 / 10000 / 99999 三档并存，叠弹窗时层级不可预测
 //   3. 禁止 backdrop-filter —— blur/saturate 在 Electron 下有滚动性能开销
 // 基准字号 12px：弹窗内未显式声明字号的描述/提示文字继承内容级字号
 @mixin overlay-base {
   position: fixed;
   inset: 0;
-  z-index: 10000;
+  z-index: $z-modal;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -166,7 +166,7 @@
   background: var(--b3-theme-surface);
   border: 1px solid var(--b3-border-color);
   border-radius: $r-base;
-  z-index: 100;
+  z-index: $z-menu;
   display: flex;
   flex-direction: column;
   padding: $s-1;

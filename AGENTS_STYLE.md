@@ -347,7 +347,7 @@ $lh-relaxed: 1.75;
 2. **遮罩统一**：`background: rgba(0, 0, 0, 0.5)`；**禁止 `backdrop-filter`**（blur/saturate 在 Electron 下有滚动性能开销，且偏离全局观感）
 3. **过渡统一 0.12s ease**：fade（遮罩/弹窗 opacity）+ 内层 scale 0.98；禁止自定义缓动曲线（ease-out-back/expo）、`translateY` 位移、超时长（0.18s/0.25s 等）
 4. **禁止装饰性排版属性**：`letter-spacing` 负值/自定义字距等非 Token 声明
-5. **z-index 对齐**：全屏遮罩统一 `z-index: 10000`（子级弹窗可叠加，同 gitPush 先例）
+5. **z-index 对齐**：全屏遮罩基准 10000（子级弹窗可叠加）；组件库与 `features/gitPush` 已迁移到 `src/components/kit/variables.scss` 的 `$z-*` Token（`$z-modal` 10000 / `$z-confirm` 10001 / `$z-popover` 10002 / `$z-toast` 10003 / `$z-help` 11000），新代码禁止再写字面量；其它 feature 的历史层级另案迁移
 6. **等宽数字场景用 `$ff-mono` + `font-variant-numeric: tabular-nums`**：计数徽章、进度 n/m、文件大小等数值文本（gitPush `.gp-count-badge` 先例）
 
 ### 审查检查点（新增/修改弹窗、卡片样式时逐条核对）
@@ -356,7 +356,7 @@ $lh-relaxed: 1.75;
 2. 遮罩是否为 `rgba(0, 0, 0, 0.5)`？grep `backdrop-filter` 应零命中
 3. 过渡是否为 0.12s？grep `0.18s|0.2s|0.25s|cubic-bezier` 应零命中（旋转动画 spin 1s linear 除外）
 4. 图标尺寸是否由 `IconWrapper :size` 控制？SCSS 内不得出现针对图标容器的无效 `font-size`
-5. z-index 基准是否为 10000？
+5. z-index 是否引用 `$z-*` Token（未迁移的其它 feature 仍以 10000 为基准）？
 
 ### 参考实现
 

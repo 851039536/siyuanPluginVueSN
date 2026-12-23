@@ -59,35 +59,17 @@
   }
 }
 
-// ── 弹窗共享基座（WebsiteDialog / CategoryManager 共用，对齐 gitPush Dialog.scss）──
-.wn-mask {
-  @include si-overlay;
-
-  // 基准字号：弹窗内未显式声明字号的提示文字继承内容级 12px
-  font-size: $t-xs;
-}
-
-.wn-dialog {
-  background: var(--b3-theme-background);
-  border: 1px solid var(--b3-border-color);
-  border-radius: $r-md;
-  width: 440px;
-  max-width: 90vw;
+// ── 弹窗外壳（遮罩 / 定位 / 过渡 / Esc / 焦点归还）由共享 Dialog 承担 ──
+// Dialog 的 class 落到 .si-dialog 面板：保留原 440px 宽度与 85vh 高度上限。
+.si-dialog-mask .si-dialog.wn-dialog {
+  --si-dialog-width: 440px;
   max-height: 85vh;
-  overflow-y: auto;
-}
 
-.wn-dialog-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: $s-3 $s-4;
-  border-bottom: 1px solid var(--b3-border-color);
-
-  h3 {
-    margin: 0;
-    font-size: $t-xs;
-    font-weight: $fw-semibold;
+  // 内容区 padding 归零：由原有 .wn-dialog-body 负责内边距（保留原内部类名）
+  .si-dialog__content {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
   }
 }
 
@@ -98,12 +80,12 @@
   gap: $s-4;
 }
 
+// 页脚内部 wrapper：对齐与间距沿用原内边距；外壳描边 / 底色 / 内边距由 .si-dialog__footer 提供
 .wn-dialog-footer {
   display: flex;
   justify-content: flex-end;
   gap: $s-2;
-  padding: $s-3 $s-4;
-  border-top: 1px solid var(--b3-border-color);
+  width: 100%;
 }
 
 .wn-form-group {
@@ -119,24 +101,5 @@
     text-transform: uppercase;
     opacity: 0.45;
     color: var(--b3-theme-on-background);
-  }
-}
-
-// ── 弹窗进出场过渡（fade + 内层轻微 scale，0.12s 契合 Codex 规范）──
-.wn-dialog-fade-enter-active,
-.wn-dialog-fade-leave-active {
-  transition: opacity 0.12s ease;
-
-  .wn-dialog {
-    transition: transform 0.12s ease;
-  }
-}
-
-.wn-dialog-fade-enter-from,
-.wn-dialog-fade-leave-to {
-  opacity: 0;
-
-  .wn-dialog {
-    transform: scale(0.98);
   }
 }

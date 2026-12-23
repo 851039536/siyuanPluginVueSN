@@ -1,37 +1,14 @@
 @use "@/variables.scss" as *;
-@use "./mixins" as *;
 
-// ── 文件格式过滤配置弹窗（遮罩/层级/基准字号取自共享基座 .gp-mask）──
-.gfe-dialog {
-  width: 380px;
-  max-width: 90vw;
-  background: var(--b3-theme-background);
-  border: 1px solid var(--b3-border-color);
-  border-radius: $r-lg;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  // 进出场缩放（透明度由共享 .gp-dialog-fade 负责）
-  transition: transform 0.12s ease;
+// ── 文件格式过滤配置弹窗（外壳由共享 Dialog 承担，这里只覆盖宽度与内容区布局）──
+.si-dialog.gfe-dialog {
+  --si-dialog-width: min(380px, 90vw);
 }
 
-.gp-dialog-fade-enter-from .gfe-dialog,
-.gp-dialog-fade-leave-to .gfe-dialog {
-  transform: scale(0.98);
-}
-
-// 标题栏
-.gfe-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: $s-2;
-  padding: $s-3 $s-4;
-  font-weight: $fw-semibold;
-  font-size: $t-xs;
-  color: var(--b3-theme-on-background);
-  border-bottom: 1px solid var(--b3-border-color);
-  background: var(--b3-theme-surface);
+// 内容与页脚沿用内部区块（.gfe-hint / .gfe-actions / .gfe-grid / .gfe-footer）的内边距，共享槽位不再叠加
+.si-dialog.gfe-dialog .si-dialog__content,
+.si-dialog.gfe-dialog .si-dialog__footer {
+  padding: 0;
 }
 
 // 说明文字

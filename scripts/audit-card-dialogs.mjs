@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 /**
- * 卡内弹窗结构审计（硬性约定 11）+ 浮层 Teleport 覆盖审计。
+ * 子窗体结构审计（硬性约定 11）+ 浮层 Teleport 覆盖审计。
  *
- * 规则不是靠记忆执行：features/gitPush 下的
- *   1. <Dialog> 必须位于 <Teleport to="body"> 内、显式 :closable="false"、
- *      提供自定义 <template #header> 且 header 内有 icon="close" 的关闭按钮；
- *   2. <ConfirmDialog> / <Drawer> 必须位于 <Teleport to="body"> 内；
- *   3. 自定义遮罩弹窗（模板里含 gp-mask / gca-mask / gpr-fm-overlay / gp-cmd-overlay 类）：
+ * 规则不是靠记忆执行：全部 features 下的
+ *   1. <Dialog> / <Drawer> 必须位于 <Teleport to="body"> 内；
+ *   2. 标题栏布局与关闭按钮由共享弹层拥有：普通 <template #header> 内不得自绘
+ *      带 close 图标的关闭按钮；额外操作放 #header-actions，特殊关闭态才用 #closebutton；
+ *   3. <ConfirmDialog> 必须位于 <Teleport to="body"> 内；
+ *   4. 自定义遮罩弹窗（模板里含 gp-mask / gca-mask / gpr-fm-overlay / gp-cmd-overlay 类）：
  *      遮罩要么在本文件内被 Teleport 包住，要么所有使用该组件的地方都在 Teleport 内。
- * 扫描范围是 features/gitPush 整个目录（含 index.vue 与组件），避免遗漏顶层使用点。
+ * 扫描范围是 features 整个目录（含 index.vue 与组件），避免只守住一个功能、其他功能继续漂移。
  *
  * 存量例外：无。漏一条结构规则就直接失败。
  */
@@ -18,22 +19,28 @@ import { fileURLToPath } from "node:url"
 import { parse } from "vue/compiler-sfc"
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..")
-const FEATURE_ROOT = [
-  join(REPO_ROOT, "src/renderer/src/features/gitPush"),
-  join(REPO_ROOT, "src/features/gitPush"),
-].find((dir) => existsSync(join(dir, "components")))
+const FEATURE_ROOT = join(REPO_ROOT, "src/features")
 
 if (!FEATURE_ROOT) {
-  console.error("[audit:dialogs] 找不到 features/gitPush/components（桌面端 / 插件端路径均不存在）")
+  console.error("[audit:dialogs] 找不到 src/features")
   process.exit(2)
 }
 
 const RULE_DESCRIPTIONS = {
   teleport: "必须在 <Teleport to=\"body\"> 内",
-  closable: "Dialog 必须显式 :closable=\"false\"",
-  header: "必须提供自定义 <template #header>",
-  close: "自定义 header 内必须有 icon=\"close\" 的关闭按钮",
+  headerClose: "不得在 #header 内自绘关闭按钮：由 Dialog / Drawer 内置关闭承担，特殊禁用态用 #closebutton",
 }
+
+/**
+ * 仍保留手写 `role="dialog"` / 自绘标题类的合法例外：
+ * - pageLock 由统一入口 createModalVueApp 提供遮罩外壳，内部标题已用 DialogHeading；
+ * - 其余两者是非模态内联编辑浮层，不是子窗体。
+ */
+const LEGACY_SHELL_ALLOWLIST = new Map([
+  ["src/features/pageLock/components/LockDialog.vue", "createModalVueApp 宿主壳，内部标题已复用共享组件"],
+  ["src/features/docNavigation/components/FilterKeywordsEditor.vue", "非模态内联筛选浮层"],
+  ["src/features/gitPush/components/CommitAnalysis/CommitAnalysisSettings.vue", "非模态内联设置浮层"],
+])
 
 /** 共享遮罩基座的类名：带这些类的元素就是全屏遮罩根 */
 const MASK_CLASSES = new Set(["gp-mask", "gca-mask", "gpr-fm-overlay", "gp-cmd-overlay"])
@@ -100,6 +107,25 @@ function elementClasses(node) {
   return attr.value.content.trim().split(/\s+/).filter(Boolean)
 }
 
+/** 找出没有共享弹层壳、却仍以 role="dialog" 标记的模板元素（防止新自绘壳绕过审计） */
+function findRoleDialogLines(root) {
+  const lines = []
+  function walk(node) {
+    if (!node || typeof node !== "object") return
+    if (node.type === 1 && node.props?.some((prop) =>
+      prop.type === 6 && prop.name === "role"
+      && prop.value?.content?.trim() === "dialog")) {
+      lines.push(node.loc.start.line)
+    }
+    for (const child of node.children ?? []) walk(child)
+    for (const branch of node.branches ?? []) {
+      for (const child of branch.children ?? []) walk(child)
+    }
+  }
+  walk(root)
+  return lines
+}
+
 function isMaskElement(node) {
   if (node.type !== 1) return false
   return elementClasses(node).some((cls) => MASK_CLASSES.has(cls))
@@ -116,15 +142,11 @@ function collectViolations(root) {
   function walk(node, teleported) {
     if (!node || typeof node !== "object") return
     const isElement = node.type === 1
-    if (isElement && node.tag === "Dialog") {
+    if (isElement && (node.tag === "Dialog" || node.tag === "Drawer")) {
       const missing = []
       if (!teleported) missing.push("teleport")
-      if (boundProp(node, "closable")?.exp?.content.trim() !== "false") missing.push("closable")
-      if (!hasHeaderSlot(node)) {
-        missing.push("header")
-        missing.push("close")
-      } else if (!containsCloseButton(headerSlotNode(node))) {
-        missing.push("close")
+      if (hasHeaderSlot(node) && containsCloseButton(headerSlotNode(node))) {
+        missing.push("headerClose")
       }
       if (missing.length) {
         violations.push({
@@ -132,7 +154,7 @@ function collectViolations(root) {
           rules: missing,
         })
       }
-    } else if (isElement && (node.tag === "ConfirmDialog" || node.tag === "Drawer")) {
+    } else if (isElement && node.tag === "ConfirmDialog") {
       if (!teleported) {
         violations.push({
           line: node.loc.start.line,
@@ -184,7 +206,12 @@ function main() {
     const source = readFileSync(file, "utf8")
     const descriptor = parse(source, { filename: file }).descriptor
     if (!descriptor.template?.ast) continue
-    parsedFiles.push({ file, descriptor, result: collectViolations(descriptor.template.ast) })
+    parsedFiles.push({
+      file,
+      descriptor,
+      source,
+      result: collectViolations(descriptor.template.ast),
+    })
   }
 
   // 自定义遮罩弹窗：遮罩没在本文件 Teleport 包住 → 记下组件名，要求所有使用点都在 Teleport 内
@@ -207,15 +234,28 @@ function main() {
     })
   }
 
+  // 旧自绘壳兜底：模态必须走共享组件，不能靠新的自绘标题栏绕过上面的 Dialog 审计。
+  for (const { file, descriptor, source } of parsedFiles) {
+    const relativePath = relative(REPO_ROOT, file).replaceAll("\\", "/")
+    if (LEGACY_SHELL_ALLOWLIST.has(relativePath)) continue
+    if (/\b(?:dialog-header|dialog__header|modal-header)\b/.test(source)) {
+      errors.push(`${relativePath}  不得再自绘模态标题栏（dialog-header 等）；请改用共享 Dialog / Drawer + DialogHeading。`)
+    }
+    const roleDialogLines = findRoleDialogLines(descriptor.template.ast)
+    if (roleDialogLines.length) {
+      errors.push(`${relativePath}:${roleDialogLines[0]}  带 role="dialog" 的模态壳必须使用共享 Dialog / Drawer；非模态浮层请登记例外。`)
+    }
+  }
+
   if (errors.length) {
-    console.error("❌ 卡内弹窗结构审计失败：")
+    console.error("❌ 子窗体结构审计失败：")
     for (const error of errors) console.error(`  ${error}`)
-    console.error("\n修复方式见 AGENTS.md 硬性约定 11：Teleport to body + :closable=\"false\" + 自定义 #header（含关闭按钮）。")
+    console.error("\n修复方式见 AGENTS.md 硬性约定 11：Teleport to body；标题栏只留左侧内容，关闭按钮由共享弹层渲染，额外操作走 #header-actions。")
     process.exitCode = 1
     return
   }
 
-  console.log("✅ 卡内弹窗结构审计通过")
+  console.log("✅ 子窗体结构审计通过")
 }
 
 main()

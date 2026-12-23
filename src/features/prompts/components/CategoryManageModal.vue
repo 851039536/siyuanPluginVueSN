@@ -3,84 +3,86 @@
   外壳走共享 Dialog，控件走共享 Input / ColorField / Button / Message。
 -->
 <template>
-  <Dialog
-    :visible="show"
-    :header="t.manageCategories"
-    size="small"
-    :close-label="t.close"
-    dismissable-mask
-    @update:visible="emit('close')"
-  >
-    <!-- 新建分类表单 -->
-    <div class="vp-category-form">
-      <div class="vp-category-form-row">
-        <Input
-          class="vp-category-name-field"
-          :model-value="form.name"
-          size="small"
-          :placeholder="t.categoryName"
-          :aria-label="t.categoryName"
-          :error="nameError"
-          @update:model-value="onNameInput"
-          @keydown.enter="handleAdd"
-        />
-        <ColorField
-          class="vp-category-color-field"
-          :model-value="form.color"
-          :placeholder="t.categoryColor"
-          @update:model-value="form.color = $event"
-        />
-        <Button
-          variant="success"
-          icon="add"
-          :title="t.add"
-          @click="handleAdd"
-        >
-          {{ t.add }}
-        </Button>
-      </div>
-    </div>
-
-    <!-- 分类列表：仅用户自定义分类（内置 default/all 由 manager 分离，不可删） -->
-    <div
-      class="vp-category-list"
-      role="list"
-    >
-      <div
-        v-for="cat in categories"
-        :key="cat.id"
-        class="vp-category-item"
-        role="listitem"
-      >
-        <span
-          class="vp-category-dot"
-          :style="{ backgroundColor: cat.color }"
-        />
-        <span class="vp-category-name">{{ cat.name }}</span>
-        <Button
-          variant="danger"
-          icon="delete"
-          size="xsmall"
-          :title="t.delete"
-          :aria-label="`${t.delete}：${cat.name}`"
-          @click="handleDelete(cat.id)"
-        >
-          {{ t.delete }}
-        </Button>
-      </div>
-    </div>
-
-    <!-- 失败 / 上限：弹窗内可见 -->
-    <Message
-      v-if="saveError"
-      severity="error"
-      closable
+  <Teleport to="body">
+    <Dialog
+      :visible="show"
+      :header="t.manageCategories"
+      size="small"
       :close-label="t.close"
-      @close="saveError = ''"
+      dismissable-mask
+      @update:visible="emit('close')"
     >
-      {{ saveError }}
-    </Message>
-  </Dialog>
+      <!-- 新建分类表单 -->
+      <div class="vp-category-form">
+        <div class="vp-category-form-row">
+          <Input
+            class="vp-category-name-field"
+            :model-value="form.name"
+            size="small"
+            :placeholder="t.categoryName"
+            :aria-label="t.categoryName"
+            :error="nameError"
+            @update:model-value="onNameInput"
+            @keydown.enter="handleAdd"
+          />
+          <ColorField
+            class="vp-category-color-field"
+            :model-value="form.color"
+            :placeholder="t.categoryColor"
+            @update:model-value="form.color = $event"
+          />
+          <Button
+            variant="success"
+            icon="add"
+            :title="t.add"
+            @click="handleAdd"
+          >
+            {{ t.add }}
+          </Button>
+        </div>
+      </div>
+
+      <!-- 分类列表：仅用户自定义分类（内置 default/all 由 manager 分离，不可删） -->
+      <div
+        class="vp-category-list"
+        role="list"
+      >
+        <div
+          v-for="cat in categories"
+          :key="cat.id"
+          class="vp-category-item"
+          role="listitem"
+        >
+          <span
+            class="vp-category-dot"
+            :style="{ backgroundColor: cat.color }"
+          />
+          <span class="vp-category-name">{{ cat.name }}</span>
+          <Button
+            variant="danger"
+            icon="delete"
+            size="xsmall"
+            :title="t.delete"
+            :aria-label="`${t.delete}：${cat.name}`"
+            @click="handleDelete(cat.id)"
+          >
+            {{ t.delete }}
+          </Button>
+        </div>
+      </div>
+
+      <!-- 失败 / 上限：弹窗内可见 -->
+      <Message
+        v-if="saveError"
+        severity="error"
+        closable
+        :close-label="t.close"
+        @close="saveError = ''"
+      >
+        {{ saveError }}
+      </Message>
+    </Dialog>
+  </Teleport>
 </template>
 
 <script setup lang="ts">

@@ -1,54 +1,25 @@
 /**
- * Everything 本地搜索 — Codex 风格
- * 代码文档式设计语言：等宽字体、大写标签、边框卡片、分割线
- * 背景与过渡对齐 gitPush 范式：遮罩 rgba(0,0,0,0.5)、无 backdrop-filter、0.12s fade + scale 0.98
+ * Everything 本地搜索 — 面板外壳样式
+ * overlay 模式：遮罩 / 定位 / 标题栏 / 关闭 / ESC / 焦点 / 过渡由共享 Dialog 承担；
+ * tab 模式：仍由外部页签壳提供标题栏与全高布局（不套 Dialog）。
  */
 
 @use "@/variables.scss" as *;
+@use "./mixins" as m;
 
-// 遮罩层（全屏遮罩统一 z-index 10000；禁止 backdrop-filter）
-.vp-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding-top: 10vh;
-  z-index: 10000;
+// ========== overlay 模式：共享 Dialog 面板 ==========
+.si-dialog.vp-dialog {
+  // 保留原弹窗宽度 min(800px, 90vw)（覆盖共享 Dialog 的档位宽度）
+  --si-dialog-width: min(800px, 90vw);
+  border-radius: $r-md;
 }
 
-// 主对话框（边框优先、禁用阴影）
-.vp-dialog {
-  width: 800px;
-  max-width: 90vw;
-  max-height: 80vh;
-  background: var(--b3-theme-background);
-  border-radius: $r-md;
-  border: 1px solid var(--b3-border-color);
+// 内容区 padding 归零：由原有各区区块自行负责内边距 / 滚动（保持原纵向 flex 布局）
+.si-dialog.vp-dialog .si-dialog__content {
   display: flex;
   flex-direction: column;
+  padding: 0;
   overflow: hidden;
-}
-
-// ========== 进出场过渡（fade + 轻微 scale，0.12s 对齐 Codex 规范） ==========
-// 由 index.vue 的 <Transition name="vp-dialog-fade"> 接线
-.vp-dialog-fade-enter-active,
-.vp-dialog-fade-leave-active {
-  transition: opacity 0.12s ease;
-
-  .vp-dialog {
-    transition: transform 0.12s ease;
-  }
-}
-
-.vp-dialog-fade-enter-from,
-.vp-dialog-fade-leave-to {
-  opacity: 0;
-
-  .vp-dialog {
-    transform: scale(0.98);
-  }
 }
 
 // ========== tab 模式（独立窗口页签）==========
@@ -57,20 +28,53 @@
   height: 100%;
   display: flex;
   flex-direction: column;
+  // 面板根容器：显式声明基准字号（两级字号制：$t-xs = 12px）
+  font-size: $t-xs;
 }
 
-// tab 模式对话框：铺满页签容器，去掉弹窗圆角/边框
+// tab 模式面板：铺满页签容器，去掉弹窗圆角 / 边框
 .vp-dialog--tab {
   width: 100%;
   max-width: none;
   max-height: none;
   flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--b3-theme-background);
   border-radius: 0;
   border: none;
 }
 
-// 对话框根容器：显式声明基准字号（两级字号制：$t-xs = 12px）
-.vp-overlay,
-.vp-search-tab-root {
-  font-size: $t-xs;
+// ========== 标题栏（仅 tab 模式；overlay 标题栏由共享 Dialog 提供） ==========
+.vp-header {
+  @include m.section-solid;
+
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: $s-2;
+}
+
+.vp-header__actions {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+}
+
+// 按钮容器只负责「不收缩」与品牌色 hover；尺寸/圆角/焦点环由共享 Button 提供
+// `#iconFloatingWindow` 为思源 symbol 图标（非 IconKey），尺寸由本类接管
+.vp-header__float {
+  flex-shrink: 0;
+
+  &:hover:not(.si-button--disabled) {
+    color: var(--b3-theme-primary);
+  }
+}
+
+.vp-header__float-icon {
+  width: $t-xs;
+  height: $t-xs;
+  flex-shrink: 0;
 }

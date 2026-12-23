@@ -1,56 +1,6 @@
-// 视频弹窗样式（8 个 Dialog 共用）
+// 视频弹窗内容样式（8 个 Dialog 共用；外壳/标题栏/关闭/页脚由共享 Dialog 承担）
 // 根面板样式（overlay / manager）已迁至 panel.scss，仅供 index.vue 引用。
 @use "@/variables.scss" as *;
-
-// 对话框样式
-.dialog-overlay {
-  @include si-overlay(1001);
-  pointer-events: auto;
-}
-
-.dialog {
-  background: var(--b3-theme-background);
-  border-radius: var(--b3-border-radius);
-  border: 1px solid var(--b3-border-color);
-  width: 90vw;
-  max-width: 500px;
-  max-height: 80vh;
-  display: flex;
-  flex-direction: column;
-
-  &.dialog-large {
-    max-width: 800px;
-  }
-
-  .dialog-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: $s-4 $s-5;
-    border-bottom: 1px solid var(--b3-border-color);
-
-    h3 {
-      margin: 0;
-      font-size: $t-base;
-      font-weight: $fw-semibold;
-      color: var(--b3-theme-on-background);
-    }
-  }
-
-  .dialog-body {
-    padding: $s-5;
-    overflow-y: auto;
-    flex: 1;
-  }
-
-  .dialog-footer {
-    display: flex;
-    justify-content: flex-end;
-    gap: $s-2;
-    padding: $s-3 $s-5;
-    border-top: 1px solid var(--b3-border-color);
-  }
-}
 
 // 表单样式
 .form-group {
@@ -305,42 +255,6 @@
 
 // 响应式调整（根面板部分见 panel.scss）
 @media (max-width: 768px) {
-  .dialog {
-    width: 100vw;
-    height: 100vh;
-    max-width: none;
-    max-height: none;
-    border-radius: 0;
-
-    .dialog-header {
-      padding: $s-3 $s-4;
-
-      h3 {
-        font-size: $t-sm;
-      }
-    }
-
-    .dialog-body {
-      padding: $s-4;
-
-      .form-group {
-        margin-bottom: $s-3;
-
-        label {
-          font-size: $t-xs;
-        }
-
-        .form-hint {
-          font-size: 0.6875rem; // 11px - 极小值，无对应 Token
-        }
-      }
-    }
-
-    .dialog-footer {
-      padding: $s-px10 $s-4;
-    }
-  }
-
   .video-player-container {
     .video-js {
       width: 100% !important;

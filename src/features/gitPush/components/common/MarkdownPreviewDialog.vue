@@ -1,34 +1,27 @@
 <!-- gitPush Markdown 文档预览弹窗 — Pattern B 内嵌 v-if 弹窗 -->
 <template>
-  <div
-    tabindex="-1"
-    class="gp-mask"
-    @keydown.escape="$emit('close')"
-    @click.self="$emit('close')"
-  >
-    <div class="gp-md-dialog">
-      <!-- 头部 -->
-      <div class="gp-md-header">
-        <div class="gp-md-title">
-          <Icon
-            icon="mdi:file-document-multiple-outline"
-            height="14"
-          />
-          <!-- 弹窗标题："文档预览" -->
-          <span>{{ i18n.previewMarkdown }}</span>
-        </div>
-        <!-- 关闭按钮（tooltip："关闭"） -->
-        <button
-          class="gp-md-close"
-          :title="i18n.close"
-          @click="$emit('close')"
+  <Teleport to="body">
+    <Dialog
+      class="gp-md-dialog"
+      :visible="true"
+      :dismissable-mask="true"
+      :close-label="i18n.close"
+      @update:visible="emit('close')"
+    >
+      <template #header="{ headerId }">
+        <!-- 弹窗标题："文档预览" -->
+        <DialogHeading
+          :title="i18n.previewMarkdown"
+          :title-id="headerId"
         >
-          <Icon
-            icon="mdi:close"
-            height="16"
-          />
-        </button>
-      </div>
+          <template #icon>
+            <Icon
+              icon="mdi:file-document-multiple-outline"
+              height="14"
+            />
+          </template>
+        </DialogHeading>
+      </template>
 
       <!-- Tab 栏（多文件时显示） -->
       <div
@@ -92,9 +85,9 @@
       </div>
 
       <!-- 底部操作栏 -->
-      <div
+      <template
         v-if="currentFile"
-        class="gp-md-footer"
+        #footer
       >
         <!-- 截断提示："文件过大，仅显示前 1000 行" -->
         <span
@@ -119,9 +112,9 @@
           />
           <span>{{ copied ? i18n.copied : i18n.copyRaw }}</span>
         </button>
-      </div>
-    </div>
-  </div>
+      </template>
+    </Dialog>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
@@ -132,6 +125,8 @@ import {
   ref,
 } from "vue"
 import { Icon } from "@iconify/vue"
+import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import { parseMarkdown } from "@/utils/mdRenderer"
 import { copyToClipboard } from "@/utils/domUtils"
 import {
@@ -149,7 +144,7 @@ const props = defineProps<{
   initialFile?: string
 }>()
 
-defineEmits<{
+const emit = defineEmits<{
   close: []
 }>()
 

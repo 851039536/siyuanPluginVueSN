@@ -1,24 +1,20 @@
 <!-- 扫描导入 Git 项目弹窗（自行调用目录选择器；支持多个可选扫描目录） -->
 <template>
-  <div
-    ref="rootRef"
-    tabindex="-1"
-    class="gp-mask"
-    @keydown.escape="$emit('close')"
-    @click.self="$emit('close')"
-  >
-    <div class="gp-dialog gp-dialog--scan">
-      <!-- 弹窗头部 -->
-      <div class="gp-dialog-header">
+  <Teleport to="body">
+    <Dialog
+      class="gp-dialog--scan"
+      :visible="true"
+      :dismissable-mask="true"
+      :close-label="i18n.close"
+      @update:visible="emit('close')"
+    >
+      <template #header="{ headerId }">
         <!-- 弹窗标题："导入" -->
-        <span class="gp-dialog-title">{{ i18n.importProject }}</span>
-        <button
-          class="vp-btn vp-btn--ghost vp-btn--sm"
-          @click="$emit('close')"
-        >
-          <Icon icon="mdi:close" height="12" />
-        </button>
-      </div>
+        <DialogHeading
+          :title="i18n.importProject"
+          :title-id="headerId"
+        />
+      </template>
       <div class="gp-dialog-body">
         <!-- 扫描目录输入行：可添加多个可选目录，空行在扫描时忽略 -->
         <div class="gp-form-group">
@@ -149,34 +145,37 @@
         </div>
       </div>
       <!-- 底部操作栏 -->
-      <div class="gp-dialog-footer">
-        <!-- 按钮："取消" -->
-        <button
-          class="vp-btn vp-btn--ghost"
-          @click="$emit('close')"
-        >
-          {{ i18n.cancel }}
-        </button>
-        <!-- 按钮："导入选中 (N)" -->
-        <button
-          class="vp-btn vp-btn--primary"
-          :disabled="selectedCount === 0"
-          @click="$emit('importSelected')"
-        >
-          {{ `${i18n.importSelected} (${selectedCount})` }}
-        </button>
-      </div>
-    </div>
-  </div>
+      <template #footer>
+        <div class="gp-dialog-footer">
+          <!-- 按钮："取消" -->
+          <button
+            class="vp-btn vp-btn--ghost"
+            @click="$emit('close')"
+          >
+            {{ i18n.cancel }}
+          </button>
+          <!-- 按钮："导入选中 (N)" -->
+          <button
+            class="vp-btn vp-btn--primary"
+            :disabled="selectedCount === 0"
+            @click="$emit('importSelected')"
+          >
+            {{ `${i18n.importSelected} (${selectedCount})` }}
+          </button>
+        </div>
+      </template>
+    </Dialog>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
 import { Icon } from "@iconify/vue"
 import { computed } from "vue"
 import EmptyState from "./EmptyState.vue"
+import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import Input from "@/components/Input.vue"
 import { pickDirectory } from "@/utils/electronDialog"
-import { useDialogKeyboard } from "../../composables/useDialogKeyboard"
 
 const props = defineProps<{
   i18n: Record<string, any>
@@ -196,12 +195,6 @@ const emit = defineEmits<{
 
 /** 扫描目录列表：父级持有（持久化预填 + 扫描成功回写），本组件仅双向绑定 */
 const scanDirs = defineModel<string[]>("scanDirs", { required: true })
-
-// 弹窗打开时自动聚焦遮罩，使 Esc 关闭生效
-// ⚠️ `rootRef` 必须保留为本地绑定：模板 `ref="rootRef"` 依赖它把根节点交给 composable 聚焦。
-// TS 看不到「模板里的使用」，故以 void 显式消费，避免 noUnusedLocals 误判（下同各弹窗）。
-const { rootRef } = useDialogKeyboard()
-void rootRef
 
 /** 至少有非空路径才允许扫描；空行只是尚未填写的可选行 */
 const hasScanDir = computed(() => scanDirs.value.some((dir) => dir.trim().length > 0))

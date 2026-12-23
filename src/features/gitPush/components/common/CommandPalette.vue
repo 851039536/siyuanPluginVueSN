@@ -2,104 +2,108 @@
 <template>
   <!-- Teleport 到 body：面板与卡片都有 overflow / 层级裁剪，浮层必须脱离 -->
   <Teleport to="body">
-    <div
-      class="gp-cmd-overlay"
-      @mousedown.self="requestClose"
+    <!-- 外壳（遮罩 / 定位 / 层级 / Esc / 焦点 / 过渡）由共享 Dialog 承担；命令面板无标题栏 -->
+    <Dialog
+      class="gp-cmd"
+      position="top"
+      :visible="true"
+      :show-header="false"
+      :closable="false"
+      :dismissable-mask="true"
+      :aria-label="i18n.commandPaletteTitle"
+      @update:visible="requestClose"
     >
-      <div
-        class="gp-cmd"
-        role="dialog"
-        aria-modal="true"
+      <div class="gp-cmd-input-row">
+        <Icon
+          icon="mdi:magnify"
+          height="14"
+          class="gp-cmd-search-icon"
+        />
+        <input
+          ref="inputEl"
+          v-model="query"
+          class="gp-cmd-input"
+          type="text"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded="true"
+          :aria-controls="listboxId"
+          :aria-activedescendant="activeDescendant"
+          :aria-label="i18n.commandPalettePlaceholder"
+          :placeholder="i18n.commandPalettePlaceholder"
+          autocomplete="off"
+          spellcheck="false"
+          autofocus
+        >
+        <kbd class="gp-cmd-esc">Esc</kbd>
+      </div>
+
+      <ul
+        ref="listEl"
+        :id="listboxId"
+        class="gp-cmd-list"
+        role="listbox"
         :aria-label="i18n.commandPaletteTitle"
       >
-        <div class="gp-cmd-input-row">
-          <Icon
-            icon="mdi:magnify"
-            height="14"
-            class="gp-cmd-search-icon"
-          />
-          <input
-            ref="inputEl"
-            v-model="query"
-            class="gp-cmd-input"
-            type="text"
-            role="combobox"
-            aria-autocomplete="list"
-            aria-expanded="true"
-            :aria-controls="listboxId"
-            :aria-activedescendant="activeDescendant"
-            :aria-label="i18n.commandPalettePlaceholder"
-            :placeholder="i18n.commandPalettePlaceholder"
-            autocomplete="off"
-            spellcheck="false"
-          >
-          <kbd class="gp-cmd-esc">Esc</kbd>
-        </div>
-
-        <ul
-          ref="listEl"
-          :id="listboxId"
-          class="gp-cmd-list"
-          role="listbox"
-          :aria-label="i18n.commandPaletteTitle"
+        <template
+          v-for="section in sections"
+          :key="section.key"
         >
-          <template
-            v-for="section in sections"
-            :key="section.key"
-          >
-            <li
-              v-if="section.label"
-              class="gp-cmd-group"
-              role="presentation"
-            >{{ section.label }}</li>
-            <li
-              v-for="item in section.items"
-              :key="item.command.id"
-              role="presentation"
-            >
-              <button
-                :id="optionId(item.index)"
-                type="button"
-                class="gp-cmd-item"
-                :class="{ 'is-active': item.index === activeIndex }"
-                role="option"
-                :aria-selected="item.index === activeIndex"
-                tabindex="-1"
-                @mousemove="setActive(item.index)"
-                @click="execute(item.command)"
-              >
-                <Icon
-                  v-if="item.command.icon"
-                  :icon="item.command.icon"
-                  height="14"
-                  class="gp-cmd-item-icon"
-                />
-                <span class="gp-cmd-item-title">{{ item.command.title }}</span>
-                <kbd
-                  v-if="item.command.shortcut"
-                  class="gp-cmd-item-key"
-                >{{ item.command.shortcut }}</kbd>
-              </button>
-            </li>
-          </template>
           <li
-            v-if="visible.length === 0"
-            class="gp-cmd-empty"
+            v-if="section.label"
+            class="gp-cmd-group"
             role="presentation"
-          >{{ i18n.commandPaletteEmpty }}</li>
-        </ul>
+          >{{ section.label }}</li>
+          <li
+            v-for="item in section.items"
+            :key="item.command.id"
+            role="presentation"
+          >
+            <button
+              :id="optionId(item.index)"
+              type="button"
+              class="gp-cmd-item"
+              :class="{ 'is-active': item.index === activeIndex }"
+              role="option"
+              :aria-selected="item.index === activeIndex"
+              tabindex="-1"
+              @mousemove="setActive(item.index)"
+              @click="execute(item.command)"
+            >
+              <Icon
+                v-if="item.command.icon"
+                :icon="item.command.icon"
+                height="14"
+                class="gp-cmd-item-icon"
+              />
+              <span class="gp-cmd-item-title">{{ item.command.title }}</span>
+              <kbd
+                v-if="item.command.shortcut"
+                class="gp-cmd-item-key"
+              >{{ item.command.shortcut }}</kbd>
+            </button>
+          </li>
+        </template>
+        <li
+          v-if="visible.length === 0"
+          class="gp-cmd-empty"
+          role="presentation"
+        >{{ i18n.commandPaletteEmpty }}</li>
+      </ul>
 
+      <template #footer>
         <div class="gp-cmd-footer">
           <span>{{ truncatedCount > 0 ? tf("commandPaletteTruncated", truncatedCount) : i18n.commandPaletteFooterHint }}</span>
         </div>
-      </div>
-    </div>
+      </template>
+    </Dialog>
   </Teleport>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { Icon } from "@iconify/vue"
+import Dialog from "@/components/Dialog.vue"
 import { filterCommands, moveSelection, type PaletteCommand } from "../../utils/commandPalette"
 import { fmtTemplate } from "../../utils/i18nFormat"
 

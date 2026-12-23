@@ -1,28 +1,20 @@
 <!-- gitPush 设置汇总弹窗：左侧按用户任务分区（工作流 / 网络与性能 / 高级与自动化 / 提交规则 / ...） -->
 <template>
-  <div
-    ref="rootRef"
-    tabindex="-1"
-    class="gp-mask"
-    @keydown.escape="$emit('close')"
-    @click.self="$emit('close')"
-  >
-    <div class="gp-dialog gp-dialog--settings">
-      <!-- 弹窗头部 -->
-      <div class="gp-dialog-header">
+  <Teleport to="body">
+    <Dialog
+      class="gp-dialog--settings"
+      :visible="true"
+      :dismissable-mask="true"
+      :close-label="i18n.close"
+      @update:visible="emit('close')"
+    >
+      <template #header="{ headerId }">
         <!-- 弹窗标题："设置" -->
-        <span class="gp-dialog-title">{{ i18n.settings }}</span>
-        <!-- 关闭按钮（tooltip："关闭"） -->
-        <Button
-          variant="ghost"
-          size="xsmall"
-          dense
-          icon="close"
-          :title="i18n.close"
-          :aria-label="i18n.close"
-          @click="$emit('close')"
+        <DialogHeading
+          :title="i18n.settings"
+          :title-id="headerId"
         />
-      </div>
+      </template>
 
       <div class="gp-settings-layout">
         <!-- 左侧分区导航 -->
@@ -159,8 +151,8 @@
           />
         </div>
       </div>
-    </div>
-  </div>
+    </Dialog>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
@@ -175,8 +167,8 @@ import type {
 } from "../../types"
 import { Icon } from "@iconify/vue"
 import { ref } from "vue"
-import Button from "@/components/Button.vue"
-import { useDialogKeyboard } from "../../composables/useDialogKeyboard"
+import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import AnalysisSettingsForm from "../CommitAnalysis/AnalysisSettingsForm.vue"
 import GitConfigSection from "./GitConfigSection.vue"
 import PushProfilesSection from "./PushProfilesSection.vue"
@@ -309,10 +301,6 @@ const sections: { id: SettingsSection, icon: string, labelKey: string }[] = [
 ]
 
 const activeSection = ref<SettingsSection>("workflow")
-// ⚠️ `rootRef` 必须保留为本地绑定：模板 `ref="rootRef"` 依赖它把根节点交给 composable 聚焦。
-// TS 看不到「模板里的使用」，故以 void 显式消费，避免 noUnusedLocals 误判（同其他弹窗）。
-const { rootRef } = useDialogKeyboard()
-void rootRef
 </script>
 
 <style lang="scss">

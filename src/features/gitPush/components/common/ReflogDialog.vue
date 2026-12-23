@@ -1,93 +1,88 @@
 <!-- gitPush Reflog 浏览器：列出引用日志，选择「丢失」的提交恢复（交由重置弹窗选模式） -->
 <template>
   <Teleport to="body">
-    <div
-      class="gp-mask"
-      @click.self="emit('close')"
+    <Dialog
+      class="gp-reflog-dialog"
+      :visible="true"
+      :dismissable-mask="true"
+      :close-label="i18n.close"
+      @update:visible="emit('close')"
     >
-      <div class="gp-dialog gp-reflog-dialog">
-        <div class="gp-dialog-header">
-          <span class="gp-dialog-title">{{ i18n.reflogTitle }}</span>
-          <button
-            class="vp-btn vp-btn--ghost vp-btn--xs"
-            @click="emit('close')"
-          >
-            <Icon
-              icon="mdi:close"
-              height="10"
-            />
-          </button>
+      <template #header="{ headerId }">
+        <DialogHeading
+          :title="i18n.reflogTitle"
+          :title-id="headerId"
+        />
+      </template>
+
+      <div class="gp-dialog-body">
+        <p class="gp-reflog-hint">{{ i18n.reflogHint }}</p>
+
+        <div
+          v-if="loading"
+          class="gp-loading"
+        >
+          <Loader />
         </div>
 
-        <div class="gp-dialog-body">
-          <p class="gp-reflog-hint">{{ i18n.reflogHint }}</p>
+        <div
+          v-else-if="error"
+          class="gp-reflog-error"
+        >
+          <Icon
+            icon="mdi:alert-circle-outline"
+            height="12"
+          />
+          <span>{{ error }}</span>
+        </div>
 
+        <div
+          v-else-if="entries.length === 0"
+          class="gp-reflog-empty"
+        >{{ i18n.reflogEmpty }}</div>
+
+        <div
+          v-else
+          class="gp-reflog-list"
+        >
           <div
-            v-if="loading"
-            class="gp-loading"
+            v-for="(entry, index) in entries"
+            :key="`${entry.hash}-${index}`"
+            class="gp-reflog-row"
           >
-            <Loader />
-          </div>
-
-          <div
-            v-else-if="error"
-            class="gp-reflog-error"
-          >
-            <Icon
-              icon="mdi:alert-circle-outline"
-              height="12"
-            />
-            <span>{{ error }}</span>
-          </div>
-
-          <div
-            v-else-if="entries.length === 0"
-            class="gp-reflog-empty"
-          >{{ i18n.reflogEmpty }}</div>
-
-          <div
-            v-else
-            class="gp-reflog-list"
-          >
-            <div
-              v-for="(entry, index) in entries"
-              :key="`${entry.hash}-${index}`"
-              class="gp-reflog-row"
+            <span
+              class="gp-reflog-hash"
+              role="button"
+              tabindex="0"
+              :title="`${entry.hash}\n${i18n.copyHash}`"
+              :aria-label="i18n.copyHash"
+              @click="copyHash(entry.hash)"
+              @keydown.enter.prevent="copyHash(entry.hash)"
+              @keydown.space.prevent="copyHash(entry.hash)"
+            >{{ copiedHash === entry.hash ? i18n.copied : shortHash(entry.hash) }}</span>
+            <span
+              class="gp-reflog-subject"
+              :title="entry.subject"
+            >{{ entry.subject }}</span>
+            <span
+              class="gp-reflog-selector"
+              :title="entry.selector"
+            >{{ entry.selector }}</span>
+            <button
+              class="vp-btn vp-btn--ghost vp-btn--xs gp-reflog-restore"
+              :title="i18n.reflogRestore"
+              @click="emit('restore', entry)"
             >
-              <span
-                class="gp-reflog-hash"
-                role="button"
-                tabindex="0"
-                :title="`${entry.hash}\n${i18n.copyHash}`"
-                :aria-label="i18n.copyHash"
-                @click="copyHash(entry.hash)"
-                @keydown.enter.prevent="copyHash(entry.hash)"
-                @keydown.space.prevent="copyHash(entry.hash)"
-              >{{ copiedHash === entry.hash ? i18n.copied : shortHash(entry.hash) }}</span>
-              <span
-                class="gp-reflog-subject"
-                :title="entry.subject"
-              >{{ entry.subject }}</span>
-              <span
-                class="gp-reflog-selector"
-                :title="entry.selector"
-              >{{ entry.selector }}</span>
-              <button
-                class="vp-btn vp-btn--ghost vp-btn--xs gp-reflog-restore"
-                :title="i18n.reflogRestore"
-                @click="emit('restore', entry)"
-              >
-                <Icon
-                  icon="mdi:history"
-                  height="12"
-                />
-                <span>{{ i18n.reflogRestore }}</span>
-              </button>
-            </div>
+              <Icon
+                icon="mdi:history"
+                height="12"
+              />
+              <span>{{ i18n.reflogRestore }}</span>
+            </button>
           </div>
         </div>
       </div>
-    </div>
+    </Dialog>
   </Teleport>
 </template>
 
@@ -96,11 +91,12 @@
 import type { RefLogEntry } from "../../types"
 import { Icon } from "@iconify/vue"
 import { inject, onMounted, ref } from "vue"
+import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import Loader from "@/components/Loader.vue"
 import { copyToClipboard } from "@/utils/domUtils"
 import { getErrorMessage } from "@/utils/stringUtils"
 import { useKeyedCopyFeedback } from "../../composables/useCopyFeedback"
-import { useDialogClose } from "../../composables/useDialogClose"
 import { CARD_SERVICES_KEY } from "../../types"
 
 const props = defineProps<{
@@ -133,9 +129,6 @@ async function copyHash(hash: string): Promise<void> {
   if (!ok) return
   notifyCopied(hash)
 }
-
-// Esc 关闭统一走 useDialogClose（父层 v-if 控制挂载，挂载即可见；只读弹窗没有进行中的写操作需要拦截）
-useDialogClose({ onClose: () => emit("close") })
 
 onMounted(async () => {
   try {

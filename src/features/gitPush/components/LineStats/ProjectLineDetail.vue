@@ -1,95 +1,89 @@
 <!-- gitPush 项目行数详情弹窗：点击项目行弹出，展示该项目的文件存量行数明细（数据由 getFileLines 提供） -->
 <template>
-  <Transition name="gp-dialog-fade">
-    <!-- 遮罩/层级/基准字号取自共享基座 .gp-mask，本地仅保留弹窗尺寸与进出场缩放 -->
-    <div
-      ref="rootRef"
-      tabindex="-1"
-      class="gp-mask"
-      @keydown.escape="emit('close')"
-      @click.self="emit('close')"
+  <Teleport to="body">
+    <Dialog
+      class="pld-dialog"
+      :visible="true"
+      :dismissable-mask="true"
+      :close-label="i18n.close"
+      @update:visible="emit('close')"
     >
-      <div class="pld-dialog">
-        <!-- 弹窗头部：项目名 + 刷新 + 关闭 -->
-        <div class="pld-header">
-          <div class="pld-title-wrap">
-            <span class="pld-title">{{ projectName }}</span>
-            <span class="pld-title-sub">{{ i18n.lineDetailTitleHint }}</span>
-            <!-- 当前总行数 chip："当前总行数" + 存量数值（等宽数字，tooltip 说明口径；旧缓存缺失显示 —） -->
+      <template #header="{ headerId }">
+        <!-- 弹窗头部：项目名 + 说明；关闭由共享 Dialog 承担 -->
+        <DialogHeading
+          :title="projectName"
+          :title-id="headerId"
+          :context="i18n.lineDetailTitleHint"
+        />
+      </template>
+      <template #header-actions>
+        <!-- 当前总行数 chip："当前总行数" + 存量数值（等宽数字，tooltip 说明口径；旧缓存缺失显示 —） -->
+        <span
+          class="pld-total"
+          :title="i18n.lineStatsTotalHint"
+        >
+          <span class="pld-total-label">{{ i18n.lineStatsTotalLines }}</span>
+          <span class="pld-total-value">{{ totalLines?.toLocaleString() ?? "—" }}</span>
+        </span>
+        <!-- 刷新按钮：重扫该项目存量行数（刷新中转为 loading 占位） -->
+        <Button
+          icon="refresh"
+          size="xsmall"
+          variant="ghost"
+          :text="true"
+          :loading="refreshing"
+          :title="i18n.lineDetailRefreshHint"
+          @click="refreshProject(projectId)"
+        />
+      </template>
+
+      <!-- 内容区（滚动容器：吸顶表头以本容器为滚动祖先） -->
+      <div class="pld-body pld-body--single">
+        <EmptyState
+          v-if="fileRows.length === 0"
+          icon="mdi:file-document-outline"
+          :text="i18n.lineDetailFileEmpty"
+        />
+        <template v-else>
+          <!-- 表头：路径 / 行数 / 占比（存量口径，全部来自 getFileLines） -->
+          <div class="pld-table-head pld-table-head--simple">
+            <span class="pld-cell pld-cell--rank">#</span>
+            <span class="pld-cell pld-cell--file">{{ i18n.lineDetailFileColumn }}</span>
+            <!-- 表头列："总行数"（该文件当前存量行数，tooltip 说明口径） -->
             <span
-              class="pld-total"
+              class="pld-cell pld-cell--total"
               :title="i18n.lineStatsTotalHint"
-            >
-              <span class="pld-total-label">{{ i18n.lineStatsTotalLines }}</span>
-              <span class="pld-total-value">{{ totalLines?.toLocaleString() ?? "—" }}</span>
+            >{{ i18n.analysisLineTotal }}</span>
+            <!-- 表头列："占比"（该文件行数占项目总行数的百分比） -->
+            <span
+              class="pld-cell pld-cell--share"
+              :title="i18n.lineStatsTotalShareHint"
+            >{{ i18n.lineDetailShare }}</span>
+          </div>
+          <!-- 文件行（按存量行数降序；不可读文件行数为 — 并排在末尾） -->
+          <div
+            v-for="(row, idx) in fileRows"
+            :key="row.path"
+            class="pld-file-row pld-file-row--simple"
+          >
+            <span class="pld-cell pld-cell--rank">{{ idx + 1 }}</span>
+            <span
+              class="pld-cell pld-cell--file"
+              :title="row.path"
+            >{{ row.path }}</span>
+            <span class="pld-cell pld-cell--total">{{ row.totalLines?.toLocaleString() ?? "—" }}</span>
+            <span class="pld-cell pld-cell--share">
+              <LineShareBar
+                :pct="row.pct"
+                :share="row.share"
+              />
             </span>
           </div>
-          <!-- 刷新按钮：重扫该项目存量行数（刷新中转为 loading 占位） -->
-          <Button
-            icon="refresh"
-            size="xsmall"
-            variant="ghost"
-            :text="true"
-            :loading="refreshing"
-            :title="i18n.lineDetailRefreshHint"
-            @click="refreshProject(projectId)"
-          />
-          <Button
-            icon="close"
-            size="xsmall"
-            variant="ghost"
-            :text="true"
-            :title="i18n.close"
-            @click="emit('close')"
-          />
-        </div>
+        </template>
+      </div>
 
-        <!-- 内容区（滚动容器：吸顶表头以本容器为滚动祖先） -->
-        <div class="pld-body pld-body--single">
-          <EmptyState
-            v-if="fileRows.length === 0"
-            icon="mdi:file-document-outline"
-            :text="i18n.lineDetailFileEmpty"
-          />
-          <template v-else>
-            <!-- 表头：路径 / 行数 / 占比（存量口径，全部来自 getFileLines） -->
-            <div class="pld-table-head pld-table-head--simple">
-              <span class="pld-cell pld-cell--rank">#</span>
-              <span class="pld-cell pld-cell--file">{{ i18n.lineDetailFileColumn }}</span>
-              <!-- 表头列："总行数"（该文件当前存量行数，tooltip 说明口径） -->
-              <span
-                class="pld-cell pld-cell--total"
-                :title="i18n.lineStatsTotalHint"
-              >{{ i18n.analysisLineTotal }}</span>
-              <!-- 表头列："占比"（该文件行数占项目总行数的百分比） -->
-              <span
-                class="pld-cell pld-cell--share"
-                :title="i18n.lineStatsTotalShareHint"
-              >{{ i18n.lineDetailShare }}</span>
-            </div>
-            <!-- 文件行（按存量行数降序；不可读文件行数为 — 并排在末尾） -->
-            <div
-              v-for="(row, idx) in fileRows"
-              :key="row.path"
-              class="pld-file-row pld-file-row--simple"
-            >
-              <span class="pld-cell pld-cell--rank">{{ idx + 1 }}</span>
-              <span
-                class="pld-cell pld-cell--file"
-                :title="row.path"
-              >{{ row.path }}</span>
-              <span class="pld-cell pld-cell--total">{{ row.totalLines?.toLocaleString() ?? "—" }}</span>
-              <span class="pld-cell pld-cell--share">
-                <LineShareBar
-                  :pct="row.pct"
-                  :share="row.share"
-                />
-              </span>
-            </div>
-          </template>
-        </div>
-
-        <!-- 底部操作栏：关闭 -->
+      <!-- 底部操作栏：关闭 -->
+      <template #footer>
         <div class="pld-footer">
           <Button
             variant="ghost"
@@ -98,19 +92,20 @@
             @click="emit('close')"
           >{{ i18n.close }}</Button>
         </div>
-      </div>
-    </div>
-  </Transition>
+      </template>
+    </Dialog>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
 // gitPush 项目行数详情弹窗（文件存量行数明细；原「作者明细」Tab 依赖 numstat 增删聚合，已随口径调整移除）
 import { computed } from "vue"
 import Button from "@/components/Button.vue"
+import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import EmptyState from "../common/EmptyState.vue"
 import LineShareBar from "../common/LineShareBar.vue"
 import { shouldIncludeFile } from "../../reportMetrics"
-import { useDialogKeyboard } from "../../composables/useDialogKeyboard"
 import { maxOf } from "../../utils"
 
 const props = defineProps<{
@@ -165,10 +160,6 @@ const fileRows = computed<FileRow[]>(() => {
     .sort((a, b) => (b.totalLines ?? -1) - (a.totalLines ?? -1) || a.path.localeCompare(b.path))
 })
 
-// ⚠️ `rootRef` 必须保留为本地绑定：模板 `ref="rootRef"` 依赖它把根节点交给 composable 聚焦。
-// TS 看不到「模板里的使用」，故以 void 显式消费，避免 noUnusedLocals 误判（下同各弹窗）。
-const { rootRef } = useDialogKeyboard()
-void rootRef
 </script>
 
 <style lang="scss">

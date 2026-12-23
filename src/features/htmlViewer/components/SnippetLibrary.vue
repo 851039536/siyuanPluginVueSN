@@ -1,150 +1,141 @@
 <!-- HTML展示 - 片段库浏览弹窗（分类筛选/搜索/卡片网格） -->
 <template>
   <Teleport to="body">
-    <Transition name="fade">
-      <div
-        v-if="visible"
-        class="html-viewer-overlay modal-overlay"
-        @click="emit('update:visible', false)"
-      >
-        <Transition name="scale">
-          <div
-            v-if="visible"
-            class="html-viewer-dialog"
-            @click.stop
+    <Dialog
+      class="html-viewer-dialog"
+      :visible="visible"
+      size="large"
+      :close-on-escape="closeOnEscape"
+      dismissable-mask
+      @update:visible="emit('update:visible', $event)"
+    >
+      <template #header="{ headerId }">
+        <DialogHeading
+          title="HTML 片段库"
+          :title-id="headerId"
+        >
+          <template #icon>
+            <Icon
+              icon="mdi:folder"
+              height="16"
+            />
+          </template>
+        </DialogHeading>
+      </template>
+      <div class="dialog-body">
+        <!-- 分类筛选 -->
+        <div class="category-filter">
+          <div class="category-chips">
+            <button
+              v-for="cat in allCategoryChips"
+              :key="cat.id"
+              class="category-chip"
+              :class="{ active: selectedCategory === cat.id }"
+              :style="{ '--cat-color': cat.color }"
+              @click="selectedCategory = cat.id"
+            >
+              <span
+                class="chip-dot"
+                :style="{ backgroundColor: cat.color }"
+              ></span>
+              {{ cat.name }}
+            </button>
+          </div>
+          <Button
+            icon="settings"
+            variant="ghost"
+            size="xsmall"
+            title="管理分类"
+            @click="emit('manage-categories')"
+          />
+        </div>
+
+        <!-- 搜索 -->
+        <div class="snippet-controls">
+          <IconWrapper
+            name="search"
+            :size="16"
+            class="search-icon"
+          />
+          <Input
+            v-model="searchQuery"
+            type="text"
+            placeholder="搜索片段名称..."
+            size="xsmall"
+          />
+          <Button
+            icon="add"
+            variant="primary"
+            size="xsmall"
+            @click="emit('create-snippet')"
           >
-            <div class="dialog-header">
-              <div class="header-title">
-                <IconWrapper
-                  name="folder"
-                  :size="22"
-                />
-                <h2>HTML 片段库</h2>
-              </div>
+            新建片段
+          </Button>
+        </div>
+
+        <!-- 片段列表 -->
+        <div class="snippet-grid">
+          <div
+            v-for="snippet in filteredSnippets"
+            :key="snippet.id"
+            class="snippet-card"
+          >
+            <div class="snippet-header">
+              <h3>{{ snippet.name }}</h3>
+              <span
+                class="snippet-category-tag"
+                :style="{
+                  backgroundColor: `${getCategoryById(snippet.category)?.color}20`,
+                  color: getCategoryById(snippet.category)?.color,
+                }"
+              >
+                {{ getCategoryById(snippet.category)?.name || '未分类' }}
+              </span>
+            </div>
+            <div class="snippet-preview-mini">
+              <iframe
+                class="mini-preview-iframe"
+                sandbox="allow-scripts"
+                :srcdoc="getPreviewHtml(snippet.content)"
+              ></iframe>
+            </div>
+            <div class="snippet-meta">
+              <span class="snippet-time">{{ formatTime(snippet.updatedAt) }}</span>
+            </div>
+            <div class="snippet-actions">
               <Button
-                icon="close"
                 variant="ghost"
                 size="xsmall"
-                @click="emit('update:visible', false)"
+                @click="emit('load-snippet', snippet)"
+              >
+                加载
+              </Button>
+              <Button
+                variant="ghost"
+                size="xsmall"
+                @click="emit('edit-snippet', snippet)"
+              >
+                编辑
+              </Button>
+              <Button
+                icon="delete"
+                variant="ghost"
+                size="xsmall"
+                title="删除"
+                @click="emit('delete-snippet', snippet.id)"
               />
             </div>
-            <div class="dialog-body">
-              <!-- 分类筛选 -->
-              <div class="category-filter">
-                <div class="category-chips">
-                  <button
-                    v-for="cat in allCategoryChips"
-                    :key="cat.id"
-                    class="category-chip"
-                    :class="{ active: selectedCategory === cat.id }"
-                    :style="{ '--cat-color': cat.color }"
-                    @click="selectedCategory = cat.id"
-                  >
-                    <span
-                      class="chip-dot"
-                      :style="{ backgroundColor: cat.color }"
-                    ></span>
-                    {{ cat.name }}
-                  </button>
-                </div>
-                <Button
-                  icon="settings"
-                  variant="ghost"
-                  size="xsmall"
-                  title="管理分类"
-                  @click="emit('manage-categories')"
-                />
-              </div>
-
-              <!-- 搜索 -->
-              <div class="snippet-controls">
-                <IconWrapper
-                  name="search"
-                  :size="16"
-                  class="search-icon"
-                />
-                <Input
-                  v-model="searchQuery"
-                  type="text"
-                  placeholder="搜索片段名称..."
-                  size="xsmall"
-                />
-                <Button
-                  icon="add"
-                  variant="primary"
-                  size="xsmall"
-                  @click="emit('create-snippet')"
-                >
-                  新建片段
-                </Button>
-              </div>
-
-              <!-- 片段列表 -->
-              <div class="snippet-grid">
-                <div
-                  v-for="snippet in filteredSnippets"
-                  :key="snippet.id"
-                  class="snippet-card"
-                >
-                  <div class="snippet-header">
-                    <h3>{{ snippet.name }}</h3>
-                    <span
-                      class="snippet-category-tag"
-                      :style="{
-                        backgroundColor: `${getCategoryById(snippet.category)?.color}20`,
-                        color: getCategoryById(snippet.category)?.color,
-                      }"
-                    >
-                      {{ getCategoryById(snippet.category)?.name || '未分类' }}
-                    </span>
-                  </div>
-                  <div class="snippet-preview-mini">
-                    <iframe
-                      class="mini-preview-iframe"
-                      sandbox="allow-scripts"
-                      :srcdoc="getPreviewHtml(snippet.content)"
-                    ></iframe>
-                  </div>
-                  <div class="snippet-meta">
-                    <span class="snippet-time">{{ formatTime(snippet.updatedAt) }}</span>
-                  </div>
-                  <div class="snippet-actions">
-                    <Button
-                      variant="ghost"
-                      size="xsmall"
-                      @click="emit('load-snippet', snippet)"
-                    >
-                      加载
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="xsmall"
-                      @click="emit('edit-snippet', snippet)"
-                    >
-                      编辑
-                    </Button>
-                    <Button
-                      icon="delete"
-                      variant="ghost"
-                      size="xsmall"
-                      title="删除"
-                      @click="emit('delete-snippet', snippet.id)"
-                    />
-                  </div>
-                </div>
-
-                <div
-                  v-if="filteredSnippets.length === 0"
-                  class="no-snippets"
-                >
-                  {{ searchQuery ? '未找到匹配的片段' : '暂无HTML片段，点击新建' }}
-                </div>
-              </div>
-            </div>
           </div>
-        </Transition>
+
+          <div
+            v-if="filteredSnippets.length === 0"
+            class="no-snippets"
+          >
+            {{ searchQuery ? '未找到匹配的片段' : '暂无HTML片段，点击新建' }}
+          </div>
+        </div>
       </div>
-    </Transition>
+    </Dialog>
   </Teleport>
 </template>
 
@@ -157,7 +148,10 @@ import {
   computed,
   ref,
 } from "vue"
+import { Icon } from "@iconify/vue"
 import Button from "@/components/Button.vue"
+import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import IconWrapper from "@/components/IconWrapper.vue"
 import Input from "@/components/Input.vue"
 
@@ -165,9 +159,13 @@ interface Props {
   visible: boolean
   snippets: HtmlSnippet[]
   categories: HtmlCategory[]
+  /** 是否响应 Esc 关闭（由主弹窗按子弹窗层级传入，默认开启） */
+  closeOnEscape?: boolean
 }
 
-const props = defineProps<Props>()
+const props = withDefaults(defineProps<Props>(), {
+  closeOnEscape: true,
+})
 
 const emit = defineEmits<{
   (e: "update:visible", value: boolean): void

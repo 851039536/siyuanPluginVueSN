@@ -3,95 +3,106 @@
 -->
 <template>
   <Teleport to="body">
-    <Transition name="wn-dialog-fade">
-      <div
-        v-if="visible"
-        class="wn-mask"
-        @click.self="handleClose"
-      >
-        <div
-          class="wn-dialog wn-category-manager"
-          @click.stop
-        >
-          <div class="wn-dialog-header">
-            <!-- 管理类别 -->
-            <h3>{{ i18n.manageCategories }}</h3>
-            <Button
-              icon="close"
-              variant="ghost"
-              size="xsmall"
-              @click="handleClose"
+    <Dialog
+      class="wn-dialog wn-category-manager"
+      :visible="visible"
+      size="small"
+      :dismissable-mask="!busy"
+      :close-on-escape="!busy"
+      @update:visible="handleDialogVisible"
+    >
+      <template #header="{ headerId }">
+        <!-- 管理类别 -->
+        <DialogHeading
+          :title="i18n.manageCategories"
+          :title-id="headerId"
+        />
+      </template>
+      <!-- 添加 / 删除进行中禁止关闭：在共享动作位内覆盖关闭按钮，保留忙碌态 -->
+      <template #closebutton>
+        <Button
+          variant="ghost"
+          size="xsmall"
+          dense
+          icon="close"
+          title="关闭"
+          aria-label="关闭"
+          :disabled="busy"
+          @click="handleClose"
+        />
+      </template>
+      <div class="wn-dialog-body">
+        <div class="wn-add-category-row">
+          <!-- 类别名称 -->
+          <Input
+            v-model="catName"
+            type="text"
+            :placeholder="i18n.categoryName"
+            size="small"
+          />
+          <div class="color-picker">
+            <button
+              v-for="color in PRESET_CATEGORY_COLORS"
+              :key="color"
+              class="color-option"
+              :class="{ selected: catColor === color }"
+              :style="{ backgroundColor: color }"
+              @click="catColor = color"
             />
           </div>
-          <div class="wn-dialog-body">
-            <div class="wn-add-category-row">
-              <!-- 类别名称 -->
-              <Input
-                v-model="catName"
-                type="text"
-                :placeholder="i18n.categoryName"
-                size="small"
-              />
-              <div class="color-picker">
-                <button
-                  v-for="color in PRESET_CATEGORY_COLORS"
-                  :key="color"
-                  class="color-option"
-                  :class="{ selected: catColor === color }"
-                  :style="{ backgroundColor: color }"
-                  @click="catColor = color"
-                />
-              </div>
-              <!-- 添加 -->
-              <Button
-                icon="add"
-                variant="primary"
-                size="xsmall"
-                :disabled="!catName.trim()"
-                :loading="saving"
-                @click="handleAdd"
-              >
-                {{ i18n.add }}
-              </Button>
-            </div>
-            <div class="wn-category-list">
-              <div
-                v-for="cat in categories"
-                :key="cat.id"
-                class="wn-category-row"
-              >
-                <span
-                  class="cat-dot"
-                  :style="{ backgroundColor: cat.color }"
-                ></span>
-                <span class="cat-name">{{ cat.name }}</span>
-                <Button
-                  v-if="cat.id !== DEFAULT_CATEGORY_ID"
-                  icon="delete"
-                  variant="ghost"
-                  size="xsmall"
-                  :loading="removingId === cat.id"
-                  @click="handleRemove(cat.id)"
-                />
-                <!-- 默认分类标记 -->
-                <span
-                  v-else
-                  class="default-badge"
-                >{{ i18n.defaultBadge }}</span>
-              </div>
-            </div>
+          <!-- 添加 -->
+          <Button
+            icon="add"
+            variant="primary"
+            size="xsmall"
+            :disabled="!catName.trim()"
+            :loading="saving"
+            @click="handleAdd"
+          >
+            {{ i18n.add }}
+          </Button>
+        </div>
+        <div class="wn-category-list">
+          <div
+            v-for="cat in categories"
+            :key="cat.id"
+            class="wn-category-row"
+          >
+            <span
+              class="cat-dot"
+              :style="{ backgroundColor: cat.color }"
+            ></span>
+            <span class="cat-name">{{ cat.name }}</span>
+            <Button
+              v-if="cat.id !== DEFAULT_CATEGORY_ID"
+              icon="delete"
+              variant="ghost"
+              size="xsmall"
+              :loading="removingId === cat.id"
+              @click="handleRemove(cat.id)"
+            />
+            <!-- 默认分类标记 -->
+            <span
+              v-else
+              class="default-badge"
+            >{{ i18n.defaultBadge }}</span>
           </div>
         </div>
       </div>
-    </Transition>
+    </Dialog>
   </Teleport>
 </template>
 
 <script setup lang="ts">
 import type { I18n } from "../types"
-import { ref } from "vue"
+import {
+  computed,
+  ref,
+} from "vue"
 import { showMessage } from "siyuan"
 import Button from "@/components/Button.vue"
+import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import Input from "@/components/Input.vue"
 import {
   DEFAULT_CATEGORY_ID,
@@ -116,6 +127,8 @@ const catName = ref("")
 const catColor = ref<string>(PRESET_CATEGORY_COLORS[0])
 const saving = ref(false)
 const removingId = ref<string | null>(null)
+/** 添加 / 删除进行中：禁止关闭（与原 handleClose 的拦截一致） */
+const busy = computed(() => saving.value || removingId.value !== null)
 
 const resetForm = () => {
   catName.value = ""
@@ -162,6 +175,11 @@ const handleClose = () => {
   if (saving.value || removingId.value) return
   resetForm()
   emit("close")
+}
+
+/** 共享 Dialog 的关闭请求（遮罩 / 关闭按钮 / Esc）统一回到原忙碌保护 */
+const handleDialogVisible = (next: boolean): void => {
+  if (!next) handleClose()
 }
 </script>
 

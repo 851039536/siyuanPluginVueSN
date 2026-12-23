@@ -60,37 +60,16 @@
   background: transparent;
 }
 
-// ==================== 弹窗遮罩（收藏命名 / 改名） ====================
+// ==================== 收藏命名 / 改名弹窗（外壳由共享 Dialog 承担） ====================
 
-.mb-dialog-mask {
-  @include si-overlay(11000);
-
-  // 弹窗遮罩显式基准字号
-  font-size: $t-xs;
+// 保留原收藏弹窗宽度 min(360px, 80vw)（覆盖共享 Dialog 的 small 档宽度）
+.si-dialog.mb-favorite-dialog {
+  --si-dialog-width: min(360px, 80vw);
 }
 
-.mb-dialog-panel {
-  display: flex;
-  flex-direction: column;
-  width: min(360px, 80vw);
-  background: var(--b3-theme-background);
-  border: 1px solid $c-border;
-  border-radius: $r-base;
-  overflow: hidden;
-}
-
-.mb-dialog-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: $s-3 $s-4;
-  border-bottom: 1px solid $c-border;
-}
-
-.mb-dialog-title {
-  font-size: $t-xs;
-  font-weight: $fw-semibold;
-  color: var(--b3-theme-on-background);
+// 内容区 padding 归零：由原 .mb-dialog-body 负责内边距
+.si-dialog.mb-favorite-dialog .si-dialog__content {
+  padding: 0;
 }
 
 .mb-dialog-body {
@@ -119,12 +98,4 @@
   &:focus {
     border-color: $c-info;
   }
-}
-
-.mb-dialog-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: $s-2;
-  padding: $s-3 $s-4;
-  border-top: 1px solid $c-border;
 }

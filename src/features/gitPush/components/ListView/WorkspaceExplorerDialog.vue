@@ -8,14 +8,18 @@
       :visible="true"
       size="large"
       :draggable="true"
-      :closable="false"
       :aria-label="i18n.workspaceFilesTitle"
       @update:visible="emit('close')"
     >
       <!-- 标题行：图标 + 标题 + 项目名 + 关闭 -->
       <template #header="{ headerId }">
-        <div class="we-header">
-          <div class="we-title-row">
+        <DialogHeading
+          :title="i18n.workspaceFilesTitle"
+          :title-id="headerId"
+          :context="project.name"
+          :context-title="projectPath"
+        >
+          <template #icon>
             <!-- 拖拽提示（tooltip："按住标题栏拖动窗口"；标题栏任意空白处均可拖动） -->
             <Icon
               icon="mdi:drag-vertical"
@@ -27,24 +31,8 @@
               icon="mdi:file-tree-outline"
               height="12"
             />
-            <span
-              :id="headerId"
-              class="we-title"
-            >{{ i18n.workspaceFilesTitle }}</span>
-            <span
-              class="we-subtitle"
-              :title="projectPath"
-            >{{ project.name }}</span>
-          </div>
-          <Button
-            variant="ghost"
-            size="xsmall"
-            dense
-            icon="close"
-            :title="i18n.close"
-            @click="emit('close')"
-          />
-        </div>
+          </template>
+        </DialogHeading>
       </template>
 
       <!-- 工具栏：模式切换 +（文件）路径筛选 /（内容）关键词 + 计数 + 刷新 -->
@@ -306,6 +294,7 @@ import { useWorkspaceSearch } from "../../composables/useWorkspaceSearch"
 import { WORKSPACE_SEARCH_MAX_FILES } from "../../utils/workspaceSearch"
 import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import Input from "@/components/Input.vue"
 import Splitter from "@/components/Splitter.vue"
 import SplitterPanel from "@/components/SplitterPanel.vue"

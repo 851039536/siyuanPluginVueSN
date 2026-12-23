@@ -1,266 +1,261 @@
 <!-- gitPush 提交审阅 / 提交信息修正弹窗（同一窗体两页签：修正提交信息 / 改动审阅） -->
 <template>
   <Teleport to="body">
-    <div
-      class="gp-mask"
-      @click.self="$emit('close')"
+    <Dialog
+      class="gp-fix-dialog"
+      :class="{ 'gp-fix-dialog--wide': contentTab === 'diff' }"
+      :visible="true"
+      :dismissable-mask="true"
+      :close-label="i18n.close"
+      @update:visible="emit('close')"
     >
-      <div
-        class="gp-dialog gp-fix-dialog"
-        :class="{ 'gp-fix-dialog--wide': contentTab === 'diff' }"
-      >
-        <div class="gp-dialog-header">
-          <!-- 同一窗体两个页签：修正提交信息 / 改动审阅（不再叠第二层弹窗） -->
-          <div
-            class="gp-review-tabs"
-            role="tablist"
-          >
-            <button
-              type="button"
-              role="tab"
-              class="gp-review-tab"
-              :class="{ 'is-active': contentTab === 'fix' }"
-              :aria-selected="contentTab === 'fix'"
-              @click="contentTab = 'fix'"
-            >
-              {{ i18n.ruleFixTitle }}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              class="gp-review-tab"
-              :class="{ 'is-active': contentTab === 'diff' }"
-              :aria-selected="contentTab === 'diff'"
-              :disabled="loading || !project"
-              @click="openReviewTab"
-            >
-              {{ i18n.diffStreamTitle }}
-            </button>
-          </div>
+      <template #header="{ headerId }">
+        <!-- 同一窗体两个页签：修正提交信息 / 改动审阅（不再叠第二层弹窗） -->
+        <div
+          :id="headerId"
+          class="gp-review-tabs"
+          role="tablist"
+        >
           <button
-            class="vp-btn vp-btn--ghost vp-btn--xs"
-            @click="$emit('close')"
+            type="button"
+            role="tab"
+            class="gp-review-tab"
+            :class="{ 'is-active': contentTab === 'fix' }"
+            :aria-selected="contentTab === 'fix'"
+            @click="contentTab = 'fix'"
           >
-            <Icon
-              icon="mdi:close"
-              height="10"
-            />
+            {{ i18n.ruleFixTitle }}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="gp-review-tab"
+            :class="{ 'is-active': contentTab === 'diff' }"
+            :aria-selected="contentTab === 'diff'"
+            :disabled="loading || !project"
+            @click="openReviewTab"
+          >
+            {{ i18n.diffStreamTitle }}
           </button>
         </div>
+      </template>
 
+      <div
+        class="gp-dialog-body"
+        :class="{ 'gp-fix-body--review': contentTab === 'diff' }"
+      >
+        <!-- 加载中 -->
         <div
-          class="gp-dialog-body"
-          :class="{ 'gp-fix-body--review': contentTab === 'diff' }"
+          v-if="contentTab === 'fix' && loading"
+          class="gp-loading"
         >
-          <!-- 加载中 -->
+          <Loader />
+        </div>
+
+        <template v-else-if="contentTab === 'fix'">
+          <!-- 项目信息 + 提交 hash（完整 40 位，word-break 防溢出；悬停复制） -->
+          <div class="gp-fix-meta">
+            <span class="gp-fix-project">{{ project?.name || target.projectName }}</span>
+            <span
+              class="gp-fix-hash"
+              role="button"
+              tabindex="0"
+              :title="i18n.copyHash"
+              :aria-label="i18n.copyHash"
+              @click="copyHash"
+              @keydown.enter.prevent="copyHash"
+              @keydown.space.prevent="copyHash"
+            >{{ copied ? i18n.copied : target.hash }}</span>
+            <span
+              v-if="target.reason"
+              class="gp-fix-reason"
+              :title="ruleReasonDesc(target.reason, i18n)"
+            >{{ ruleReasonText(target.reason, i18n) }}</span>
+            <!-- 该提交的变更规模（文件数 / +插入 / −删除）：修正前先看清这次改动有多大；merge 无此数据 -->
+            <span
+              v-if="commitStat"
+              class="gp-fix-stat"
+            >
+              <span>{{ tf("commitStatFiles", commitStat.files) }}</span>
+              <span class="gp-fix-stat-sep">·</span>
+              <span class="gp-fix-stat-add">{{ tf("commitStatInsertions", commitStat.insertions) }}</span>
+              <span class="gp-fix-stat-sep">·</span>
+              <span class="gp-fix-stat-del">{{ tf("commitStatDeletions", commitStat.deletions) }}</span>
+            </span>
+          </div>
+
+          <!-- 原提交信息（完整多行原文；提交日志的 %s 会折叠多行，故 init 时用 %B 重取） -->
+          <div class="gp-fix-block">
+            <!-- 标签："原提交信息" -->
+            <label class="gp-label">{{ i18n.ruleFixOriginal }}</label>
+            <pre class="gp-fix-original">{{ fullMessage || target.message }}</pre>
+          </div>
+
+          <!-- 新提交信息 -->
+          <div class="gp-fix-block">
+            <!-- 标签："新提交信息" -->
+            <label class="gp-label">{{ i18n.ruleFixNewLabel }}</label>
+            <textarea
+              v-model="newMessage"
+              class="gp-fix-input"
+              rows="4"
+              :placeholder="i18n.ruleFixNewPlaceholder"
+            />
+            <!-- 不合规提示（悬停显示该规则的判定说明与改法） -->
+            <span
+              v-if="validationReason"
+              class="gp-fix-invalid"
+              :title="ruleReasonDesc(validationReason, i18n)"
+            >{{ ruleReasonText(validationReason, i18n) }}</span>
+          </div>
+
+          <!-- 该提交修改的文件清单（辅助理解改动范围；行点击可查看差异） -->
+          <div class="gp-fix-files">
+            <CommitFilesList
+              v-if="project"
+              :i18n="i18n"
+              :project="project"
+              :hash="target.hash"
+              :heading-text="i18n.commitFilesTitle"
+              :list-height="170"
+              :auto-open-diff="false"
+              @open-diff="openReviewAt"
+            />
+          </div>
+
+          <!-- 历史重写警告 -->
           <div
-            v-if="contentTab === 'fix' && loading"
+            v-if="isHistoryCommit && workingTreeClean"
+            class="gp-fix-warning"
+          >
+            <Icon
+              icon="mdi:alert-circle-outline"
+              height="12"
+            />
+            <span>{{ i18n.ruleFixForcePushHint }}</span>
+          </div>
+
+          <!-- 可编辑状态提示 -->
+          <div
+            v-if="!canAmend"
+            class="gp-fix-warning"
+          >
+            <Icon
+              icon="mdi:alert-circle-outline"
+              height="12"
+            />
+            <span>{{ amendBlockedReason }}</span>
+          </div>
+
+          <!-- 提交时间策略勾选（radio 单选，保存时直接按此执行并持久化） -->
+          <div class="gp-fix-block">
+            <!-- 标签："提交时间" -->
+            <label class="gp-label">{{ i18n.ruleFixDateChoice }}</label>
+            <div class="gp-fix-date-options">
+              <!-- 二值 radio（binary 模式：modelValue 直接即选中值，无需 value） -->
+              <RadioButton
+                class="gp-fix-date-radio"
+                binary
+                name="gp-fix-date-choice"
+                :model-value="preserveDate"
+                size="xsmall"
+                :label="i18n.ruleFixPreserveDate"
+                @update:model-value="onDateChoiceChange(true)"
+              />
+              <RadioButton
+                class="gp-fix-date-radio"
+                binary
+                name="gp-fix-date-choice"
+                :model-value="!preserveDate"
+                size="xsmall"
+                :label="i18n.ruleFixDefaultDate"
+                @update:model-value="onDateChoiceChange(false)"
+              />
+            </div>
+          </div>
+
+          <!-- 历史提交重写耗时提示（仅保存历史提交时显示，明确等待原因；有进度时显示计数 + 进度条） -->
+          <div
+            v-if="saving && isHistoryCommit"
+            class="gp-fix-warning"
+          >
+            <Icon
+              icon="mdi:alert-circle-outline"
+              height="12"
+            />
+            <span>{{ rewriteProgress ? i18n.ruleFixRewritingProgress.replace("{0}", String(rewriteProgress.current)).replace("{1}", String(rewriteProgress.total)) : i18n.ruleFixRewriting }}</span>
+            <!-- 重写进度条（细条，宽度随计数实时更新） -->
+            <div class="gp-fix-progress">
+              <div
+                class="gp-fix-progress-bar"
+                :style="{ width: `${rewriteProgress ? Math.round(rewriteProgress.current / rewriteProgress.total * 100) : 0}%` }"
+              />
+            </div>
+          </div>
+
+          <!-- AI 生成失败提示 -->
+          <div
+            v-if="aiError"
+            class="gp-fix-warning gp-fix-warning--error"
+          >
+            <Icon
+              icon="mdi:alert-circle-outline"
+              height="12"
+            />
+            <span>{{ aiError }}</span>
+          </div>
+
+          <!-- AI 未返回有效格式、已降级启发式修正的提示（非错误，提醒核对内容） -->
+          <div
+            v-if="aiNote"
+            class="gp-fix-warning"
+          >
+            <Icon
+              icon="mdi:information-outline"
+              height="12"
+            />
+            <span>{{ aiNote }}</span>
+          </div>
+        </template>
+
+        <!-- 同一窗体内的改动审阅页：左侧目录树 + 右侧多文件连续流，只读 -->
+        <div
+          v-else
+          class="gp-review-pane"
+        >
+          <div
+            v-if="reviewLoading"
             class="gp-loading"
           >
             <Loader />
           </div>
-
-          <template v-else-if="contentTab === 'fix'">
-            <!-- 项目信息 + 提交 hash（完整 40 位，word-break 防溢出；悬停复制） -->
-            <div class="gp-fix-meta">
-              <span class="gp-fix-project">{{ project?.name || target.projectName }}</span>
-              <span
-                class="gp-fix-hash"
-                role="button"
-                tabindex="0"
-                :title="i18n.copyHash"
-                :aria-label="i18n.copyHash"
-                @click="copyHash"
-                @keydown.enter.prevent="copyHash"
-                @keydown.space.prevent="copyHash"
-              >{{ copied ? i18n.copied : target.hash }}</span>
-              <span
-                v-if="target.reason"
-                class="gp-fix-reason"
-                :title="ruleReasonDesc(target.reason, i18n)"
-              >{{ ruleReasonText(target.reason, i18n) }}</span>
-              <!-- 该提交的变更规模（文件数 / +插入 / −删除）：修正前先看清这次改动有多大；merge 无此数据 -->
-              <span
-                v-if="commitStat"
-                class="gp-fix-stat"
-              >
-                <span>{{ tf("commitStatFiles", commitStat.files) }}</span>
-                <span class="gp-fix-stat-sep">·</span>
-                <span class="gp-fix-stat-add">{{ tf("commitStatInsertions", commitStat.insertions) }}</span>
-                <span class="gp-fix-stat-sep">·</span>
-                <span class="gp-fix-stat-del">{{ tf("commitStatDeletions", commitStat.deletions) }}</span>
-              </span>
-            </div>
-
-            <!-- 原提交信息（完整多行原文；提交日志的 %s 会折叠多行，故 init 时用 %B 重取） -->
-            <div class="gp-fix-block">
-              <!-- 标签："原提交信息" -->
-              <label class="gp-label">{{ i18n.ruleFixOriginal }}</label>
-              <pre class="gp-fix-original">{{ fullMessage || target.message }}</pre>
-            </div>
-
-            <!-- 新提交信息 -->
-            <div class="gp-fix-block">
-              <!-- 标签："新提交信息" -->
-              <label class="gp-label">{{ i18n.ruleFixNewLabel }}</label>
-              <textarea
-                v-model="newMessage"
-                class="gp-fix-input"
-                rows="4"
-                :placeholder="i18n.ruleFixNewPlaceholder"
-              />
-              <!-- 不合规提示（悬停显示该规则的判定说明与改法） -->
-              <span
-                v-if="validationReason"
-                class="gp-fix-invalid"
-                :title="ruleReasonDesc(validationReason, i18n)"
-              >{{ ruleReasonText(validationReason, i18n) }}</span>
-            </div>
-
-            <!-- 该提交修改的文件清单（辅助理解改动范围；行点击可查看差异） -->
-            <div class="gp-fix-files">
-              <CommitFilesList
-                v-if="project"
-                :i18n="i18n"
-                :project="project"
-                :hash="target.hash"
-                :heading-text="i18n.commitFilesTitle"
-                :list-height="170"
-                :auto-open-diff="false"
-                @open-diff="openReviewAt"
-              />
-            </div>
-
-            <!-- 历史重写警告 -->
-            <div
-              v-if="isHistoryCommit && workingTreeClean"
-              class="gp-fix-warning"
-            >
-              <Icon
-                icon="mdi:alert-circle-outline"
-                height="12"
-              />
-              <span>{{ i18n.ruleFixForcePushHint }}</span>
-            </div>
-
-            <!-- 可编辑状态提示 -->
-            <div
-              v-if="!canAmend"
-              class="gp-fix-warning"
-            >
-              <Icon
-                icon="mdi:alert-circle-outline"
-                height="12"
-              />
-              <span>{{ amendBlockedReason }}</span>
-            </div>
-
-            <!-- 提交时间策略勾选（radio 单选，保存时直接按此执行并持久化） -->
-            <div class="gp-fix-block">
-              <!-- 标签："提交时间" -->
-              <label class="gp-label">{{ i18n.ruleFixDateChoice }}</label>
-              <div class="gp-fix-date-options">
-                <!-- 二值 radio（binary 模式：modelValue 直接即选中值，无需 value） -->
-                <RadioButton
-                  class="gp-fix-date-radio"
-                  binary
-                  name="gp-fix-date-choice"
-                  :model-value="preserveDate"
-                  size="xsmall"
-                  :label="i18n.ruleFixPreserveDate"
-                  @update:model-value="onDateChoiceChange(true)"
-                />
-                <RadioButton
-                  class="gp-fix-date-radio"
-                  binary
-                  name="gp-fix-date-choice"
-                  :model-value="!preserveDate"
-                  size="xsmall"
-                  :label="i18n.ruleFixDefaultDate"
-                  @update:model-value="onDateChoiceChange(false)"
-                />
-              </div>
-            </div>
-
-            <!-- 历史提交重写耗时提示（仅保存历史提交时显示，明确等待原因；有进度时显示计数 + 进度条） -->
-            <div
-              v-if="saving && isHistoryCommit"
-              class="gp-fix-warning"
-            >
-              <Icon
-                icon="mdi:alert-circle-outline"
-                height="12"
-              />
-              <span>{{ rewriteProgress ? i18n.ruleFixRewritingProgress.replace("{0}", String(rewriteProgress.current)).replace("{1}", String(rewriteProgress.total)) : i18n.ruleFixRewriting }}</span>
-              <!-- 重写进度条（细条，宽度随计数实时更新） -->
-              <div class="gp-fix-progress">
-                <div
-                  class="gp-fix-progress-bar"
-                  :style="{ width: `${rewriteProgress ? Math.round(rewriteProgress.current / rewriteProgress.total * 100) : 0}%` }"
-                />
-              </div>
-            </div>
-
-            <!-- AI 生成失败提示 -->
-            <div
-              v-if="aiError"
-              class="gp-fix-warning gp-fix-warning--error"
-            >
-              <Icon
-                icon="mdi:alert-circle-outline"
-                height="12"
-              />
-              <span>{{ aiError }}</span>
-            </div>
-
-            <!-- AI 未返回有效格式、已降级启发式修正的提示（非错误，提醒核对内容） -->
-            <div
-              v-if="aiNote"
-              class="gp-fix-warning"
-            >
-              <Icon
-                icon="mdi:information-outline"
-                height="12"
-              />
-              <span>{{ aiNote }}</span>
-            </div>
-          </template>
-
-          <!-- 同一窗体内的改动审阅页：左侧目录树 + 右侧多文件连续流，只读 -->
           <div
-            v-else
-            class="gp-review-pane"
+            v-else-if="reviewError"
+            class="gp-fix-warning gp-fix-warning--error"
           >
-            <div
-              v-if="reviewLoading"
-              class="gp-loading"
-            >
-              <Loader />
-            </div>
-            <div
-              v-else-if="reviewError"
-              class="gp-fix-warning gp-fix-warning--error"
-            >
-              <Icon
-                icon="mdi:alert-circle-outline"
-                height="12"
-              />
-              <span>{{ reviewError }}</span>
-            </div>
-            <CommitDiffReviewDialog
-              v-else-if="project"
-              embedded
-              :i18n="i18n"
-              :project="project"
-              :hash="target.hash"
-              :files="reviewFiles"
-              :focus-file="reviewFocus"
+            <Icon
+              icon="mdi:alert-circle-outline"
+              height="12"
             />
+            <span>{{ reviewError }}</span>
           </div>
+          <CommitDiffReviewDialog
+            v-else-if="project"
+            embedded
+            :i18n="i18n"
+            :project="project"
+            :hash="target.hash"
+            :files="reviewFiles"
+            :focus-file="reviewFocus"
+          />
         </div>
+      </div>
 
+      <template
+        v-if="contentTab === 'fix'"
+        #footer
+      >
         <div
-          v-if="contentTab === 'fix'"
           class="gp-dialog-footer"
         >
           <!-- 底部提示："AI 生成结果仅供参考" -->
@@ -307,8 +302,8 @@
             <span>{{ saving ? (isHistoryCommit ? i18n.ruleFixRewriting : i18n.ruleFixSaving) : i18n.ruleFixSave }}</span>
           </button>
         </div>
-      </div>
-    </div>
+      </template>
+    </Dialog>
   </Teleport>
 </template>
 
@@ -326,6 +321,7 @@ import {
   onMounted,
   ref,
 } from "vue"
+import Dialog from "@/components/Dialog.vue"
 import Loader from "@/components/Loader.vue"
 import RadioButton from "@/components/RadioButton.vue"
 import { copyToClipboard } from "@/utils/domUtils"
@@ -394,7 +390,8 @@ const {
   ruleConfig,
   loadCommitFixCommonPrefs,
   onDateChoiceChange,
-} = useCommitFixCommon(manager, () => emit("close"))
+  // Esc 关闭由共享 Dialog 接管：传 no-op，避免与共享外壳的 window 监听重复派发 close
+} = useCommitFixCommon(manager, () => {}, () => false)
 
 const projectPath = computed(() => project.value ? resolveValidPath(project.value) : "")
 const {

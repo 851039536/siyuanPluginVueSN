@@ -1,56 +1,24 @@
 @use "@/variables.scss" as *;
-@use "./mixins" as *;
 
-// gitPush Git 全局配置弹窗样式
-
-.gp-gc-dialog {
-  background: var(--b3-theme-background);
-  border: 1px solid var(--b3-border-color);
-  border-radius: $r-md;
-  width: 50vw; // 弹窗宽度随窗口自适应，上限 700px 保证宽屏下配置行不过长
-  max-width: 700px;
+// gitPush Git 全局配置弹窗样式：外壳由共享 Dialog 承担，这里只覆盖尺寸与内容区布局
+.si-dialog.gp-gc-dialog {
+  --si-dialog-width: min(50vw, 700px); // 弹窗宽度随窗口自适应，上限 700px 保证宽屏下配置行不过长
   height: 60vh; // 高度随窗口自适应，上限 600px；内容区超出滚动
   max-height: 600px;
+}
+
+// 内容区去掉共享内边距：原 .gp-gc-body 自行处理内边距与滚动
+.gp-gc-dialog :deep(.si-dialog__content) {
+  padding: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
 
-// ── 头部 ──
-.gp-gc-header {
-  @include dialog-header;
-}
-
-.gp-gc-title {
-  display: flex;
-  align-items: center;
-  gap: $s-2;
-  font-size: $t-xs;
-  font-weight: $fw-semibold;
-  color: var(--b3-theme-on-background);
-}
-
-.gp-gc-close {
-  @include btn-reset;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px; // 24px 方形点击区（16px 图标 + 两侧留白）
-  height: 24px;
-  border-radius: $r-sm;
-  color: var(--b3-theme-on-surface);
-  opacity: 0.6;
-  transition: opacity 0.12s, background 0.12s;
-
-  &:hover {
-    opacity: 1;
-    background: var(--b3-list-hover);
-  }
-}
-
 // ── 内容区 ──
 .gp-gc-body {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: $s-3;
 }
@@ -73,9 +41,4 @@
 .gp-gc-error {
   color: var(--b3-theme-error);
   opacity: 1;
-}
-
-// ── 底部操作栏 ──
-.gp-gc-footer {
-  @include dialog-footer;
 }

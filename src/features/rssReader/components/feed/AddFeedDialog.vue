@@ -2,61 +2,89 @@
   RSS 添加订阅源对话框 — 输入 URL 与分组后调用添加逻辑
 -->
 <template>
-  <div class="rss-add-dialog">
-    <div class="dialog-header">
-      <!-- 对话框标题："添加订阅源" -->
-      <span class="dialog-title">{{ i18n.addFeed }}</span>
-      <button
-        class="close-btn"
-        @click="emit('close')"
-      >
-        <Icon icon="mdi:close" />
-      </button>
-    </div>
-    <div class="dialog-body">
-      <div class="form-group">
-        <!-- 订阅地址标签 -->
-        <label>{{ i18n.feedUrl }}</label>
-        <input
-          v-model="url"
-          :placeholder="i18n.feedUrlPlaceholder"
-          @keydown.enter="handleAddFeed"
-        >
-        <!-- 提示："支持RSS 2.0和Atom格式的订阅地址" -->
-        <div class="hint">
-          {{ i18n.feedUrlHint }}
+  <Teleport to="body">
+    <Dialog
+      :visible="true"
+      class="rss-add-dialog"
+      :close-label="i18n.cancel"
+      :dismissable-mask="!adding"
+      :close-on-escape="!adding"
+      @update:visible="handleDialogVisible"
+    >
+      <!-- 标题行：标题由 DialogHeading 排布，关闭由共享动作区渲染 -->
+      <template #header="{ headerId }">
+        <DialogHeading
+          :title="i18n.addFeed"
+          :title-id="headerId"
+        />
+      </template>
+      <!-- 添加中禁止关闭：在共享动作位内覆盖关闭按钮并置为 disabled -->
+      <template #closebutton>
+        <Button
+          variant="ghost"
+          size="small"
+          icon="close"
+          :aria-label="i18n.cancel"
+          :title="i18n.cancel"
+          :disabled="adding"
+          @click="handleClose"
+        />
+      </template>
+
+      <div class="dialog-body">
+        <div class="form-group">
+          <!-- 订阅地址标签 -->
+          <label>{{ i18n.feedUrl }}</label>
+          <input
+            v-model="url"
+            :placeholder="i18n.feedUrlPlaceholder"
+            @keydown.enter="handleAddFeed"
+          >
+          <!-- 提示："支持RSS 2.0和Atom格式的订阅地址" -->
+          <div class="hint">
+            {{ i18n.feedUrlHint }}
+          </div>
+        </div>
+        <div class="form-group">
+          <!-- 分组标签 -->
+          <label>{{ i18n.feedGroup }}</label>
+          <input
+            v-model="group"
+            :placeholder="i18n.feedGroupPlaceholder"
+            @keydown.enter="handleAddFeed"
+          >
         </div>
       </div>
-      <div class="form-group">
-        <!-- 分组标签 -->
-        <label>{{ i18n.feedGroup }}</label>
-        <input
-          v-model="group"
-          :placeholder="i18n.feedGroupPlaceholder"
-          @keydown.enter="handleAddFeed"
+
+      <template #footer>
+        <!-- 取消按钮 -->
+        <Button
+          variant="secondary"
+          size="small"
+          :disabled="adding"
+          @click="handleClose"
         >
-      </div>
-    </div>
-    <div class="dialog-footer">
-      <!-- 取消按钮 -->
-      <button @click="emit('close')">
-        {{ i18n.cancel }}
-      </button>
-      <button
-        class="primary"
-        :disabled="!url.trim() || adding"
-        @click="handleAddFeed"
-      >
-        <!-- 添加/添加中按钮文案 -->
-        {{ adding ? i18n.adding : i18n.add }}
-      </button>
-    </div>
-  </div>
+          {{ i18n.cancel }}
+        </Button>
+        <Button
+          variant="primary"
+          size="small"
+          :disabled="!url.trim() || adding"
+          @click="handleAddFeed"
+        >
+          <!-- 添加/添加中按钮文案 -->
+          {{ adding ? i18n.adding : i18n.add }}
+        </Button>
+      </template>
+    </Dialog>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
-import { Icon } from "@iconify/vue"
 import { ref } from "vue"
+import Button from "@/components/Button.vue"
+import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 
 interface Props {
   i18n: Record<string, string>
@@ -76,6 +104,16 @@ const group = ref("")
 function handleAddFeed() {
   if (!url.value.trim() || props.adding) return
   emit("submit", url.value, group.value || undefined)
+}
+
+function handleClose() {
+  if (props.adding) return
+  emit("close")
+}
+
+function handleDialogVisible(visible: boolean) {
+  if (visible) return
+  handleClose()
 }
 </script>
 

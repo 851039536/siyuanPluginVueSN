@@ -1,329 +1,340 @@
 <!-- 冲突处理弹窗：逐文件查看冲突块，按块保留本地/远程（或两边），解决后写回并标记 -->
 <template>
   <Teleport to="body">
-    <div
-      class="gp-mask"
-      @click.self="onMaskClick"
+    <Dialog
+      class="cfr-dialog"
+      :visible="true"
+      :close-on-escape="!busy"
+      :dismissable-mask="!busy"
+      :close-label="i18n.close"
+      @update:visible="emit('close')"
     >
-      <div class="gp-dialog cfr-dialog">
-        <div class="gp-dialog-header">
-          <span class="gp-dialog-title">
-            {{ i18n.conflictManageTitle }}
+      <template #header="{ headerId }">
+        <DialogHeading
+          :title="i18n.conflictManageTitle"
+          :title-id="headerId"
+        >
+          <template #context>
             <span class="cfr-type">{{ typeLabel }}</span>
-          </span>
-          <button
-            class="vp-btn vp-btn--ghost vp-btn--xs"
-            :disabled="busy"
-            @click="onMaskClick"
-          >
-            <Icon
-              icon="mdi:close"
-              height="10"
-            />
-          </button>
-        </div>
+          </template>
+        </DialogHeading>
+      </template>
+      <!-- 写操作进行中禁止关闭：在共享动作位内覆盖关闭按钮，保留忙碌态 -->
+      <template #closebutton>
+        <Button
+          variant="ghost"
+          size="xsmall"
+          dense
+          icon="close"
+          :title="i18n.close"
+          :aria-label="i18n.close"
+          :disabled="busy"
+          @click="emit('close')"
+        />
+      </template>
 
-        <div
-          v-if="loading"
-          class="gp-loading cfr-loading"
-        >
-          <Loader />
-        </div>
+      <div
+        v-if="loading"
+        class="gp-loading cfr-loading"
+      >
+        <Loader />
+      </div>
 
-        <div
-          v-else-if="loadError"
-          class="cfr-error-wrap"
-        >
-          <div class="cfr-error">
-            <Icon
-              icon="mdi:alert-circle-outline"
-              height="12"
-            />
-            <span>{{ loadError }}</span>
-          </div>
-          <Button
-            variant="ghost"
-            size="xsmall"
-            dense
-            @click="loadDetails"
-          >
-            {{ i18n.remoteCommitsRetry }}
-          </Button>
-        </div>
-
-        <!-- 无冲突文件：可能已全部解决（等待提交），也可能本来就没有 -->
-        <div
-          v-else-if="files.length === 0"
-          class="cfr-empty"
-        >
+      <div
+        v-else-if="loadError"
+        class="cfr-error-wrap"
+      >
+        <div class="cfr-error">
           <Icon
-            icon="mdi:check-circle-outline"
-            height="14"
+            icon="mdi:alert-circle-outline"
+            height="12"
           />
-          <span>{{ type === "none" ? i18n.conflictNoActiveOp : i18n.conflictAllResolved }}</span>
-          <span class="cfr-empty-hint">{{ type === "none" ? "" : i18n.conflictCommitHint }}</span>
+          <span>{{ loadError }}</span>
         </div>
-
-        <div
-          v-else
-          class="cfr-body"
+        <Button
+          variant="ghost"
+          size="xsmall"
+          dense
+          @click="loadDetails"
         >
-          <!-- 左侧：全部冲突文件 -->
-          <aside class="cfr-files">
-            <div class="cfr-files-head">{{ fmtTemplate(i18n.conflictFileCount, files.length) }}</div>
-            <button
-              v-for="file in files"
-              :key="file.path"
-              class="cfr-file"
-              :class="{ 'cfr-file--active': file.path === selectedPath }"
-              :title="file.path"
-              @click="selectFile(file.path)"
-            >
-              <span class="cfr-file-path">{{ file.path }}</span>
-              <span
-                v-if="file.code"
-                class="cfr-file-code"
-                :title="conflictCodeTitle(file.code)"
-              >{{ file.code }}</span>
-            </button>
-          </aside>
+          {{ i18n.remoteCommitsRetry }}
+        </Button>
+      </div>
 
-          <!-- 右侧：选中文件的冲突块与操作 -->
-          <section
-            ref="mainEl"
-            class="cfr-main"
+      <!-- 无冲突文件：可能已全部解决（等待提交），也可能本来就没有 -->
+      <div
+        v-else-if="files.length === 0"
+        class="cfr-empty"
+      >
+        <Icon
+          icon="mdi:check-circle-outline"
+          height="14"
+        />
+        <span>{{ type === "none" ? i18n.conflictNoActiveOp : i18n.conflictAllResolved }}</span>
+        <span class="cfr-empty-hint">{{ type === "none" ? "" : i18n.conflictCommitHint }}</span>
+      </div>
+
+      <div
+        v-else
+        class="cfr-body"
+      >
+        <!-- 左侧：全部冲突文件 -->
+        <aside class="cfr-files">
+          <div class="cfr-files-head">{{ fmtTemplate(i18n.conflictFileCount, files.length) }}</div>
+          <button
+            v-for="file in files"
+            :key="file.path"
+            class="cfr-file"
+            :class="{ 'cfr-file--active': file.path === selectedPath }"
+            :title="file.path"
+            @click="selectFile(file.path)"
           >
-            <template v-if="selectedFile">
-              <div class="cfr-main-head">
-                <span
-                  class="cfr-main-path"
-                  :title="selectedFile.path"
-                >{{ selectedFile.path }}</span>
-                <span class="cfr-main-actions">
-                  <Button
-                    variant="ghost"
-                    size="xsmall"
-                    dense
-                    :disabled="busy || !capabilities.canUseOurs"
-                    :title="i18n.conflictUseOursHint"
-                    @click="resolveWholeFile('ours')"
-                  >{{ useOursText }}</Button>
-                  <Button
-                    variant="ghost"
-                    size="xsmall"
-                    dense
-                    :disabled="busy || !capabilities.canUseTheirs"
-                    :title="i18n.conflictUseTheirsHint"
-                    @click="resolveWholeFile('theirs')"
-                  >{{ useTheirsText }}</Button>
-                  <Button
-                    v-if="capabilities.canRemove"
-                    variant="ghost"
-                    size="xsmall"
-                    dense
-                    :disabled="busy"
-                    :title="i18n.conflictRemoveFileHint"
-                    @click="removeFile"
-                  >{{ i18n.conflictRemoveFile }}</Button>
-                  <Button
-                    variant="ghost"
-                    size="xsmall"
-                    dense
-                    :disabled="busy"
-                    :title="i18n.conflictMarkResolvedHint"
-                    @click="markResolved"
-                  >{{ i18n.conflictMarkResolved }}</Button>
-                </span>
-              </div>
+            <span class="cfr-file-path">{{ file.path }}</span>
+            <span
+              v-if="file.code"
+              class="cfr-file-code"
+              :title="conflictCodeTitle(file.code)"
+            >{{ file.code }}</span>
+          </button>
+        </aside>
 
-              <div
-                v-if="fileLoading"
-                class="gp-loading cfr-loading"
-              >
-                <Loader />
-              </div>
+        <!-- 右侧：选中文件的冲突块与操作 -->
+        <section
+          ref="mainEl"
+          class="cfr-main"
+        >
+          <template v-if="selectedFile">
+            <div class="cfr-main-head">
+              <span
+                class="cfr-main-path"
+                :title="selectedFile.path"
+              >{{ selectedFile.path }}</span>
+              <span class="cfr-main-actions">
+                <Button
+                  variant="ghost"
+                  size="xsmall"
+                  dense
+                  :disabled="busy || !capabilities.canUseOurs"
+                  :title="i18n.conflictUseOursHint"
+                  @click="resolveWholeFile('ours')"
+                >{{ useOursText }}</Button>
+                <Button
+                  variant="ghost"
+                  size="xsmall"
+                  dense
+                  :disabled="busy || !capabilities.canUseTheirs"
+                  :title="i18n.conflictUseTheirsHint"
+                  @click="resolveWholeFile('theirs')"
+                >{{ useTheirsText }}</Button>
+                <Button
+                  v-if="capabilities.canRemove"
+                  variant="ghost"
+                  size="xsmall"
+                  dense
+                  :disabled="busy"
+                  :title="i18n.conflictRemoveFileHint"
+                  @click="removeFile"
+                >{{ i18n.conflictRemoveFile }}</Button>
+                <Button
+                  variant="ghost"
+                  size="xsmall"
+                  dense
+                  :disabled="busy"
+                  :title="i18n.conflictMarkResolvedHint"
+                  @click="markResolved"
+                >{{ i18n.conflictMarkResolved }}</Button>
+              </span>
+            </div>
 
+            <div
+              v-if="fileLoading"
+              class="gp-loading cfr-loading"
+            >
+              <Loader />
+            </div>
+
+            <div
+              v-else-if="fileError"
+              class="cfr-error"
+            >
+              <Icon
+                icon="mdi:alert-circle-outline"
+                height="12"
+              />
+              <span>{{ fileError }}</span>
+            </div>
+
+            <div
+              v-else-if="binaryHint"
+              class="cfr-note"
+            >
+              <Icon
+                icon="mdi:file-alert-outline"
+                height="12"
+              />
+              <span>{{ binaryHint }}</span>
+            </div>
+
+            <template v-else-if="doc">
               <div
-                v-else-if="fileError"
-                class="cfr-error"
+                v-if="!doc.ok"
+                class="cfr-warn"
               >
                 <Icon
-                  icon="mdi:alert-circle-outline"
+                  icon="mdi:alert-outline"
                   height="12"
                 />
-                <span>{{ fileError }}</span>
+                <span>{{ i18n.conflictUnparsable }}</span>
               </div>
 
               <div
-                v-else-if="binaryHint"
+                v-if="doc.hunks.length === 0"
                 class="cfr-note"
-              >
-                <Icon
-                  icon="mdi:file-alert-outline"
-                  height="12"
-                />
-                <span>{{ binaryHint }}</span>
-              </div>
-
-              <template v-else-if="doc">
-                <div
-                  v-if="!doc.ok"
-                  class="cfr-warn"
-                >
-                  <Icon
-                    icon="mdi:alert-outline"
-                    height="12"
-                  />
-                  <span>{{ i18n.conflictUnparsable }}</span>
-                </div>
-
-                <div
-                  v-if="doc.hunks.length === 0"
-                  class="cfr-note"
-                >{{ i18n.conflictNoMarkers }}</div>
-
-                <div
-                  v-for="hunk in doc.hunks"
-                  :key="hunk.index"
-                  class="cfr-hunk"
-                  :class="{ 'cfr-hunk--active': activeHunk === hunk.index }"
-                  :data-hunk-index="hunk.index"
-                >
-                  <div class="cfr-hunk-head">
-                    <span>{{ fmtTemplate(i18n.conflictHunkTitle, hunk.index + 1) }}</span>
-                    <span class="cfr-hunk-line">{{ fmtTemplate(i18n.conflictHunkLine, hunk.startLine) }}</span>
-                  </div>
-                  <div class="cfr-sides">
-                    <div class="cfr-side">
-                      <div
-                        class="cfr-side-btn"
-                        :class="{ 'cfr-side-btn--chosen': choices[hunk.index] === 'ours' }"
-                        role="button"
-                        tabindex="0"
-                        :title="i18n.conflictChooseOurs"
-                        @click="toggleChoice(hunk.index, 'ours')"
-                        @keydown.enter.prevent="toggleChoice(hunk.index, 'ours')"
-                        @keydown.space.prevent="toggleChoice(hunk.index, 'ours')"
-                      >
-                        <span class="cfr-side-label">{{ oursSideText }}<em v-if="hunk.oursLabel"> · {{ hunk.oursLabel }}</em></span>
-                        <pre class="cfr-code">{{ previewLines(hunk.ours) }}</pre>
-                        <span
-                          v-if="hunk.ours.length > HUNK_PREVIEW_LINES"
-                          class="cfr-more"
-                        >{{ fmtTemplate(i18n.conflictMoreLines, hunk.ours.length - HUNK_PREVIEW_LINES) }}</span>
-                      </div>
-                    </div>
-                    <div class="cfr-side">
-                      <div
-                        class="cfr-side-btn"
-                        :class="{ 'cfr-side-btn--chosen': choices[hunk.index] === 'theirs' }"
-                        role="button"
-                        tabindex="0"
-                        :title="i18n.conflictChooseTheirs"
-                        @click="toggleChoice(hunk.index, 'theirs')"
-                        @keydown.enter.prevent="toggleChoice(hunk.index, 'theirs')"
-                        @keydown.space.prevent="toggleChoice(hunk.index, 'theirs')"
-                      >
-                        <span class="cfr-side-label">{{ theirsSideText }}<em v-if="hunk.theirsLabel"> · {{ hunk.theirsLabel }}</em></span>
-                        <pre class="cfr-code">{{ previewLines(hunk.theirs) }}</pre>
-                        <span
-                          v-if="hunk.theirs.length > HUNK_PREVIEW_LINES"
-                          class="cfr-more"
-                        >{{ fmtTemplate(i18n.conflictMoreLines, hunk.theirs.length - HUNK_PREVIEW_LINES) }}</span>
-                      </div>
-                    </div>
-                  </div>
-                  <div
-                    v-if="hunkDiffs[hunk.index]?.lines.length"
-                    class="cfr-hunk-diff"
-                  >
-                    <div class="cfr-diff-head">
-                      <span class="cfr-diff-title">
-                        {{ fmtTemplate(i18n.conflictDiffLabel, oursSideText, theirsSideText) }}
-                      </span>
-                      <span
-                        v-if="hunkDiffs[hunk.index]?.truncated"
-                        class="cfr-diff-more"
-                      >{{ fmtTemplate(i18n.conflictDiffTruncated, HUNK_PREVIEW_LINES) }}</span>
-                    </div>
-                    <DiffLines
-                      :i18n="i18n"
-                      :lines="hunkDiffs[hunk.index]!.lines"
-                      :show-bar="false"
-                      layout="unified"
-                      :show-line-numbers="false"
-                    />
-                  </div>
-                  <div class="cfr-hunk-foot">
-                    <button
-                      class="cfr-choice"
-                      :class="{ 'cfr-choice--chosen': choices[hunk.index] === 'both' }"
-                      @click="toggleChoice(hunk.index, 'both')"
-                    >{{ i18n.conflictChooseBoth }}</button>
-                  </div>
-                </div>
-
-                <div
-                  v-if="doc.hunks.length > 0"
-                  class="cfr-apply"
-                >
-                  <span class="cfr-apply-hint">
-                    {{ unresolved === 0 ? i18n.conflictApplyReady : fmtTemplate(i18n.conflictUnresolved, unresolved) }}
-                  </span>
-                  <span class="cfr-apply-actions">
-                    <Button
-                      variant="ghost"
-                      size="xsmall"
-                      dense
-                      :disabled="busy || unresolved === 0"
-                      :title="i18n.conflictPrevUnresolvedHint"
-                      @click="goToUnresolved(-1)"
-                    >{{ i18n.conflictPrevUnresolved }}</Button>
-                    <Button
-                      variant="ghost"
-                      size="xsmall"
-                      dense
-                      :disabled="busy || unresolved === 0"
-                      :title="i18n.conflictNextUnresolvedHint"
-                      @click="goToUnresolved(1)"
-                    >{{ i18n.conflictNextUnresolved }}</Button>
-                    <button
-                      v-if="hasBothChoice"
-                      type="button"
-                      class="cfr-choice cfr-order-btn"
-                      :title="i18n.conflictBothOrderHint"
-                      @click="toggleBothOrder"
-                    >{{ bothOrderText }}</button>
-                    <Button
-                      variant="primary"
-                      size="xsmall"
-                      :loading="busy"
-                      :disabled="busy || !canApply"
-                      @click="applyHunkChoices"
-                    >{{ i18n.conflictApplyResolved }}</Button>
-                  </span>
-                </div>
-              </template>
+              >{{ i18n.conflictNoMarkers }}</div>
 
               <div
-                v-if="actionError"
-                class="cfr-error"
+                v-for="hunk in doc.hunks"
+                :key="hunk.index"
+                class="cfr-hunk"
+                :class="{ 'cfr-hunk--active': activeHunk === hunk.index }"
+                :data-hunk-index="hunk.index"
               >
-                <Icon
-                  icon="mdi:alert-circle-outline"
-                  height="12"
-                />
-                <span>{{ actionError }}</span>
+                <div class="cfr-hunk-head">
+                  <span>{{ fmtTemplate(i18n.conflictHunkTitle, hunk.index + 1) }}</span>
+                  <span class="cfr-hunk-line">{{ fmtTemplate(i18n.conflictHunkLine, hunk.startLine) }}</span>
+                </div>
+                <div class="cfr-sides">
+                  <div class="cfr-side">
+                    <div
+                      class="cfr-side-btn"
+                      :class="{ 'cfr-side-btn--chosen': choices[hunk.index] === 'ours' }"
+                      role="button"
+                      tabindex="0"
+                      :title="i18n.conflictChooseOurs"
+                      @click="toggleChoice(hunk.index, 'ours')"
+                      @keydown.enter.prevent="toggleChoice(hunk.index, 'ours')"
+                      @keydown.space.prevent="toggleChoice(hunk.index, 'ours')"
+                    >
+                      <span class="cfr-side-label">{{ oursSideText }}<em v-if="hunk.oursLabel"> · {{ hunk.oursLabel }}</em></span>
+                      <pre class="cfr-code">{{ previewLines(hunk.ours) }}</pre>
+                      <span
+                        v-if="hunk.ours.length > HUNK_PREVIEW_LINES"
+                        class="cfr-more"
+                      >{{ fmtTemplate(i18n.conflictMoreLines, hunk.ours.length - HUNK_PREVIEW_LINES) }}</span>
+                    </div>
+                  </div>
+                  <div class="cfr-side">
+                    <div
+                      class="cfr-side-btn"
+                      :class="{ 'cfr-side-btn--chosen': choices[hunk.index] === 'theirs' }"
+                      role="button"
+                      tabindex="0"
+                      :title="i18n.conflictChooseTheirs"
+                      @click="toggleChoice(hunk.index, 'theirs')"
+                      @keydown.enter.prevent="toggleChoice(hunk.index, 'theirs')"
+                      @keydown.space.prevent="toggleChoice(hunk.index, 'theirs')"
+                    >
+                      <span class="cfr-side-label">{{ theirsSideText }}<em v-if="hunk.theirsLabel"> · {{ hunk.theirsLabel }}</em></span>
+                      <pre class="cfr-code">{{ previewLines(hunk.theirs) }}</pre>
+                      <span
+                        v-if="hunk.theirs.length > HUNK_PREVIEW_LINES"
+                        class="cfr-more"
+                      >{{ fmtTemplate(i18n.conflictMoreLines, hunk.theirs.length - HUNK_PREVIEW_LINES) }}</span>
+                    </div>
+                  </div>
+                </div>
+                <div
+                  v-if="hunkDiffs[hunk.index]?.lines.length"
+                  class="cfr-hunk-diff"
+                >
+                  <div class="cfr-diff-head">
+                    <span class="cfr-diff-title">
+                      {{ fmtTemplate(i18n.conflictDiffLabel, oursSideText, theirsSideText) }}
+                    </span>
+                    <span
+                      v-if="hunkDiffs[hunk.index]?.truncated"
+                      class="cfr-diff-more"
+                    >{{ fmtTemplate(i18n.conflictDiffTruncated, HUNK_PREVIEW_LINES) }}</span>
+                  </div>
+                  <DiffLines
+                    :i18n="i18n"
+                    :lines="hunkDiffs[hunk.index]!.lines"
+                    :show-bar="false"
+                    layout="unified"
+                    :show-line-numbers="false"
+                  />
+                </div>
+                <div class="cfr-hunk-foot">
+                  <button
+                    class="cfr-choice"
+                    :class="{ 'cfr-choice--chosen': choices[hunk.index] === 'both' }"
+                    @click="toggleChoice(hunk.index, 'both')"
+                  >{{ i18n.conflictChooseBoth }}</button>
+                </div>
+              </div>
+
+              <div
+                v-if="doc.hunks.length > 0"
+                class="cfr-apply"
+              >
+                <span class="cfr-apply-hint">
+                  {{ unresolved === 0 ? i18n.conflictApplyReady : fmtTemplate(i18n.conflictUnresolved, unresolved) }}
+                </span>
+                <span class="cfr-apply-actions">
+                  <Button
+                    variant="ghost"
+                    size="xsmall"
+                    dense
+                    :disabled="busy || unresolved === 0"
+                    :title="i18n.conflictPrevUnresolvedHint"
+                    @click="goToUnresolved(-1)"
+                  >{{ i18n.conflictPrevUnresolved }}</Button>
+                  <Button
+                    variant="ghost"
+                    size="xsmall"
+                    dense
+                    :disabled="busy || unresolved === 0"
+                    :title="i18n.conflictNextUnresolvedHint"
+                    @click="goToUnresolved(1)"
+                  >{{ i18n.conflictNextUnresolved }}</Button>
+                  <button
+                    v-if="hasBothChoice"
+                    type="button"
+                    class="cfr-choice cfr-order-btn"
+                    :title="i18n.conflictBothOrderHint"
+                    @click="toggleBothOrder"
+                  >{{ bothOrderText }}</button>
+                  <Button
+                    variant="primary"
+                    size="xsmall"
+                    :loading="busy"
+                    :disabled="busy || !canApply"
+                    @click="applyHunkChoices"
+                  >{{ i18n.conflictApplyResolved }}</Button>
+                </span>
               </div>
             </template>
 
             <div
-              v-else
-              class="cfr-note"
-            >{{ i18n.conflictSelectFile }}</div>
-          </section>
-        </div>
+              v-if="actionError"
+              class="cfr-error"
+            >
+              <Icon
+                icon="mdi:alert-circle-outline"
+                height="12"
+              />
+              <span>{{ actionError }}</span>
+            </div>
+          </template>
 
+          <div
+            v-else
+            class="cfr-note"
+          >{{ i18n.conflictSelectFile }}</div>
+        </section>
+      </div>
+
+      <template #footer>
         <div class="gp-dialog-footer cfr-footer">
           <div class="cfr-footer-info">
             <span>{{ operationHint }}</span>
@@ -343,8 +354,8 @@
             {{ abortArmed ? fmtTemplate(i18n.conflictAbortArmed, typeLabel) : i18n.conflictAbort }}
           </Button>
         </div>
-      </div>
-    </div>
+      </template>
+    </Dialog>
   </Teleport>
 </template>
 
@@ -369,9 +380,10 @@ import {
   ref,
 } from "vue"
 import Button from "@/components/Button.vue"
+import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import Loader from "@/components/Loader.vue"
 import { getErrorMessage } from "@/utils/stringUtils"
-import { useDialogClose } from "../../composables/useDialogClose"
 import { CARD_SERVICES_KEY } from "../../types"
 import { resolveValidPath } from "../../utils"
 import {
@@ -729,12 +741,6 @@ async function abortOperation() {
     busy.value = false
   }
 }
-
-const { onMaskClick } = useDialogClose({
-  onClose: () => emit("close"),
-  busy,
-  lockBodyScroll: true,
-})
 
 onMounted(() => {
   window.addEventListener("keydown", handleNavKeydown)

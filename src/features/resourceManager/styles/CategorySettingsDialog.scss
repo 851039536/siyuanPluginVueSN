@@ -1,62 +1,41 @@
-// 分类设置弹窗（遮罩/关闭按钮/过渡复用 _mixins.scss 的弹窗基座）
+// 分类设置弹窗（外壳/标题栏/关闭/过渡由共享 Dialog 承担，此处只管内容区）
 @use "./_mixins.scss" as *;
 @use "@/variables.scss" as *;
 
-// 遮罩：全屏固定、半透明黑（禁 backdrop-filter，对齐 gitPush 范式）
-// 原实现无 padding；与另两个弹窗统一为 dialog-mask（$s-4 内边距在居中布局下不改变视觉位置，
-// 仅在视口极窄时保留最小边距，避免弹窗贴边）
-.rm-settings-mask {
-  @include dialog-mask;
+// 保持原有窄弹窗宽度与最大高度
+:deep(.si-dialog.rm-settings-dialog) {
+  --si-dialog-pad: #{$s-3};
+  --si-dialog-width: 300px;
+  max-height: 72vh;
 }
 
-// 弹窗卡片
-.rm-settings-dialog {
+// 内容区纵向 flex + 去默认内边距：由原 body wrapper 负责滚动
+:deep(.rm-settings-dialog .si-dialog__content) {
   display: flex;
   flex-direction: column;
-  width: 300px;
-  max-width: calc(100vw - #{$s-8});
-  max-height: 72vh;
-  background: var(--b3-theme-surface);
-  border: 1px solid var(--b3-border-color);
-  border-radius: $r-base;
+  padding: 0;
   overflow: hidden;
+}
 
-  // 头部
-  &__header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: $s-2;
-    padding: $s-2 $s-3;
-    border-bottom: 1px solid var(--b3-border-color);
-    flex-shrink: 0;
-  }
+// 内容区
+.rm-settings-dialog__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: $s-3;
+  display: flex;
+  flex-direction: column;
+  gap: $s-3;
+}
 
-  &__title {
-    font-size: $t-xs;
-    font-weight: $fw-semibold;
-    color: var(--b3-theme-on-background);
-  }
-
-  // 内容区
-  &__body {
-    flex: 1;
-    overflow-y: auto;
-    padding: $s-3;
-    display: flex;
-    flex-direction: column;
-    gap: $s-3;
-  }
-
-  // 规则说明
-  &__hint {
-    font-size: $t-2xs;
-    line-height: $lh-normal;
-    color: var(--b3-theme-on-surface-light);
-    background: var(--b3-theme-surface-light);
-    padding: $s-1 $s-2;
-    border-radius: $r-sm;
-  }
+// 规则说明
+.rm-settings-dialog__hint {
+  font-size: $t-2xs;
+  line-height: $lh-normal;
+  color: var(--b3-theme-on-surface-light);
+  background: var(--b3-theme-surface-light);
+  padding: $s-1 $s-2;
+  border-radius: $r-sm;
 }
 
 // 空态
@@ -123,11 +102,6 @@
   &--danger:hover {
     color: $c-danger;
   }
-}
-
-// 进入/离开过渡：淡入 + 轻微缩放（0.12s，对齐 gitPush 范式）
-.rm-settings-fade {
-  @include dialog-fade(".rm-settings-dialog");
 }
 
 // 子组件内的通用按钮（不能依赖 index.scss 的父级 scoped 样式）

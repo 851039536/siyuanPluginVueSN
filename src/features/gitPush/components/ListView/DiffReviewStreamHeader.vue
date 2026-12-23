@@ -64,21 +64,6 @@
         :title="i18n.nextFile"
         @click="$emit('next')"
       />
-      <!-- 嵌入在宿主动窗体里时由宿主标题栏负责关闭，这里不再重复放关闭按钮 -->
-      <template v-if="!embedded">
-        <Divider
-          class="wt-diff-header-sep"
-          layout="vertical"
-        />
-        <Button
-          variant="ghost"
-          size="xsmall"
-          dense
-          icon="close"
-          :title="i18n.close"
-          @click="$emit('close')"
-        />
-      </template>
     </div>
   </div>
 </template>
@@ -87,7 +72,6 @@
 import { Icon } from "@iconify/vue"
 import { copyToClipboard } from "@/utils/domUtils"
 import Button from "@/components/Button.vue"
-import Divider from "@/components/Divider.vue"
 import { useCopyFeedback } from "../../composables/useCopyFeedback"
 
 const props = defineProps<{
@@ -100,14 +84,11 @@ const props = defineProps<{
   counts: { total: number, staged?: number, unstaged?: number }
   activeIndex: number
   total: number
-  /** 嵌入在宿主动窗体里：不渲染关闭按钮，由宿主标题栏承担关闭 */
-  embedded?: boolean
 }>()
 
 defineEmits<{
   prev: []
   next: []
-  close: []
 }>()
 
 /** 副标题复制反馈（提交 hash） */

@@ -4,33 +4,22 @@
   <Teleport to="body">
     <Dialog
       :visible="visible"
-      :closable="false"
       size="small"
       @update:visible="emit('update:visible', $event)"
     >
       <template #header="{ headerId }">
-        <div class="gp-card-dialog__title-row">
-          <Icon
-            icon="mdi:source-branch"
-            height="12"
-          />
-          <span
-            :id="headerId"
-            class="gp-card-dialog__title"
-          >{{ i18n.branchManage }}</span>
-          <span
-            class="gp-card-dialog__context"
-            :title="project.name"
-          >{{ project.name }}</span>
-        </div>
-        <Button
-          variant="ghost"
-          size="xsmall"
-          dense
-          icon="close"
-          :title="i18n.close"
-          @click="emit('update:visible', false)"
-        />
+        <DialogHeading
+          :title="i18n.branchManage"
+          :title-id="headerId"
+          :context="project.name"
+        >
+          <template #icon>
+            <Icon
+              icon="mdi:source-branch"
+              height="12"
+            />
+          </template>
+        </DialogHeading>
       </template>
       <div class="gp-branch-manage">
         <div class="gp-branch-manage__head">
@@ -220,6 +209,7 @@ import { useCardServices } from "../../composables/useCardServices"
 import Button from "@/components/Button.vue"
 import ConfirmDialog from "@/components/ConfirmDialog.vue"
 import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import Input from "@/components/Input.vue"
 import Select from "@/components/Select.vue"
 import Tag from "@/components/Tag.vue"

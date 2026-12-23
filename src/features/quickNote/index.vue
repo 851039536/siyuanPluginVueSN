@@ -121,16 +121,18 @@
       </div>
 
       <!-- 删除二次确认弹窗（三个 Tab 共用，状态由 index.vue 单实例持有） -->
-      <ConfirmDialog
-        :visible="confirmDialog.state.value.visible"
-        :header="confirmDialog.state.value.header"
-        :accept-label="confirmDialog.state.value.acceptLabel"
-        :reject-label="confirmDialog.state.value.rejectLabel"
-        accept-severity="danger"
-        @confirm="confirmDialog.confirm"
-        @cancel="confirmDialog.cancel"
-        @update:visible="(v) => !v && confirmDialog.cancel()"
-      />
+      <Teleport to="body">
+        <ConfirmDialog
+          :visible="confirmDialog.state.value.visible"
+          :header="confirmDialog.state.value.header"
+          :accept-label="confirmDialog.state.value.acceptLabel"
+          :reject-label="confirmDialog.state.value.rejectLabel"
+          accept-severity="danger"
+          @confirm="confirmDialog.confirm"
+          @cancel="confirmDialog.cancel"
+          @update:visible="(v) => !v && confirmDialog.cancel()"
+        />
+      </Teleport>
 
       <!-- 右下角缩放把手（按住拖拽调整面板大小） -->
       <div

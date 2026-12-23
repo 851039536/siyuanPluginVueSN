@@ -3,68 +3,60 @@
 @use 'mixins' as *;
 
 // ============================================================
-// 主容器
+// 弹窗外壳
+// 遮罩 / 标题栏 / 关闭按钮 / ESC / 焦点归还由共享 Dialog 承担；
+// 这里只做宽度、高度与内部布局映射（Dialog 的 class 落到 .si-dialog 面板）
 // ============================================================
 
-.password-vault-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.5);
-  @include flex-center;
-  z-index: 10000;
-
-  &.modal-overlay {
-    z-index: 10001;
-  }
+:deep(.si-dialog.password-vault-dialog) {
+  --si-dialog-width: min(910px, 92vw);
+  max-height: 85vh;
 }
 
-.password-vault-dialog {
-  width: 910px;
-  max-width: 92vw;
-  max-height: 85vh;
-  background: var(--b3-theme-background);
-  border: 1px solid var(--b3-border-color);
-  border-radius: $r-lg;
+:deep(.si-dialog.password-vault-dialog.small) {
+  --si-dialog-width: min(450px, 92vw);
+}
+
+:deep(.si-dialog.password-vault-dialog.category-manager) {
+  --si-dialog-width: min(500px, 92vw);
+}
+
+:deep(.si-dialog.password-vault-dialog.is-login) {
+  --si-dialog-width: min(420px, 92vw);
+  max-height: 70vh;
+}
+
+// 内容区 padding 归零：由原 .dialog-body 自行负责内边距与滚动
+:deep(.si-dialog.password-vault-dialog .si-dialog__content) {
+  padding: 0;
+}
+
+// 主弹窗：内容区纵向 flex，让主列表 / 登录页撑满可用高度
+:deep(.si-dialog.password-vault-dialog.vault-main .si-dialog__content) {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  font-family: $ff-zh;
-
-  &.small {
-    width: 450px;
-  }
-
-  &.is-login {
-    width: 420px;
-    max-height: 70vh;
-  }
 }
 
-// ============================================================
-// 头部
-// ============================================================
+// 页脚：沿用原 .dialog-footer + .storage-footer 两条底栏（各自带边框与底色）
+:deep(.si-dialog.password-vault-dialog.vault-main .si-dialog__footer) {
+  display: block;
+  padding: 0;
+  border-top: none;
+  background: transparent;
+}
 
-.dialog-header {
-  @include dialog-header;
-  flex-shrink: 0;
+.vault-footer {
+  display: flex;
+  flex-direction: column;
+}
 
-  .header-actions {
-    @include flex-row-gap(8px);
-  }
-
-  .close-btn {
-    @extend %icon-button;
-    @extend %icon-button-hover-light;
-
-    svg {
-      color: inherit;
-    }
-  }
-
-  .close-btn:hover {
-    background: var(--b3-theme-error);
-    color: $c-bg;
-  }
+// 登录页容器：让 PasswordVaultLogin 的 .login-page 撑满内容区
+.vault-login {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 // ============================================================
@@ -81,10 +73,13 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  flex: 1;
+  min-height: 0;
 }
 
 .dialog-body {
   flex: 1;
+  min-height: 0;
   overflow: hidden;
   display: flex;
   flex-direction: column;

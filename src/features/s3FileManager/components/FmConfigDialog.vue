@@ -1,61 +1,63 @@
 <!-- S3 配置弹窗 — 选择/新建共享连接档案、测试草稿连接；保存后由父组件写本功能的浏览范围 -->
 <template>
-  <Dialog
-    :visible="true"
-    size="medium"
-    :header="i18n.configTitle"
-    @update:visible="emit('close')"
-  >
-    <S3ConnectionEditor
-      v-model="draft"
-      :profiles="profiles"
-      :i18n="i18n"
-      size="small"
-      :timeout-label="i18n.uploadTimeoutSec"
-      @update:model-value="clearFeedback"
-    />
-
-    <!-- 连接测试结果 -->
-    <div
-      v-if="testResult"
-      class="fm-config-result"
-      :class="testResult.success ? 'success' : 'error'"
+  <Teleport to="body">
+    <Dialog
+      :visible="true"
+      size="medium"
+      :header="i18n.configTitle"
+      @update:visible="emit('close')"
     >
-      {{ testResult.message }}
-    </div>
-    <Message
-      v-if="saveError"
-      severity="error"
-      size="xsmall"
-      closable
-      @close="saveError = null"
-    >
-      {{ saveError }}
-    </Message>
+      <S3ConnectionEditor
+        v-model="draft"
+        :profiles="profiles"
+        :i18n="i18n"
+        size="small"
+        :timeout-label="i18n.uploadTimeoutSec"
+        @update:model-value="clearFeedback"
+      />
 
-    <template #footer>
-      <div class="fm-dialog-footer-right">
-        <!-- 按钮："测试连接"（Button 内部已把 loading 并入 disabled） -->
-        <Button
-          variant="ghost"
-          size="small"
-          :loading="testing"
-          @click="handleTest"
-        >
-          {{ i18n.testConnection }}
-        </Button>
-        <!-- 按钮："保存" -->
-        <Button
-          variant="primary"
-          size="small"
-          :loading="saving"
-          @click="handleSave"
-        >
-          {{ i18n.save }}
-        </Button>
+      <!-- 连接测试结果 -->
+      <div
+        v-if="testResult"
+        class="fm-config-result"
+        :class="testResult.success ? 'success' : 'error'"
+      >
+        {{ testResult.message }}
       </div>
-    </template>
-  </Dialog>
+      <Message
+        v-if="saveError"
+        severity="error"
+        size="xsmall"
+        closable
+        @close="saveError = null"
+      >
+        {{ saveError }}
+      </Message>
+
+      <template #footer>
+        <div class="fm-dialog-footer-right">
+          <!-- 按钮："测试连接"（Button 内部已把 loading 并入 disabled） -->
+          <Button
+            variant="ghost"
+            size="small"
+            :loading="testing"
+            @click="handleTest"
+          >
+            {{ i18n.testConnection }}
+          </Button>
+          <!-- 按钮："保存" -->
+          <Button
+            variant="primary"
+            size="small"
+            :loading="saving"
+            @click="handleSave"
+          >
+            {{ i18n.save }}
+          </Button>
+        </div>
+      </template>
+    </Dialog>
+  </Teleport>
 </template>
 
 <script setup lang="ts">

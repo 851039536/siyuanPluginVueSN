@@ -3,56 +3,22 @@
 @use "@/variables.scss" as *;
 @use "../styles/index.scss" as stats;
 
-.rule-editor-overlay {
-  @include si-overlay;
-
-  // 弹窗遮罩基准字号（防止内部文字继承思源全局默认字号）
-  font-size: $t-xs;
-}
-
-.rule-editor-panel {
-  width: 720px;
+// ── 弹窗外壳（遮罩 / 定位 / 标题栏 / 关闭 / 过渡 / Esc / 焦点归还）由共享 Dialog 承担 ──
+// Dialog 的 class 落到 .si-dialog 面板：保留原 720px 宽度、窄屏上限、80vh 高度上限与圆角。
+:deep(.si-dialog.rule-editor-panel) {
+  --si-dialog-pad: #{$s-5};
+  --si-dialog-width: 720px;
   max-width: calc(100vw - 32px); // 窄屏/独立浮动窗下避免横向溢出
   max-height: 80vh;
-  display: flex;
-  flex-direction: column;
-  background: var(--b3-theme-background);
-  border: 1px solid var(--b3-border-color);
   border-radius: $r-md;
 }
 
-.rule-editor-header {
+// 内容区纵向 flex + 去默认内边距：Tab / 工具栏固定，原 .rule-editor-body 负责滚动
+:deep(.si-dialog.rule-editor-panel .si-dialog__content) {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: $s-4 $s-5;
-  border-bottom: 1px solid var(--b3-border-color);
-  flex-shrink: 0;
-}
-
-.rule-editor-title {
-  margin: 0;
-  font-family: stats.$font-mono;
-  font-size: $t-xs;
-  font-weight: $fw-bold;
-  color: var(--b3-theme-on-background);
-}
-
-.rule-editor-close {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border: none;
-  background: transparent;
-  color: var(--b3-theme-on-surface-light);
-  cursor: pointer;
-  border-radius: stats.$r-sm;
-  &:hover {
-    background: var(--b3-list-hover);
-    color: var(--b3-theme-on-surface);
-  }
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
 }
 
 // ── Tab bar（外观由共享 Tabs/Tab 承担，仅保留容器排版） ──
@@ -115,6 +81,7 @@
 // ── Body ──
 .rule-editor-body {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: $s-2 $s-5 $s-4;
 }
@@ -262,13 +229,12 @@
 }
 
 // ── Footer ──
+// 页脚内部 wrapper：对齐与间距沿用原布局；外壳描边 / 底色 / 内边距由 .si-dialog__footer 提供
 .rule-editor-footer {
   display: flex;
   justify-content: flex-end;
   gap: $s-2;
-  padding: $s-3 $s-5;
-  border-top: 1px solid var(--b3-border-color);
-  flex-shrink: 0;
+  width: 100%;
 }
 
 .btn-cancel {

@@ -27,26 +27,30 @@
     />
 
     <!-- 删除确认（仅自定义项可触发） -->
-    <ConfirmDialog
-      :visible="deleteConfirmId !== null"
-      :header="i18n.confirmDelete"
-      :message="i18n.confirmDeleteMsg"
-      :accept-label="i18n.delete"
-      :reject-label="i18n.cancel"
-      @cancel="cancelDelete"
-      @confirm="confirmDelete"
-    />
+    <Teleport to="body">
+      <ConfirmDialog
+        :visible="deleteConfirmId !== null"
+        :header="i18n.confirmDelete"
+        :message="i18n.confirmDeleteMsg"
+        :accept-label="i18n.delete"
+        :reject-label="i18n.cancel"
+        @cancel="cancelDelete"
+        @confirm="confirmDelete"
+      />
+    </Teleport>
 
     <!-- 重置确认：清空自定义快捷键 -->
-    <ConfirmDialog
-      :visible="showResetConfirm"
-      :header="i18n.scReset"
-      :message="i18n.scResetConfirmMsg"
-      :accept-label="i18n.confirm"
-      :reject-label="i18n.cancel"
-      @cancel="showResetConfirm = false"
-      @confirm="confirmReset"
-    />
+    <Teleport to="body">
+      <ConfirmDialog
+        :visible="showResetConfirm"
+        :header="i18n.scReset"
+        :message="i18n.scResetConfirmMsg"
+        :accept-label="i18n.confirm"
+        :reject-label="i18n.cancel"
+        @cancel="showResetConfirm = false"
+        @confirm="confirmReset"
+      />
+    </Teleport>
 
     <!-- 添加 / 编辑对话框 -->
     <ShortcutDialog

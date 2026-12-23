@@ -4,35 +4,23 @@
   <Teleport to="body">
     <Dialog
       :visible="visible"
-      :closable="false"
       size="medium"
       @update:visible="emit('update:visible', $event)"
     >
-      <!-- 自定义标题栏：图标 + 标题 + 项目名（上下文，过长省略）+ 关闭；
-           默认标题栏没有上下文，也承载不了长项目名，故按卡片内弹窗的统一口径自建 -->
+      <!-- 标题栏：图标 + 标题 + 项目名（上下文，过长省略）；关闭由共享 Dialog 承担 -->
       <template #header="{ headerId }">
-        <div class="gp-cs__title-row">
-          <Icon
-            icon="mdi:magnify"
-            height="12"
-          />
-          <span
-            :id="headerId"
-            class="gp-cs__title"
-          >{{ i18n.commitSearchTitle }}</span>
-          <span
-            class="gp-cs__title-context"
-            :title="project.name"
-          >{{ project.name }}</span>
-        </div>
-        <Button
-          variant="ghost"
-          size="xsmall"
-          dense
-          icon="close"
-          :title="i18n.close"
-          @click="emit('update:visible', false)"
-        />
+        <DialogHeading
+          :title="i18n.commitSearchTitle"
+          :title-id="headerId"
+          :context="project.name"
+        >
+          <template #icon>
+            <Icon
+              icon="mdi:magnify"
+              height="12"
+            />
+          </template>
+        </DialogHeading>
       </template>
 
       <div class="gp-cs">
@@ -181,6 +169,7 @@ import { useCardServices } from "../../composables/useCardServices"
 import { relativeTime, resolveValidPath } from "../../utils"
 import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import Input from "@/components/Input.vue"
 
 const props = defineProps<{

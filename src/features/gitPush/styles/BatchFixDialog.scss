@@ -2,10 +2,15 @@
 @use "./mixins" as *;
 @use "./CommitFixDialog.scss"; // 复用单条修正弹窗基础样式（gp-fix-input/original/warning/progress/date-options 等）
 
-// 批量修正弹窗（更宽，容纳多条违规条目；组合选择器提优先级：单类会被基础 .gp-dialog 的 420px 同优先级后置覆盖）
-.gp-dialog.gp-fix-batch-dialog {
-  width: 640px;
-  max-width: 92vw;
+// 批量修正弹窗（更宽，容纳多条违规条目）：外壳由共享 Dialog 承担，这里只覆盖宽度
+.si-dialog.gp-fix-batch-dialog {
+  --si-dialog-width: min(640px, 92vw);
+}
+
+// 内容与页脚沿用原 .gp-dialog-body / .gp-dialog-footer 的内边距，共享槽位不再叠加一层
+.si-dialog.gp-fix-batch-dialog .si-dialog__content,
+.si-dialog.gp-fix-batch-dialog .si-dialog__footer {
+  padding: 0;
 }
 
 // 批量条目列表（纵向排列，超出滚动）

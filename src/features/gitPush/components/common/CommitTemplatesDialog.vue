@@ -4,32 +4,22 @@
   <Teleport to="body">
     <Dialog
       :visible="true"
-      :closable="false"
       size="medium"
       @update:visible="emit('close')"
     >
       <template #header="{ headerId }">
-        <div class="gp-card-dialog__title-row">
-          <Icon
-            icon="mdi:file-document-multiple-outline"
-            height="12"
-          />
-          <span
-            :id="headerId"
-            class="gp-card-dialog__title"
-          >{{ i18n.commitTemplatesTitle }}</span>
-          <span
-            class="gp-card-dialog__context"
-          >{{ i18n.pipelineGroupCount.replace("{0}", String(rows.length)) }}</span>
-        </div>
-        <Button
-          variant="ghost"
-          size="xsmall"
-          dense
-          icon="close"
-          :title="i18n.close"
-          @click="emit('close')"
-        />
+        <DialogHeading
+          :title="i18n.commitTemplatesTitle"
+          :title-id="headerId"
+          :context="i18n.pipelineGroupCount.replace('{0}', String(rows.length))"
+        >
+          <template #icon>
+            <Icon
+              icon="mdi:file-document-multiple-outline"
+              height="12"
+            />
+          </template>
+        </DialogHeading>
       </template>
       <div class="gp-tpl-dialog">
         <!-- 说明文案："内容支持 {branch}（当前分支）与 {files}（暂存文件数）" -->
@@ -115,6 +105,7 @@ import { Icon } from "@iconify/vue"
 import { computed, ref } from "vue"
 import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import Input from "@/components/Input.vue"
 import Textarea from "@/components/Textarea.vue"
 

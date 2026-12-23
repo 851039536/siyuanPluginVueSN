@@ -1,192 +1,194 @@
 <!-- 提权助手 - 添加/编辑工具 -->
 <template>
-  <Dialog
-    :visible="visible"
-    :header="editing ? (i18n.editTool) : (i18n.addTool)"
-    size="medium"
-    header-size="xsmall"
-    :close-label="i18n.cancel"
-    @update:visible="handleVisibleChange"
-  >
-    <div class="elevation-editor">
-      <FormField
-        :label="i18n.targetPath"
-        :hint="i18n.targetPathHint"
-        size="xsmall"
-      >
-        <div class="elevation-editor__row">
-          <Input
-            v-model="draft.path"
-            size="xsmall"
-            :placeholder="i18n.targetPathPlaceholder"
-            @blur="handlePathBlur"
-            @input="emit('pathChange')"
-          />
-          <Button
-            variant="secondary"
-            size="xsmall"
-            icon="folder"
-            :title="i18n.browse"
-            @click="handleBrowseFile"
-          />
-          <Button
-            variant="ghost"
-            size="xsmall"
-            icon="search"
-            :title="i18n.diagnose"
-            :loading="diagnosing"
-            @click="handleDiagnose"
-          />
-        </div>
-      </FormField>
-
-      <div
-        v-if="diagnosing"
-        class="elevation-editor__diagnosis"
-      >
-        {{ i18n.diagnosing }}
-      </div>
-      <div
-        v-else-if="visibleDiagnosis"
-        class="elevation-editor__diagnosis"
-      >
-        <Tag
-          :variant="view.variant"
+  <Teleport to="body">
+    <Dialog
+      :visible="visible"
+      :header="editing ? (i18n.editTool) : (i18n.addTool)"
+      size="medium"
+      header-size="xsmall"
+      :close-label="i18n.cancel"
+      @update:visible="handleVisibleChange"
+    >
+      <div class="elevation-editor">
+        <FormField
+          :label="i18n.targetPath"
+          :hint="i18n.targetPathHint"
           size="xsmall"
-          :icon="view.icon"
         >
-          {{ view.label }}
-        </Tag>
-        <span class="elevation-editor__diagnosis-text">{{ view.reason }}</span>
-      </div>
+          <div class="elevation-editor__row">
+            <Input
+              v-model="draft.path"
+              size="xsmall"
+              :placeholder="i18n.targetPathPlaceholder"
+              @blur="handlePathBlur"
+              @input="emit('pathChange')"
+            />
+            <Button
+              variant="secondary"
+              size="xsmall"
+              icon="folder"
+              :title="i18n.browse"
+              @click="handleBrowseFile"
+            />
+            <Button
+              variant="ghost"
+              size="xsmall"
+              icon="search"
+              :title="i18n.diagnose"
+              :loading="diagnosing"
+              @click="handleDiagnose"
+            />
+          </div>
+        </FormField>
 
-      <FormField
-        :label="i18n.name"
-        size="xsmall"
-        :hint="i18n.nameHint"
-      >
-        <Input
-          v-model="draft.name"
-          size="xsmall"
-          :placeholder="i18n.namePlaceholder"
-          @input="nameTouched = true"
-        />
-      </FormField>
-
-      <FormField
-        :label="i18n.arguments"
-        size="xsmall"
-        :hint="i18n.argumentsHint"
-      >
-        <Input
-          v-model="draft.args"
-          size="xsmall"
-          :placeholder="i18n.argumentsPlaceholder"
-        />
-      </FormField>
-
-      <FormField
-        :label="i18n.workingDir"
-        size="xsmall"
-        :hint="i18n.workingDirHint"
-      >
-        <div class="elevation-editor__row">
-          <Input
-            v-model="draft.workingDir"
-            size="xsmall"
-            :placeholder="i18n.workingDirPlaceholder"
-            @input="workingDirTouched = true"
-          />
-          <Button
-            variant="secondary"
-            size="xsmall"
-            icon="folder"
-            :title="i18n.browse"
-            @click="handleBrowseWorkingDir"
-          />
+        <div
+          v-if="diagnosing"
+          class="elevation-editor__diagnosis"
+        >
+          {{ i18n.diagnosing }}
         </div>
-      </FormField>
+        <div
+          v-else-if="visibleDiagnosis"
+          class="elevation-editor__diagnosis"
+        >
+          <Tag
+            :variant="view.variant"
+            size="xsmall"
+            :icon="view.icon"
+          >
+            {{ view.label }}
+          </Tag>
+          <span class="elevation-editor__diagnosis-text">{{ view.reason }}</span>
+        </div>
 
-      <div class="elevation-editor__admin">
-        <Switch
-          v-model="draft.requireAdmin"
+        <FormField
+          :label="i18n.name"
           size="xsmall"
-          :label="i18n.requireAdmin"
-          @change="adminTouched = true"
-        />
-        <p class="elevation-editor__hint">
-          {{ i18n.requireAdminHint }}
-        </p>
+          :hint="i18n.nameHint"
+        >
+          <Input
+            v-model="draft.name"
+            size="xsmall"
+            :placeholder="i18n.namePlaceholder"
+            @input="nameTouched = true"
+          />
+        </FormField>
+
+        <FormField
+          :label="i18n.arguments"
+          size="xsmall"
+          :hint="i18n.argumentsHint"
+        >
+          <Input
+            v-model="draft.args"
+            size="xsmall"
+            :placeholder="i18n.argumentsPlaceholder"
+          />
+        </FormField>
+
+        <FormField
+          :label="i18n.workingDir"
+          size="xsmall"
+          :hint="i18n.workingDirHint"
+        >
+          <div class="elevation-editor__row">
+            <Input
+              v-model="draft.workingDir"
+              size="xsmall"
+              :placeholder="i18n.workingDirPlaceholder"
+              @input="workingDirTouched = true"
+            />
+            <Button
+              variant="secondary"
+              size="xsmall"
+              icon="folder"
+              :title="i18n.browse"
+              @click="handleBrowseWorkingDir"
+            />
+          </div>
+        </FormField>
+
+        <div class="elevation-editor__admin">
+          <Switch
+            v-model="draft.requireAdmin"
+            size="xsmall"
+            :label="i18n.requireAdmin"
+            @change="adminTouched = true"
+          />
+          <p class="elevation-editor__hint">
+            {{ i18n.requireAdminHint }}
+          </p>
+          <p
+            v-if="visibleDiagnosis?.requiresAdmin && !draft.requireAdmin"
+            class="elevation-editor__warning"
+          >
+            {{ i18n.requireAdminWarning }}
+          </p>
+        </div>
+
+        <FormField
+          :label="i18n.shortcutLocation"
+          size="xsmall"
+        >
+          <Select
+            v-model="draft.location"
+            :options="locationOptions"
+            size="xsmall"
+          />
+        </FormField>
+
+        <FormField
+          v-if="draft.location === 'custom'"
+          :label="i18n.customDir"
+          size="xsmall"
+        >
+          <div class="elevation-editor__row">
+            <Input
+              v-model="draft.customDir"
+              size="xsmall"
+              :placeholder="i18n.customDirPlaceholder"
+            />
+            <Button
+              variant="secondary"
+              size="xsmall"
+              icon="folder"
+              :title="i18n.browse"
+              @click="handleBrowseCustomDir"
+            />
+          </div>
+        </FormField>
+
         <p
-          v-if="visibleDiagnosis?.requiresAdmin && !draft.requireAdmin"
-          class="elevation-editor__warning"
+          v-if="error"
+          class="elevation-editor__error"
         >
-          {{ i18n.requireAdminWarning }}
+          {{ error }}
         </p>
       </div>
 
-      <FormField
-        :label="i18n.shortcutLocation"
-        size="xsmall"
-      >
-        <Select
-          v-model="draft.location"
-          :options="locationOptions"
-          size="xsmall"
-        />
-      </FormField>
-
-      <FormField
-        v-if="draft.location === 'custom'"
-        :label="i18n.customDir"
-        size="xsmall"
-      >
-        <div class="elevation-editor__row">
-          <Input
-            v-model="draft.customDir"
-            size="xsmall"
-            :placeholder="i18n.customDirPlaceholder"
-          />
+      <template #footer>
+        <div class="elevation-editor__footer">
           <Button
             variant="secondary"
             size="xsmall"
-            icon="folder"
-            :title="i18n.browse"
-            @click="handleBrowseCustomDir"
-          />
+            :disabled="saving"
+            @click="handleSave(false)"
+          >
+            {{ i18n.saveOnly }}
+          </Button>
+          <Button
+            variant="primary"
+            size="xsmall"
+            icon="shieldCheck"
+            :loading="saving"
+            @click="handleSave(true)"
+          >
+            {{ i18n.saveAndCreate }}
+          </Button>
         </div>
-      </FormField>
-
-      <p
-        v-if="error"
-        class="elevation-editor__error"
-      >
-        {{ error }}
-      </p>
-    </div>
-
-    <template #footer>
-      <div class="elevation-editor__footer">
-        <Button
-          variant="secondary"
-          size="xsmall"
-          :disabled="saving"
-          @click="handleSave(false)"
-        >
-          {{ i18n.saveOnly }}
-        </Button>
-        <Button
-          variant="primary"
-          size="xsmall"
-          icon="shieldCheck"
-          :loading="saving"
-          @click="handleSave(true)"
-        >
-          {{ i18n.saveAndCreate }}
-        </Button>
-      </div>
-    </template>
-  </Dialog>
+      </template>
+    </Dialog>
+  </Teleport>
 </template>
 
 <script setup lang="ts">

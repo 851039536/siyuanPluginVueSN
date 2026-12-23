@@ -69,14 +69,6 @@
   transition: border-color 0.12s;
 }
 
-@mixin heading-style {
-  font-size: $t-lg;
-  font-weight: $fw-semibold;
-  color: var(--b3-theme-on-background);
-  margin: 0;
-  font-family: $ff-zh;
-}
-
 // ============================================================
 // 占位符类 (Placeholder Classes)
 // ============================================================
@@ -88,54 +80,6 @@
 %icon-button-hover-light {
   &:hover {
     background: var(--b3-theme-surface-light);
-  }
-}
-
-// ============================================================
-// 过渡动画
-// ============================================================
-
-// 使用示例:
-// .fade { }
-// .scale { }
-
-// ============================================================
-// 对话框头部 Mixin
-// ============================================================
-
-@mixin dialog-header {
-  @include flex-row-gap(10px);
-  justify-content: space-between;
-  padding: $s-3 $s-4;
-  border-bottom: 1px solid var(--b3-border-color);
-  background: var(--b3-theme-surface);
-
-  .header-title {
-    @include flex-row-gap(10px);
-    font-size: $t-lg;
-    font-weight: $fw-semibold;
-    color: var(--b3-theme-on-background);
-    font-family: $ff-zh;
-
-    :deep(.icon-wrapper),
-    svg {
-      color: var(--b3-theme-primary);
-    }
-
-    h2 {
-      @include heading-style;
-    }
-
-    .entry-count {
-      font-size: $t-xs;
-      font-weight: $fw-semibold;
-      font-variant-numeric: tabular-nums;
-      font-family: $ff-mono;
-      color: var(--b3-theme-on-surface-light);
-      background: var(--b3-theme-surface-light);
-      padding: $s-px2 $s-2;
-      border-radius: $r-sm;
-    }
   }
 }
 

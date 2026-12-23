@@ -1,45 +1,28 @@
-// 资源预览浮层样式（图片/视频/音频/PDF）。
+// 资源预览浮层样式（图片/视频/音频/PDF）：外壳/标题栏/关闭/页脚由共享 Dialog 承担。
 @use "../styles/_mixins.scss" as *;
 @use "@/variables.scss" as *;
 
+// 保持原有预览宽度与最大高度（标题行路径由 DialogHeading 单行省略）
+:deep(.si-dialog.rm-preview) {
+  --si-dialog-pad: #{$s-3};
+  --si-dialog-width: min(90vw, 760px);
+  max-height: 88vh;
+}
+
+// 内容区纵向 flex + 去默认内边距：由原 body wrapper 负责滚动
+:deep(.rm-preview .si-dialog__content) {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+// 页脚：尺寸/引用元信息居左、打开目录按钮居右（沿用原 space-between 布局）
+:deep(.rm-preview .si-dialog__footer) {
+  justify-content: space-between;
+}
+
 .rm-preview {
-  @include dialog-mask;
-
-  &__panel {
-    display: flex;
-    flex-direction: column;
-    width: min(90vw, 760px);
-    max-height: 88vh;
-    overflow: hidden;
-    border: 1px solid var(--b3-border-color);
-    border-radius: $r-base;
-    background: var(--b3-theme-surface);
-  }
-
-  &__header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: $s-2;
-    flex-shrink: 0;
-    padding: $s-2 $s-3;
-    border-bottom: 1px solid var(--b3-border-color);
-  }
-
-  &__name {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    color: var(--b3-theme-on-background);
-    font-size: $t-xs;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-
-  &__close {
-    @include dialog-close-btn;
-  }
-
   &__body {
     display: flex;
     flex: 1;
@@ -81,16 +64,6 @@
     font-size: $t-xs;
   }
 
-  &__footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: $s-2;
-    flex-shrink: 0;
-    padding: $s-2 $s-3;
-    border-top: 1px solid var(--b3-border-color);
-  }
-
   &__meta {
     font-size: $t-2xs;
     color: var(--b3-theme-on-surface-light);
@@ -109,8 +82,4 @@
       background: var(--b3-list-hover);
     }
   }
-}
-
-.rm-preview-fade {
-  @include dialog-fade(".rm-preview__panel");
 }

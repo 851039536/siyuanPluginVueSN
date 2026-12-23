@@ -1,27 +1,19 @@
 // ============================================================
 // 图片生成弹窗外壳 + 两个 Tab 共享布局基座
-// 基准字号：弹窗遮罩显式设置 $t-xs，防止继承思源全局默认字号
+// 外壳（遮罩 / 标题栏 / 关闭 / 过渡 / 焦点）由共享 Dialog 承担；
+// 基准字号：弹窗显式设置 $t-xs，防止继承思源全局默认字号
 // ============================================================
 
 @use "@/variables.scss" as *;
-@use "@/components/kit/transitions";
 
-.image-creation-overlay {
-  @include si-overlay(100001, rgba(0, 0, 0, 0.45));
-  font-size: $t-xs;
-}
-
-.image-creation-dialog {
+// 保持原有宽高与外观（92vw / 1200px 宽、85vh / 800px 高、顶部细条点缀）
+:deep(.si-dialog.image-creation-dialog) {
+  --si-dialog-pad: #{$s-5};
+  --si-dialog-width: min(92vw, 1200px);
+  height: 85vh;
+  max-height: min(85vh, 800px);
   background: var(--b3-theme-surface, #{$c-surface});
   border-radius: $r-lg;
-  width: 92vw;
-  max-width: 1200px;
-  height: 85vh;
-  max-height: 800px;
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--b3-border-color);
-  overflow: hidden;
   font-size: $t-xs;
   position: relative;
 
@@ -42,45 +34,31 @@
     z-index: 1;
     pointer-events: none;
   }
+}
 
-  .dialog-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: $s-3 $s-5;
-    border-bottom: 1px solid var(--b3-theme-background-light);
-    flex-shrink: 0;
+// 内容区纵向 flex + 去默认内边距：Tab 栏固定、内容区自行滚动
+:deep(.image-creation-dialog .si-dialog__content) {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
 
-    .header-title {
-      display: flex;
-      align-items: center;
-      gap: $s-2;
+// Tab 栏（外观由共享 Tabs/Tab 承担，仅保留容器排版）
+.tab-bar {
+  display: flex;
+  gap: 0;
+  padding: 0 $s-5;
+  border-bottom: 1px solid var(--b3-theme-background-light);
+  background: var(--b3-theme-surface);
+  flex-shrink: 0;
+}
 
-      h2 {
-        margin: 0;
-        // 标题与正文同一字号层级
-        font-size: $t-xs;
-        font-weight: $fw-semibold;
-        color: var(--b3-theme-on-surface);
-      }
-    }
-  }
-
-  // Tab 栏（外观由共享 Tabs/Tab 承担，仅保留容器排版）
-  .tab-bar {
-    display: flex;
-    gap: 0;
-    padding: 0 $s-5;
-    border-bottom: 1px solid var(--b3-theme-background-light);
-    background: var(--b3-theme-surface);
-    flex-shrink: 0;
-  }
-
-  .dialog-body {
-    flex: 1;
-    overflow: auto;
-    padding: $s-4 $s-5;
-  }
+.dialog-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: $s-4 $s-5;
 }
 
 // ========== 两个 Tab 共享布局 ==========

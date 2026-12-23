@@ -1,144 +1,145 @@
 <!-- 密码箱类别管理弹窗 — 自包含，新增/删除类别直接调用数据层 composable -->
 <template>
   <Teleport to="body">
-    <Transition name="fade">
+    <Dialog
+      class="password-vault-dialog category-manager"
+      :visible="visible"
+      size="small"
+      :close-label="'关闭'"
+      dismissable-mask
+      @update:visible="onVisibleChange"
+    >
+      <template #header="{ headerId }">
+        <DialogHeading
+          title="管理类别"
+          :title-id="headerId"
+        >
+          <template #icon>
+            <Icon
+              icon="mdi:shape-outline"
+              height="14"
+            />
+          </template>
+        </DialogHeading>
+      </template>
+
       <div
-        v-if="visible"
-        class="password-vault-overlay modal-overlay"
-        @click="$emit('close')"
+        class="dialog-body"
       >
-        <Transition name="scale">
-          <div
-            v-if="visible"
-            class="password-vault-dialog category-manager"
-            @click.stop
-          >
-            <div class="dialog-header">
-              <h2>管理类别</h2>
+        <!-- 添加新类别 -->
+        <div class="add-category-section">
+          <h3>添加新类别</h3>
+          <div class="add-category-form">
+            <Input
+              v-model="newCategory.name"
+              type="text"
+              size="xsmall"
+              placeholder="类别名称"
+              :maxlength="10"
+            />
+            <div class="color-picker-wrapper">
+              <button
+                v-for="color in presetColors"
+                :key="color"
+                class="color-option"
+                :class="{ selected: newCategory.color === color }"
+                :style="{ backgroundColor: color }"
+                @click="newCategory.color = color"
+              ></button>
+            </div>
+            <Button
+              icon="add"
+              variant="primary"
+              size="xsmall"
+              :disabled="!newCategory.name.trim()"
+              @click="handleAddCategory"
+            >
+              添加
+            </Button>
+          </div>
+        </div>
+
+        <!-- 类别列表 -->
+        <div class="category-list-section">
+          <h3>现有类别</h3>
+          <div class="category-list">
+            <div
+              v-for="cat in categories"
+              :key="cat.id"
+              class="category-item"
+            >
+              <span
+                class="category-dot"
+                :style="{ backgroundColor: cat.color }"
+              ></span>
+              <span class="category-name">{{ cat.name }}</span>
               <Button
+                v-if="cat.id !== 'default'"
                 icon="close"
                 variant="ghost"
                 size="xsmall"
-                @click="$emit('close')"
+                title="删除类别"
+                aria-label="删除类别"
+                @click="openDeleteConfirm(cat.id)"
               />
-            </div>
-
-            <div class="dialog-body">
-              <!-- 添加新类别 -->
-              <div class="add-category-section">
-                <h3>添加新类别</h3>
-                <div class="add-category-form">
-                  <Input
-                    v-model="newCategory.name"
-                    type="text"
-                    size="xsmall"
-                    placeholder="类别名称"
-                    :maxlength="10"
-                  />
-                  <div class="color-picker-wrapper">
-                    <button
-                      v-for="color in presetColors"
-                      :key="color"
-                      class="color-option"
-                      :class="{ selected: newCategory.color === color }"
-                      :style="{ backgroundColor: color }"
-                      @click="newCategory.color = color"
-                    ></button>
-                  </div>
-                  <Button
-                    icon="add"
-                    variant="primary"
-                    size="xsmall"
-                    :disabled="!newCategory.name.trim()"
-                    @click="handleAddCategory"
-                  >
-                    添加
-                  </Button>
-                </div>
-              </div>
-
-              <!-- 类别列表 -->
-              <div class="category-list-section">
-                <h3>现有类别</h3>
-                <div class="category-list">
-                  <div
-                    v-for="cat in categories"
-                    :key="cat.id"
-                    class="category-item"
-                  >
-                    <span
-                      class="category-dot"
-                      :style="{ backgroundColor: cat.color }"
-                    ></span>
-                    <span class="category-name">{{ cat.name }}</span>
-                    <Button
-                      v-if="cat.id !== 'default'"
-                      icon="close"
-                      variant="ghost"
-                      size="xsmall"
-                      title="删除类别"
-                      @click="openDeleteConfirm(cat.id)"
-                    />
-                    <span
-                      v-else
-                      class="default-badge"
-                    >默认</span>
-                  </div>
-                </div>
-              </div>
-
-              <!-- 删除确认 -->
-              <div
-                v-if="showDeleteConfirm"
-                class="category-delete-confirm"
-              >
-                <div class="confirm-card">
-                  <p class="confirm-warning">
-                    <IconWrapper
-                      name="warning"
-                      :size="16"
-                    />
-                    确定要删除类别「<strong>{{ getCategoryById(pendingDeleteId)?.name }}</strong>」吗？
-                  </p>
-                  <p
-                    v-if="getCategoryEntryCount(pendingDeleteId) > 0"
-                    class="confirm-hint"
-                  >
-                    该类别下 <strong>{{ getCategoryEntryCount(pendingDeleteId) }} 条</strong>条目将被移至默认类别。
-                  </p>
-                  <p
-                    v-else
-                    class="confirm-hint"
-                  >
-                    此操作不可撤销。
-                  </p>
-                  <div class="form-actions">
-                    <Button
-                      variant="ghost"
-                      size="xsmall"
-                      @click="showDeleteConfirm = false"
-                    >
-                      取消
-                    </Button>
-                    <Button
-                      variant="primary"
-                      size="xsmall"
-                      @click="executeDelete"
-                    >
-                      确认删除
-                    </Button>
-                  </div>
-                </div>
-              </div>
+              <span
+                v-else
+                class="default-badge"
+              >默认</span>
             </div>
           </div>
-        </Transition>
+        </div>
+
+        <!-- 删除确认 -->
+        <div
+          v-if="showDeleteConfirm"
+          class="category-delete-confirm"
+        >
+          <div class="confirm-card">
+            <p class="confirm-warning">
+              <IconWrapper
+                name="warning"
+                :size="16"
+              />
+              确定要删除类别「<strong>{{ getCategoryById(pendingDeleteId)?.name }}</strong>」吗？
+            </p>
+            <p
+              v-if="getCategoryEntryCount(pendingDeleteId) > 0"
+              class="confirm-hint"
+            >
+              该类别下 <strong>{{ getCategoryEntryCount(pendingDeleteId) }} 条</strong>条目将被移至默认类别。
+            </p>
+            <p
+              v-else
+              class="confirm-hint"
+            >
+              此操作不可撤销。
+            </p>
+            <div class="form-actions">
+              <Button
+                variant="ghost"
+                size="xsmall"
+                @click="showDeleteConfirm = false"
+              >
+                取消
+              </Button>
+              <Button
+                variant="primary"
+                size="xsmall"
+                @click="executeDelete"
+              >
+                确认删除
+              </Button>
+            </div>
+          </div>
+        </div>
       </div>
-    </Transition>
+    </Dialog>
   </Teleport>
 </template>
 
 <script setup lang="ts">
+import { Icon } from "@iconify/vue"
 import { showMessage } from "siyuan"
 import {
   reactive,
@@ -146,6 +147,8 @@ import {
   watch,
 } from "vue"
 import Button from "@/components/Button.vue"
+import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import IconWrapper from "@/components/IconWrapper.vue"
 import Input from "@/components/Input.vue"
 import { usePasswordVaultData } from "../composables/usePasswordVaultData"
@@ -160,6 +163,11 @@ const emit = defineEmits<{
   (e: "close"): void
   (e: "deleted", categoryId: string): void
 }>()
+
+/** 共享 Dialog 的关闭请求（关闭按钮 / Esc / 遮罩）统一转为原 close 事件 */
+const onVisibleChange = (visible: boolean) => {
+  if (!visible) emit("close")
+}
 
 const {
   categories,

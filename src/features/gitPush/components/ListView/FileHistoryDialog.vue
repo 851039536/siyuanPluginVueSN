@@ -4,35 +4,24 @@
   <Teleport to="body">
     <Dialog
       :visible="visible"
-      :closable="false"
       size="large"
       :style="dialogStyle"
       @update:visible="emit('update:visible', $event)"
     >
-      <!-- 自定义标题栏：图标 + 标题 + 完整路径 + 关闭（默认标题容不下长路径，且与工作区弹窗顶栏观感一致） -->
+      <!-- 标题栏：图标 + 标题 + 完整路径；关闭由共享 Dialog 承担 -->
       <template #header="{ headerId }">
-        <div class="gp-fh__title-row">
-          <Icon
-            icon="mdi:history"
-            height="12"
-          />
-          <span
-            :id="headerId"
-            class="gp-fh__title"
-          >{{ i18n.fileHistoryTitle.replace("{0}", fileName) }}</span>
-          <span
-            class="gp-fh__title-path"
-            :title="filePath"
-          >{{ filePath }}</span>
-        </div>
-        <Button
-          variant="ghost"
-          size="xsmall"
-          dense
-          icon="close"
-          :title="i18n.close"
-          @click="emit('update:visible', false)"
-        />
+        <DialogHeading
+          :title="i18n.fileHistoryTitle.replace('{0}', fileName)"
+          :title-id="headerId"
+          :context="filePath"
+        >
+          <template #icon>
+            <Icon
+              icon="mdi:history"
+              height="12"
+            />
+          </template>
+        </DialogHeading>
       </template>
       <div class="gp-fh">
         <!-- 左栏：路径 + 提交历史（点击查看该提交对文件的改动） -->
@@ -245,6 +234,7 @@ import {
 import { resolveProjectLineLinkTarget } from "../../utils/repoLinks"
 import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import DiffLines from "../common/DiffLines.vue"
 
 const props = defineProps<{

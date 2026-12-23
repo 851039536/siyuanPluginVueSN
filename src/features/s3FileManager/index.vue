@@ -215,17 +215,19 @@
     />
 
     <!-- 通用确认框（删除/清空日志/上传覆盖等危险操作） -->
-    <ConfirmDialog
-      v-if="confirmState"
-      :visible="true"
-      :header="confirmState.title"
-      :message="confirmState.message"
-      :accept-label="confirmState.confirmText"
-      :reject-label="confirmState.cancelText"
-      :accept-severity="confirmState.danger ? 'danger' : 'primary'"
-      @confirm="handleConfirmAccept"
-      @cancel="handleConfirmCancel"
-    />
+    <Teleport to="body">
+      <ConfirmDialog
+        v-if="confirmState"
+        :visible="true"
+        :header="confirmState.title"
+        :message="confirmState.message"
+        :accept-label="confirmState.confirmText"
+        :reject-label="confirmState.cancelText"
+        :accept-severity="confirmState.danger ? 'danger' : 'primary'"
+        @confirm="handleConfirmAccept"
+        @cancel="handleConfirmCancel"
+      />
+    </Teleport>
   </div>
 </template>
 

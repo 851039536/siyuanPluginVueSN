@@ -81,25 +81,27 @@
     </div>
 
     <!-- 恢复快照 / 删除云端标签 二次确认 -->
-    <ConfirmDialog
-      v-model:visible="confirmVisible"
-      :header="confirmMeta.title"
-      :accept-label="confirmMeta.confirmText"
-      :accept-loading="confirmMeta.loading"
-      @confirm="doConfirm"
-    >
-      <p class="ds-confirm-text">{{ confirmMeta.message }}</p>
-      <div v-if="confirmAction?.kind === 'restore'" class="ds-confirm-info">
-        <div>
-          <span class="ds-detail__key">{{ i18n.memo }}:</span>
-          {{ confirmAction.snap.memo || confirmAction.snap.id }}
+    <Teleport to="body">
+      <ConfirmDialog
+        v-model:visible="confirmVisible"
+        :header="confirmMeta.title"
+        :accept-label="confirmMeta.confirmText"
+        :accept-loading="confirmMeta.loading"
+        @confirm="doConfirm"
+      >
+        <p class="ds-confirm-text">{{ confirmMeta.message }}</p>
+        <div v-if="confirmAction?.kind === 'restore'" class="ds-confirm-info">
+          <div>
+            <span class="ds-detail__key">{{ i18n.memo }}:</span>
+            {{ confirmAction.snap.memo || confirmAction.snap.id }}
+          </div>
+          <div>
+            <span class="ds-detail__key">{{ i18n.createdAt }}:</span>
+            {{ formatSnapshotTime(confirmAction.snap) }}
+          </div>
         </div>
-        <div>
-          <span class="ds-detail__key">{{ i18n.createdAt }}:</span>
-          {{ formatSnapshotTime(confirmAction.snap) }}
-        </div>
-      </div>
-    </ConfirmDialog>
+      </ConfirmDialog>
+    </Teleport>
   </div>
 </template>
 

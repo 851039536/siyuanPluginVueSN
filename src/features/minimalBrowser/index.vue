@@ -55,6 +55,7 @@
       </div>
     </div>
 
+    <!-- 设置弹窗（组件内 Teleport + 共享 Dialog） -->
     <SettingsDialog
       v-if="showSettings"
       :i18n="i18n"
@@ -63,17 +64,31 @@
       @save-failed="handleSettingsSaveFailed"
     />
 
-    <!-- 收藏命名 / 改名弹窗 -->
-    <div
-      v-if="showFavoriteDialog"
-      class="mb-dialog-mask"
-      @click.self="closeFavoriteDialog"
-    >
-      <div class="mb-dialog-panel">
-        <div class="mb-dialog-header">
+    <!-- 收藏命名 / 改名弹窗：遮罩 / 标题栏 / 关闭 / ESC / 焦点由共享 Dialog 承担 -->
+    <Teleport to="body">
+      <Dialog
+        class="mb-favorite-dialog"
+        :visible="showFavoriteDialog"
+        size="small"
+        :close-label="closeLabel"
+        dismissable-mask
+        @update:visible="onFavoriteDialogVisible"
+      >
+        <template #header="{ headerId }">
           <!-- 弹窗标题：收藏当前页 / 编辑名称 -->
-          <span class="mb-dialog-title">{{ editingEntryId ? i18n.editName : i18n.saveFavoriteTitle }}</span>
-        </div>
+          <DialogHeading
+            :title="editingEntryId ? i18n.editName : i18n.saveFavoriteTitle"
+            :title-id="headerId"
+          >
+            <template #icon>
+              <Icon
+                icon="mdi:bookmark-outline"
+                height="14"
+              />
+            </template>
+          </DialogHeading>
+        </template>
+
         <div class="mb-dialog-body">
           <label class="mb-dialog-label">
             <!-- 字段名："名称" -->
@@ -87,7 +102,8 @@
             @keydown.enter="handleSaveFavorite"
           >
         </div>
-        <div class="mb-dialog-footer">
+
+        <template #footer>
           <Button
             variant="ghost"
             size="small"
@@ -104,9 +120,9 @@
             <!-- 按钮："保存" -->
             {{ i18n.save }}
           </Button>
-        </div>
-      </div>
-    </div>
+        </template>
+      </Dialog>
+    </Teleport>
   </div>
 </template>
 
@@ -114,11 +130,15 @@
 import type { Plugin } from "siyuan"
 import { showMessage } from "siyuan"
 import type { WebsiteEntry } from "@/utils/sharedStorage/websiteStorage"
+import { Icon } from "@iconify/vue"
 import {
+  computed,
   onMounted,
   ref,
   watch,
 } from "vue"
+import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import IconWrapper from "@/components/IconWrapper.vue"
 import { getElectronModules } from "@/utils/nodeModules"
 import FavoritesSidebar from "./components/FavoritesSidebar.vue"
@@ -162,6 +182,8 @@ const showSidebar = ref(true)
 const showSettings = ref(false)
 const showFavoriteDialog = ref(false)
 const favoriteNameInput = ref("")
+/** 关闭按钮无障碍名称：复用既有 i18n 的「取消」，缺失时回退中文 */
+const closeLabel = computed(() => props.i18n.cancel || "关闭")
 /** 非空表示「改名」模式（值为条目 id），空表示「收藏」模式 */
 const editingEntryId = ref<string | null>(null)
 const frameEl = ref<HTMLIFrameElement | null>(null)
@@ -228,6 +250,11 @@ const openEditName = (entry: WebsiteEntry) => {
 const closeFavoriteDialog = () => {
   showFavoriteDialog.value = false
   editingEntryId.value = null
+}
+
+/** 共享 Dialog 的关闭请求（关闭按钮 / Esc / 遮罩）统一走 closeFavoriteDialog */
+const onFavoriteDialogVisible = (visible: boolean) => {
+  if (!visible) closeFavoriteDialog()
 }
 
 const handleSaveFavorite = async () => {

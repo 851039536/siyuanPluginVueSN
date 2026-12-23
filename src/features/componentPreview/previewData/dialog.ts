@@ -13,6 +13,7 @@ import { h } from "vue"
 import type { PreviewGroup } from "../types"
 import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 
 /** 页脚按钮组（多个示例共用）：按钮档位随容器档位 */
 const footerButtons = (exampleProps: Record<string, any>): VNode[] => [
@@ -157,6 +158,46 @@ export const dialogGroup: PreviewGroup = {
     </div>
   </template>
   替换标题内容时记得带上 headerId。
+</Dialog>`,
+    },
+    {
+      title: "标准标题行（DialogHeading + header-actions）",
+      props: {
+        visible: true,
+        size: "medium",
+      },
+      slots: {
+        header: (scope): VNode => h(DialogHeading, {
+          title: "发布版本",
+          titleId: scope.headerId,
+          icon: "history",
+          context: "siyuan-plugin-vue-sn · release/2026-12-23",
+          contextTitle: "很长的完整上下文放在 title 提示中，正文只占一行并省略",
+        }),
+        "header-actions": (): VNode => h(Button, {
+          variant: "ghost",
+          size: "xsmall",
+          dense: true,
+          icon: "refresh",
+          title: "刷新",
+          ariaLabel: "刷新",
+        }),
+      },
+      slotText: "标题、上下文与额外操作各归其位；关闭按钮固定在最右侧，长上下文不会把它挤走。",
+      code: `<Dialog v-model:visible="visible">
+  <template #header="{ headerId }">
+    <DialogHeading
+      title="发布版本"
+      :title-id="headerId"
+      icon="history"
+      context="siyuan-plugin-vue-sn · release/2026-12-23"
+      context-title="很长的完整上下文放在 title 提示中"
+    />
+  </template>
+  <template #header-actions>
+    <Button variant="ghost" size="xsmall" dense icon="refresh" title="刷新" />
+  </template>
+  内容区…
 </Dialog>`,
     },
     {

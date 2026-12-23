@@ -8,56 +8,50 @@
       :visible="true"
       size="large"
       :dismissable-mask="true"
-      :closable="false"
       :aria-label="i18n.aiAnalyzeTitle"
       @update:visible="$emit('close')"
     >
-      <!-- 头部：标题 + 操作徽标（左） / 重新分析、复制、关闭（右）；headerId 打到标题元素以建立 aria-labelledby -->
+      <!-- 头部：标题 + 操作徽标（左） / 重新分析与复制（右）；关闭由共享 Dialog 承担 -->
       <template #header="{ headerId }">
-        <div class="gp-ai-header">
-          <div class="gp-ai-title">
+        <DialogHeading
+          class="gp-ai-title"
+          :title="i18n.aiAnalyzeTitle"
+          :title-id="headerId"
+        >
+          <template #icon>
             <Icon
               icon="mdi:auto-fix"
               height="14"
             />
-            <!-- 弹窗标题："AI 错误分析" -->
-            <span :id="headerId">{{ i18n.aiAnalyzeTitle }}</span>
-            <!-- 操作类型 + 项目名徽标（如 推送 · my-repo） -->
+          </template>
+          <!-- 操作类型 + 项目名徽标（如 推送 · my-repo） -->
+          <template #context>
             <span class="gp-ai-badge">{{ actionLabel }} · {{ projectName }}</span>
-          </div>
-          <div class="gp-ai-header-actions">
-            <!-- 重新分析（tooltip："重新分析"） -->
-            <Button
-              variant="ghost"
-              size="xsmall"
-              dense
-              icon="refresh"
-              :loading="streaming"
-              :disabled="streaming"
-              :title="i18n.aiAnalyzeRetry"
-              @click="runAnalysis"
-            />
-            <!-- 复制分析结果（tooltip："复制分析结果"） -->
-            <Button
-              variant="ghost"
-              size="xsmall"
-              dense
-              :icon="copied ? 'check' : 'contentCopy'"
-              :disabled="!result"
-              :title="i18n.aiAnalyzeCopy"
-              @click="handleCopy"
-            />
-            <!-- 关闭弹窗（tooltip："关闭"） -->
-            <Button
-              variant="ghost"
-              size="xsmall"
-              dense
-              icon="close"
-              :title="i18n.close"
-              @click="$emit('close')"
-            />
-          </div>
-        </div>
+          </template>
+        </DialogHeading>
+      </template>
+      <template #header-actions>
+        <!-- 重新分析（tooltip："重新分析"） -->
+        <Button
+          variant="ghost"
+          size="xsmall"
+          dense
+          icon="refresh"
+          :loading="streaming"
+          :disabled="streaming"
+          :title="i18n.aiAnalyzeRetry"
+          @click="runAnalysis"
+        />
+        <!-- 复制分析结果（tooltip："复制分析结果"） -->
+        <Button
+          variant="ghost"
+          size="xsmall"
+          dense
+          :icon="copied ? 'check' : 'contentCopy'"
+          :disabled="!result"
+          :title="i18n.aiAnalyzeCopy"
+          @click="handleCopy"
+        />
       </template>
 
       <!-- 失败日志折叠摘要（默认展开；折叠交互与 aria-expanded 由共享 Panel 承担） -->
@@ -155,6 +149,7 @@ import { CARD_SERVICES_KEY } from "../../types"
 import { useCopyFeedback } from "../../composables/useCopyFeedback"
 import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import Panel from "@/components/Panel.vue"
 
 const props = defineProps<{

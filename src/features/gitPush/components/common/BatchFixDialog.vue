@@ -1,227 +1,237 @@
 <!-- gitPush 提交信息批量修正弹窗（自包含：多条违规校验、AI 批量生成、批量保存、逐项状态） -->
 <template>
   <Teleport to="body">
-    <div
-      class="gp-mask"
-      @click.self="onMaskClose"
+    <Dialog
+      class="gp-fix-batch-dialog"
+      :visible="true"
+      :close-on-escape="!busy"
+      :dismissable-mask="!busy"
+      :close-label="i18n.close"
+      @update:visible="onMaskClose"
     >
-      <div class="gp-dialog gp-fix-batch-dialog">
-        <div class="gp-dialog-header">
-          <!-- 弹窗标题："批量修正提交信息" -->
-          <span class="gp-dialog-title">{{ i18n.ruleFixBatchTitle }}</span>
-          <button
-            class="vp-btn vp-btn--ghost vp-btn--xs"
-            :disabled="busy"
-            @click="emit('close')"
-          >
-            <Icon
-              icon="mdi:close"
-              height="10"
-            />
-          </button>
+      <template #header="{ headerId }">
+        <!-- 弹窗标题："批量修正提交信息" -->
+        <DialogHeading
+          :title="i18n.ruleFixBatchTitle"
+          :title-id="headerId"
+        />
+      </template>
+      <!-- 执行中禁止关闭：在共享动作位内覆盖关闭按钮，保留忙碌态 -->
+      <template #closebutton>
+        <Button
+          variant="ghost"
+          size="xsmall"
+          dense
+          icon="close"
+          :title="i18n.close"
+          :aria-label="i18n.close"
+          :disabled="busy"
+          @click="emit('close')"
+        />
+      </template>
+
+      <div class="gp-dialog-body">
+        <!-- 加载中 -->
+        <div
+          v-if="loading"
+          class="gp-loading"
+        >
+          <Loader />
         </div>
 
-        <div class="gp-dialog-body">
-          <!-- 加载中 -->
-          <div
-            v-if="loading"
-            class="gp-loading"
-          >
-            <Loader />
+        <template v-else>
+          <!-- 提交时间策略勾选（radio 单选，全批共享，保存时按此执行并持久化） -->
+          <div class="gp-fix-block">
+            <!-- 标签："提交时间" -->
+            <label class="gp-label">{{ i18n.ruleFixDateChoice }}</label>
+            <div class="gp-fix-date-options">
+              <!-- 二值 radio（binary 模式：modelValue 直接即选中值，无需 value） -->
+              <RadioButton
+                class="gp-fix-date-radio"
+                binary
+                name="gp-fix-batch-date-choice"
+                :model-value="preserveDate"
+                size="xsmall"
+                :label="i18n.ruleFixPreserveDate"
+                @update:model-value="onDateChoiceChange(true)"
+              />
+              <RadioButton
+                class="gp-fix-date-radio"
+                binary
+                name="gp-fix-batch-date-choice"
+                :model-value="!preserveDate"
+                size="xsmall"
+                :label="i18n.ruleFixDefaultDate"
+                @update:model-value="onDateChoiceChange(false)"
+              />
+            </div>
           </div>
 
-          <template v-else>
-            <!-- 提交时间策略勾选（radio 单选，全批共享，保存时按此执行并持久化） -->
-            <div class="gp-fix-block">
-              <!-- 标签："提交时间" -->
-              <label class="gp-label">{{ i18n.ruleFixDateChoice }}</label>
-              <div class="gp-fix-date-options">
-                <!-- 二值 radio（binary 模式：modelValue 直接即选中值，无需 value） -->
-                <RadioButton
-                  class="gp-fix-date-radio"
-                  binary
-                  name="gp-fix-batch-date-choice"
-                  :model-value="preserveDate"
-                  size="xsmall"
-                  :label="i18n.ruleFixPreserveDate"
-                  @update:model-value="onDateChoiceChange(true)"
-                />
-                <RadioButton
-                  class="gp-fix-date-radio"
-                  binary
-                  name="gp-fix-batch-date-choice"
-                  :model-value="!preserveDate"
-                  size="xsmall"
-                  :label="i18n.ruleFixDefaultDate"
-                  @update:model-value="onDateChoiceChange(false)"
-                />
-              </div>
-            </div>
+          <!-- AI 批量生成进度："正在生成 (i/N)…" -->
+          <div
+            v-if="generating"
+            class="gp-fix-warning"
+          >
+            <Icon
+              icon="mdi:auto-fix"
+              height="12"
+              class="gp-spin"
+            />
+            <span>{{ i18n.ruleFixBatchGenerating.replace("{0}", String(genDone)).replace("{1}", String(genTotal)) }}</span>
+          </div>
 
-            <!-- AI 批量生成进度："正在生成 (i/N)…" -->
-            <div
-              v-if="generating"
-              class="gp-fix-warning"
-            >
-              <Icon
-                icon="mdi:auto-fix"
-                height="12"
-                class="gp-spin"
-              />
-              <span>{{ i18n.ruleFixBatchGenerating.replace("{0}", String(genDone)).replace("{1}", String(genTotal)) }}</span>
-            </div>
-
-            <!-- 批量保存进度："正在保存 (i/N)…" + 当前项历史重写计数与进度条 -->
-            <div
-              v-if="saving"
-              class="gp-fix-warning"
-            >
-              <Icon
-                icon="mdi:content-save-outline"
-                height="12"
-                class="gp-spin"
-              />
-              <span>{{ i18n.ruleFixBatchSaving.replace("{0}", String(saveDone)).replace("{1}", String(saveTotal)) }}</span>
-              <span
-                v-if="currentRewrite"
-                class="gp-fix-rewrite-count"
-              >{{ i18n.ruleFixRewritingProgress.replace("{0}", String(currentRewrite.current)).replace("{1}", String(currentRewrite.total)) }}</span>
-              <!-- 重写进度条（细条，宽度随计数实时更新） -->
-              <div class="gp-fix-progress">
-                <div
-                  class="gp-fix-progress-bar"
-                  :style="{ width: `${currentRewrite ? Math.round(currentRewrite.current / currentRewrite.total * 100) : 0}%` }"
-                />
-              </div>
-            </div>
-
-            <!-- 保存结果汇总："成功 X 项，失败 Y 项，跳过 Z 项" -->
-            <div
-              v-if="summary"
-              class="gp-fix-warning"
-              :class="{ 'gp-fix-warning--error': summary.failed > 0 }"
-            >
-              <Icon
-                :icon="summary.failed > 0 ? 'mdi:alert-circle-outline' : 'mdi:check-decagram'"
-                height="12"
-              />
-              <span>{{ summaryText }}</span>
-            </div>
-
-            <!-- 批量条目列表 -->
-            <div class="gp-fix-batch-list">
+          <!-- 批量保存进度："正在保存 (i/N)…" + 当前项历史重写计数与进度条 -->
+          <div
+            v-if="saving"
+            class="gp-fix-warning"
+          >
+            <Icon
+              icon="mdi:content-save-outline"
+              height="12"
+              class="gp-spin"
+            />
+            <span>{{ i18n.ruleFixBatchSaving.replace("{0}", String(saveDone)).replace("{1}", String(saveTotal)) }}</span>
+            <span
+              v-if="currentRewrite"
+              class="gp-fix-rewrite-count"
+            >{{ i18n.ruleFixRewritingProgress.replace("{0}", String(currentRewrite.current)).replace("{1}", String(currentRewrite.total)) }}</span>
+            <!-- 重写进度条（细条，宽度随计数实时更新） -->
+            <div class="gp-fix-progress">
               <div
-                v-for="(item, idx) in items"
-                :key="item.key"
-                class="gp-fix-batch-item"
-                :class="{ 'gp-fix-batch-item--saved': item.status === 'saved' }"
+                class="gp-fix-progress-bar"
+                :style="{ width: `${currentRewrite ? Math.round(currentRewrite.current / currentRewrite.total * 100) : 0}%` }"
+              />
+            </div>
+          </div>
+
+          <!-- 保存结果汇总："成功 X 项，失败 Y 项，跳过 Z 项" -->
+          <div
+            v-if="summary"
+            class="gp-fix-warning"
+            :class="{ 'gp-fix-warning--error': summary.failed > 0 }"
+          >
+            <Icon
+              :icon="summary.failed > 0 ? 'mdi:alert-circle-outline' : 'mdi:check-decagram'"
+              height="12"
+            />
+            <span>{{ summaryText }}</span>
+          </div>
+
+          <!-- 批量条目列表 -->
+          <div class="gp-fix-batch-list">
+            <div
+              v-for="(item, idx) in items"
+              :key="item.key"
+              class="gp-fix-batch-item"
+              :class="{ 'gp-fix-batch-item--saved': item.status === 'saved' }"
+            >
+              <!-- 条目头部：序号 + 项目 + hash + 违规原因徽章 + 状态图标 -->
+              <div class="gp-fix-meta">
+                <span class="gp-fix-batch-index">{{ idx + 1 }}</span>
+                <span
+                  class="gp-fix-project"
+                  :title="item.projectName"
+                >{{ item.projectName }}</span>
+                <span
+                  class="gp-fix-hash"
+                  :title="item.hash"
+                >{{ item.hash.slice(0, 7) }}</span>
+                <span
+                  v-if="item.reason"
+                  class="gp-fix-reason"
+                  :title="ruleReasonDesc(item.reason, i18n)"
+                >{{ ruleReasonText(item.reason, i18n) }}</span>
+                <span
+                  class="gp-fix-batch-state"
+                  :class="`gp-fix-batch-state--${item.status}`"
+                  :title="item.status !== 'pending' ? statusTitle(item.status) : undefined"
+                >
+                  <Icon
+                    v-if="item.status === 'saved'"
+                    icon="mdi:check-circle"
+                    height="12"
+                  />
+                  <Icon
+                    v-else-if="item.status === 'error'"
+                    icon="mdi:alert-circle"
+                    height="12"
+                  />
+                </span>
+              </div>
+
+              <!-- 原提交信息 -->
+              <div class="gp-fix-block">
+                <pre class="gp-fix-original">{{ item.message }}</pre>
+              </div>
+
+              <!-- 新提交信息 -->
+              <div class="gp-fix-block">
+                <textarea
+                  v-model="item.newMessage"
+                  class="gp-fix-input"
+                  rows="2"
+                  :disabled="item.status === 'saved' || !!item.blockedReason || busy"
+                  :placeholder="i18n.ruleFixNewPlaceholder"
+                />
+                <!-- 不合规提示（悬停显示该规则的判定说明与改法） -->
+                <span
+                  v-if="validationOf(item)"
+                  class="gp-fix-invalid"
+                  :title="ruleReasonDesc(validationOf(item) as CommitRuleReasonKey, i18n)"
+                >{{ ruleReasonText(validationOf(item) as CommitRuleReasonKey, i18n) }}</span>
+                <!-- 保存失败提示 -->
+                <span
+                  v-if="item.error"
+                  class="gp-fix-invalid"
+                >{{ item.error }}</span>
+                <!-- AI 生成失败提示："AI 生成失败，请重试"（可再次批量生成重试） -->
+                <span
+                  v-if="item.aiError"
+                  class="gp-fix-invalid"
+                >{{ item.aiError }}</span>
+              </div>
+
+              <!-- AI 未返回有效格式、已降级启发式修正的提示（与单条修正弹窗同口径） -->
+              <div
+                v-if="item.aiNote"
+                class="gp-fix-warning"
               >
-                <!-- 条目头部：序号 + 项目 + hash + 违规原因徽章 + 状态图标 -->
-                <div class="gp-fix-meta">
-                  <span class="gp-fix-batch-index">{{ idx + 1 }}</span>
-                  <span
-                    class="gp-fix-project"
-                    :title="item.projectName"
-                  >{{ item.projectName }}</span>
-                  <span
-                    class="gp-fix-hash"
-                    :title="item.hash"
-                  >{{ item.hash.slice(0, 7) }}</span>
-                  <span
-                    v-if="item.reason"
-                    class="gp-fix-reason"
-                    :title="ruleReasonDesc(item.reason, i18n)"
-                  >{{ ruleReasonText(item.reason, i18n) }}</span>
-                  <span
-                    class="gp-fix-batch-state"
-                    :class="`gp-fix-batch-state--${item.status}`"
-                    :title="item.status !== 'pending' ? statusTitle(item.status) : undefined"
-                  >
-                    <Icon
-                      v-if="item.status === 'saved'"
-                      icon="mdi:check-circle"
-                      height="12"
-                    />
-                    <Icon
-                      v-else-if="item.status === 'error'"
-                      icon="mdi:alert-circle"
-                      height="12"
-                    />
-                  </span>
-                </div>
+                <Icon
+                  icon="mdi:information-outline"
+                  height="12"
+                />
+                <span>{{ item.aiNote }}</span>
+              </div>
 
-                <!-- 原提交信息 -->
-                <div class="gp-fix-block">
-                  <pre class="gp-fix-original">{{ item.message }}</pre>
-                </div>
+              <!-- 历史提交重写警告（非 HEAD 且可修正） -->
+              <div
+                v-if="item.isHistory && !item.blockedReason"
+                class="gp-fix-warning"
+              >
+                <Icon
+                  icon="mdi:alert-circle-outline"
+                  height="12"
+                />
+                <span>{{ i18n.ruleFixForcePushHint }}</span>
+              </div>
 
-                <!-- 新提交信息 -->
-                <div class="gp-fix-block">
-                  <textarea
-                    v-model="item.newMessage"
-                    class="gp-fix-input"
-                    rows="2"
-                    :disabled="item.status === 'saved' || !!item.blockedReason || busy"
-                    :placeholder="i18n.ruleFixNewPlaceholder"
-                  />
-                  <!-- 不合规提示（悬停显示该规则的判定说明与改法） -->
-                  <span
-                    v-if="validationOf(item)"
-                    class="gp-fix-invalid"
-                    :title="ruleReasonDesc(validationOf(item) as CommitRuleReasonKey, i18n)"
-                  >{{ ruleReasonText(validationOf(item) as CommitRuleReasonKey, i18n) }}</span>
-                  <!-- 保存失败提示 -->
-                  <span
-                    v-if="item.error"
-                    class="gp-fix-invalid"
-                  >{{ item.error }}</span>
-                  <!-- AI 生成失败提示："AI 生成失败，请重试"（可再次批量生成重试） -->
-                  <span
-                    v-if="item.aiError"
-                    class="gp-fix-invalid"
-                  >{{ item.aiError }}</span>
-                </div>
-
-                <!-- AI 未返回有效格式、已降级启发式修正的提示（与单条修正弹窗同口径） -->
-                <div
-                  v-if="item.aiNote"
-                  class="gp-fix-warning"
-                >
-                  <Icon
-                    icon="mdi:information-outline"
-                    height="12"
-                  />
-                  <span>{{ item.aiNote }}</span>
-                </div>
-
-                <!-- 历史提交重写警告（非 HEAD 且可修正） -->
-                <div
-                  v-if="item.isHistory && !item.blockedReason"
-                  class="gp-fix-warning"
-                >
-                  <Icon
-                    icon="mdi:alert-circle-outline"
-                    height="12"
-                  />
-                  <span>{{ i18n.ruleFixForcePushHint }}</span>
-                </div>
-
-                <!-- 不可修正提示 -->
-                <div
-                  v-if="item.blockedReason"
-                  class="gp-fix-warning"
-                >
-                  <Icon
-                    icon="mdi:alert-circle-outline"
-                    height="12"
-                  />
-                  <span>{{ item.blockedReason }}</span>
-                </div>
+              <!-- 不可修正提示 -->
+              <div
+                v-if="item.blockedReason"
+                class="gp-fix-warning"
+              >
+                <Icon
+                  icon="mdi:alert-circle-outline"
+                  height="12"
+                />
+                <span>{{ item.blockedReason }}</span>
               </div>
             </div>
-          </template>
-        </div>
+          </div>
+        </template>
+      </div>
 
+      <template #footer>
         <div class="gp-dialog-footer">
           <!-- 底部提示："AI 生成结果仅供参考" -->
           <span class="gp-fix-hint">{{ i18n.aiAnalyzeFooterHint }}</span>
@@ -265,8 +275,8 @@
             <span>{{ i18n.ruleFixBatchDone }}</span>
           </button>
         </div>
-      </div>
-    </div>
+      </template>
+    </Dialog>
   </Teleport>
 </template>
 
@@ -283,6 +293,9 @@ import {
   onMounted,
   ref,
 } from "vue"
+import Button from "@/components/Button.vue"
+import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import Loader from "@/components/Loader.vue"
 import RadioButton from "@/components/RadioButton.vue"
 import { getErrorMessage } from "@/utils/stringUtils"
@@ -365,13 +378,16 @@ function tf(key: string, ...args: (string | number)[]): string {
   return fmtTemplate(props.i18n[key] as string, ...args)
 }
 
-/** 提交时间策略 / 规则配置 / Esc 关闭（执行中禁止关闭，与单条修正弹窗共用） */
+/**
+ * 提交时间策略 / 规则配置（与单条修正弹窗共用）。
+ * Esc 关闭已由共享 Dialog 接管：此处传 no-op，避免与共享外壳的 window 监听重复派发 close。
+ */
 const {
   preserveDate,
   ruleConfig,
   loadCommitFixCommonPrefs,
   onDateChoiceChange,
-} = useCommitFixCommon(manager, () => emit("close"), () => !busy.value)
+} = useCommitFixCommon(manager, () => {}, () => false)
 
 /** 可修正（未 blocked）且未保存的条目 = AI 生成候选集 */
 const pendingItems = computed(() => items.value.filter((it) => !it.blockedReason && it.status !== "saved"))

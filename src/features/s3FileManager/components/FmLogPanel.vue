@@ -1,105 +1,107 @@
 <!-- 操作日志面板 — 成功/失败徽章、相对时间、失败清单展开、清空需确认（外壳复用共享 Dialog） -->
 <template>
-  <Dialog
-    :visible="true"
-    size="large"
-    :header="i18n.logTitle"
-    :dismissable-mask="true"
-    @update:visible="emit('close')"
-  >
-    <template #header="{ headerId }">
-      <span
-        :id="headerId"
-        class="fm-log-header"
-      >{{ i18n.logTitle }}</span>
-      <div class="fm-log-header-actions">
-        <!-- 按钮："清空" -->
-        <Button
-          v-if="logs.length > 0"
-          variant="ghost"
-          size="xsmall"
-          icon="eraser"
-          :icon-size="14"
-          :title="i18n.clearLogs"
-          @click="handleClear"
-        />
-      </div>
-    </template>
+  <Teleport to="body">
+    <Dialog
+      :visible="true"
+      size="large"
+      :header="i18n.logTitle"
+      :dismissable-mask="true"
+      @update:visible="emit('close')"
+    >
+      <template #header="{ headerId }">
+        <span
+          :id="headerId"
+          class="fm-log-header"
+        >{{ i18n.logTitle }}</span>
+        <div class="fm-log-header-actions">
+          <!-- 按钮："清空" -->
+          <Button
+            v-if="logs.length > 0"
+            variant="ghost"
+            size="xsmall"
+            icon="eraser"
+            :icon-size="14"
+            :title="i18n.clearLogs"
+            @click="handleClear"
+          />
+        </div>
+      </template>
 
-    <!-- 空态："暂无操作记录" -->
-    <div
-      v-if="logs.length === 0"
-      class="fm-log-empty"
-    >
-      {{ i18n.noLogs }}
-    </div>
-    <div
-      v-for="log in logs"
-      :key="log.id"
-      class="fm-log-item"
-    >
-      <div class="fm-log-line">
-        <!-- 状态徽章：成功/失败（复用共享 Tag） -->
-        <Tag
-          :variant="log.success ? 'success' : 'danger'"
-          size="xsmall"
-        >
-          {{ log.success ? i18n.logSucceed : i18n.logFailed }}
-        </Tag>
-        <span class="fm-log-action">{{ log.action }}</span>
-        <span class="fm-log-name">{{ log.fileName }}</span>
-        <span class="fm-log-time">{{ formatRelativeTime(log.time) }}</span>
-      </div>
-      <!-- 附加消息；携带本地路径（下载目标目录）时附"打开文件夹"按钮 -->
+      <!-- 空态："暂无操作记录" -->
       <div
-        v-if="log.message || log.localPath"
-        class="fm-log-message"
+        v-if="logs.length === 0"
+        class="fm-log-empty"
       >
-        <span class="fm-log-message-text">{{ log.message }}</span>
-        <Button
-          v-if="log.localPath"
-          class="fm-log-open-folder"
-          variant="ghost"
-          text
-          size="xsmall"
-          icon="folder"
-          :icon-size="12"
-          :title="log.localPath"
-          @click="openLocalFolder(log)"
-        >
-          {{ i18n.openFolder }}
-        </Button>
+        {{ i18n.noLogs }}
       </div>
-      <!-- 失败清单展开（复用共享 Panel 的可折叠能力；默认收起，按需展开控制 DOM 量）
-           头部经 header 插槽保留语义错误色，与原 <summary> 观感一致 -->
-      <Panel
-        v-if="log.detail?.failed?.length"
-        class="fm-log-detail"
-        toggleable
-        :collapsed="!expandedIds.has(log.id)"
-        :toggle-label="i18n.failedList"
-        @update:collapsed="(collapsed) => toggleExpanded(log.id, collapsed)"
+      <div
+        v-for="log in logs"
+        :key="log.id"
+        class="fm-log-item"
       >
-        <template #header>
-          <span class="fm-log-detail-title">{{ i18n.failedList }} ({{ log.detail.failed.length }})</span>
-        </template>
-        <div
-          v-for="key in log.detail.failed"
-          :key="key"
-          class="fm-log-detail-line"
-        >
-          {{ key }}
+        <div class="fm-log-line">
+          <!-- 状态徽章：成功/失败（复用共享 Tag） -->
+          <Tag
+            :variant="log.success ? 'success' : 'danger'"
+            size="xsmall"
+          >
+            {{ log.success ? i18n.logSucceed : i18n.logFailed }}
+          </Tag>
+          <span class="fm-log-action">{{ log.action }}</span>
+          <span class="fm-log-name">{{ log.fileName }}</span>
+          <span class="fm-log-time">{{ formatRelativeTime(log.time) }}</span>
         </div>
-        <!-- 省略提示："…另有 N 条未显示" -->
+        <!-- 附加消息；携带本地路径（下载目标目录）时附"打开文件夹"按钮 -->
         <div
-          v-if="log.detail.omitted"
-          class="fm-log-detail-omitted"
+          v-if="log.message || log.localPath"
+          class="fm-log-message"
         >
-          {{ i18n.omittedPrefix }} {{ log.detail.omitted }}
+          <span class="fm-log-message-text">{{ log.message }}</span>
+          <Button
+            v-if="log.localPath"
+            class="fm-log-open-folder"
+            variant="ghost"
+            text
+            size="xsmall"
+            icon="folder"
+            :icon-size="12"
+            :title="log.localPath"
+            @click="openLocalFolder(log)"
+          >
+            {{ i18n.openFolder }}
+          </Button>
         </div>
-      </Panel>
-    </div>
-  </Dialog>
+        <!-- 失败清单展开（复用共享 Panel 的可折叠能力；默认收起，按需展开控制 DOM 量）
+             头部经 header 插槽保留语义错误色，与原 <summary> 观感一致 -->
+        <Panel
+          v-if="log.detail?.failed?.length"
+          class="fm-log-detail"
+          toggleable
+          :collapsed="!expandedIds.has(log.id)"
+          :toggle-label="i18n.failedList"
+          @update:collapsed="(collapsed) => toggleExpanded(log.id, collapsed)"
+        >
+          <template #header>
+            <span class="fm-log-detail-title">{{ i18n.failedList }} ({{ log.detail.failed.length }})</span>
+          </template>
+          <div
+            v-for="key in log.detail.failed"
+            :key="key"
+            class="fm-log-detail-line"
+          >
+            {{ key }}
+          </div>
+          <!-- 省略提示："…另有 N 条未显示" -->
+          <div
+            v-if="log.detail.omitted"
+            class="fm-log-detail-omitted"
+          >
+            {{ i18n.omittedPrefix }} {{ log.detail.omitted }}
+          </div>
+        </Panel>
+      </div>
+    </Dialog>
+  </Teleport>
 </template>
 
 <script setup lang="ts">

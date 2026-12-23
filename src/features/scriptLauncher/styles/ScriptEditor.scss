@@ -1,36 +1,25 @@
 @use "@/variables.scss" as *;
 
-.script-editor-mask {
-  @include si-overlay;
+// 弹窗外壳（遮罩 / 定位 / 标题栏 / 关闭 / 过渡 / 焦点归还）由共享 Dialog 承担；
+// Dialog 的 class 落到 .si-dialog 面板：保留原 560px 宽度、90vw / 90vh 上限与圆角。
+// 遮罩点关与 Esc 关闭保持禁用：编辑内容可能未保存，只能通过取消 / 关闭按钮退出，防误触丢稿。
+:deep(.si-dialog.script-editor) {
+  --si-dialog-width: 560px;
+  --si-dialog-pad: #{$s-5};
+  max-width: 90vw;
+  max-height: 90vh;
+  border-radius: $r-lg;
+}
+
+// 内容区 padding 归零：滚动与间距交给原有 .script-editor__body（保留原内部类名）
+:deep(.si-dialog.script-editor .si-dialog__content) {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
 }
 
 .script-editor {
-  width: 560px;
-  max-width: 90vw;
-  max-height: 90vh;
-  background: var(--b3-theme-background, $c-bg);
-  border: 1px solid var(--b3-theme-surface-lighter);
-  border-radius: $r-lg;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-
-  &__header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: $s-4 $s-5;
-    border-bottom: 1px solid var(--b3-border-color, $c-border);
-  }
-
-  &__title {
-    margin: 0;
-    font-family: $ff-zh;
-    font-size: $t-lg;
-    font-weight: $fw-semibold;
-    color: var(--b3-theme-on-background, $c-fg);
-  }
-
   &__body {
     display: flex;
     flex-direction: column;
@@ -38,6 +27,7 @@
     padding: $s-4 $s-5;
     overflow-y: auto;
     flex: 1;
+    min-height: 0;
 
     /* 脚本内容区域使用等宽字体（Codex 风格） */
     :deep(.si-input__field--textarea) {
@@ -62,12 +52,12 @@
     flex: 1;
   }
 
+  // 页脚内部 wrapper：对齐与间距沿用原布局；外壳描边 / 底色 / 内边距由 .si-dialog__footer 提供
   &__footer {
     display: flex;
     align-items: center;
     justify-content: flex-end;
     gap: $s-2;
-    padding: $s-3 $s-5;
-    border-top: 1px solid var(--b3-border-color, $c-border);
+    width: 100%;
   }
 }

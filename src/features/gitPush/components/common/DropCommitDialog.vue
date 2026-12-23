@@ -1,304 +1,312 @@
 <!-- gitPush 删除历史提交弹窗（自包含：四项前置校验、bundle 备份、commit-tree 删除执行） -->
 <template>
   <Teleport to="body">
-    <div
-      class="gp-mask"
-      @click.self="onMaskClick"
+    <Dialog
+      class="gp-drop-dialog"
+      :class="{ 'gp-drop-dialog--wide': contentTab === 'diff' }"
+      :visible="true"
+      :close-on-escape="!busy"
+      :dismissable-mask="!busy"
+      :close-label="i18n.close"
+      @update:visible="emit('close')"
     >
-      <div
-        class="gp-dialog gp-drop-dialog"
-        :class="{ 'gp-drop-dialog--wide': contentTab === 'diff' }"
-      >
-        <div class="gp-dialog-header">
-          <!-- 同一窗体两个页签：删除历史提交 / 改动审阅（不再叠第二层弹窗） -->
-          <div
-            class="gp-review-tabs"
-            role="tablist"
-          >
-            <button
-              type="button"
-              role="tab"
-              class="gp-review-tab"
-              :class="{ 'is-active': contentTab === 'drop' }"
-              :aria-selected="contentTab === 'drop'"
-              @click="contentTab = 'drop'"
-            >
-              {{ i18n.dropCommitTitle }}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              class="gp-review-tab"
-              :class="{ 'is-active': contentTab === 'diff' }"
-              :aria-selected="contentTab === 'diff'"
-              :disabled="loading || !project"
-              @click="openReviewTab"
-            >
-              {{ i18n.diffStreamTitle }}
-            </button>
-          </div>
+      <template #header="{ headerId }">
+        <!-- 同一窗体两个页签：删除历史提交 / 改动审阅（不再叠第二层弹窗） -->
+        <div
+          :id="headerId"
+          class="gp-review-tabs"
+          role="tablist"
+        >
           <button
-            class="vp-btn vp-btn--ghost vp-btn--xs"
-            :disabled="busy"
-            @click="emit('close')"
+            type="button"
+            role="tab"
+            class="gp-review-tab"
+            :class="{ 'is-active': contentTab === 'drop' }"
+            :aria-selected="contentTab === 'drop'"
+            @click="contentTab = 'drop'"
           >
-            <Icon
-              icon="mdi:close"
-              height="10"
-            />
+            {{ i18n.dropCommitTitle }}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            class="gp-review-tab"
+            :class="{ 'is-active': contentTab === 'diff' }"
+            :aria-selected="contentTab === 'diff'"
+            :disabled="loading || !project"
+            @click="openReviewTab"
+          >
+            {{ i18n.diffStreamTitle }}
           </button>
         </div>
+      </template>
+      <!-- 执行中禁止关闭：在共享动作位内覆盖关闭按钮，保留忙碌态 -->
+      <template #closebutton>
+        <Button
+          variant="ghost"
+          size="xsmall"
+          dense
+          icon="close"
+          :title="i18n.close"
+          :aria-label="i18n.close"
+          :disabled="busy"
+          @click="emit('close')"
+        />
+      </template>
 
+      <div
+        class="gp-dialog-body"
+        :class="{ 'gp-drop-body--review': contentTab === 'diff' }"
+      >
+        <!-- 加载中 -->
         <div
-          class="gp-dialog-body"
-          :class="{ 'gp-drop-body--review': contentTab === 'diff' }"
+          v-if="contentTab === 'drop' && loading"
+          class="gp-loading"
         >
-          <!-- 加载中 -->
+          <Loader />
+        </div>
+
+        <template v-else-if="contentTab === 'drop'">
+          <!-- 项目信息 + 提交 hash（完整 40 位，word-break 防溢出；悬停复制） -->
+          <div class="gp-drop-meta">
+            <span class="gp-drop-project">{{ project?.name || target.projectName }}</span>
+            <span
+              class="gp-drop-hash"
+              role="button"
+              tabindex="0"
+              :title="i18n.copyHash"
+              :aria-label="i18n.copyHash"
+              @click="copyHash"
+              @keydown.enter.prevent="copyHash"
+              @keydown.space.prevent="copyHash"
+            >{{ copied ? i18n.copied : target.hash }}</span>
+          </div>
+
+          <!-- 原提交信息 -->
+          <div class="gp-drop-block">
+            <!-- 标签："待删除提交" -->
+            <label class="gp-label">{{ i18n.dropCommitTargetLabel }}</label>
+            <pre class="gp-drop-original">{{ target.message }}</pre>
+          </div>
+
+          <!-- 该提交修改的文件清单（辅助判断删除影响范围；行点击可查看差异） -->
+          <div class="gp-drop-files">
+            <CommitFilesList
+              v-if="project"
+              :i18n="i18n"
+              :project="project"
+              :hash="target.hash"
+              :heading-text="i18n.commitFilesTitle"
+              :list-height="170"
+              :auto-open-diff="false"
+              @open-diff="openReviewAt"
+            />
+          </div>
+
+          <!-- 内容不变说明（本操作的核心语义） -->
+          <div class="gp-drop-note">
+            <Icon
+              icon="mdi:information-outline"
+              height="12"
+            />
+            <span>{{ i18n.dropCommitBody }}</span>
+          </div>
+
+          <!-- 不可删除原因提示 -->
           <div
-            v-if="contentTab === 'drop' && loading"
+            v-if="!canDrop"
+            class="gp-drop-warning"
+          >
+            <Icon
+              icon="mdi:alert-circle-outline"
+              height="12"
+            />
+            <span>{{ blockedReason }}</span>
+          </div>
+
+          <!-- hash 重写 + 强推警告 -->
+          <div
+            v-if="canDrop"
+            class="gp-drop-warning gp-drop-warning--danger"
+          >
+            <Icon
+              icon="mdi:alert-circle-outline"
+              height="12"
+            />
+            <span>{{ i18n.dropCommitForcePushHint }}</span>
+          </div>
+
+          <!-- 备份中提示 -->
+          <div
+            v-if="backingUp"
+            class="gp-drop-warning"
+          >
+            <Icon
+              icon="mdi:loading"
+              height="12"
+              class="gp-spin"
+            />
+            <span>{{ i18n.dropCommitBackupRunning }}</span>
+          </div>
+
+          <!-- 删除执行中提示（含重写计数 + 进度条） -->
+          <div
+            v-if="dropping"
+            class="gp-drop-warning"
+          >
+            <Icon
+              icon="mdi:alert-circle-outline"
+              height="12"
+            />
+            <span>{{ dropProgress ? i18n.dropCommitRunningProgress.replace("{0}", String(dropProgress.current)).replace("{1}", String(dropProgress.total)) : i18n.dropCommitRunning }}</span>
+            <!-- 重写进度条（细条，宽度随计数实时更新） -->
+            <div class="gp-drop-progress">
+              <div
+                class="gp-drop-progress-bar"
+                :style="{ width: `${dropProgress && dropProgress.total > 0 ? Math.round(dropProgress.current / dropProgress.total * 100) : 0}%` }"
+              />
+            </div>
+          </div>
+
+          <!-- 执行失败提示 -->
+          <div
+            v-if="error"
+            class="gp-drop-warning gp-drop-warning--error"
+          >
+            <Icon
+              icon="mdi:alert-circle-outline"
+              height="12"
+            />
+            <span>{{ error }}</span>
+          </div>
+
+          <!-- 删除前自动备份开关（持久化偏好：切换即时保存，下次打开弹窗恢复上次选择） -->
+          <div
+            v-if="!loading && projectPath"
+            class="gp-drop-backup-toggle"
+          >
+            <label class="gp-drop-backup-toggle-label">
+              <input
+                type="checkbox"
+                class="gp-set-switch"
+                :checked="autoBackup"
+                :disabled="busy"
+                @change="onAutoBackupChange(($event.target as HTMLInputElement).checked)"
+              />
+              <!-- 开关标签："删除前自动备份" -->
+              <span>{{ i18n.dropCommitAutoBackup }}</span>
+            </label>
+            <!-- 关闭态警告："已关闭自动备份，本次删除不会生成备份文件" -->
+            <span
+              v-if="!autoBackup"
+              class="gp-drop-backup-toggle-warn"
+            >{{ i18n.dropCommitNoBackupHint }}</span>
+            <!-- 开启态说明：关闭开关的后果 -->
+            <span
+              v-else
+              class="gp-drop-backup-toggle-tip"
+            >{{ i18n.dropCommitAutoBackupTip }}</span>
+          </div>
+
+          <!-- 备份操作条（常驻）：路径 + 打开文件夹 + 清理备份；有本次备份时显示 bundle 文件路径，否则显示备份目录路径 -->
+          <div
+            v-if="!loading && projectPath"
+            class="gp-drop-backup"
+          >
+            <Icon
+              class="gp-drop-backup-icon"
+              icon="mdi:content-save-check-outline"
+              height="12"
+            />
+            <!-- 标签："备份目录"（有本次备份时："已备份删除前的完整历史"） -->
+            <span class="gp-drop-backup-label">{{ backupLabel }}</span>
+            <!-- 备份路径（等宽字体，超长省略，hover 提示全路径） -->
+            <span
+              class="gp-drop-backup-path"
+              :title="displayBackupPath"
+            >{{ displayBackupPath }}</span>
+            <span class="gp-drop-backup-actions">
+              <!-- 打开备份所在文件夹 -->
+              <button
+                class="vp-btn vp-btn--ghost vp-btn--sm"
+                :disabled="busy"
+                :title="i18n.dropCommitOpenBackupTip"
+                @click="openBackupFolder"
+              >
+                <Icon
+                  icon="mdi:folder-open"
+                  height="12"
+                />
+                <span>{{ i18n.openFolder }}</span>
+              </button>
+              <!-- 清理备份：删除备份目录下全部 bundle 文件 -->
+              <button
+                class="vp-btn vp-btn--ghost vp-btn--sm"
+                :disabled="busy"
+                :title="i18n.dropCommitBackupCleanupTip"
+                @click="cleanupBackup"
+              >
+                <Icon
+                  :icon="cleaningBackup ? 'mdi:loading' : 'mdi:delete-outline'"
+                  height="12"
+                  :class="{ 'gp-spin': cleaningBackup }"
+                />
+                <span>{{ cleaningBackup ? i18n.processing : i18n.dropCommitBackupCleanup }}</span>
+              </button>
+            </span>
+          </div>
+
+          <!-- 备份已清理提示（含清理份数） -->
+          <div
+            v-if="backupCleaned"
+            class="gp-drop-backup-cleaned"
+          >
+            <Icon
+              icon="mdi:check-circle-outline"
+              height="12"
+            />
+            <span>{{ i18n.dropCommitBackupCleaned.replace("{0}", String(backupCleanedCount)) }}</span>
+          </div>
+        </template>
+
+        <!-- 同一窗体内的改动审阅页：左侧目录树 + 右侧多文件连续流，只读 -->
+        <div
+          v-else
+          class="gp-review-pane"
+        >
+          <div
+            v-if="reviewLoading"
             class="gp-loading"
           >
             <Loader />
           </div>
-
-          <template v-else-if="contentTab === 'drop'">
-            <!-- 项目信息 + 提交 hash（完整 40 位，word-break 防溢出；悬停复制） -->
-            <div class="gp-drop-meta">
-              <span class="gp-drop-project">{{ project?.name || target.projectName }}</span>
-              <span
-                class="gp-drop-hash"
-                role="button"
-                tabindex="0"
-                :title="i18n.copyHash"
-                :aria-label="i18n.copyHash"
-                @click="copyHash"
-                @keydown.enter.prevent="copyHash"
-                @keydown.space.prevent="copyHash"
-              >{{ copied ? i18n.copied : target.hash }}</span>
-            </div>
-
-            <!-- 原提交信息 -->
-            <div class="gp-drop-block">
-              <!-- 标签："待删除提交" -->
-              <label class="gp-label">{{ i18n.dropCommitTargetLabel }}</label>
-              <pre class="gp-drop-original">{{ target.message }}</pre>
-            </div>
-
-            <!-- 该提交修改的文件清单（辅助判断删除影响范围；行点击可查看差异） -->
-            <div class="gp-drop-files">
-              <CommitFilesList
-                v-if="project"
-                :i18n="i18n"
-                :project="project"
-                :hash="target.hash"
-                :heading-text="i18n.commitFilesTitle"
-                :list-height="170"
-                :auto-open-diff="false"
-                @open-diff="openReviewAt"
-              />
-            </div>
-
-            <!-- 内容不变说明（本操作的核心语义） -->
-            <div class="gp-drop-note">
-              <Icon
-                icon="mdi:information-outline"
-                height="12"
-              />
-              <span>{{ i18n.dropCommitBody }}</span>
-            </div>
-
-            <!-- 不可删除原因提示 -->
-            <div
-              v-if="!canDrop"
-              class="gp-drop-warning"
-            >
-              <Icon
-                icon="mdi:alert-circle-outline"
-                height="12"
-              />
-              <span>{{ blockedReason }}</span>
-            </div>
-
-            <!-- hash 重写 + 强推警告 -->
-            <div
-              v-if="canDrop"
-              class="gp-drop-warning gp-drop-warning--danger"
-            >
-              <Icon
-                icon="mdi:alert-circle-outline"
-                height="12"
-              />
-              <span>{{ i18n.dropCommitForcePushHint }}</span>
-            </div>
-
-            <!-- 备份中提示 -->
-            <div
-              v-if="backingUp"
-              class="gp-drop-warning"
-            >
-              <Icon
-                icon="mdi:loading"
-                height="12"
-                class="gp-spin"
-              />
-              <span>{{ i18n.dropCommitBackupRunning }}</span>
-            </div>
-
-            <!-- 删除执行中提示（含重写计数 + 进度条） -->
-            <div
-              v-if="dropping"
-              class="gp-drop-warning"
-            >
-              <Icon
-                icon="mdi:alert-circle-outline"
-                height="12"
-              />
-              <span>{{ dropProgress ? i18n.dropCommitRunningProgress.replace("{0}", String(dropProgress.current)).replace("{1}", String(dropProgress.total)) : i18n.dropCommitRunning }}</span>
-              <!-- 重写进度条（细条，宽度随计数实时更新） -->
-              <div class="gp-drop-progress">
-                <div
-                  class="gp-drop-progress-bar"
-                  :style="{ width: `${dropProgress && dropProgress.total > 0 ? Math.round(dropProgress.current / dropProgress.total * 100) : 0}%` }"
-                />
-              </div>
-            </div>
-
-            <!-- 执行失败提示 -->
-            <div
-              v-if="error"
-              class="gp-drop-warning gp-drop-warning--error"
-            >
-              <Icon
-                icon="mdi:alert-circle-outline"
-                height="12"
-              />
-              <span>{{ error }}</span>
-            </div>
-
-            <!-- 删除前自动备份开关（持久化偏好：切换即时保存，下次打开弹窗恢复上次选择） -->
-            <div
-              v-if="!loading && projectPath"
-              class="gp-drop-backup-toggle"
-            >
-              <label class="gp-drop-backup-toggle-label">
-                <input
-                  type="checkbox"
-                  class="gp-set-switch"
-                  :checked="autoBackup"
-                  :disabled="busy"
-                  @change="onAutoBackupChange(($event.target as HTMLInputElement).checked)"
-                />
-                <!-- 开关标签："删除前自动备份" -->
-                <span>{{ i18n.dropCommitAutoBackup }}</span>
-              </label>
-              <!-- 关闭态警告："已关闭自动备份，本次删除不会生成备份文件" -->
-              <span
-                v-if="!autoBackup"
-                class="gp-drop-backup-toggle-warn"
-              >{{ i18n.dropCommitNoBackupHint }}</span>
-              <!-- 开启态说明：关闭开关的后果 -->
-              <span
-                v-else
-                class="gp-drop-backup-toggle-tip"
-              >{{ i18n.dropCommitAutoBackupTip }}</span>
-            </div>
-
-            <!-- 备份操作条（常驻）：路径 + 打开文件夹 + 清理备份；有本次备份时显示 bundle 文件路径，否则显示备份目录路径 -->
-            <div
-              v-if="!loading && projectPath"
-              class="gp-drop-backup"
-            >
-              <Icon
-                class="gp-drop-backup-icon"
-                icon="mdi:content-save-check-outline"
-                height="12"
-              />
-              <!-- 标签："备份目录"（有本次备份时："已备份删除前的完整历史"） -->
-              <span class="gp-drop-backup-label">{{ backupLabel }}</span>
-              <!-- 备份路径（等宽字体，超长省略，hover 提示全路径） -->
-              <span
-                class="gp-drop-backup-path"
-                :title="displayBackupPath"
-              >{{ displayBackupPath }}</span>
-              <span class="gp-drop-backup-actions">
-                <!-- 打开备份所在文件夹 -->
-                <button
-                  class="vp-btn vp-btn--ghost vp-btn--sm"
-                  :disabled="busy"
-                  :title="i18n.dropCommitOpenBackupTip"
-                  @click="openBackupFolder"
-                >
-                  <Icon
-                    icon="mdi:folder-open"
-                    height="12"
-                  />
-                  <span>{{ i18n.openFolder }}</span>
-                </button>
-                <!-- 清理备份：删除备份目录下全部 bundle 文件 -->
-                <button
-                  class="vp-btn vp-btn--ghost vp-btn--sm"
-                  :disabled="busy"
-                  :title="i18n.dropCommitBackupCleanupTip"
-                  @click="cleanupBackup"
-                >
-                  <Icon
-                    :icon="cleaningBackup ? 'mdi:loading' : 'mdi:delete-outline'"
-                    height="12"
-                    :class="{ 'gp-spin': cleaningBackup }"
-                  />
-                  <span>{{ cleaningBackup ? i18n.processing : i18n.dropCommitBackupCleanup }}</span>
-                </button>
-              </span>
-            </div>
-
-            <!-- 备份已清理提示（含清理份数） -->
-            <div
-              v-if="backupCleaned"
-              class="gp-drop-backup-cleaned"
-            >
-              <Icon
-                icon="mdi:check-circle-outline"
-                height="12"
-              />
-              <span>{{ i18n.dropCommitBackupCleaned.replace("{0}", String(backupCleanedCount)) }}</span>
-            </div>
-          </template>
-
-          <!-- 同一窗体内的改动审阅页：左侧目录树 + 右侧多文件连续流，只读 -->
           <div
-            v-else
-            class="gp-review-pane"
+            v-else-if="reviewError"
+            class="gp-drop-warning gp-drop-warning--error"
           >
-            <div
-              v-if="reviewLoading"
-              class="gp-loading"
-            >
-              <Loader />
-            </div>
-            <div
-              v-else-if="reviewError"
-              class="gp-drop-warning gp-drop-warning--error"
-            >
-              <Icon
-                icon="mdi:alert-circle-outline"
-                height="12"
-              />
-              <span>{{ reviewError }}</span>
-            </div>
-            <CommitDiffReviewDialog
-              v-else-if="project"
-              embedded
-              :i18n="i18n"
-              :project="project"
-              :hash="target.hash"
-              :files="reviewFiles"
-              :focus-file="reviewFocus"
+            <Icon
+              icon="mdi:alert-circle-outline"
+              height="12"
             />
+            <span>{{ reviewError }}</span>
           </div>
+          <CommitDiffReviewDialog
+            v-else-if="project"
+            embedded
+            :i18n="i18n"
+            :project="project"
+            :hash="target.hash"
+            :files="reviewFiles"
+            :focus-file="reviewFocus"
+          />
         </div>
+      </div>
 
+      <template
+        v-if="contentTab === 'drop'"
+        #footer
+      >
         <div
-          v-if="contentTab === 'drop'"
           class="gp-dialog-footer"
         >
           <!-- 底部提示：随备份开关切换（开=已自动备份，关=仅 reflog 可恢复） -->
@@ -340,8 +348,8 @@
             </button>
           </template>
         </div>
-      </div>
-    </div>
+      </template>
+    </Dialog>
   </Teleport>
 </template>
 
@@ -359,13 +367,14 @@ import {
   onMounted,
   ref,
 } from "vue"
+import Button from "@/components/Button.vue"
+import Dialog from "@/components/Dialog.vue"
 import Loader from "@/components/Loader.vue"
 import { copyToClipboard } from "@/utils/domUtils"
 import { getNodeFsPathOs } from "@/utils/nodeModules"
 import { getErrorMessage } from "@/utils/stringUtils"
 import { useCopyFeedback } from "../../composables/useCopyFeedback"
 import { saveStrict } from "../../utils/strictSave"
-import { useDialogClose } from "../../composables/useDialogClose"
 import { useCommitReviewFiles } from "../../composables/useCommitReviewFiles"
 import { CARD_SERVICES_KEY } from "../../types"
 import {
@@ -471,13 +480,6 @@ const blockedReason = computed(() => {
   if (props.target.isMerge === true) return props.i18n.dropCommitBlockedMerge
   if (!isAncestor.value) return props.i18n.dropCommitBlockedAncestor
   return ""
-})
-
-// Esc / 遮罩点击关闭统一走 useDialogClose（父层 v-if 控制挂载，挂载即可见；
-// 备份/删除/清理进行中由 busy 守卫忽略关闭，与原先手写语义一致）
-const { onMaskClick } = useDialogClose({
-  onClose: () => emit("close"),
-  busy,
 })
 
 onMounted(() => {

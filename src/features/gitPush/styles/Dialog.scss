@@ -1,56 +1,8 @@
 @use "@/variables.scss" as *;
-@use "./mixins" as *;
 
-// 弹窗进出场过渡（fade + 轻微 scale，时长 0.12s 契合 Codex 规范）
-.gp-dialog-fade-enter-active,
-.gp-dialog-fade-leave-active {
-  transition: opacity 0.12s ease;
-
-  .gp-dialog,
-  .gp-confirm-dialog,
-  .gp-gc-dialog {
-    transition: transform 0.12s ease;
-  }
-}
-
-.gp-dialog-fade-enter-from,
-.gp-dialog-fade-leave-to {
-  opacity: 0;
-
-  .gp-dialog,
-  .gp-confirm-dialog,
-  .gp-gc-dialog {
-    transform: scale(0.98);
-  }
-}
-
-// ── 通用弹窗样式 ──
-// 遮罩几何/底色/z-index 收敛到 overlay-base（与其余三个弹窗共用同一口径）
-.gp-mask {
-  @include overlay-base;
-}
-
-.gp-dialog {
-  background: var(--b3-theme-background);
-  border: 1px solid var(--b3-border-color);
-  border-radius: $r-md;
-  width: 420px;
-  max-width: 90vw;
-}
-
-.gp-dialog-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: $s-3 $s-4;
-  border-bottom: 1px solid var(--b3-border-color);
-}
-
-.gp-dialog-title {
-  font-size: $t-xs;
-  font-weight: $fw-semibold;
-}
-
+// ── 共享 Dialog 内部沿用旧 body / footer 包裹层的布局 ──
+// 遮罩 / 面板 / 标题栏 / 关闭按钮已统一由 src/components/Dialog.vue 承担；
+// 这里仅保留迁移后组件仍在使用的正文与页脚内部类名（共享槽位对它们已归零内边距）。
 .gp-dialog-body {
   padding: $s-4;
   display: flex;

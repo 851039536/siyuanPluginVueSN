@@ -1,100 +1,102 @@
 <!-- 文档分析功能 - 统一设置对话框（健康度/0B排除书签/名称排除/平台管理/查询默认/发布标准） -->
 <template>
-  <Dialog
-    :visible="visible"
-    :header="i18n.settings"
-    size="medium"
-    :close-label="i18n.settingsClose"
-    dismissable-mask
-    @update:visible="handleVisibleChange"
-  >
-    <!-- 顶部分类标签栏：配置分区切换（每屏只展示当前分区） -->
-    <Tabs
-      :value="activeSection"
-      size="xsmall"
-      class="settings-tabs"
-      @update:value="(v) => activeSection = v as SectionKey"
+  <Teleport to="body">
+    <Dialog
+      :visible="visible"
+      :header="i18n.settings"
+      size="medium"
+      :close-label="i18n.settingsClose"
+      dismissable-mask
+      @update:visible="handleVisibleChange"
     >
-      <TabList>
-        <Tab
-          v-for="s in SECTIONS"
-          :key="s.key"
-          :value="s.key"
+      <!-- 顶部分类标签栏：配置分区切换（每屏只展示当前分区） -->
+      <Tabs
+        :value="activeSection"
+        size="xsmall"
+        class="settings-tabs"
+        @update:value="(v) => activeSection = v as SectionKey"
+      >
+        <TabList>
+          <Tab
+            v-for="s in SECTIONS"
+            :key="s.key"
+            :value="s.key"
+          >
+            <Icon :icon="s.icon" />
+            {{ i18n[s.labelKey] }}
+          </Tab>
+        </TabList>
+      </Tabs>
+
+      <div class="settings-body">
+        <!-- 健康度分区：扣分项勾选 + 0B 排除书签勾选 -->
+        <HealthSection
+          v-show="activeSection === 'health'"
+          v-model:enabledDeductions="draft.enabledDeductions"
+          v-model:zeroByteExcludeBookmarks="draft.zeroByteExcludeBookmarks"
+          :bookmark-distribution="bookmarkDistribution"
+          :i18n="i18n"
+        />
+
+        <!-- 名称排除分区：重名文档名称排除 -->
+        <ExcludeSection
+          v-show="activeSection === 'exclude'"
+          :visible="visible"
+          v-model:names="draft.duplicateNames"
+          :i18n="i18n"
+        />
+
+        <!-- 平台管理分区：平台增删/排序/判定/隐藏 -->
+        <PlatformSection
+          v-show="activeSection === 'platform'"
+          :visible="visible"
+          v-model:platforms="draft.platforms"
+          v-model:valid="platformValid"
+          :i18n="i18n"
+        />
+
+        <!-- 查询默认分区：隐藏零值 + 默认笔记本 + 默认排序 -->
+        <QuerySection
+          v-show="activeSection === 'query'"
+          v-model:hideZero="draft.hideZero"
+          v-model:notebookId="draft.notebookId"
+          v-model:sortField="draft.sortField"
+          v-model:sortOrder="draft.sortOrder"
+          :notebooks="notebooks"
+          :i18n="i18n"
+        />
+
+        <!-- 发布标准分区：书签语义说明（原面板底部常驻提示迁入） -->
+        <PublishStandardSection
+          v-show="activeSection === 'standard'"
+          :i18n="i18n"
+        />
+      </div>
+
+      <!-- 底部操作栏 -->
+      <template #footer>
+        <Button
+          variant="ghost"
+          size="xsmall"
+          dense
+          :disabled="saving"
+          @click="handleCancel"
         >
-          <Icon :icon="s.icon" />
-          {{ i18n[s.labelKey] }}
-        </Tab>
-      </TabList>
-    </Tabs>
-
-    <div class="settings-body">
-      <!-- 健康度分区：扣分项勾选 + 0B 排除书签勾选 -->
-      <HealthSection
-        v-show="activeSection === 'health'"
-        v-model:enabledDeductions="draft.enabledDeductions"
-        v-model:zeroByteExcludeBookmarks="draft.zeroByteExcludeBookmarks"
-        :bookmark-distribution="bookmarkDistribution"
-        :i18n="i18n"
-      />
-
-      <!-- 名称排除分区：重名文档名称排除 -->
-      <ExcludeSection
-        v-show="activeSection === 'exclude'"
-        :visible="visible"
-        v-model:names="draft.duplicateNames"
-        :i18n="i18n"
-      />
-
-      <!-- 平台管理分区：平台增删/排序/判定/隐藏 -->
-      <PlatformSection
-        v-show="activeSection === 'platform'"
-        :visible="visible"
-        v-model:platforms="draft.platforms"
-        v-model:valid="platformValid"
-        :i18n="i18n"
-      />
-
-      <!-- 查询默认分区：隐藏零值 + 默认笔记本 + 默认排序 -->
-      <QuerySection
-        v-show="activeSection === 'query'"
-        v-model:hideZero="draft.hideZero"
-        v-model:notebookId="draft.notebookId"
-        v-model:sortField="draft.sortField"
-        v-model:sortOrder="draft.sortOrder"
-        :notebooks="notebooks"
-        :i18n="i18n"
-      />
-
-      <!-- 发布标准分区：书签语义说明（原面板底部常驻提示迁入） -->
-      <PublishStandardSection
-        v-show="activeSection === 'standard'"
-        :i18n="i18n"
-      />
-    </div>
-
-    <!-- 底部操作栏 -->
-    <template #footer>
-      <Button
-        variant="ghost"
-        size="xsmall"
-        dense
-        :disabled="saving"
-        @click="handleCancel"
-      >
-        {{ i18n.cancel }}
-      </Button>
-      <Button
-        variant="primary"
-        size="xsmall"
-        dense
-        :disabled="!platformValid"
-        :loading="saving"
-        @click="handleSave"
-      >
-        {{ i18n.save }}
-      </Button>
-    </template>
-  </Dialog>
+          {{ i18n.cancel }}
+        </Button>
+        <Button
+          variant="primary"
+          size="xsmall"
+          dense
+          :disabled="!platformValid"
+          :loading="saving"
+          @click="handleSave"
+        >
+          {{ i18n.save }}
+        </Button>
+      </template>
+    </Dialog>
+  </Teleport>
 </template>
 
 <script setup lang="ts">

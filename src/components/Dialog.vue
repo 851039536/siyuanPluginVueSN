@@ -46,14 +46,16 @@
               >{{ header }}</span>
             </slot>
             <div
-              v-if="closable"
+              v-if="closable || $slots['header-actions']"
               class="si-dialog__header-actions"
             >
+              <slot name="header-actions" />
               <slot
                 name="closebutton"
                 v-bind="closeButtonScope"
               >
                 <Button
+                  v-if="closable"
                   variant="ghost"
                   :size="effectiveHeaderSize"
                   :icon="$slots.closeicon ? undefined : 'close'"

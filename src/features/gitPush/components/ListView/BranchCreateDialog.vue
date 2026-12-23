@@ -4,25 +4,25 @@
   <Teleport to="body">
     <Dialog
       :visible="visible"
-      :closable="false"
       size="small"
       @update:visible="emit('update:visible', $event)"
     >
       <template #header="{ headerId }">
-        <div class="gp-card-dialog__title-row">
-          <Icon
-            icon="mdi:source-branch"
-            height="12"
-          />
-          <span
-            :id="headerId"
-            class="gp-card-dialog__title"
-          >{{ i18n.branchCreateTitle }}</span>
-          <span
-            class="gp-card-dialog__context"
-            :title="project.name"
-          >{{ project.name }}</span>
-        </div>
+        <DialogHeading
+          :title="i18n.branchCreateTitle"
+          :title-id="headerId"
+          :context="project.name"
+        >
+          <template #icon>
+            <Icon
+              icon="mdi:source-branch"
+              height="12"
+            />
+          </template>
+        </DialogHeading>
+      </template>
+      <!-- 创建分支期间禁止关闭：在共享动作位内覆盖关闭按钮，保留忙碌态 -->
+      <template #closebutton>
         <Button
           variant="ghost"
           size="xsmall"
@@ -105,6 +105,7 @@ import { useCardServices } from "../../composables/useCardServices"
 import Button from "@/components/Button.vue"
 import Checkbox from "@/components/Checkbox.vue"
 import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import Input from "@/components/Input.vue"
 
 const props = defineProps<{

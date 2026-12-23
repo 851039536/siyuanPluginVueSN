@@ -1,35 +1,14 @@
-// 极简浏览器 — 设置弹窗样式
+// 极简浏览器 — 设置弹窗样式（遮罩 / 标题栏 / 关闭 / 焦点 / 页脚由共享 Dialog 承担）
 @use '@/variables.scss' as *;
 
-.mb-settings-mask {
-  @include si-overlay(11000);
-
-  // 弹窗遮罩显式基准字号
-  font-size: $t-xs;
+// 保留原设置弹窗宽度 min(420px, 85vw)（覆盖共享 Dialog 的 small 档宽度）
+.si-dialog.mb-settings-dialog {
+  --si-dialog-width: min(420px, 85vw);
 }
 
-.mb-settings-panel {
-  display: flex;
-  flex-direction: column;
-  width: min(420px, 85vw);
-  background: var(--b3-theme-background);
-  border: 1px solid $c-border;
-  border-radius: $r-base;
-  overflow: hidden;
-}
-
-.mb-settings-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: $s-3 $s-4;
-  border-bottom: 1px solid $c-border;
-}
-
-.mb-settings-title {
-  font-size: $t-xs;
-  font-weight: $fw-semibold;
-  color: var(--b3-theme-on-background);
+// 内容区 padding 归零：由原 .mb-settings-body 负责内边距
+.si-dialog.mb-settings-dialog .si-dialog__content {
+  padding: 0;
 }
 
 .mb-settings-body {
@@ -70,12 +49,4 @@
 .mb-settings-desc {
   font-size: $t-2xs;
   color: $c-muted;
-}
-
-.mb-settings-footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: $s-2;
-  padding: $s-3 $s-4;
-  border-top: 1px solid $c-border;
 }

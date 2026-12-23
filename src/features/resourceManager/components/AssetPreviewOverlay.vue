@@ -1,80 +1,75 @@
 <!-- 资源预览浮层：按大类渲染图片/视频/音频/PDF，其余类型提示不可预览 -->
 <template>
   <Teleport to="body">
-    <Transition name="rm-preview-fade">
+    <Dialog
+      :visible="!!item"
+      class="rm-preview"
+      :close-label="i18n.cancel"
+      dismissable-mask
+      @update:visible="onClose"
+    >
+      <!-- 标题行：资源路径（单行省略），关闭由共享动作区渲染 -->
+      <template #header="{ headerId }">
+        <DialogHeading
+          v-if="item"
+          :title="item.path"
+          :title-id="headerId"
+        />
+      </template>
+
       <div
         v-if="item"
-        class="rm-preview"
-        @click.self="onClose"
+        class="rm-preview__body"
       >
-        <div class="rm-preview__panel">
-          <div class="rm-preview__header">
-            <span
-              class="rm-preview__name"
-              :title="item.path"
-            >{{ item.path }}</span>
-            <button
-              class="rm-preview__close"
-              :title="i18n.cancel"
-              @click="onClose"
-            >
-              <IconWrapper
-                name="close"
-                :size="14"
-              />
-            </button>
-          </div>
-
-          <div class="rm-preview__body">
-            <img
-              v-if="item.kind === 'image'"
-              :src="buildSrc(item.path)"
-              alt=""
-            >
-            <video
-              v-else-if="item.kind === 'video'"
-              :src="buildSrc(item.path)"
-              controls
-              autoplay
-            />
-            <audio
-              v-else-if="item.kind === 'audio'"
-              :src="buildSrc(item.path)"
-              controls
-              autoplay
-            />
-            <iframe
-              v-else-if="isPdf"
-              :src="buildSrc(item.path)"
-              :title="item.name"
-            />
-            <div
-              v-else
-              class="rm-preview__fallback"
-            >
-              <IconWrapper
-                :name="kindIcon"
-                :size="28"
-              />
-              <span>{{ i18n.previewUnsupported }}</span>
-            </div>
-          </div>
-
-          <div class="rm-preview__footer">
-            <span class="rm-preview__meta">
-              {{ sizeText }}
-              <template v-if="item.refCount > 0"> · {{ i18n.refCountLabel }}: {{ item.refCount }}</template>
-            </span>
-            <button
-              class="rm-preview__btn"
-              @click="onOpenFolder(item.path)"
-            >
-              {{ i18n.previewOpenFolder }}
-            </button>
-          </div>
+        <img
+          v-if="item.kind === 'image'"
+          :src="buildSrc(item.path)"
+          alt=""
+        >
+        <video
+          v-else-if="item.kind === 'video'"
+          :src="buildSrc(item.path)"
+          controls
+          autoplay
+        />
+        <audio
+          v-else-if="item.kind === 'audio'"
+          :src="buildSrc(item.path)"
+          controls
+          autoplay
+        />
+        <iframe
+          v-else-if="isPdf"
+          :src="buildSrc(item.path)"
+          :title="item.name"
+        />
+        <div
+          v-else
+          class="rm-preview__fallback"
+        >
+          <IconWrapper
+            :name="kindIcon"
+            :size="28"
+          />
+          <span>{{ i18n.previewUnsupported }}</span>
         </div>
       </div>
-    </Transition>
+
+      <template #footer>
+        <template v-if="item">
+          <span class="rm-preview__meta">
+            {{ sizeText }}
+            <template v-if="item.refCount > 0"> · {{ i18n.refCountLabel }}: {{ item.refCount }}</template>
+          </span>
+          <button
+            class="rm-preview__btn"
+            @click="onOpenFolder(item.path)"
+          >
+            {{ i18n.previewOpenFolder }}
+          </button>
+        </template>
+      </template>
+    </Dialog>
   </Teleport>
 </template>
 
@@ -85,6 +80,8 @@ import type {
 } from "../types"
 import type { IconKey } from "@/components/kit/icons"
 import { computed } from "vue"
+import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import IconWrapper from "@/components/IconWrapper.vue"
 import { formatBytes } from "@/utils/format"
 

@@ -15,15 +15,6 @@
       @open-in-browser="openInBrowser(selectedItem)"
     />
 
-    <!-- 添加订阅源对话框 -->
-    <AddFeedDialog
-      v-else-if="showAddFeedDialog"
-      :i18n="i18n"
-      :adding="addingFeed"
-      @close="showAddFeedDialog = false"
-      @submit="handleAddFeed"
-    />
-
     <!-- 设置面板 -->
     <SettingsPanel
       v-else-if="showSettingsDialog"
@@ -201,6 +192,15 @@
         />
       </div>
     </template>
+
+    <!-- 添加订阅源对话框：共享 Dialog 自带遮罩并 Teleport 至 body，不再替换主视图 -->
+    <AddFeedDialog
+      v-if="showAddFeedDialog"
+      :i18n="i18n"
+      :adding="addingFeed"
+      @close="showAddFeedDialog = false"
+      @submit="handleAddFeed"
+    />
   </div>
 </template>
 

@@ -1,59 +1,22 @@
 /**
- * DialogHeader — 标题栏
- * 橙色品牌色标题 + 两个纯图标按钮（共享 Button 的 ghost/text/rounded 形态）
- * 按钮的几何与交互态由 Button 承担，本文件只保留定位与品牌色
+ * DialogHeader — 面板标题内容
+ * 橙色品牌色标题 + ⌘ 图标（共享 DialogHeading 负责图标 / 标题 / 上下文的单行布局）；
+ * overlay 的关闭按钮与操作区、tab 的标题栏均由各自外壳承担。
  */
 
 @use "@/variables.scss" as *;
-@use "./mixins" as m;
-
-.vp-header {
-  @include m.section-solid;
-
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
 
 .vp-title {
-  display: flex;
-  align-items: center;
-  gap: $s-2;
+  color: $c-danger;
+
+  // 品牌标题保持原 14px（header-size 只收紧关闭按钮，避免顶栏过重）
+  :deep(.si-dialog-heading__title) {
+    font-size: $t-sm;
+  }
 
   &__icon {
     font-size: $t-sm;
+    line-height: 1;
     color: $c-danger;
-  }
-
-  &__text {
-    font-size: $t-sm;
-    font-weight: $fw-semibold;
-    font-family: $ff-zh;
-    color: $c-danger;
-  }
-}
-
-.vp-header__actions {
-  display: flex;
-  align-items: center;
-  gap: $s-1;
-}
-
-// 按钮容器只负责「不收缩」与品牌色 hover；尺寸/圆角/焦点环由共享 Button 提供
-// `#iconFloatingWindow` 为思源 symbol 图标（非 IconKey），尺寸由本类接管
-.vp-header__float,
-.vp-header__close {
-  flex-shrink: 0;
-
-  &:hover:not(.si-button--disabled) {
-    color: var(--b3-theme-primary);
-  }
-}
-
-.vp-header__float {
-  :deep(.vp-header__float-icon) {
-    width: $t-xs;
-    height: $t-xs;
-    flex-shrink: 0;
   }
 }

@@ -1,91 +1,88 @@
 <!-- 在指定提交上打 Tag 的弹窗（LOG Tab 行内入口） -->
 <template>
   <Teleport to="body">
-    <div
-      class="gp-mask"
-      @click.self="$emit('close')"
+    <Dialog
+      class="gp-tagc-dialog"
+      :visible="true"
+      :dismissable-mask="true"
+      :close-label="i18n.close"
+      @update:visible="emit('close')"
     >
-      <div class="gp-dialog gp-tagc-dialog">
-        <div class="gp-dialog-header">
-          <!-- 弹窗标题："在此提交上打 Tag" -->
-          <span class="gp-dialog-title">{{ i18n.tagOnCommitTitle }}</span>
-          <button
-            class="vp-btn vp-btn--ghost vp-btn--xs"
-            @click="$emit('close')"
-          >
-            <Icon
-              icon="mdi:close"
-              height="10"
-            />
-          </button>
+      <template #header="{ headerId }">
+        <!-- 弹窗标题："在此提交上打 Tag" -->
+        <DialogHeading
+          :title="i18n.tagOnCommitTitle"
+          :title-id="headerId"
+        />
+      </template>
+
+      <div class="gp-dialog-body">
+        <!-- 元信息：项目名 + 提交 hash（完整 40 位，word-break 防溢出；悬停复制） -->
+        <div class="gp-tagc-meta">
+          <span class="gp-tagc-project">{{ target.projectName }}</span>
+          <!-- "提交" -->
+          <span class="gp-tagc-label">{{ i18n.tagOnCommitHash }}</span>
+          <span
+            class="gp-tagc-hash"
+            role="button"
+            tabindex="0"
+            :title="i18n.copyHash"
+            :aria-label="i18n.copyHash"
+            @click="copyHash"
+            @keydown.enter.prevent="copyHash"
+            @keydown.space.prevent="copyHash"
+          >{{ copied ? i18n.copied : target.hash }}</span>
         </div>
 
-        <div class="gp-dialog-body">
-          <!-- 元信息：项目名 + 提交 hash（完整 40 位，word-break 防溢出；悬停复制） -->
-          <div class="gp-tagc-meta">
-            <span class="gp-tagc-project">{{ target.projectName }}</span>
-            <!-- "提交" -->
-            <span class="gp-tagc-label">{{ i18n.tagOnCommitHash }}</span>
+        <!-- 原提交信息 -->
+        <pre class="gp-tagc-message">{{ target.message }}</pre>
+
+        <!-- 该提交已有的 Tag -->
+        <div
+          v-if="target.existingTags.length"
+          class="gp-tagc-block"
+        >
+          <!-- 标签："已有 Tag" -->
+          <label class="gp-label">{{ i18n.commitTagsLabel }}</label>
+          <div class="gp-tagc-existing">
             <span
-              class="gp-tagc-hash"
-              role="button"
-              tabindex="0"
-              :title="i18n.copyHash"
-              :aria-label="i18n.copyHash"
-              @click="copyHash"
-              @keydown.enter.prevent="copyHash"
-              @keydown.space.prevent="copyHash"
-            >{{ copied ? i18n.copied : target.hash }}</span>
-          </div>
-
-          <!-- 原提交信息 -->
-          <pre class="gp-tagc-message">{{ target.message }}</pre>
-
-          <!-- 该提交已有的 Tag -->
-          <div
-            v-if="target.existingTags.length"
-            class="gp-tagc-block"
-          >
-            <!-- 标签："已有 Tag" -->
-            <label class="gp-label">{{ i18n.commitTagsLabel }}</label>
-            <div class="gp-tagc-existing">
-              <span
-                v-for="tag in target.existingTags"
-                :key="tag"
-                class="gp-tagc-chip"
-              >
-                <Icon
-                  icon="mdi:tag-outline"
-                  height="10"
-                />
-                {{ tag }}
-              </span>
-            </div>
-          </div>
-
-          <!-- Tag 名称输入 -->
-          <div class="gp-tagc-block">
-            <Input
-              v-model="tagName"
-              size="xsmall"
-              :placeholder="i18n.tagNamePlaceholder"
-              @keydown.enter="create"
-            />
-            <!-- 注解输入（可选） -->
-            <Input
-              v-model="tagMessage"
-              size="xsmall"
-              :placeholder="i18n.tagMsgPlaceholder"
-              @keydown.enter="create"
-            />
+              v-for="tag in target.existingTags"
+              :key="tag"
+              class="gp-tagc-chip"
+            >
+              <Icon
+                icon="mdi:tag-outline"
+                height="10"
+              />
+              {{ tag }}
+            </span>
           </div>
         </div>
 
+        <!-- Tag 名称输入 -->
+        <div class="gp-tagc-block">
+          <Input
+            v-model="tagName"
+            size="xsmall"
+            :placeholder="i18n.tagNamePlaceholder"
+            @keydown.enter="create"
+          />
+          <!-- 注解输入（可选） -->
+          <Input
+            v-model="tagMessage"
+            size="xsmall"
+            :placeholder="i18n.tagMsgPlaceholder"
+            @keydown.enter="create"
+          />
+        </div>
+      </div>
+
+      <template #footer>
         <div class="gp-dialog-footer">
           <div class="gp-grow" />
           <button
             class="vp-btn vp-btn--ghost vp-btn--sm"
-            @click="$emit('close')"
+            @click="emit('close')"
           >
             {{ i18n.cancel }}
           </button>
@@ -101,18 +98,19 @@
             <span>{{ i18n.createTag }}</span>
           </button>
         </div>
-      </div>
-    </div>
+      </template>
+    </Dialog>
   </Teleport>
 </template>
 
 <script setup lang="ts">
 import { Icon } from "@iconify/vue"
 import { ref } from "vue"
+import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import Input from "@/components/Input.vue"
 import { copyToClipboard } from "@/utils/domUtils"
 import { useCopyFeedback } from "../../composables/useCopyFeedback"
-import { useDialogClose } from "../../composables/useDialogClose"
 
 const props = defineProps<{
   i18n: Record<string, any>
@@ -149,9 +147,6 @@ function create() {
   if (!name) return
   emit("create", name, tagMessage.value.trim() || undefined)
 }
-
-// Esc 关闭统一走 useDialogClose（父层 v-if 控制挂载，挂载即可见；本弹窗无进行中操作，不加 busy 守卫）
-useDialogClose({ onClose: () => emit("close") })
 </script>
 
 <style lang="scss">

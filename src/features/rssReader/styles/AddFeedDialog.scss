@@ -1,3 +1,64 @@
+// 添加订阅源弹窗（外壳/标题栏/关闭/页脚/过渡由共享 Dialog 承担，此处只管宽度与内容区）
+// 说明：弹窗 Teleport 至 body，不再位于 .rss-reader-panel 内，故样式独立于 _dialog.scss。
 @use "@/variables.scss" as *;
 @use "./mixins" as *;
-@use "./dialog" as *;
+
+// 保持原内联面板的紧凑宽度（共享 Dialog small 档默认 400px，与侧栏宽度接近）
+.rss-add-dialog.si-dialog {
+  --si-dialog-width: 400px;
+}
+
+// 内容区纵向 flex + 去默认内边距：由原 .dialog-body wrapper 负责滚动
+.si-dialog.rss-add-dialog .si-dialog__content {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.rss-add-dialog .dialog-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: $s-3;
+
+  .form-group {
+    margin-bottom: $s-3;
+
+    label {
+      display: block;
+      font-size: $t-sm;
+      font-weight: $fw-medium;
+      margin-bottom: $s-1;
+    }
+
+    .hint {
+      margin-top: $s-1;
+      font-size: $t-xs;
+      color: var(--b3-theme-on-surface-light);
+    }
+
+    input {
+      width: 100%;
+      padding: $s-px7 $s-px10;
+      border: 1px solid var(--b3-border-color);
+      border-radius: $r-sm;
+      background: var(--b3-theme-background);
+      color: var(--b3-theme-on-background);
+      font-size: $t-sm;
+      outline: none;
+      box-sizing: border-box;
+      transition: border-color 0.12s;
+      @include input-focus-ring;
+    }
+  }
+}
+
+@include mobile {
+  .rss-add-dialog .dialog-body {
+    // 添加订阅源的 URL/分组输入框：按内容撑高仅约 33px，抬到 36px 保证可点
+    input {
+      min-height: 36px;
+    }
+  }
+}

@@ -2,21 +2,43 @@
   极简浏览器 — 设置弹窗：配置主页网址（自包含：onMounted 加载、保存直接写存储层）
 -->
 <template>
-  <div
-    class="mb-settings-mask"
-    @click.self="emit('close')"
-  >
-    <div class="mb-settings-panel">
-      <div class="mb-settings-header">
+  <Teleport to="body">
+    <Dialog
+      class="mb-settings-dialog"
+      :visible="true"
+      size="small"
+      :close-label="closeLabel"
+      :dismissable-mask="!saving"
+      :close-on-escape="!saving"
+      @update:visible="onVisibleChange"
+    >
+      <template #header="{ headerId }">
         <!-- 弹窗标题："设置" -->
-        <span class="mb-settings-title">{{ i18n.settingsTitle }}</span>
+        <DialogHeading
+          :title="i18n.settingsTitle ?? ''"
+          :title-id="headerId"
+        >
+          <template #icon>
+            <Icon
+              icon="mdi:cog-outline"
+              height="14"
+            />
+          </template>
+        </DialogHeading>
+      </template>
+      <!-- 保存期间禁止关闭：在共享动作位内覆盖关闭按钮，保留忙碌态 -->
+      <template #closebutton>
         <Button
-          icon="close"
           variant="ghost"
           size="xsmall"
-          @click="emit('close')"
+          dense
+          icon="close"
+          :title="closeLabel"
+          :aria-label="closeLabel"
+          :disabled="saving"
+          @click="requestClose"
         />
-      </div>
+      </template>
 
       <div class="mb-settings-body">
         <div class="mb-settings-field">
@@ -38,11 +60,12 @@
         </div>
       </div>
 
-      <div class="mb-settings-footer">
+      <template #footer>
         <Button
           variant="ghost"
           size="small"
-          @click="emit('close')"
+          :disabled="saving"
+          @click="requestClose"
         >
           <!-- 按钮："取消" -->
           {{ i18n.cancel }}
@@ -56,24 +79,28 @@
           <!-- 按钮："保存" -->
           {{ i18n.save }}
         </Button>
-      </div>
-    </div>
-  </div>
+      </template>
+    </Dialog>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
+import { Icon } from "@iconify/vue"
 import {
+  computed,
   onMounted,
   ref,
 } from "vue"
 import Button from "@/components/Button.vue"
+import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import type { I18n } from "../types"
 import {
   browserSettings,
   saveBrowserSettings,
 } from "../composables/useBrowserState"
 
-defineProps<{
+const props = defineProps<{
   i18n: I18n
 }>()
 
@@ -85,6 +112,20 @@ const emit = defineEmits<{
 
 const homeUrl = ref("")
 const saving = ref(false)
+
+/** 关闭按钮无障碍名称：复用既有 i18n 的「取消」，缺失时回退中文 */
+const closeLabel = computed(() => props.i18n.cancel || "关闭")
+
+/** 保存期间禁止关闭（关闭按钮已禁用；ESC / 遮罩也同步关闭） */
+const requestClose = () => {
+  if (saving.value) return
+  emit("close")
+}
+
+/** 共享 Dialog 的关闭请求（关闭按钮 / Esc / 遮罩）统一转为原 close 事件 */
+const onVisibleChange = (visible: boolean) => {
+  if (!visible) requestClose()
+}
 
 onMounted(() => {
   homeUrl.value = browserSettings.value.homeUrl

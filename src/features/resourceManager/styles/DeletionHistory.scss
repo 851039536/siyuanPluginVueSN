@@ -1,26 +1,27 @@
-// 删除历史弹窗样式：批次卡片 + 文件清单 + 复制按钮。
+// 删除历史弹窗样式：批次卡片 + 文件清单 + 复制按钮（外壳/标题栏/关闭/页脚由共享 Dialog 承担）。
 @use "../styles/_mixins.scss" as *;
 @use "@/variables.scss" as *;
 
+// 保持原有宽度
+:deep(.si-dialog.rm-history) {
+  --si-dialog-pad: #{$s-3};
+  --si-dialog-width: min(92vw, 560px);
+}
+
+// 内容区纵向 flex + 去默认内边距：由原 body wrapper 负责滚动
+:deep(.rm-history .si-dialog__content) {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+// 页脚：清空历史居左、取消居右（沿用原 space-between 布局）
+:deep(.rm-history .si-dialog__footer) {
+  justify-content: space-between;
+}
+
 .rm-history {
-  @include dialog-mask;
-
-  &__panel {
-    @include rm-dialog-panel(560px);
-  }
-
-  &__header {
-    @include rm-dialog-header;
-  }
-
-  &__title {
-    @include rm-dialog-title;
-  }
-
-  &__close {
-    @include dialog-close-btn;
-  }
-
   &__body {
     @include rm-dialog-body;
     display: flex;
@@ -108,13 +109,7 @@
     }
   }
 
-  &__footer {
-    @include rm-dialog-footer;
-    justify-content: space-between;
-  }
-
   &__btn {
     @include rm-dialog-btn;
   }
 }
-

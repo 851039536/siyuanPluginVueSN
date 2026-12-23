@@ -88,17 +88,19 @@
     </Tabs>
 
     <!-- 清空槽位确认 -->
-    <ConfirmDialog
-      v-model:visible="resetVisible"
-      :header="t.reset?.title"
-      :message="resetMessage"
-      :accept-label="t.actions?.resetConfirm"
-      :reject-label="t.cancel"
-      accept-severity="danger"
-      :accept-loading="resetLoading"
-      @confirm="confirmReset"
-      @cancel="resetVisible = false"
-    />
+    <Teleport to="body">
+      <ConfirmDialog
+        v-model:visible="resetVisible"
+        :header="t.reset?.title"
+        :message="resetMessage"
+        :accept-label="t.actions?.resetConfirm"
+        :reject-label="t.cancel"
+        accept-severity="danger"
+        :accept-loading="resetLoading"
+        @confirm="confirmReset"
+        @cancel="resetVisible = false"
+      />
+    </Teleport>
   </div>
 </template>
 

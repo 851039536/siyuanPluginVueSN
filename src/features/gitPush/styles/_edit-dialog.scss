@@ -48,13 +48,21 @@
 // 设置汇总弹窗布局 → SettingsDialog.scss
 
 // 扫描导入弹窗：加宽以容纳扫描结果的完整路径展示
-.gp-dialog--scan {
-  width: 520px;
+.si-dialog.gp-dialog--scan {
+  --si-dialog-width: min(520px, 92vw);
 }
 
 // 项目编辑弹窗：加宽以容纳多设备路径行与远程列表
-.gp-dialog--edit {
-  width: 754px;
+.si-dialog.gp-dialog--edit {
+  --si-dialog-width: min(754px, 92vw);
+}
+
+// 两个弹窗的内容与页脚沿用原 .gp-dialog-body / .gp-dialog-footer 的内边距，共享槽位不再叠加一层
+.si-dialog.gp-dialog--scan .si-dialog__content,
+.si-dialog.gp-dialog--scan .si-dialog__footer,
+.si-dialog.gp-dialog--edit .si-dialog__content,
+.si-dialog.gp-dialog--edit .si-dialog__footer {
+  padding: 0;
 }
 
 // 扫描按钮行：居中放置"开始扫描"按钮
@@ -255,4 +263,3 @@
 // 卡片多路径标记样式 → CardHeader.scss
 
 // 按钮样式已提取到 styles/Buttons.scss
-

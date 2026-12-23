@@ -1,90 +1,92 @@
 <!-- 智能体历史会话弹窗：列出已保存会话，支持恢复 / 删除 / 新建（外壳复用共享 Dialog） -->
 <template>
-  <Dialog
-    :visible="true"
-    size="medium"
-    :header="i18n.agentSessionsTitle"
-    :close-label="i18n.dialogClose"
-    @update:visible="$emit('close')"
-  >
-    <div class="agent-sessions">
-      <!-- 加载态 -->
-      <div
-        v-if="loading"
-        class="agent-sessions-state"
-      >
-        <Loader />
-      </div>
-      <!-- 空态 -->
-      <div
-        v-else-if="sessions.length === 0"
-        class="agent-sessions-state"
-      >
-        {{ i18n.agentSessionsEmpty }}
-      </div>
-      <!-- 会话列表 -->
-      <ul
-        v-else
-        class="agent-sessions-list"
-      >
-        <li
-          v-for="session in sessions"
-          :key="session.id"
-          class="agent-session-item"
+  <Teleport to="body">
+    <Dialog
+      :visible="true"
+      size="medium"
+      :header="i18n.agentSessionsTitle"
+      :close-label="i18n.dialogClose"
+      @update:visible="$emit('close')"
+    >
+      <div class="agent-sessions">
+        <!-- 加载态 -->
+        <div
+          v-if="loading"
+          class="agent-sessions-state"
         >
-          <div class="agent-session-main">
-            <span
-              class="agent-session-title"
-              :title="session.title"
-            >{{ session.title }}</span>
-            <span class="agent-session-meta">
-              {{ formatTime(session.updatedAt) }} · {{ entriesText(session) }}
-            </span>
-          </div>
-          <div class="agent-session-actions">
-            <!-- 按钮："恢复" -->
-            <Button
-              variant="primary"
-              outlined
-              size="xsmall"
-              @click="$emit('restore', session.id)"
-            >
-              {{ i18n.agentSessionRestore }}
-            </Button>
-            <!-- 纯图标按钮：删除会话（ariaLabel："删除会话"） -->
-            <Button
-              variant="ghost"
-              size="xsmall"
-              icon="delete"
-              :aria-label="i18n.agentSessionDelete"
-              :title="i18n.agentSessionDelete"
-              @click="$emit('remove', session.id)"
-            />
-          </div>
-        </li>
-      </ul>
-    </div>
+          <Loader />
+        </div>
+        <!-- 空态 -->
+        <div
+          v-else-if="sessions.length === 0"
+          class="agent-sessions-state"
+        >
+          {{ i18n.agentSessionsEmpty }}
+        </div>
+        <!-- 会话列表 -->
+        <ul
+          v-else
+          class="agent-sessions-list"
+        >
+          <li
+            v-for="session in sessions"
+            :key="session.id"
+            class="agent-session-item"
+          >
+            <div class="agent-session-main">
+              <span
+                class="agent-session-title"
+                :title="session.title"
+              >{{ session.title }}</span>
+              <span class="agent-session-meta">
+                {{ formatTime(session.updatedAt) }} · {{ entriesText(session) }}
+              </span>
+            </div>
+            <div class="agent-session-actions">
+              <!-- 按钮："恢复" -->
+              <Button
+                variant="primary"
+                outlined
+                size="xsmall"
+                @click="$emit('restore', session.id)"
+              >
+                {{ i18n.agentSessionRestore }}
+              </Button>
+              <!-- 纯图标按钮：删除会话（ariaLabel："删除会话"） -->
+              <Button
+                variant="ghost"
+                size="xsmall"
+                icon="delete"
+                :aria-label="i18n.agentSessionDelete"
+                :title="i18n.agentSessionDelete"
+                @click="$emit('remove', session.id)"
+              />
+            </div>
+          </li>
+        </ul>
+      </div>
 
-    <template #footer>
-      <!-- 按钮："关闭" -->
-      <Button
-        variant="ghost"
-        size="xsmall"
-        @click="$emit('close')"
-      >
-        {{ i18n.dialogClose }}
-      </Button>
-      <!-- 按钮："新会话" -->
-      <Button
-        variant="primary"
-        size="xsmall"
-        icon="plus"
-        @click="$emit('create')"
-      >
-        {{ i18n.agentSessionNew }}
-      </Button>
-    </template>
-  </Dialog>
+      <template #footer>
+        <!-- 按钮："关闭" -->
+        <Button
+          variant="ghost"
+          size="xsmall"
+          @click="$emit('close')"
+        >
+          {{ i18n.dialogClose }}
+        </Button>
+        <!-- 按钮："新会话" -->
+        <Button
+          variant="primary"
+          size="xsmall"
+          icon="plus"
+          @click="$emit('create')"
+        >
+          {{ i18n.agentSessionNew }}
+        </Button>
+      </template>
+    </Dialog>
+  </Teleport>
 </template>
 
 <script setup lang="ts">

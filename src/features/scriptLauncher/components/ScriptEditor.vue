@@ -1,69 +1,68 @@
 <template>
   <Teleport to="body">
-    <div
-      v-if="visible"
-      class="script-editor-mask"
+    <Dialog
+      class="script-editor"
+      :visible="visible"
+      :close-label="i18n.close || i18n.cancel"
+      :close-on-escape="false"
+      @update:visible="handleDialogVisible"
     >
-      <div class="script-editor">
-        <div class="script-editor__header">
-          <h3 class="script-editor__title">
-            {{ isEditMode ? i18n.editScript : i18n.addScript }}
-          </h3>
-          <Button
-            variant="ghost"
-            size="xsmall"
-            icon="close"
-            @click="emit('close')"
-          />
-        </div>
+      <!-- 标题行：标题由 DialogHeading 排布，关闭由共享动作区渲染 -->
+      <template #header="{ headerId }">
+        <DialogHeading
+          :title="isEditMode ? i18n.editScript : i18n.addScript"
+          :title-id="headerId"
+        />
+      </template>
 
-        <div class="script-editor__body">
-          <Input
-            v-model="form.name"
-            :label="i18n.name"
-            :placeholder="i18n.name"
-            :error="nameError"
-            required
-          />
+      <div class="script-editor__body">
+        <Input
+          v-model="form.name"
+          :label="i18n.name"
+          :placeholder="i18n.name"
+          :error="nameError"
+          required
+        />
 
+        <Select
+          v-model="form.language"
+          :options="languageOptions"
+          :label="i18n.language"
+          required
+        />
+
+        <div class="script-editor__category-row">
           <Select
-            v-model="form.language"
-            :options="languageOptions"
-            :label="i18n.language"
-            required
+            v-model="selectedCategory"
+            :options="categoryOptions"
+            :label="i18n.category"
+            class="script-editor__category-select"
           />
-
-          <div class="script-editor__category-row">
-            <Select
-              v-model="selectedCategory"
-              :options="categoryOptions"
-              :label="i18n.category"
-              class="script-editor__category-select"
-            />
-            <Input
-              v-if="selectedCategory === '__custom__'"
-              v-model="customCategory"
-              :placeholder="i18n.customCategory"
-              class="script-editor__category-input"
-            />
-          </div>
-
           <Input
-            v-model="form.description"
-            :label="i18n.description"
-            :placeholder="i18n.description"
-          />
-
-          <Input
-            v-model="form.content"
-            type="textarea"
-            :label="i18n.content"
-            :placeholder="i18n.content"
-            :rows="10"
-            required
+            v-if="selectedCategory === '__custom__'"
+            v-model="customCategory"
+            :placeholder="i18n.customCategory"
+            class="script-editor__category-input"
           />
         </div>
 
+        <Input
+          v-model="form.description"
+          :label="i18n.description"
+          :placeholder="i18n.description"
+        />
+
+        <Input
+          v-model="form.content"
+          type="textarea"
+          :label="i18n.content"
+          :placeholder="i18n.content"
+          :rows="10"
+          required
+        />
+      </div>
+
+      <template #footer>
         <div class="script-editor__footer">
           <Button
             variant="secondary"
@@ -79,8 +78,8 @@
             {{ i18n.save }}
           </Button>
         </div>
-      </div>
-    </div>
+      </template>
+    </Dialog>
   </Teleport>
 </template>
 
@@ -93,6 +92,8 @@ import {
   watch,
 } from "vue"
 import Button from "@/components/Button.vue"
+import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import Input from "@/components/Input.vue"
 import Select from "@/components/Select.vue"
 import type { SelectOption } from "@/components/Select.vue"
@@ -220,7 +221,13 @@ function handleSave() {
   })
 }
 
-// 遮罩不响应点击关闭：编辑内容可能未保存，只能通过取消/关闭按钮退出，防误触丢稿
+// 遮罩不响应点击关闭（不传 dismissable-mask），并显式关闭 Esc：编辑内容可能未保存，
+// 只能通过取消/关闭按钮退出，防误触丢稿
+
+/** 共享 Dialog 的关闭请求（关闭按钮）回到原 close 事件 */
+function handleDialogVisible(next: boolean) {
+  if (!next) emit("close")
+}
 
 watch(
   () => [props.visible, props.script],

@@ -21,6 +21,8 @@
   padding: $s-4 $s-5;
   background: var(--b3-theme-surface);
   border-bottom: 1px solid var(--b3-border-color);
+  flex-shrink: 0;
+  font-size: $t-base;
 
   .header-icon {
     display: flex;
@@ -37,22 +39,6 @@
       height: 18px;
       color: var(--b3-theme-on-primary);
     }
-  }
-
-  h3 {
-    margin: 0;
-    font-size: $t-base;
-    font-weight: $fw-medium;
-    color: var(--b3-theme-on-background);
-    flex: 1;
-  }
-}
-
-.page-lock-dialog__close {
-  .si-button {
-    padding: 0;
-    width: $s-8;
-    height: $s-8;
   }
 }
 
@@ -110,6 +96,7 @@
 
   .page-lock-dialog__header {
     padding: $s-3 $s-4;
+    font-size: $t-sm;
 
     .header-icon {
       width: 28px;
@@ -119,10 +106,6 @@
         width: 16px;
         height: 16px;
       }
-    }
-
-    h3 {
-      font-size: $t-sm;
     }
   }
 

@@ -1,71 +1,73 @@
 <!-- OpenCode Go 第三方客户端配置说明：参数（可复制）+ Cherry Studio 步骤，纯展示、不参与请求 -->
 <template>
-  <Dialog
-    :visible="visible"
-    :header="i18n.openCodeGoGuideTitle || 'OpenCode Go 第三方配置'"
-    size="medium"
-    header-size="small"
-    :style="dialogStyle"
-    dismissable-mask
-    @update:visible="emit('update:visible', $event)"
-  >
-    <div class="ocg-guide">
-      <!-- 结论：支持自定义请求头的客户端直接填，不需要中转 -->
-      <div class="ocg-guide__lead">
-        {{ i18n.openCodeGoGuideLead || "适用于支持「自定义请求头」的客户端 —— 直接填，最省事。" }}
-      </div>
-      <div class="ocg-guide__intro">
-        {{ i18n.openCodeGoGuideIntro || "插件内置的端点已固定，以下参数用于把 OpenCode Go 配置到其他客户端（以 Cherry Studio 较新版本为例）。" }}
-      </div>
+  <Teleport to="body">
+    <Dialog
+      :visible="visible"
+      :header="i18n.openCodeGoGuideTitle || 'OpenCode Go 第三方配置'"
+      size="medium"
+      header-size="small"
+      :style="dialogStyle"
+      dismissable-mask
+      @update:visible="emit('update:visible', $event)"
+    >
+      <div class="ocg-guide">
+        <!-- 结论：支持自定义请求头的客户端直接填，不需要中转 -->
+        <div class="ocg-guide__lead">
+          {{ i18n.openCodeGoGuideLead || "适用于支持「自定义请求头」的客户端 —— 直接填，最省事。" }}
+        </div>
+        <div class="ocg-guide__intro">
+          {{ i18n.openCodeGoGuideIntro || "插件内置的端点已固定，以下参数用于把 OpenCode Go 配置到其他客户端（以 Cherry Studio 较新版本为例）。" }}
+        </div>
 
-      <!-- 三个关键参数：API 地址 / 自定义请求头 / 模型 ID，逐行可复制 -->
-      <div class="ocg-guide__params">
-        <div
-          v-for="param in params"
-          :key="param.label"
-          class="ocg-guide__param"
-        >
-          <span class="ocg-guide__param-label">{{ param.label }}</span>
-          <code class="ocg-guide__param-value">{{ param.value }}</code>
-          <Button
-            variant="ghost"
-            size="xsmall"
-            dense
-            icon="copy"
-            :title="i18n.openCodeGoGuideCopy || '复制'"
-            @click="handleCopy(param.value)"
-          />
+        <!-- 三个关键参数：API 地址 / 自定义请求头 / 模型 ID，逐行可复制 -->
+        <div class="ocg-guide__params">
+          <div
+            v-for="param in params"
+            :key="param.label"
+            class="ocg-guide__param"
+          >
+            <span class="ocg-guide__param-label">{{ param.label }}</span>
+            <code class="ocg-guide__param-value">{{ param.value }}</code>
+            <Button
+              variant="ghost"
+              size="xsmall"
+              dense
+              icon="copy"
+              :title="i18n.openCodeGoGuideCopy || '复制'"
+              @click="handleCopy(param.value)"
+            />
+          </div>
+        </div>
+
+        <!-- Cherry Studio 操作步骤（其他客户端同理：能填请求头就照这个填） -->
+        <div class="ocg-guide__steps-title">
+          {{ i18n.openCodeGoGuideStepsTitle || "Cherry Studio 配置步骤" }}
+        </div>
+        <ol class="ocg-guide__steps">
+          <li
+            v-for="(step, index) in steps"
+            :key="index"
+          >
+            {{ step }}
+          </li>
+        </ol>
+
+        <div class="ocg-guide__note">
+          {{ i18n.openCodeGoGuideNote || "缺少 x-opencode-session 请求头时网关返回 400；未订阅 Go 或使用免费档模型时返回 403。" }}
         </div>
       </div>
 
-      <!-- Cherry Studio 操作步骤（其他客户端同理：能填请求头就照这个填） -->
-      <div class="ocg-guide__steps-title">
-        {{ i18n.openCodeGoGuideStepsTitle || "Cherry Studio 配置步骤" }}
-      </div>
-      <ol class="ocg-guide__steps">
-        <li
-          v-for="(step, index) in steps"
-          :key="index"
+      <template #footer>
+        <Button
+          variant="primary"
+          size="small"
+          @click="emit('update:visible', false)"
         >
-          {{ step }}
-        </li>
-      </ol>
-
-      <div class="ocg-guide__note">
-        {{ i18n.openCodeGoGuideNote || "缺少 x-opencode-session 请求头时网关返回 400；未订阅 Go 或使用免费档模型时返回 403。" }}
-      </div>
-    </div>
-
-    <template #footer>
-      <Button
-        variant="primary"
-        size="small"
-        @click="emit('update:visible', false)"
-      >
-        {{ i18n.openCodeGoGuideClose || "知道了" }}
-      </Button>
-    </template>
-  </Dialog>
+          {{ i18n.openCodeGoGuideClose || "知道了" }}
+        </Button>
+      </template>
+    </Dialog>
+  </Teleport>
 </template>
 
 <script setup lang="ts">

@@ -1,111 +1,100 @@
 <!-- 图片压缩参数弹窗：质量 / 最大体积 / 最大宽高 / Web Worker 四档参数 + 选中数量与预计耗时预览 -->
 <template>
   <Teleport to="body">
-    <Transition name="rm-move-fade">
-      <!-- 遮罩点击取消 -->
-      <div
-        class="rm-move-mask"
-        @click.self="emit('cancel')"
-      >
-        <div class="rm-move-dialog rm-compress-dialog">
-          <!-- 弹窗头部 -->
-          <div class="rm-move-dialog__header">
-            <!-- 标题："图片压缩" -->
-            <span class="rm-move-dialog__title">{{ i18n.compressDialogTitle }}</span>
-            <!-- 按钮："关闭" -->
-            <button
-              class="rm-move-dialog__icon"
-              :title="i18n.cancel"
-              @click="emit('cancel')"
-            >
-              <IconWrapper
-                name="close"
-                :size="14"
-              />
-            </button>
+    <Dialog
+      :visible="true"
+      class="rm-move-dialog rm-compress-dialog"
+      :close-label="i18n.cancel"
+      dismissable-mask
+      @update:visible="emit('cancel')"
+    >
+      <!-- 弹窗头部：标题由 DialogHeading 排布，关闭由共享动作区渲染 -->
+      <template #header="{ headerId }">
+        <DialogHeading
+          :title="i18n.compressDialogTitle"
+          :title-id="headerId"
+        />
+      </template>
+
+      <!-- 弹窗内容：四档压缩参数（Slider 的 model-value 可为 null，统一经 setOption 过滤） -->
+      <div class="rm-move-dialog__body">
+        <Slider
+          :label="i18n.compressQuality"
+          :model-value="options.quality"
+          :min="0.1"
+          :max="1"
+          :step="0.1"
+          :show-value="true"
+          :format-value="formatQuality"
+          :hint="i18n.compressQualityHint"
+          size="small"
+          @update:model-value="(v) => setOption('quality', v)"
+        />
+        <Slider
+          :label="i18n.compressMaxSize"
+          :model-value="options.maxSizeMB"
+          :min="0.1"
+          :max="10"
+          :step="0.1"
+          :show-value="true"
+          :format-value="formatMaxSize"
+          :hint="i18n.compressMaxSizeHint"
+          size="small"
+          @update:model-value="(v) => setOption('maxSizeMB', v)"
+        />
+        <Slider
+          :label="i18n.compressMaxDimension"
+          :model-value="options.maxWidthOrHeight"
+          :min="500"
+          :max="4000"
+          :step="100"
+          :show-value="true"
+          :format-value="formatMaxDimension"
+          :hint="i18n.compressMaxDimensionHint"
+          size="small"
+          @update:model-value="(v) => setOption('maxWidthOrHeight', v)"
+        />
+        <Switch
+          v-model="options.useWebWorker"
+          :label="i18n.compressWebWorker"
+          size="small"
+        />
+        <!-- 后台线程说明 -->
+        <div class="rm-compress-dialog__hint">
+          {{ i18n.compressWebWorkerHint }}
+        </div>
+
+        <!-- 选中数量与预计耗时 -->
+        <div class="rm-compress-dialog__stats">
+          <div class="rm-compress-dialog__stat-row">
+            <span>{{ i18n.selectedCount }}</span>
+            <span class="rm-compress-dialog__stat-value">{{ selectedCount }}</span>
           </div>
-
-          <!-- 弹窗内容：四档压缩参数（Slider 的 model-value 可为 null，统一经 setOption 过滤） -->
-          <div class="rm-move-dialog__body">
-            <Slider
-              :label="i18n.compressQuality"
-              :model-value="options.quality"
-              :min="0.1"
-              :max="1"
-              :step="0.1"
-              :show-value="true"
-              :format-value="formatQuality"
-              :hint="i18n.compressQualityHint"
-              size="small"
-              @update:model-value="(v) => setOption('quality', v)"
-            />
-            <Slider
-              :label="i18n.compressMaxSize"
-              :model-value="options.maxSizeMB"
-              :min="0.1"
-              :max="10"
-              :step="0.1"
-              :show-value="true"
-              :format-value="formatMaxSize"
-              :hint="i18n.compressMaxSizeHint"
-              size="small"
-              @update:model-value="(v) => setOption('maxSizeMB', v)"
-            />
-            <Slider
-              :label="i18n.compressMaxDimension"
-              :model-value="options.maxWidthOrHeight"
-              :min="500"
-              :max="4000"
-              :step="100"
-              :show-value="true"
-              :format-value="formatMaxDimension"
-              :hint="i18n.compressMaxDimensionHint"
-              size="small"
-              @update:model-value="(v) => setOption('maxWidthOrHeight', v)"
-            />
-            <Switch
-              v-model="options.useWebWorker"
-              :label="i18n.compressWebWorker"
-              size="small"
-            />
-            <!-- 后台线程说明 -->
-            <div class="rm-compress-dialog__hint">
-              {{ i18n.compressWebWorkerHint }}
-            </div>
-
-            <!-- 选中数量与预计耗时 -->
-            <div class="rm-compress-dialog__stats">
-              <div class="rm-compress-dialog__stat-row">
-                <span>{{ i18n.selectedCount }}</span>
-                <span class="rm-compress-dialog__stat-value">{{ selectedCount }}</span>
-              </div>
-              <div class="rm-compress-dialog__stat-row">
-                <span>{{ i18n.compressEstimatedTime }}</span>
-                <span class="rm-compress-dialog__stat-value">{{ estimatedTime }}</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- 底部操作栏 -->
-          <div class="rm-move-dialog__footer">
-            <!-- 按钮："取消" -->
-            <button
-              class="rm-move-btn"
-              @click="emit('cancel')"
-            >
-              {{ i18n.cancel }}
-            </button>
-            <!-- 按钮："压缩" -->
-            <button
-              class="rm-move-btn primary"
-              @click="emit('confirm', options)"
-            >
-              {{ i18n.compress }}
-            </button>
+          <div class="rm-compress-dialog__stat-row">
+            <span>{{ i18n.compressEstimatedTime }}</span>
+            <span class="rm-compress-dialog__stat-value">{{ estimatedTime }}</span>
           </div>
         </div>
       </div>
-    </Transition>
+
+      <!-- 底部操作栏 -->
+      <template #footer>
+        <!-- 按钮："取消" -->
+        <button
+          class="rm-move-btn"
+          @click="emit('cancel')"
+        >
+          {{ i18n.cancel }}
+        </button>
+        <!-- 按钮："压缩" -->
+        <button
+          class="rm-move-btn primary"
+          @click="emit('confirm', options)"
+        >
+          {{ i18n.compress }}
+        </button>
+      </template>
+    </Dialog>
   </Teleport>
 </template>
 
@@ -118,7 +107,8 @@ import {
   computed,
   reactive,
 } from "vue"
-import IconWrapper from "@/components/IconWrapper.vue"
+import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import Slider from "@/components/Slider.vue"
 import Switch from "@/components/Switch.vue"
 import { DEFAULT_COMPRESS_OPTIONS } from "../services/compressor"

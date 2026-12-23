@@ -3,146 +3,148 @@
   外壳走共享 Dialog，表单控件走共享 Input / Textarea / Select / Label / Message。
 -->
 <template>
-  <Dialog
-    :visible="show"
-    :header="editingPrompt ? t.editPrompt : t.addPrompt"
-    size="small"
-    :style="{ width: '760px' }"
-    :close-label="t.close"
-    dismissable-mask
-    @update:visible="emit('close')"
-  >
-    <div class="vp-form">
-      <!-- 标题字段 -->
-      <Input
-        :model-value="form.title"
-        size="small"
-        :label="t.titleLabel"
-        required
-        autofocus
-        :placeholder="t.titlePlaceholder"
-        :error="titleError"
-        @update:model-value="onTitleInput"
-        @keydown.enter="handleSave"
-      />
+  <Teleport to="body">
+    <Dialog
+      :visible="show"
+      :header="editingPrompt ? t.editPrompt : t.addPrompt"
+      size="small"
+      :style="{ width: '760px' }"
+      :close-label="t.close"
+      dismissable-mask
+      @update:visible="emit('close')"
+    >
+      <div class="vp-form">
+        <!-- 标题字段 -->
+        <Input
+          :model-value="form.title"
+          size="small"
+          :label="t.titleLabel"
+          required
+          autofocus
+          :placeholder="t.titlePlaceholder"
+          :error="titleError"
+          @update:model-value="onTitleInput"
+          @keydown.enter="handleSave"
+        />
 
-      <!-- 描述字段 -->
-      <Textarea
-        :model-value="form.description"
-        size="small"
-        :label="t.description"
-        :placeholder="t.descriptionPlaceholder"
-        :rows="3"
-        @update:model-value="form.description = String($event ?? '')"
-      />
+        <!-- 描述字段 -->
+        <Textarea
+          :model-value="form.description"
+          size="small"
+          :label="t.description"
+          :placeholder="t.descriptionPlaceholder"
+          :rows="3"
+          @update:model-value="form.description = String($event ?? '')"
+        />
 
-      <!-- 分类字段（共享 Select 自带 label / aria） -->
-      <Select
-        :model-value="form.category"
-        size="small"
-        :label="t.category"
-        required
-        :options="categoryOptions"
-        :aria-label="t.category"
-        @update:model-value="(v) => form.category = v === null ? '' : String(v)"
-      />
+        <!-- 分类字段（共享 Select 自带 label / aria） -->
+        <Select
+          :model-value="form.category"
+          size="small"
+          :label="t.category"
+          required
+          :options="categoryOptions"
+          :aria-label="t.category"
+          @update:model-value="(v) => form.category = v === null ? '' : String(v)"
+        />
 
-      <!-- 动态内容块编辑区 -->
-      <div class="vp-content-editor">
-        <Label size="small">
-          {{ t.contents }}
-        </Label>
-        <div
-          v-for="(block, index) in form.contents"
-          :key="block.id"
-          class="vp-content-editor-item"
-        >
-          <div class="vp-content-editor-inputs">
-            <Input
-              :model-value="block.label"
-              size="small"
-              :placeholder="t.contentLabelPlaceholder"
-              :aria-label="`${t.contentLabel} ${index + 1}`"
-              @update:model-value="block.label = String($event ?? '')"
-            />
-            <Textarea
-              :model-value="block.text"
-              size="small"
-              :placeholder="t.contentPlaceholder"
-              :rows="5"
-              required
-              :aria-label="`${t.content} ${index + 1}`"
-              :error="index === 0 ? contentError : ''"
-              @update:model-value="onContentInput(index, $event)"
-            />
+        <!-- 动态内容块编辑区 -->
+        <div class="vp-content-editor">
+          <Label size="small">
+            {{ t.contents }}
+          </Label>
+          <div
+            v-for="(block, index) in form.contents"
+            :key="block.id"
+            class="vp-content-editor-item"
+          >
+            <div class="vp-content-editor-inputs">
+              <Input
+                :model-value="block.label"
+                size="small"
+                :placeholder="t.contentLabelPlaceholder"
+                :aria-label="`${t.contentLabel} ${index + 1}`"
+                @update:model-value="block.label = String($event ?? '')"
+              />
+              <Textarea
+                :model-value="block.text"
+                size="small"
+                :placeholder="t.contentPlaceholder"
+                :rows="5"
+                required
+                :aria-label="`${t.content} ${index + 1}`"
+                :error="index === 0 ? contentError : ''"
+                @update:model-value="onContentInput(index, $event)"
+              />
+            </div>
+            <div class="vp-content-editor-actions">
+              <Button
+                variant="ghost"
+                icon="up"
+                size="xsmall"
+                :title="t.moveUp"
+                :disabled="index === 0"
+                @click="moveContentBlock(index, -1)"
+              />
+              <Button
+                variant="ghost"
+                icon="down"
+                size="xsmall"
+                :title="t.moveDown"
+                :disabled="index === form.contents.length - 1"
+                @click="moveContentBlock(index, 1)"
+              />
+              <Button
+                variant="danger"
+                icon="delete"
+                size="xsmall"
+                :title="t.removeContent"
+                :disabled="form.contents.length <= 1"
+                @click="removeContentBlock(index)"
+              />
+            </div>
           </div>
-          <div class="vp-content-editor-actions">
-            <Button
-              variant="ghost"
-              icon="up"
-              size="xsmall"
-              :title="t.moveUp"
-              :disabled="index === 0"
-              @click="moveContentBlock(index, -1)"
-            />
-            <Button
-              variant="ghost"
-              icon="down"
-              size="xsmall"
-              :title="t.moveDown"
-              :disabled="index === form.contents.length - 1"
-              @click="moveContentBlock(index, 1)"
-            />
-            <Button
-              variant="danger"
-              icon="delete"
-              size="xsmall"
-              :title="t.removeContent"
-              :disabled="form.contents.length <= 1"
-              @click="removeContentBlock(index)"
-            />
-          </div>
+          <Button
+            variant="secondary"
+            icon="add"
+            block
+            :title="form.contents.length >= MAX_CONTENT_BLOCKS ? t.limitReached : t.addContentBlock"
+            :disabled="form.contents.length >= MAX_CONTENT_BLOCKS"
+            @click="addContentBlock"
+          >
+            {{ t.addContentBlock }}
+          </Button>
         </div>
-        <Button
-          variant="secondary"
-          icon="add"
-          block
-          :title="form.contents.length >= MAX_CONTENT_BLOCKS ? t.limitReached : t.addContentBlock"
-          :disabled="form.contents.length >= MAX_CONTENT_BLOCKS"
-          @click="addContentBlock"
+
+        <!-- 保存失败 / 上限：弹窗内可见（面板外层的 showMessage 会被遮罩盖住） -->
+        <Message
+          v-if="saveError"
+          severity="error"
+          closable
+          :close-label="t.close"
+          @close="saveError = ''"
         >
-          {{ t.addContentBlock }}
-        </Button>
+          {{ saveError }}
+        </Message>
       </div>
 
-      <!-- 保存失败 / 上限：弹窗内可见（面板外层的 showMessage 会被遮罩盖住） -->
-      <Message
-        v-if="saveError"
-        severity="error"
-        closable
-        :close-label="t.close"
-        @close="saveError = ''"
-      >
-        {{ saveError }}
-      </Message>
-    </div>
-
-    <template #footer>
-      <Button
-        variant="secondary"
-        @click="emit('close')"
-      >
-        {{ t.cancel }}
-      </Button>
-      <Button
-        variant="primary"
-        :loading="saving"
-        @click="handleSave"
-      >
-        {{ t.save }}
-      </Button>
-    </template>
-  </Dialog>
+      <template #footer>
+        <Button
+          variant="secondary"
+          @click="emit('close')"
+        >
+          {{ t.cancel }}
+        </Button>
+        <Button
+          variant="primary"
+          :loading="saving"
+          @click="handleSave"
+        >
+          {{ t.save }}
+        </Button>
+      </template>
+    </Dialog>
+  </Teleport>
 </template>
 
 <script setup lang="ts">

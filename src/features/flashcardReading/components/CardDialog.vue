@@ -1,77 +1,92 @@
 <!-- 单词阅读功能 - 卡片创建/编辑弹窗（自包含：内部持有表单状态并直接调用 storage 持久化） -->
 <template>
-  <Dialog
-    :visible="visible"
-    :header="editingCard ? t.editCard : t.addCard"
-    :close-label="t.close"
-    size="medium"
-    dismissable-mask
-    @update:visible="onVisibleChange"
-  >
-    <!-- 表单区：标题 / 内容 / 类别 -->
-    <div class="card-dialog__body">
-      <!-- 标题输入（占位："标题（不可重复）"） -->
-      <Input
-        v-model="formData.title"
-        :label="t.title"
-        :placeholder="t.titlePlaceholder"
-        :error="formErrors.title"
-        size="small"
-        required
-        @input="handleTitleInput"
-        @blur="validateTitle"
-      />
-      <!-- 内容输入（占位："内容"） -->
-      <Textarea
-        v-model="formData.content"
-        :label="t.content"
-        :placeholder="t.contentPlaceholder"
-        :maxlength="1000"
-        :show-count="true"
-        :rows="8"
-        size="small"
-      />
-      <FormField
-        :label="t.category"
-        size="small"
-      >
-        <div class="category-input-group">
-          <Select
-            v-model="formData.category"
-            :options="categoryOptions"
-            size="small"
-            @change="handleCategorySelect"
-          />
-          <!-- 自定义类别输入（占位："输入自定义类别"） -->
-          <Input
-            v-if="formData.category === '__custom__'"
-            v-model="customCategory"
-            :placeholder="t.customCategoryPlaceholder"
-            class="custom-category-input"
-            size="small"
-          />
-        </div>
-      </FormField>
-    </div>
-    <!-- 底部操作栏："取消" / "保存" -->
-    <template #footer>
-      <div class="card-dialog__footer">
-        <Button
-          variant="secondary"
-          @click="emit('close')"
+  <Teleport to="body">
+    <Dialog
+      :visible="visible"
+      :close-label="t.close"
+      size="medium"
+      dismissable-mask
+      @update:visible="onVisibleChange"
+    >
+      <template #header="{ headerId }">
+        <DialogHeading
+          :title="editingCard ? t.editCard : t.addCard"
+          :title-id="headerId"
         >
-          {{ t.cancel }}
-        </Button>
-        <Button
-          variant="primary"
-          :disabled="!isFormValid"
-          @click="save"
+          <template #icon>
+            <Icon
+              icon="mdi:card-text-outline"
+              height="14"
+            />
+          </template>
+        </DialogHeading>
+      </template>
+
+      <!-- 表单区：标题 / 内容 / 类别 -->
+      <div class="card-dialog__body">
+        <!-- 标题输入（占位："标题（不可重复）"） -->
+        <Input
+          v-model="formData.title"
+          :label="t.title"
+          :placeholder="t.titlePlaceholder"
+          :error="formErrors.title"
+          size="small"
+          required
+          @input="handleTitleInput"
+          @blur="validateTitle"
+        />
+        <!-- 内容输入（占位："内容"） -->
+        <Textarea
+          v-model="formData.content"
+          :label="t.content"
+          :placeholder="t.contentPlaceholder"
+          :maxlength="1000"
+          :show-count="true"
+          :rows="8"
+          size="small"
+        />
+        <FormField
+          :label="t.category"
+          size="small"
         >
-          {{ t.save }}
-        </Button>
+          <div class="category-input-group">
+            <Select
+              v-model="formData.category"
+              :options="categoryOptions"
+              size="small"
+              @change="handleCategorySelect"
+            />
+            <!-- 自定义类别输入（占位："输入自定义类别"） -->
+            <Input
+              v-if="formData.category === '__custom__'"
+              v-model="customCategory"
+              :placeholder="t.customCategoryPlaceholder"
+              class="custom-category-input"
+              size="small"
+            />
+          </div>
+        </FormField>
       </div>
-    </template>
-  </Dialog>
+      <!-- 底部操作栏："取消" / "保存" -->
+      <template #footer>
+        <div class="card-dialog__footer">
+          <Button
+            variant="secondary"
+            @click="emit('close')"
+          >
+            {{ t.cancel }}
+          </Button>
+          <Button
+            variant="primary"
+            :disabled="!isFormValid"
+            @click="save"
+          >
+            {{ t.save }}
+          </Button>
+        </div>
+      </template>
+    </Dialog>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
@@ -83,6 +98,7 @@ import type {
   I18n,
 } from "../types"
 import type { SelectOption } from "@/components/Select.vue"
+import { Icon } from "@iconify/vue"
 import { showMessage } from "siyuan"
 import {
   computed,
@@ -91,6 +107,7 @@ import {
 } from "vue"
 import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import FormField from "@/components/FormField.vue"
 import Input from "@/components/Input.vue"
 import Select from "@/components/Select.vue"

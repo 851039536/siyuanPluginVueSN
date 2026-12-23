@@ -2,15 +2,12 @@
 @use '@/variables.scss' as *;
 @use 'mixins' as *;
 
-.password-vault-dialog.category-manager {
-  width: 500px;
-
-  .dialog-body {
-    display: flex;
-    flex-direction: column;
-    gap: $s-4;
-    padding: $s-3;
-  }
+// 弹窗宽度由共享 Dialog 面板映射（见 styles/index.scss），这里只管内容区布局
+.dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: $s-4;
+  padding: $s-3;
 }
 
 .add-category-section,

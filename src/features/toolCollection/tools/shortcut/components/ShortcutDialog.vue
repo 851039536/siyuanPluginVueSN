@@ -1,100 +1,102 @@
 <!-- 添加/编辑快捷键对话框：共享 Dialog 承载，字段级校验；分组从现有分组下拉选择，可切换为新建 -->
 <template>
-  <Dialog
-    :visible="visible"
-    :header="title"
-    size="small"
-    :close-label="i18n.cancel"
-    dismissable-mask
-    class="shortcut-dialog"
-    @update:visible="handleVisibleChange"
-  >
-    <div class="shortcut-dialog__body">
-      <Input
-        v-model="form.name"
-        :label="i18n.shortcutName"
-        :placeholder="i18n.enterName"
-        :error="errors.name"
-        size="small"
-        @update:model-value="errors.name = ''"
-      />
-      <Input
-        v-model="form.description"
-        :label="i18n.description"
-        :placeholder="i18n.enterDescription"
-        size="small"
-      />
-      <!-- 内容：要复制的东西（快捷键 / 命令行 / 任意文本），形态由纯函数自动判定 -->
-      <Input
-        v-model="form.content"
-        :label="i18n.scContent"
-        :placeholder="i18n.scContentPlaceholder"
-        :error="errors.content"
-        required
-        size="small"
-        @update:model-value="errors.content = ''"
-      />
-      <!-- 快捷键：可选，留空即与内容相同 -->
-      <Input
-        v-model="form.keys"
-        :label="i18n.scHotkey"
-        :placeholder="i18n.scHotkeyPlaceholder"
-        :hint="i18n.scHotkeyTip"
-        size="small"
-      />
-
-      <!-- 分组：下拉选择现有分组；选「新建分组…」后切换为输入框 -->
-      <Select
-        v-if="!customGroupMode"
-        :model-value="groupSelectValue"
-        :options="groupSelectOptions"
-        :label="i18n.group"
-        :placeholder="i18n.enterGroup"
-        filterable
-        size="small"
-        @update:model-value="handleGroupSelect"
-      />
-      <div
-        v-else
-        class="shortcut-dialog__group-custom"
-      >
+  <Teleport to="body">
+    <Dialog
+      :visible="visible"
+      :header="title"
+      size="small"
+      :close-label="i18n.cancel"
+      dismissable-mask
+      class="shortcut-dialog"
+      @update:visible="handleVisibleChange"
+    >
+      <div class="shortcut-dialog__body">
         <Input
-          ref="newGroupInputRef"
-          v-model="form.group"
+          v-model="form.name"
+          :label="i18n.shortcutName"
+          :placeholder="i18n.enterName"
+          :error="errors.name"
+          size="small"
+          @update:model-value="errors.name = ''"
+        />
+        <Input
+          v-model="form.description"
+          :label="i18n.description"
+          :placeholder="i18n.enterDescription"
+          size="small"
+        />
+        <!-- 内容：要复制的东西（快捷键 / 命令行 / 任意文本），形态由纯函数自动判定 -->
+        <Input
+          v-model="form.content"
+          :label="i18n.scContent"
+          :placeholder="i18n.scContentPlaceholder"
+          :error="errors.content"
+          required
+          size="small"
+          @update:model-value="errors.content = ''"
+        />
+        <!-- 快捷键：可选，留空即与内容相同 -->
+        <Input
+          v-model="form.keys"
+          :label="i18n.scHotkey"
+          :placeholder="i18n.scHotkeyPlaceholder"
+          :hint="i18n.scHotkeyTip"
+          size="small"
+        />
+
+        <!-- 分组：下拉选择现有分组；选「新建分组…」后切换为输入框 -->
+        <Select
+          v-if="!customGroupMode"
+          :model-value="groupSelectValue"
+          :options="groupSelectOptions"
           :label="i18n.group"
           :placeholder="i18n.enterGroup"
-          :error="errors.group"
+          filterable
           size="small"
-          class="shortcut-dialog__group-input"
-          @update:model-value="errors.group = ''"
+          @update:model-value="handleGroupSelect"
         />
-        <Button
-          variant="ghost"
-          size="xsmall"
-          icon="chevronDown"
-          :title="i18n.scPickFromList"
-          @click="backToGroupList"
-        />
+        <div
+          v-else
+          class="shortcut-dialog__group-custom"
+        >
+          <Input
+            ref="newGroupInputRef"
+            v-model="form.group"
+            :label="i18n.group"
+            :placeholder="i18n.enterGroup"
+            :error="errors.group"
+            size="small"
+            class="shortcut-dialog__group-input"
+            @update:model-value="errors.group = ''"
+          />
+          <Button
+            variant="ghost"
+            size="xsmall"
+            icon="chevronDown"
+            :title="i18n.scPickFromList"
+            @click="backToGroupList"
+          />
+        </div>
       </div>
-    </div>
 
-    <template #footer>
-      <Button
-        variant="secondary"
-        size="small"
-        @click="$emit('close')"
-      >
-        {{ i18n.cancel }}
-      </Button>
-      <Button
-        variant="primary"
-        size="small"
-        @click="handleConfirm"
-      >
-        {{ i18n.confirm }}
-      </Button>
-    </template>
-  </Dialog>
+      <template #footer>
+        <Button
+          variant="secondary"
+          size="small"
+          @click="$emit('close')"
+        >
+          {{ i18n.cancel }}
+        </Button>
+        <Button
+          variant="primary"
+          size="small"
+          @click="handleConfirm"
+        >
+          {{ i18n.confirm }}
+        </Button>
+      </template>
+    </Dialog>
+  </Teleport>
 </template>
 
 <script setup lang="ts">

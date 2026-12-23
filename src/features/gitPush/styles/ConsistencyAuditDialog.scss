@@ -2,60 +2,23 @@
 @use "./mixins" as *;
 
 // ── 远程与本地一致性分析弹窗（gca- 前缀自包含，不依赖 StatsPanel 的 gp-* 基类）──
-// 遮罩几何/底色/z-index 收敛到 overlay-base（原为 z-index 99999 + rgba 0.45，
-// 会盖住一切弹窗，使叠弹窗层级不可预测）
-.gca-mask {
-  @include overlay-base;
+// 外壳（遮罩 / 定位 / 层级 / Esc / 焦点 / 过渡）由共享 Dialog 承担，这里只覆盖宽度与内容区布局
+.si-dialog.gca-dialog {
+  --si-dialog-width: min(560px, 92vw);
+  max-height: 72vh;
 }
 
-.gca-dialog {
-  width: 560px;
-  max-width: 92vw;
-  max-height: 72vh;
-  background: var(--b3-theme-background);
-  border: 1px solid var(--b3-border-color);
-  border-radius: $r-lg;
+// 内容区去掉共享内边距：工具栏 / 提示 / 结果表各自负责内边距，结果表独立滚动
+.si-dialog.gca-dialog .si-dialog__content {
+  padding: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
 
-// 标题栏
-.gca-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: $s-3 $s-4;
-  font-weight: $fw-semibold;
-  font-size: $t-xs;
-  color: var(--b3-theme-on-background);
-  border-bottom: 1px solid var(--b3-border-color);
-  background: var(--b3-theme-surface);
-}
-
-.gca-title {
-  line-height: $lh-tight;
-}
-
-.gca-close {
-  display: flex;
-  align-items: center;
-  justify-content: center;
+// 页脚沿用原 .gca-footer 的内边距与上边框，共享槽位不再叠加一层
+.si-dialog.gca-dialog .si-dialog__footer {
   padding: 0;
-  width: 20px;
-  height: 20px;
-  color: var(--b3-theme-on-surface);
-  opacity: 0.6;
-  background: transparent;
-  border: none;
-  border-radius: $r-sm;
-  cursor: pointer;
-  font-size: $t-sm;
-
-  &:hover {
-    opacity: 1;
-    background: var(--b3-theme-surface);
-  }
 }
 
 // 工具栏：开关 + 分析按钮
@@ -66,6 +29,7 @@
   padding: $s-2 $s-4;
   border-bottom: 1px solid var(--b3-border-color);
   flex-wrap: wrap;
+  flex-shrink: 0;
 }
 
 .gca-switch-item {
@@ -181,6 +145,7 @@
 // 结果滚动区
 .gca-results {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: $s-2 $s-4 $s-3;
   // 滚动内容与右边缘预留间距
@@ -308,8 +273,8 @@
 
 // 窄屏适配
 @include mobile {
-  .gca-dialog {
-    width: 96vw;
+  .si-dialog.gca-dialog {
+    --si-dialog-width: 96vw;
     max-height: 80vh;
   }
 

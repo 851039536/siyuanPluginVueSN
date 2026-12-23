@@ -1,31 +1,30 @@
-// 重命名弹窗样式：标题 + 路径预览 + 文件名输入 + 错误提示。
+// 重命名弹窗样式：路径预览 + 文件名输入 + 错误提示（外壳/标题栏/关闭/页脚由共享 Dialog 承担）。
 @use "../styles/_mixins.scss" as *;
 @use "@/variables.scss" as *;
 
+// 保持原有宽度
+:deep(.si-dialog.rm-rename) {
+  --si-dialog-pad: #{$s-3};
+  --si-dialog-width: min(92vw, 460px);
+}
+
+// 内容区纵向 flex + 去默认内边距：由原 body wrapper 负责滚动
+:deep(.rm-rename .si-dialog__content) {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
 .rm-rename {
-  @include dialog-mask;
-
-  &__panel {
-    @include rm-dialog-panel(460px);
-  }
-
-  &__header {
-    @include rm-dialog-header;
-  }
-
-  &__title {
-    @include rm-dialog-title;
-  }
-
-  &__close {
-    @include dialog-close-btn;
-  }
-
   &__body {
     display: flex;
     flex-direction: column;
     gap: $s-2;
     padding: $s-3;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
   }
 
   &__path {
@@ -49,10 +48,6 @@
     color: $c-danger;
   }
 
-  &__footer {
-    @include rm-dialog-footer;
-  }
-
   &__btn {
     @include rm-dialog-btn;
 
@@ -63,4 +58,3 @@
     }
   }
 }
-

@@ -85,15 +85,17 @@
       @save="handleSave"
     />
 
-    <ConfirmDialog
-      v-model:visible="deleteConfirmVisible"
-      :header="i18n.deleteScript || ''"
-      :message="i18n.confirmDelete || ''"
-      :accept-label="i18n.deleteScript || ''"
-      :reject-label="i18n.cancel || ''"
-      :accept-loading="deleting"
-      @confirm="confirmDelete"
-    />
+    <Teleport to="body">
+      <ConfirmDialog
+        v-model:visible="deleteConfirmVisible"
+        :header="i18n.deleteScript || ''"
+        :message="i18n.confirmDelete || ''"
+        :accept-label="i18n.deleteScript || ''"
+        :reject-label="i18n.cancel || ''"
+        :accept-loading="deleting"
+        @confirm="confirmDelete"
+      />
+    </Teleport>
   </div>
 </template>
 

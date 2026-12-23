@@ -8,52 +8,26 @@
 @use "@/variables.scss" as g;
 
 // ========================================
-// 遮罩与对话框
+// 弹窗外壳（遮罩 / 定位 / 过渡 / Esc / 焦点归还）由共享 Dialog 承担
+// Dialog 的 class 落到 .si-dialog 面板：保留原 420px 宽度与 85vh 高度上限。
 // ========================================
-.qrcode-overlay {
-  @include ft.dialog-overlay;
-  z-index: 10100;
+:deep(.si-dialog.qrcode-dialog) {
+  --si-dialog-width: 420px;
+  max-height: 85vh;
 }
 
-.qrcode-dialog {
-  width: 100%;
-  max-width: 420px;
-  max-height: 85vh;
+// 内容区 padding 归零：由原有 .qrcode-body 负责内边距与滚动（保留原内部类名）
+:deep(.si-dialog.qrcode-dialog .si-dialog__content) {
   display: flex;
   flex-direction: column;
+  padding: 0;
   overflow: hidden;
-  background: var(--b3-theme-background);
-  border: 1px solid var(--b3-border-color);
-  border-radius: g.$r-base;
 }
 
-// ========================================
-// 头部
-// ========================================
-.qrcode-header {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: g.$s-2;
-  padding: g.$s-3 g.$s-4;
-  background: var(--b3-theme-surface);
-  border-bottom: 1px solid var(--b3-border-color);
-}
-
-.qrcode-head-title {
-  display: flex;
-  align-items: center;
-  gap: g.$s-2;
-  min-width: 0;
-  font-size: g.$t-xs;
-  font-weight: g.$fw-semibold;
-  color: var(--b3-theme-on-background);
-}
-
-.qrcode-head-icon {
-  flex-shrink: 0;
-  color: var(--b3-theme-primary);
+// 原遮罩层级 10100：高于其它功能弹窗（10000），从运行输出右键打开时不被遮挡。
+// 共享 Dialog 遮罩默认 10000，这里只在包含二维码面板时抬高（多带面板类压过共享遮罩规则）。
+:global(.si-dialog-mask:has(> .si-dialog.qrcode-dialog)) {
+  z-index: 10100;
 }
 
 // ========================================
@@ -201,32 +175,8 @@
 // 页脚操作栏：复制 / 下载
 // ========================================
 .qrcode-footer {
-  flex-shrink: 0;
   display: flex;
   justify-content: flex-end;
   gap: g.$s-2;
-  padding: g.$s-3 g.$s-4;
-  background: var(--b3-theme-surface);
-  border-top: 1px solid var(--b3-border-color);
-}
-
-// ========================================
-// 过渡：0.12s ease，淡入 + 卡片轻微缩放（与共享 Dialog 同口径）
-// ========================================
-.qrcode-fade-enter-active,
-.qrcode-fade-leave-active {
-  transition: opacity 0.12s ease;
-
-  .qrcode-dialog {
-    transition: transform 0.12s ease;
-  }
-}
-
-.qrcode-fade-enter-from,
-.qrcode-fade-leave-to {
-  opacity: 0;
-
-  .qrcode-dialog {
-    transform: scale(0.98);
-  }
+  width: 100%;
 }

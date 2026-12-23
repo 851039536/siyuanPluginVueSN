@@ -4,34 +4,24 @@
   <Teleport to="body">
     <Dialog
       :visible="true"
-      :closable="false"
       size="large"
       :dismissable-mask="true"
       @update:visible="emit('close')"
     >
       <template #header="{ headerId }">
-        <div class="gp-card-dialog__title-row">
-          <Icon
-            icon="mdi:alert-circle-outline"
-            height="12"
-          />
-          <span
-            :id="headerId"
-            class="gp-card-dialog__title"
-          >{{ i18n.lineStatsFailuresTitle }}</span>
-          <span
-            class="gp-card-dialog__context"
-            :title="i18n.lineStatsFailuresHint.replace('{0}', String(failures.length))"
-          >{{ i18n.pipelineGroupCount.replace("{0}", String(failures.length)) }}</span>
-        </div>
-        <Button
-          variant="ghost"
-          size="xsmall"
-          dense
-          icon="close"
-          :title="i18n.close"
-          @click="emit('close')"
-        />
+        <DialogHeading
+          :title="i18n.lineStatsFailuresTitle"
+          :title-id="headerId"
+          :context="i18n.pipelineGroupCount.replace('{0}', String(failures.length))"
+          :context-title="i18n.lineStatsFailuresHint.replace('{0}', String(failures.length))"
+        >
+          <template #icon>
+            <Icon
+              icon="mdi:alert-circle-outline"
+              height="12"
+            />
+          </template>
+        </DialogHeading>
       </template>
       <!-- 说明：本次未纳入统计的项目数（修正路径/环境后重新分析即可纳入） -->
       <div class="gff-hint">{{ i18n.lineStatsFailuresHint.replace("{0}", String(failures.length)) }}</div>
@@ -77,6 +67,7 @@ import { FETCH_FAILURE_KIND_KEYS } from "../../types"
 import { Icon } from "@iconify/vue"
 import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 
 const props = defineProps<{
   i18n: Record<string, any>

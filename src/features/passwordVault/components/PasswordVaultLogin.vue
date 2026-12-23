@@ -24,7 +24,6 @@
           show-password
           placeholder="输入主密码"
           size="xsmall"
-          @keydown.esc="$emit('close')"
         />
 
         <!-- 首次设置时显示密码提示输入 -->

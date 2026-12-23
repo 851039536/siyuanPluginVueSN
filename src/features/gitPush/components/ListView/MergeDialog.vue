@@ -4,25 +4,25 @@
   <Teleport to="body">
     <Dialog
       :visible="visible"
-      :closable="false"
       size="small"
       @update:visible="emit('update:visible', $event)"
     >
       <template #header="{ headerId }">
-        <div class="gp-card-dialog__title-row">
-          <Icon
-            icon="mdi:source-branch-sync"
-            height="12"
-          />
-          <span
-            :id="headerId"
-            class="gp-card-dialog__title"
-          >{{ i18n.mergeDialogTitle }}</span>
-          <span
-            class="gp-card-dialog__context"
-            :title="project.name"
-          >{{ project.name }}</span>
-        </div>
+        <DialogHeading
+          :title="i18n.mergeDialogTitle"
+          :title-id="headerId"
+          :context="project.name"
+        >
+          <template #icon>
+            <Icon
+              icon="mdi:source-branch-sync"
+              height="12"
+            />
+          </template>
+        </DialogHeading>
+      </template>
+      <!-- 合并执行中禁止关闭：在共享动作位内覆盖关闭按钮，保留忙碌态 -->
+      <template #closebutton>
         <Button
           variant="ghost"
           size="xsmall"
@@ -114,6 +114,7 @@ import { getErrorMessage } from "@/utils/stringUtils"
 import { useCardServices } from "../../composables/useCardServices"
 import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 
 const props = defineProps<{
   visible: boolean

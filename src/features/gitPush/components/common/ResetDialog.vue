@@ -1,140 +1,150 @@
 <!-- gitPush 重置当前分支弹窗：三种模式说明 + hard 受影响文件 + 自动备份提示 -->
 <template>
   <Teleport to="body">
-    <div
-      class="gp-mask"
-      @click.self="onMaskClick"
+    <Dialog
+      class="gp-reset-dialog"
+      :visible="true"
+      :close-on-escape="!busy"
+      :dismissable-mask="!busy"
+      :close-label="i18n.close"
+      @update:visible="emit('close')"
     >
-      <div class="gp-dialog gp-reset-dialog">
-        <div class="gp-dialog-header">
-          <span class="gp-dialog-title">{{ i18n.resetTitle }}</span>
-          <button
-            class="vp-btn vp-btn--ghost vp-btn--xs"
-            :disabled="busy"
-            @click="emit('close')"
-          >
-            <Icon
-              icon="mdi:close"
-              height="10"
-            />
-          </button>
+      <template #header="{ headerId }">
+        <DialogHeading
+          :title="i18n.resetTitle"
+          :title-id="headerId"
+        />
+      </template>
+      <!-- 执行中禁止关闭：在共享动作位内覆盖关闭按钮，保留忙碌态 -->
+      <template #closebutton>
+        <Button
+          variant="ghost"
+          size="xsmall"
+          dense
+          icon="close"
+          :title="i18n.close"
+          :aria-label="i18n.close"
+          :disabled="busy"
+          @click="emit('close')"
+        />
+      </template>
+
+      <div class="gp-dialog-body">
+        <div
+          v-if="loading"
+          class="gp-loading"
+        >
+          <Loader />
         </div>
 
-        <div class="gp-dialog-body">
-          <div
-            v-if="loading"
-            class="gp-loading"
-          >
-            <Loader />
+        <template v-else>
+          <!-- 目标提交（hash 可点击复制） -->
+          <div class="gp-reset-meta">
+            <span class="gp-label">{{ i18n.resetTargetLabel }}</span>
+            <span
+              class="gp-reset-hash"
+              role="button"
+              tabindex="0"
+              :title="i18n.copyHash"
+              :aria-label="i18n.copyHash"
+              @click="copyHash"
+              @keydown.enter.prevent="copyHash"
+              @keydown.space.prevent="copyHash"
+            >{{ copied ? i18n.copied : target.hash }}</span>
+          </div>
+          <pre class="gp-reset-message">{{ target.message }}</pre>
+
+          <!-- 模式选择 -->
+          <div class="gp-reset-modes">
+            <span class="gp-label">{{ i18n.resetModeLabel }}</span>
+            <div
+              v-for="item in MODES"
+              :key="item.value"
+              class="gp-reset-mode"
+              :class="{ active: mode === item.value }"
+            >
+              <RadioButton
+                binary
+                name="gp-reset-mode"
+                size="xsmall"
+                :model-value="mode === item.value"
+                :label="item.label"
+                :disabled="busy || done"
+                @update:model-value="onModeChange(item.value)"
+              />
+              <span class="gp-reset-mode-hint">{{ item.hint }}</span>
+            </div>
           </div>
 
-          <template v-else>
-            <!-- 目标提交（hash 可点击复制） -->
-            <div class="gp-reset-meta">
-              <span class="gp-label">{{ i18n.resetTargetLabel }}</span>
-              <span
-                class="gp-reset-hash"
-                role="button"
-                tabindex="0"
-                :title="i18n.copyHash"
-                :aria-label="i18n.copyHash"
-                @click="copyHash"
-                @keydown.enter.prevent="copyHash"
-                @keydown.space.prevent="copyHash"
-              >{{ copied ? i18n.copied : target.hash }}</span>
-            </div>
-            <pre class="gp-reset-message">{{ target.message }}</pre>
-
-            <!-- 模式选择 -->
-            <div class="gp-reset-modes">
-              <span class="gp-label">{{ i18n.resetModeLabel }}</span>
-              <div
-                v-for="item in MODES"
-                :key="item.value"
-                class="gp-reset-mode"
-                :class="{ active: mode === item.value }"
-              >
-                <RadioButton
-                  binary
-                  name="gp-reset-mode"
-                  size="xsmall"
-                  :model-value="mode === item.value"
-                  :label="item.label"
-                  :disabled="busy || done"
-                  @update:model-value="onModeChange(item.value)"
-                />
-                <span class="gp-reset-mode-hint">{{ item.hint }}</span>
-              </div>
-            </div>
-
-            <!-- hard：受影响的已跟踪文件 -->
-            <div
-              v-if="mode === 'hard'"
-              class="gp-reset-warning"
-            >
-              <template v-if="affectedFiles.length > 0">
-                <div class="gp-reset-warning-title">
-                  <Icon
-                    icon="mdi:alert-circle-outline"
-                    height="12"
-                  />
-                  <span>{{ i18n.resetHardWarning }}</span>
-                </div>
-                <ul class="gp-reset-files">
-                  <li
-                    v-for="file in visibleFiles"
-                    :key="file.path"
-                    :title="file.path"
-                  >{{ file.path }}</li>
-                </ul>
-                <span
-                  v-if="affectedFiles.length > visibleFiles.length"
-                  class="gp-reset-more"
-                >{{ fmt(i18n.resetHardWarningMore, affectedFiles.length - visibleFiles.length) }}</span>
-              </template>
-              <div
-                v-else
-                class="gp-reset-warning-title"
-              >
+          <!-- hard：受影响的已跟踪文件 -->
+          <div
+            v-if="mode === 'hard'"
+            class="gp-reset-warning"
+          >
+            <template v-if="affectedFiles.length > 0">
+              <div class="gp-reset-warning-title">
                 <Icon
-                  icon="mdi:information-outline"
+                  icon="mdi:alert-circle-outline"
                   height="12"
                 />
-                <span>{{ i18n.resetHardNoChanges }}</span>
+                <span>{{ i18n.resetHardWarning }}</span>
               </div>
-              <div class="gp-reset-backup-hint">{{ i18n.resetBackupHint }}</div>
-            </div>
-
-            <!-- 完成态：展示备份路径 -->
-            <div
-              v-if="done"
-              class="gp-reset-done"
-            >
-              <Icon
-                icon="mdi:check-circle-outline"
-                height="14"
-              />
-              <span>{{ i18n.resetDone }}</span>
+              <ul class="gp-reset-files">
+                <li
+                  v-for="file in visibleFiles"
+                  :key="file.path"
+                  :title="file.path"
+                >{{ file.path }}</li>
+              </ul>
               <span
-                v-if="backupPath"
-                class="gp-reset-backup-path"
-                :title="backupPath"
-              >{{ backupPath }}</span>
-            </div>
-
+                v-if="affectedFiles.length > visibleFiles.length"
+                class="gp-reset-more"
+              >{{ fmt(i18n.resetHardWarningMore, affectedFiles.length - visibleFiles.length) }}</span>
+            </template>
             <div
-              v-if="error"
-              class="gp-reset-error"
+              v-else
+              class="gp-reset-warning-title"
             >
               <Icon
-                icon="mdi:alert-circle-outline"
+                icon="mdi:information-outline"
                 height="12"
               />
-              <span>{{ error }}</span>
+              <span>{{ i18n.resetHardNoChanges }}</span>
             </div>
-          </template>
-        </div>
+            <div class="gp-reset-backup-hint">{{ i18n.resetBackupHint }}</div>
+          </div>
 
+          <!-- 完成态：展示备份路径 -->
+          <div
+            v-if="done"
+            class="gp-reset-done"
+          >
+            <Icon
+              icon="mdi:check-circle-outline"
+              height="14"
+            />
+            <span>{{ i18n.resetDone }}</span>
+            <span
+              v-if="backupPath"
+              class="gp-reset-backup-path"
+              :title="backupPath"
+            >{{ backupPath }}</span>
+          </div>
+
+          <div
+            v-if="error"
+            class="gp-reset-error"
+          >
+            <Icon
+              icon="mdi:alert-circle-outline"
+              height="12"
+            />
+            <span>{{ error }}</span>
+          </div>
+        </template>
+      </div>
+
+      <template #footer>
         <div class="gp-dialog-footer">
           <div class="gp-grow" />
           <button
@@ -166,8 +176,8 @@
             <span>{{ i18n.resetConfirm }}</span>
           </button>
         </div>
-      </div>
-    </div>
+      </template>
+    </Dialog>
   </Teleport>
 </template>
 
@@ -176,6 +186,9 @@
 import type { FileChange } from "../../types"
 import { Icon } from "@iconify/vue"
 import { computed, inject, onMounted, ref } from "vue"
+import Button from "@/components/Button.vue"
+import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import Loader from "@/components/Loader.vue"
 import RadioButton from "@/components/RadioButton.vue"
 import { copyToClipboard } from "@/utils/domUtils"
@@ -183,7 +196,6 @@ import { getErrorMessage } from "@/utils/stringUtils"
 import { CARD_SERVICES_KEY } from "../../types"
 import type { ResetMode } from "../../types/undo"
 import { useCopyFeedback } from "../../composables/useCopyFeedback"
-import { useDialogClose } from "../../composables/useDialogClose"
 import { fmtTemplate } from "../../utils/i18nFormat"
 
 const props = defineProps<{
@@ -237,12 +249,6 @@ function onModeChange(value: ResetMode) {
   if (busy.value || done.value) return
   mode.value = value
 }
-
-// Esc / 遮罩点击关闭统一走 useDialogClose（父层 v-if 控制挂载，挂载即可见；执行中由 busy 守卫忽略）
-const { onMaskClick } = useDialogClose({
-  onClose: () => emit("close"),
-  busy,
-})
 
 async function applyReset() {
   busy.value = true

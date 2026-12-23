@@ -253,32 +253,28 @@
       </AnalysisGate>
     </template>
 
-    <!-- 文件格式过滤配置弹窗（行数排行视角）：Teleport 到 body，避免被卡片 Tab 的 overflow / 层叠上下文裁切 -->
-    <Teleport to="body">
-      <ExtFilterDialog
-        v-if="showExtDialog"
-        :i18n="i18n"
-        :selected="selectedExtensions"
-        @close="showExtDialog = false"
-        @apply="onApplyExt"
-      />
-    </Teleport>
+    <!-- 文件格式过滤配置弹窗（行数排行视角）：自身 Teleport 到 body，避免被卡片 Tab 的 overflow / 层叠上下文裁切 -->
+    <ExtFilterDialog
+      v-if="showExtDialog"
+      :i18n="i18n"
+      :selected="selectedExtensions"
+      @close="showExtDialog = false"
+      @apply="onApplyExt"
+    />
 
     <!-- 项目行数详情弹窗（点击项目行打开，展示该项目的文件存量行数明细） -->
-    <Teleport to="body">
-      <ProjectLineDetail
-        v-if="lineDetailProjectId"
-        :i18n="i18n"
-        :project-id="lineDetailProjectId"
-        :project-name="lineDetailProjectName"
-        :total-lines="lineDetailTotalLines"
-        :get-file-lines="getProjectFileLines"
-        :extensions="selectedExtensions"
-        :refresh-project="refreshProject"
-        :refreshing="lineDetailRefreshing"
-        @close="emit('closeLineDetail')"
-      />
-    </Teleport>
+    <ProjectLineDetail
+      v-if="lineDetailProjectId"
+      :i18n="i18n"
+      :project-id="lineDetailProjectId"
+      :project-name="lineDetailProjectName"
+      :total-lines="lineDetailTotalLines"
+      :get-file-lines="getProjectFileLines"
+      :extensions="selectedExtensions"
+      :refresh-project="refreshProject"
+      :refreshing="lineDetailRefreshing"
+      @close="emit('closeLineDetail')"
+    />
 
     <!-- 项目抓取失败明细弹窗（行数排行视角的失败提示入口） -->
     <FetchFailuresDialog

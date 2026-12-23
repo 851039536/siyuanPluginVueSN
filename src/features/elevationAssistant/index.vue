@@ -144,37 +144,43 @@
       @add="handleAddPrograms"
     />
 
-    <ConfirmDialog
-      v-model:visible="deleteConfirmVisible"
-      :header="i18n.deleteTool"
-      :message="deleteMessage"
-      :accept-label="i18n.delete"
-      :reject-label="i18n.cancel"
-      accept-severity="danger"
-      :accept-loading="deleting"
-      @confirm="handleConfirmDelete"
-    />
+    <Teleport to="body">
+      <ConfirmDialog
+        v-model:visible="deleteConfirmVisible"
+        :header="i18n.deleteTool"
+        :message="deleteMessage"
+        :accept-label="i18n.delete"
+        :reject-label="i18n.cancel"
+        accept-severity="danger"
+        :accept-loading="deleting"
+        @confirm="handleConfirmDelete"
+      />
+    </Teleport>
 
-    <ConfirmDialog
-      v-model:visible="shortcutDeleteVisible"
-      :header="i18n.deleteShortcutTitle"
-      :message="shortcutDeleteMessage"
-      :accept-label="i18n.delete"
-      :reject-label="i18n.cancel"
-      accept-severity="danger"
-      :accept-loading="shortcutDeleting"
-      @confirm="handleConfirmDeleteShortcut"
-    />
+    <Teleport to="body">
+      <ConfirmDialog
+        v-model:visible="shortcutDeleteVisible"
+        :header="i18n.deleteShortcutTitle"
+        :message="shortcutDeleteMessage"
+        :accept-label="i18n.delete"
+        :reject-label="i18n.cancel"
+        accept-severity="danger"
+        :accept-loading="shortcutDeleting"
+        @confirm="handleConfirmDeleteShortcut"
+      />
+    </Teleport>
 
-    <ConfirmDialog
-      v-model:visible="overwriteConfirmVisible"
-      :header="i18n.overwriteTitle"
-      :message="overwriteMessage"
-      :accept-label="i18n.overwrite"
-      :reject-label="i18n.cancel"
-      :accept-loading="overwriteLoading"
-      @confirm="handleConfirmOverwrite"
-    />
+    <Teleport to="body">
+      <ConfirmDialog
+        v-model:visible="overwriteConfirmVisible"
+        :header="i18n.overwriteTitle"
+        :message="overwriteMessage"
+        :accept-label="i18n.overwrite"
+        :reject-label="i18n.cancel"
+        :accept-loading="overwriteLoading"
+        @confirm="handleConfirmOverwrite"
+      />
+    </Teleport>
   </div>
 </template>
 

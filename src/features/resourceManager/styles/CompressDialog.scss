@@ -1,10 +1,13 @@
 @use "@/variables.scss" as *;
 
-// 图片压缩弹窗（复用 MoveAssetDialog 的 .rm-move-* 外壳，此处仅补充压缩专属片段）
-.rm-compress-dialog {
-  // 压缩参数滑块较多，窄一点更聚焦
-  width: min(92vw, 460px);
+// 图片压缩弹窗（外壳复用 MoveAssetDialog 的 .rm-move-* / 共享 Dialog，此处仅补充压缩专属片段）
 
+// 压缩参数滑块较多，窄一点更聚焦（覆盖移动弹窗的 520px）
+:deep(.si-dialog.rm-compress-dialog) {
+  --si-dialog-width: min(92vw, 460px);
+}
+
+.rm-compress-dialog {
   // 背景线程说明（弱化小字，与 .rm-move-dialog__hint 同口径）
   &__hint {
     font-size: $t-2xs;

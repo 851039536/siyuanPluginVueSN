@@ -2,55 +2,22 @@
 @use "./mixins" as *;
 
 // ── 项目行数详情弹窗：单表（文件存量行数明细）
-// 遮罩、层级与基准字号取自共享基座 .gp-mask，本地只留弹窗尺寸与进出场缩放 ──
-.pld-dialog {
-  width: 620px; // 单表只有 4 列（排名/路径/行数/占比），无需原先容纳增删净的 770px
-  max-width: 92vw;
+// 外壳由共享 Dialog 承担，本地只留弹窗尺寸与内容区布局 ──
+.si-dialog.pld-dialog {
+  --si-dialog-width: min(620px, 92vw); // 单表只有 4 列（排名/路径/行数/占比），无需原先容纳增删净的 770px
   max-height: 82vh;
-  background: var(--b3-theme-background);
-  border: 1px solid var(--b3-border-color);
-  border-radius: $r-lg;
+}
+
+// 内容区去掉共享内边距：.pld-body 自行承担内边距与滚动；页脚沿用 .pld-footer 的内边距
+.si-dialog.pld-dialog .si-dialog__content {
+  padding: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  transition: transform 0.12s ease;
 }
 
-.gp-dialog-fade-enter-from .pld-dialog,
-.gp-dialog-fade-leave-to .pld-dialog {
-  transform: scale(0.98);
-}
-
-// 标题栏：项目名（主）+ 说明（次）+ 当前总行数 chip + 刷新/关闭按钮
-.pld-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: $s-2;
-  padding: $s-3 $s-4;
-  border-bottom: 1px solid var(--b3-border-color);
-  background: var(--b3-theme-surface);
-}
-
-.pld-title-wrap {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: baseline;
-  gap: $s-2;
-}
-
-.pld-title {
-  font-weight: $fw-semibold;
-  font-size: $t-xs;
-  color: var(--b3-theme-on-background);
-  @include text-ellipsis;
-}
-
-.pld-title-sub {
-  flex-shrink: 0;
-  font-size: $t-2xs; // 辅助说明（两级字号制）
-  opacity: 0.45;
+.si-dialog.pld-dialog .si-dialog__footer {
+  padding: 0;
 }
 
 // 当前总行数 chip：存量口径（标签 + 等宽数字），悬停 tooltip 说明与增量指标的区别

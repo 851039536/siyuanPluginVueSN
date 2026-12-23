@@ -3,22 +3,25 @@
   <Teleport to="body">
     <Dialog
       :visible="visible"
-      :closable="false"
       :close-on-escape="!busy"
       :dismissable-mask="!busy"
       @update:visible="onDialogVisible"
     >
       <template #header="{ headerId }">
-        <div class="gp-add-title-row">
-          <Icon
-            icon="mdi:plus-circle-outline"
-            height="14"
-          />
-          <span
-            :id="headerId"
-            class="gp-add-title"
-          >{{ i18n.addProjectTitle }}</span>
-        </div>
+        <DialogHeading
+          :title="i18n.addProjectTitle"
+          :title-id="headerId"
+        >
+          <template #icon>
+            <Icon
+              icon="mdi:plus-circle-outline"
+              height="14"
+            />
+          </template>
+        </DialogHeading>
+      </template>
+      <!-- 提交中禁止关闭：在共享动作位内覆盖关闭按钮，保留忙碌态 -->
+      <template #closebutton>
         <Button
           variant="ghost"
           size="xsmall"
@@ -206,6 +209,7 @@ import { Icon } from "@iconify/vue"
 import { computed, onBeforeUnmount, ref, watch } from "vue"
 import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import Input from "@/components/Input.vue"
 import type { SelectOption } from "@/components/Select.vue"
 import Select from "@/components/Select.vue"

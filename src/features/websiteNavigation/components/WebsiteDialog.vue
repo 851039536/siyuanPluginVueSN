@@ -3,90 +3,98 @@
 -->
 <template>
   <Teleport to="body">
-    <Transition name="wn-dialog-fade">
-      <div
-        v-if="visible"
-        class="wn-mask"
-        @click.self="handleClose"
-      >
-        <div
-          class="wn-dialog"
-          @click.stop
-        >
-          <div class="wn-dialog-header">
-            <!-- 弹窗标题：添加网站/编辑网站 -->
-            <h3>{{ isEdit ? i18n.editWebsite : i18n.addWebsite }}</h3>
-            <Button
-              icon="close"
-              variant="ghost"
-              size="xsmall"
-              @click="handleClose"
-            />
-          </div>
-          <div class="wn-dialog-body">
-            <div class="wn-form-group">
-              <!-- 名称 -->
-              <label class="wn-label">{{ i18n.name }}</label>
-              <Input
-                v-model="form.name"
-                type="text"
-                size="small"
-                :placeholder="i18n.namePlaceholder"
-                required
-              />
-            </div>
-            <div class="wn-form-group">
-              <!-- 网址 -->
-              <label class="wn-label">{{ i18n.url }}</label>
-              <Input
-                v-model="form.url"
-                type="text"
-                size="small"
-                :placeholder="i18n.urlPlaceholder"
-                required
-              />
-            </div>
-            <div class="wn-form-group">
-              <!-- 类别 -->
-              <label class="wn-label">{{ i18n.category }}</label>
-              <Select
-                v-model="form.category"
-                size="small"
-                :options="categoryOptions"
-              />
-            </div>
-            <div class="wn-form-group">
-              <!-- 描述 -->
-              <label class="wn-label">{{ i18n.description }}</label>
-              <Input
-                v-model="form.description"
-                type="text"
-                size="small"
-                :placeholder="i18n.descriptionPlaceholder"
-              />
-            </div>
-          </div>
-          <div class="wn-dialog-footer">
-            <!-- 取消 -->
-            <Button
-              variant="ghost"
-              @click="handleClose"
-            >
-              {{ i18n.cancel }}
-            </Button>
-            <!-- 保存 -->
-            <Button
-              variant="primary"
-              :disabled="!form.name.trim() || !form.url.trim()"
-              :loading="saving"
-              @click="handleSave"
-            >
-              {{ i18n.save }}
-            </Button>
-          </div>
+    <Dialog
+      class="wn-dialog"
+      :visible="visible"
+      size="small"
+      :dismissable-mask="!saving"
+      :close-on-escape="!saving"
+      @update:visible="handleDialogVisible"
+    >
+      <template #header="{ headerId }">
+        <!-- 弹窗标题：添加网站/编辑网站 -->
+        <DialogHeading
+          :title="isEdit ? i18n.editWebsite : i18n.addWebsite"
+          :title-id="headerId"
+        />
+      </template>
+      <!-- 保存期间禁止关闭：在共享动作位内覆盖关闭按钮，保留忙碌态 -->
+      <template #closebutton>
+        <Button
+          variant="ghost"
+          size="xsmall"
+          dense
+          icon="close"
+          title="关闭"
+          aria-label="关闭"
+          :disabled="saving"
+          @click="handleClose"
+        />
+      </template>
+      <div class="wn-dialog-body">
+        <div class="wn-form-group">
+          <!-- 名称 -->
+          <label class="wn-label">{{ i18n.name }}</label>
+          <Input
+            v-model="form.name"
+            type="text"
+            size="small"
+            :placeholder="i18n.namePlaceholder"
+            required
+          />
+        </div>
+        <div class="wn-form-group">
+          <!-- 网址 -->
+          <label class="wn-label">{{ i18n.url }}</label>
+          <Input
+            v-model="form.url"
+            type="text"
+            size="small"
+            :placeholder="i18n.urlPlaceholder"
+            required
+          />
+        </div>
+        <div class="wn-form-group">
+          <!-- 类别 -->
+          <label class="wn-label">{{ i18n.category }}</label>
+          <Select
+            v-model="form.category"
+            size="small"
+            :options="categoryOptions"
+          />
+        </div>
+        <div class="wn-form-group">
+          <!-- 描述 -->
+          <label class="wn-label">{{ i18n.description }}</label>
+          <Input
+            v-model="form.description"
+            type="text"
+            size="small"
+            :placeholder="i18n.descriptionPlaceholder"
+          />
         </div>
       </div>
-    </Transition>
+      <template #footer>
+        <div class="wn-dialog-footer">
+          <!-- 取消 -->
+          <Button
+            variant="ghost"
+            @click="handleClose"
+          >
+            {{ i18n.cancel }}
+          </Button>
+          <!-- 保存 -->
+          <Button
+            variant="primary"
+            :disabled="!form.name.trim() || !form.url.trim()"
+            :loading="saving"
+            @click="handleSave"
+          >
+            {{ i18n.save }}
+          </Button>
+        </div>
+      </template>
+    </Dialog>
   </Teleport>
 </template>
 
@@ -105,6 +113,8 @@ import {
 } from "vue"
 import { showMessage } from "siyuan"
 import Button from "@/components/Button.vue"
+import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import Input from "@/components/Input.vue"
 import Select from "@/components/Select.vue"
 import {
@@ -184,6 +194,11 @@ const handleSave = async () => {
 const handleClose = () => {
   if (saving.value) return
   emit("close")
+}
+
+/** 共享 Dialog 的关闭请求（遮罩 / 关闭按钮 / Esc）统一回到原忙碌保护 */
+const handleDialogVisible = (next: boolean): void => {
+  if (!next) handleClose()
 }
 </script>
 

@@ -2,25 +2,33 @@
 @use "./mixins" as *;
 
 // 命令面板（Teleport 到 body）：全屏遮罩 + 顶部居中的搜索 / 结果面板。
-// 遮罩与其它弹窗同层（10000）；面板在 body 末尾后挂载，同层时自然盖在已有弹窗之上。
-.gp-cmd-overlay {
-  @include overlay-base;
+// 遮罩 / 定位 / 层级 / Esc / 焦点 / 过渡由共享 Dialog 承担；这里只保留「顶部 12vh」的落点。
+.si-dialog-mask.si-dialog-mask--top:has(.gp-cmd) {
   align-items: flex-start;
   justify-content: center;
   padding: 12vh $s-4 $s-4;
 }
 
-.gp-cmd {
-  width: min(560px, 92vw);
+// 共享壳宽度走档位变量；面板高度仍按原口径封顶，内容区负责让列表滚动
+.si-dialog.gp-cmd {
+  --si-dialog-width: min(560px, 92vw);
   max-height: min(70vh, 520px);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: var(--b3-theme-background);
-  border: 1px solid var(--b3-border-color);
   border-radius: $r-md;
   color: var(--b3-theme-on-surface);
   font-size: $t-xs;
+
+  // 内容区去掉共享内边距：搜索行固定、结果列表独立滚动
+  .si-dialog__content {
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  // 页脚沿用原 .gp-cmd-footer 的内边距与上边框，共享槽位不再叠加一层
+  .si-dialog__footer {
+    padding: 0;
+  }
 }
 
 // ── 搜索行 ──

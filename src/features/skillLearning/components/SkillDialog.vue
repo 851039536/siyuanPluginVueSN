@@ -1,13 +1,34 @@
 <!-- 技能学习 - 新建/编辑卡片弹窗 -->
 <template>
-  <div
-    class="skill-dialog-overlay"
-    @click.self="$emit('close')"
-  >
-    <div class="skill-dialog">
-      <h3 class="skill-dialog__title">
-        {{ isEdit ? t.editCard : t.addCard }}
-      </h3>
+  <Teleport to="body">
+    <Dialog
+      class="skill-dialog"
+      :visible="true"
+      :close-label="t.cancel"
+      :dismissable-mask="!aiGenerating"
+      :close-on-escape="!aiGenerating"
+      @update:visible="handleDialogVisible"
+    >
+      <!-- 标题行：标题由 DialogHeading 排布，关闭由共享动作区渲染 -->
+      <template #header="{ headerId }">
+        <DialogHeading
+          :title="isEdit ? t.editCard : t.addCard"
+          :title-id="headerId"
+        />
+      </template>
+      <!-- AI 生成期间禁止关闭：在共享动作位内覆写关闭按钮并置为 disabled -->
+      <template #closebutton>
+        <Button
+          variant="ghost"
+          size="small"
+          icon="close"
+          :title="t.cancel"
+          :aria-label="t.cancel"
+          :disabled="aiGenerating"
+          @click="handleClose"
+        />
+      </template>
+
       <div class="skill-dialog__body">
         <label class="skill-dialog__label">{{ t.title_ }}</label>
         <div class="skill-dialog__title-row">
@@ -110,22 +131,26 @@
           placeholder="标签用逗号分隔"
         />
       </div>
-      <div class="skill-dialog__footer">
-        <button
-          class="skill-dialog__btn skill-dialog__btn--cancel"
-          @click="$emit('close')"
-        >
-          {{ t.cancel }}
-        </button>
-        <button
-          class="skill-dialog__btn skill-dialog__btn--save"
-          @click="handleSave"
-        >
-          {{ t.save }}
-        </button>
-      </div>
-    </div>
-  </div>
+      <template #footer>
+        <div class="skill-dialog__footer">
+          <button
+            class="skill-dialog__btn skill-dialog__btn--cancel"
+            :disabled="aiGenerating"
+            @click="handleClose"
+          >
+            {{ t.cancel }}
+          </button>
+          <button
+            class="skill-dialog__btn skill-dialog__btn--save"
+            :disabled="aiGenerating"
+            @click="handleSave"
+          >
+            {{ t.save }}
+          </button>
+        </div>
+      </template>
+    </Dialog>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
@@ -142,6 +167,9 @@ import {
   reactive,
   ref,
 } from "vue"
+import Button from "@/components/Button.vue"
+import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import IconWrapper from "@/components/IconWrapper.vue"
 import Select from "@/components/Select.vue"
 import {
@@ -260,6 +288,7 @@ async function aiGenerate() {
 }
 
 function handleSave() {
+  if (aiGenerating.value) return
   if (!form.title.trim() || !form.answer.trim()) return
   const distractors = [form.distractor1, form.distractor2, form.distractor3]
     .map((d) => d.trim())
@@ -279,6 +308,17 @@ function handleSave() {
   } else {
     emit("save", dto)
   }
+}
+
+/** 关闭弹窗（AI 生成期间禁止关闭，避免中断正在写回表单的生成过程） */
+function handleClose() {
+  if (aiGenerating.value) return
+  emit("close")
+}
+
+/** 共享 Dialog 的关闭请求（遮罩 / 关闭按钮 / Esc）统一回到原 close 事件 */
+function handleDialogVisible(next: boolean) {
+  if (!next) handleClose()
 }
 </script>
 

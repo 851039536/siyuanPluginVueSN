@@ -2,12 +2,21 @@
 @use "@/variables.scss" as *;
 @use "./mixins" as *;
 
-.gp-dialog.cfr-dialog {
-  width: 980px;
-  max-width: 96vw;
+.si-dialog.cfr-dialog {
+  --si-dialog-width: min(980px, 96vw);
+  max-height: 88vh;
+}
+
+// 内容与页脚沿用内部容器（.cfr-body / .gp-dialog-footer）的布局与内边距，共享槽位不再叠加
+.si-dialog.cfr-dialog .si-dialog__content {
+  padding: 0;
   display: flex;
   flex-direction: column;
-  max-height: 88vh;
+  overflow: hidden;
+}
+
+.si-dialog.cfr-dialog .si-dialog__footer {
+  padding: 0;
 }
 
 // 标题里的操作类型（合并冲突 / 变基冲突 …）

@@ -1,37 +1,21 @@
 <template>
   <Teleport to="body">
-  <div
-    v-if="visible"
-    class="video-manager-overlay"
-    role="dialog"
-    aria-modal="true"
-    :aria-label="t('title')"
-    @click="onClose"
-  >
-    <div
+    <Dialog
+      :visible="visible"
       class="video-manager"
-      @click.stop
+      size="large"
+      :close-label="t('close')"
+      dismissable-mask
+      @update:visible="handleDialogVisible"
     >
-      <div class="video-header">
-        <div class="header-left">
-          <h2>{{ t("title") }}</h2>
-          <span
-            v-if="videos.length > 0"
-            class="video-count"
-          >
-            {{ t("xVideos", { count: filteredVideos.length, total: videos.length }) }}
-          </span>
-        </div>
-        <div class="header-right">
-          <Button
-            icon="x"
-            variant="ghost"
-            size="xsmall"
-            :title="t('close')"
-            @click="onClose"
-          />
-        </div>
-      </div>
+      <!-- 标题行：标题 + 视频数量上下文，关闭由共享动作区渲染 -->
+      <template #header="{ headerId }">
+        <DialogHeading
+          :title="t('title')"
+          :title-id="headerId"
+          :context="videoCountText"
+        />
+      </template>
 
       <VideoToolbar
         :categories="categories"
@@ -104,8 +88,7 @@
           </p>
         </div>
       </div>
-    </div>
-  </div>
+    </Dialog>
   </Teleport>
 
   <VideoPlayerDialog
@@ -240,6 +223,8 @@ import { showMessage } from "siyuan"
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from "vue"
 import { getWorkspaceDir } from "@/api"
 import Button from "@/components/Button.vue"
+import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import IconWrapper from "@/components/IconWrapper.vue"
 import { openPathInShell } from "@/utils/electronDialog"
 import { getErrorMessage } from "@/utils/stringUtils"
@@ -497,6 +482,17 @@ onBeforeUnmount(() => {
 function onClose() {
   emit("close")
 }
+
+function handleDialogVisible(visible: boolean) {
+  if (!visible) onClose()
+}
+
+/** 标题栏上下文：有视频时展示「当前筛选数 / 总数 个视频」 */
+const videoCountText = computed(() =>
+  videos.value.length > 0
+    ? t("xVideos", { count: filteredVideos.value.length, total: videos.value.length })
+    : "",
+)
 
 function ensureIdle(): boolean {
   if (!isBusy.value) return true

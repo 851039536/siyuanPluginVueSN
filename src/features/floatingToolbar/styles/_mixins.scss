@@ -31,97 +31,7 @@
 // 对话框基础混合宏
 // ========================================
 
-@mixin dialog-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.5);
-  @include flex-center;
-  z-index: $z-overlay;
-  padding: $dialog-padding;
-  pointer-events: auto;
-
-  @media (max-width: $breakpoint-md) {
-    padding: g.$s-2;
-  }
-
-  @media (max-width: $breakpoint-sm) {
-    padding: g.$s-1;
-  }
-}
-
-@mixin dialog-container($max-width: $dialog-max-width) {
-  background: var(--b3-theme-background);
-  border-radius: $r-xl;
-  width: 100%;
-  max-width: $max-width;
-  max-height: 85vh;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  border: 1px solid var(--b3-theme-surface-lighter);
-
-  @media (max-width: $breakpoint-md) {
-    max-width: 95vw;
-    max-height: 90vh;
-  }
-}
-
-@mixin dialog-header($gradient: false) {
-  @include flex-between;
-  padding: g.$s-4 g.$s-5;
-  border-bottom: 1px solid var(--b3-theme-surface-lighter);
-  flex-shrink: 0;
-
-  @if $gradient {
-    background: linear-gradient(to right, var(--b3-theme-primary), var(--b3-theme-primary-light));
-  } @else {
-    background: var(--b3-theme-surface);
-  }
-
-  @media (max-width: $breakpoint-sm) {
-    padding: g.$s-3 g.$s-4;
-  }
-}
-
-// 对话框标题样式
-@mixin dialog-title($light: false) {
-  display: flex;
-  align-items: center;
-  gap: g.$s-2;
-  font-size: g.$t-base;
-  font-weight: g.$fw-semibold;
-
-  @if $light {
-    color: var(--b3-theme-on-primary);
-    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-  } @else {
-    color: var(--b3-theme-on-background);
-  }
-
-  @media (max-width: $breakpoint-sm) {
-    font-size: g.$t-sm;
-    gap: g.$s-1;
-  }
-}
-
-// 对话框图标样式
-@mixin dialog-icon($size: 22px, $light: false) {
-  width: $size;
-  height: $size;
-
-  @if $light {
-    color: var(--b3-theme-on-primary);
-    filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.2));
-  } @else {
-    color: var(--b3-theme-primary);
-  }
-
-  @media (max-width: $breakpoint-sm) {
-    width: $size - 4px;
-    height: $size - 4px;
-  }
-}
-
+// 对话框内容区（弹窗外壳已改用共享 Dialog：.si-dialog__content 去 padding，由原 body 负责滚动）
 @mixin dialog-body {
   flex: 1;
   overflow-y: auto;
@@ -136,21 +46,6 @@
   @media (max-width: $breakpoint-sm) {
     padding: g.$s-3;
     gap: g.$s-2;
-  }
-}
-
-@mixin dialog-footer {
-  display: flex;
-  gap: g.$s-3;
-  padding: g.$s-4 g.$s-5;
-  border-top: 1px solid var(--b3-theme-surface-lighter);
-  background: var(--b3-theme-surface);
-  flex-shrink: 0;
-
-  @media (max-width: $breakpoint-sm) {
-    padding: g.$s-3 g.$s-4;
-    gap: g.$s-2;
-    flex-direction: column;
   }
 }
 

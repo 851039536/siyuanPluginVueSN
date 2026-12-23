@@ -1,120 +1,122 @@
 <!-- 文档属性对话框 - 属性查看 + 平台发布状态标记 + 前往发布 -->
 <template>
-  <Dialog
-    :visible="visible"
-    :header="i18n.attrsTitle"
-    size="medium"
-    :close-label="i18n.attrsClose"
-    dismissable-mask
-    @update:visible="handleVisibleChange"
-  >
-    <!-- 标题栏：标题 + 文档名 -->
-    <template #header="{ class: titleClass, headerId }">
-      <span
-        :id="headerId"
-        :class="[titleClass, 'attrs-title']"
-      >
-        {{ i18n.attrsTitle }}
+  <Teleport to="body">
+    <Dialog
+      :visible="visible"
+      :header="i18n.attrsTitle"
+      size="medium"
+      :close-label="i18n.attrsClose"
+      dismissable-mask
+      @update:visible="handleVisibleChange"
+    >
+      <!-- 标题栏：标题 + 文档名 -->
+      <template #header="{ class: titleClass, headerId }">
         <span
-          v-if="attrs"
-          class="attrs-doc-title"
-        >{{ attrs.title || docId }}</span>
-      </span>
-    </template>
+          :id="headerId"
+          :class="[titleClass, 'attrs-title']"
+        >
+          {{ i18n.attrsTitle }}
+          <span
+            v-if="attrs"
+            class="attrs-doc-title"
+          >{{ attrs.title || docId }}</span>
+        </span>
+      </template>
 
-    <div class="attrs-body">
-      <div
-        v-if="loading"
-        class="attrs-state"
-      >
-        <Icon
-          icon="mdi:loading"
-          :size="28"
-          class="attrs-state__loading"
-        />
-        <span>{{ i18n.attrsLoading }}</span>
+      <div class="attrs-body">
+        <div
+          v-if="loading"
+          class="attrs-state"
+        >
+          <Icon
+            icon="mdi:loading"
+            :size="28"
+            class="attrs-state__loading"
+          />
+          <span>{{ i18n.attrsLoading }}</span>
+        </div>
+
+        <Message
+          v-else-if="error"
+          severity="error"
+        >
+          {{ error }}
+        </Message>
+
+        <template v-else-if="attrs">
+          <!-- 平台发布状态 -->
+          <section class="publish-status-section">
+            <div class="section-title">
+              <Icon
+                icon="mdi:cloud-check-outline"
+                :size="12"
+              />
+              {{ i18n.platformPublishStatus }}
+            </div>
+            <PlatformStatusList
+              :platforms="platforms"
+              :marking-platform="markingPlatform"
+              :publish-go-loading="publishGoLoading"
+              :i18n="i18n"
+              @toggle="handlePlatformClick"
+              @format="handlePublishFormat"
+              @go="handlePublishGo"
+            />
+          </section>
+
+          <!-- 属性表格 -->
+          <AttrsTable
+            :items="displayItems"
+            :doc-id="docId"
+            :i18n="i18n"
+          />
+        </template>
       </div>
 
-      <Message
-        v-else-if="error"
-        severity="error"
-      >
-        {{ error }}
-      </Message>
-
-      <template v-else-if="attrs">
-        <!-- 平台发布状态 -->
-        <section class="publish-status-section">
-          <div class="section-title">
-            <Icon
-              icon="mdi:cloud-check-outline"
-              :size="12"
-            />
-            {{ i18n.platformPublishStatus }}
-          </div>
-          <PlatformStatusList
-            :platforms="platforms"
-            :marking-platform="markingPlatform"
-            :publish-go-loading="publishGoLoading"
-            :i18n="i18n"
-            @toggle="handlePlatformClick"
-            @format="handlePublishFormat"
-            @go="handlePublishGo"
-          />
-        </section>
-
-        <!-- 属性表格 -->
-        <AttrsTable
-          :items="displayItems"
-          :doc-id="docId"
-          :i18n="i18n"
-        />
+      <!-- 底部操作：复制 MD / 复制全部 / doocs / 关闭 -->
+      <template #footer>
+        <Button
+          variant="primary"
+          size="xsmall"
+          dense
+          icon="copy"
+          :loading="mdCopyLoading"
+          @click="copyMdContent"
+        >
+          {{ mdCopyLoading ? i18n.copying : i18n.copyMd }}
+        </Button>
+        <span class="attrs-footer-spacer" />
+        <Button
+          variant="ghost"
+          size="xsmall"
+          dense
+          icon="copy"
+          @click="copyAllAttrs"
+        >
+          {{ i18n.copyAll }}
+        </Button>
+        <Button
+          variant="ghost"
+          size="xsmall"
+          dense
+          icon="openInNew"
+          :loading="doocsLoading"
+          :title="i18n.doocsOpenTitle"
+          @click="goToDoocs"
+        >
+          doocs.org
+        </Button>
+        <Button
+          variant="ghost"
+          size="xsmall"
+          dense
+          @click="emit('close')"
+        >
+          {{ i18n.close }}
+        </Button>
       </template>
-    </div>
-
-    <!-- 底部操作：复制 MD / 复制全部 / doocs / 关闭 -->
-    <template #footer>
-      <Button
-        variant="primary"
-        size="xsmall"
-        dense
-        icon="copy"
-        :loading="mdCopyLoading"
-        @click="copyMdContent"
-      >
-        {{ mdCopyLoading ? i18n.copying : i18n.copyMd }}
-      </Button>
-      <span class="attrs-footer-spacer" />
-      <Button
-        variant="ghost"
-        size="xsmall"
-        dense
-        icon="copy"
-        @click="copyAllAttrs"
-      >
-        {{ i18n.copyAll }}
-      </Button>
-      <Button
-        variant="ghost"
-        size="xsmall"
-        dense
-        icon="openInNew"
-        :loading="doocsLoading"
-        :title="i18n.doocsOpenTitle"
-        @click="goToDoocs"
-      >
-        doocs.org
-      </Button>
-      <Button
-        variant="ghost"
-        size="xsmall"
-        dense
-        @click="emit('close')"
-      >
-        {{ i18n.close }}
-      </Button>
-    </template>
-  </Dialog>
+    </Dialog>
+  </Teleport>
 </template>
 
 <script setup lang="ts">

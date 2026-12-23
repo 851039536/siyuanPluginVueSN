@@ -1,41 +1,43 @@
 <!-- 名称输入弹窗 — 新建文件夹 / 重命名共用，Enter 确认、Esc 取消（外壳复用共享 Dialog） -->
 <template>
-  <Dialog
-    :visible="true"
-    size="small"
-    :header="title"
-    @update:visible="emit('close')"
-  >
-    <div class="fm-name-body">
-      <Input
-        ref="inputRef"
-        v-model="name"
-        size="small"
-        autofocus
-        :placeholder="i18n.namePlaceholder"
-        :error="showError ? i18n.invalidName : undefined"
-        @keydown.enter="handleConfirm"
-      />
-    </div>
+  <Teleport to="body">
+    <Dialog
+      :visible="true"
+      size="small"
+      :header="title"
+      @update:visible="emit('close')"
+    >
+      <div class="fm-name-body">
+        <Input
+          ref="inputRef"
+          v-model="name"
+          size="small"
+          autofocus
+          :placeholder="i18n.namePlaceholder"
+          :error="showError ? i18n.invalidName : undefined"
+          @keydown.enter="handleConfirm"
+        />
+      </div>
 
-    <template #footer>
-      <Button
-        variant="ghost"
-        size="small"
-        @click="emit('close')"
-      >
-        {{ i18n.cancel }}
-      </Button>
-      <Button
-        variant="primary"
-        size="small"
-        :disabled="!isValid"
-        @click="handleConfirm"
-      >
-        {{ i18n.confirm }}
-      </Button>
-    </template>
-  </Dialog>
+      <template #footer>
+        <Button
+          variant="ghost"
+          size="small"
+          @click="emit('close')"
+        >
+          {{ i18n.cancel }}
+        </Button>
+        <Button
+          variant="primary"
+          size="small"
+          :disabled="!isValid"
+          @click="handleConfirm"
+        >
+          {{ i18n.confirm }}
+        </Button>
+      </template>
+    </Dialog>
+  </Teleport>
 </template>
 
 <script setup lang="ts">

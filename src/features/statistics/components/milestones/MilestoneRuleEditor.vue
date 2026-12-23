@@ -1,26 +1,20 @@
 <!-- 里程碑规则编辑对话框：里程碑阈值表格 + 成就管理 + 等级曲线配置 -->
 <template>
-  <div
-    v-if="visible"
-    class="rule-editor-overlay"
-    @click.self="$emit('close')"
-  >
-    <div class="rule-editor-panel">
-      <div class="rule-editor-header">
-        <h3 class="rule-editor-title">
-          <!-- 弹窗标题："规则设置" -->
-          {{ i18n.ruleEditorTitle }}
-        </h3>
-        <button
-          class="rule-editor-close"
-          @click="$emit('close')"
-        >
-          <IconWrapper
-            name="close"
-            :size="16"
-          />
-        </button>
-      </div>
+  <Teleport to="body">
+    <Dialog
+      class="rule-editor-panel"
+      :visible="visible"
+      :close-label="i18n.closeLabel"
+      dismissable-mask
+      @update:visible="handleDialogVisible"
+    >
+      <!-- 标题行：标题由 DialogHeading 排布，关闭由共享动作区渲染 -->
+      <template #header="{ headerId }">
+        <DialogHeading
+          :title="i18n.ruleEditorTitle"
+          :title-id="headerId"
+        />
+      </template>
 
       <!-- Tab bar：共享 Tabs 五件套（受控 value；非 lazy 以保留各 Tab 内部状态） -->
       <div class="rule-editor-tabs">
@@ -146,25 +140,27 @@
         />
       </div>
 
-      <div class="rule-editor-footer">
-        <button
-          class="btn-cancel"
-          @click="$emit('close')"
-        >
-          <!-- 按钮："关闭" -->
-          {{ i18n.closeLabel }}
-        </button>
-        <button
-          v-if="activeTab === 'milestones'"
-          class="btn-save"
-          @click="onSave"
-        >
-          <!-- 按钮："保存规则" -->
-          {{ i18n.saveRules }}
-        </button>
-      </div>
-    </div>
-  </div>
+      <template #footer>
+        <div class="rule-editor-footer">
+          <button
+            class="btn-cancel"
+            @click="$emit('close')"
+          >
+            <!-- 按钮："关闭" -->
+            {{ i18n.closeLabel }}
+          </button>
+          <button
+            v-if="activeTab === 'milestones'"
+            class="btn-save"
+            @click="onSave"
+          >
+            <!-- 按钮："保存规则" -->
+            {{ i18n.saveRules }}
+          </button>
+        </div>
+      </template>
+    </Dialog>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
@@ -175,6 +171,8 @@ import {
   ref,
   watch,
 } from "vue"
+import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import IconWrapper from "@/components/IconWrapper.vue"
 import Tab from "@/components/Tab.vue"
 import TabList from "@/components/TabList.vue"
@@ -203,6 +201,11 @@ const props = withDefaults(defineProps<Props>(), {
 const emit = defineEmits<{
   close: []
 }>()
+
+/** 共享 Dialog 的关闭请求（关闭按钮 / 遮罩 / Esc）统一回到原 close 事件 */
+function handleDialogVisible(next: boolean) {
+  if (!next) emit("close")
+}
 
 const {
   customRules,

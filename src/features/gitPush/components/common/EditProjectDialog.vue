@@ -1,27 +1,21 @@
 <!-- 编辑 Git 项目弹窗（自包含：加载/保存项目资料，链接与远程的即时操作由 composable 承担） -->
 <template>
-  <div
-    ref="rootRef"
-    tabindex="-1"
-    class="gp-mask"
-    @keydown.escape="$emit('close')"
-    @click.self="$emit('close')"
-  >
-    <div class="gp-dialog gp-dialog--edit">
-      <div class="gp-dialog-header">
+  <Teleport to="body">
+    <Dialog
+      class="gp-dialog--edit"
+      :visible="true"
+      :dismissable-mask="true"
+      :close-label="i18n.close"
+      @update:visible="emit('close')"
+    >
+      <template #header="{ headerId }">
         <!-- 弹窗标题："编辑项目 — 项目名" -->
-        <span class="gp-dialog-title">{{ i18n.editProjectTitlePrefix }} — {{ project?.name }}</span>
-        <button
-          class="vp-btn vp-btn--ghost vp-btn--xs"
-          :title="i18n.close"
-          @click="$emit('close')"
-        >
-          <Icon
-            icon="mdi:close"
-            height="10"
-          />
-        </button>
-      </div>
+        <DialogHeading
+          :title="i18n.editProjectTitlePrefix"
+          :title-id="headerId"
+          :context="project?.name"
+        />
+      </template>
       <div class="gp-dialog-body">
         <!-- 表单项："项目名称" + "标记" 同行 -->
         <div class="gp-edit-row">
@@ -148,26 +142,28 @@
         </div>
       </div>
       <!-- 底部操作栏 -->
-      <div class="gp-dialog-footer">
-        <HelpPopover :i18n="i18n" />
-        <!-- 按钮："取消" -->
-        <button
-          class="vp-btn vp-btn--ghost vp-btn--sm"
-          @click="$emit('close')"
-        >
-          {{ i18n.cancel }}
-        </button>
-        <!-- 按钮："保存"（克隆进行中 / 名称或路径为空时禁用） -->
-        <button
-          class="vp-btn vp-btn--primary vp-btn--sm"
-          :disabled="saving || cloning || !localName.trim() || !hasValidPath"
-          @click="save"
-        >
-          {{ i18n.save }}
-        </button>
-      </div>
-    </div>
-  </div>
+      <template #footer>
+        <div class="gp-dialog-footer">
+          <HelpPopover :i18n="i18n" />
+          <!-- 按钮："取消" -->
+          <button
+            class="vp-btn vp-btn--ghost vp-btn--sm"
+            @click="$emit('close')"
+          >
+            {{ i18n.cancel }}
+          </button>
+          <!-- 按钮："保存"（克隆进行中 / 名称或路径为空时禁用） -->
+          <button
+            class="vp-btn vp-btn--primary vp-btn--sm"
+            :disabled="saving || cloning || !localName.trim() || !hasValidPath"
+            @click="save"
+          >
+            {{ i18n.save }}
+          </button>
+        </div>
+      </template>
+    </Dialog>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
@@ -176,13 +172,14 @@ import { PUSH_PROFILE_SYSTEM_ID } from "../../types"
 import { Icon } from "@iconify/vue"
 import { showMessage } from "siyuan"
 import { computed, nextTick, onMounted, onUnmounted, ref } from "vue"
+import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import Input from "@/components/Input.vue"
 import Select from "@/components/Select.vue"
 import Textarea from "@/components/Textarea.vue"
 import { pickDirectory } from "@/utils/electronDialog"
 import { getErrorMessage } from "@/utils/stringUtils"
 import { isCloneAbort, useRepoClone } from "../../composables/useRepoClone"
-import { useDialogKeyboard } from "../../composables/useDialogKeyboard"
 import { usePathRows } from "../../composables/usePathRows"
 import { useProjectRemotes } from "../../composables/useProjectRemotes"
 import { useRepoLinks } from "../../composables/useRepoLinks"
@@ -211,10 +208,6 @@ const emit = defineEmits<{
   urlsUpdated: [] // 通知父组件刷新列表（不关闭弹窗）
   toggleStar: []
 }>()
-
-// 弹窗打开时自动聚焦遮罩，使 Esc 关闭生效
-const { rootRef } = useDialogKeyboard()
-void rootRef
 
 // ── 生命周期与异步守卫 ──
 const isUnmounted = ref(false)

@@ -29,16 +29,18 @@
       />
     </div>
 
-    <ConfirmDialog
-      v-model:visible="confirmVisible"
-      :header="confirmHeader"
-      :message="confirmMessage"
-      :accept-label="t.confirm"
-      :reject-label="t.cancel"
-      accept-severity="danger"
-      @confirm="confirm"
-      @cancel="confirmVisible = false"
-    />
+    <Teleport to="body">
+      <ConfirmDialog
+        v-model:visible="confirmVisible"
+        :header="confirmHeader"
+        :message="confirmMessage"
+        :accept-label="t.confirm"
+        :reject-label="t.cancel"
+        accept-severity="danger"
+        @confirm="confirm"
+        @cancel="confirmVisible = false"
+      />
+    </Teleport>
   </div>
 </template>
 

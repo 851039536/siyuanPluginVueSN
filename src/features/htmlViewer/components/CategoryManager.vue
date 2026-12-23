@@ -1,91 +1,80 @@
 <!-- HTML展示 - 分类管理弹窗 -->
 <template>
   <Teleport to="body">
-    <Transition name="fade">
-      <div
-        v-if="visible"
-        class="html-viewer-overlay modal-overlay"
-        @click="emit('update:visible', false)"
-      >
-        <Transition name="scale">
-          <div
-            v-if="visible"
-            class="html-viewer-dialog category-manager"
-            @click.stop
-          >
-            <div class="dialog-header">
-              <h2>管理分类</h2>
+    <Dialog
+      class="html-viewer-dialog category-manager"
+      :visible="visible"
+      size="medium"
+      dismissable-mask
+      @update:visible="emit('update:visible', $event)"
+    >
+      <template #header="{ headerId }">
+        <DialogHeading
+          title="管理分类"
+          :title-id="headerId"
+        />
+      </template>
+      <div class="dialog-body">
+        <div class="add-category-section">
+          <h3>添加新分类</h3>
+          <div class="add-category-form">
+            <Input
+              v-model="newCategory.name"
+              type="text"
+              placeholder="分类名称"
+              :maxlength="10"
+            />
+            <div class="color-picker-wrapper">
+              <button
+                v-for="color in PRESET_COLORS"
+                :key="color"
+                class="color-option"
+                :class="{ selected: newCategory.color === color }"
+                :style="{ backgroundColor: color }"
+                @click="newCategory.color = color"
+              ></button>
+            </div>
+            <Button
+              icon="add"
+              variant="primary"
+              size="xsmall"
+              :disabled="!newCategory.name.trim()"
+              @click="handleAddCategory"
+            >
+              添加
+            </Button>
+          </div>
+        </div>
+        <div class="category-list-section">
+          <h3>现有分类</h3>
+          <div class="category-list">
+            <div
+              v-for="cat in categories"
+              :key="cat.id"
+              class="category-item"
+            >
+              <span
+                class="category-dot"
+                :style="{ backgroundColor: cat.color }"
+              ></span>
+              <span class="category-name">{{ cat.name }}</span>
               <Button
+                v-if="cat.id !== 'default'"
                 icon="close"
                 variant="ghost"
                 size="xsmall"
-                @click="emit('update:visible', false)"
+                title="删除分类"
+                @click="emit('delete-category', cat.id)"
               />
-            </div>
-            <div class="dialog-body">
-              <div class="add-category-section">
-                <h3>添加新分类</h3>
-                <div class="add-category-form">
-                  <Input
-                    v-model="newCategory.name"
-                    type="text"
-                    placeholder="分类名称"
-                    :maxlength="10"
-                  />
-                  <div class="color-picker-wrapper">
-                    <button
-                      v-for="color in PRESET_COLORS"
-                      :key="color"
-                      class="color-option"
-                      :class="{ selected: newCategory.color === color }"
-                      :style="{ backgroundColor: color }"
-                      @click="newCategory.color = color"
-                    ></button>
-                  </div>
-                  <Button
-                    icon="add"
-                    variant="primary"
-                    size="xsmall"
-                    :disabled="!newCategory.name.trim()"
-                    @click="handleAddCategory"
-                  >
-                    添加
-                  </Button>
-                </div>
-              </div>
-              <div class="category-list-section">
-                <h3>现有分类</h3>
-                <div class="category-list">
-                  <div
-                    v-for="cat in categories"
-                    :key="cat.id"
-                    class="category-item"
-                  >
-                    <span
-                      class="category-dot"
-                      :style="{ backgroundColor: cat.color }"
-                    ></span>
-                    <span class="category-name">{{ cat.name }}</span>
-                    <Button
-                      v-if="cat.id !== 'default'"
-                      icon="close"
-                      variant="ghost"
-                      size="xsmall"
-                      title="删除分类"
-                      @click="emit('delete-category', cat.id)"
-                    />
-                    <span
-                      v-else
-                      class="default-badge"
-                    >默认</span>
-                  </div>
-                </div>
-              </div>
+              <span
+                v-else
+                class="default-badge"
+              >默认</span>
             </div>
           </div>
-        </Transition>
+        </div>
       </div>
-    </Transition>
+    </Dialog>
   </Teleport>
 </template>
 
@@ -96,6 +85,8 @@ import {
   watch,
 } from "vue"
 import Button from "@/components/Button.vue"
+import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import Input from "@/components/Input.vue"
 
 interface Props {

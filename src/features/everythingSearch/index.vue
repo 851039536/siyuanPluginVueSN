@@ -1,103 +1,85 @@
 <!-- Everything 搜索主面板：overlay 弹窗 / 独立窗口页签双形态 + 「文件搜索 / 缓存清理」双 Tab -->
 <template>
-  <Teleport
-    to="body"
-    :disabled="mode === 'tab'"
+  <SearchPanelShell
+    :mode="mode"
+    :visible="visible"
+    :i18n="i18n"
+    :is-floating="isFloating"
+    @update:visible="handleOverlayVisible"
+    @open-floating="handleOpenFloating"
   >
-    <Transition name="vp-dialog-fade">
-      <div
-        v-if="mode === 'tab' || visible"
-        :class="mode === 'tab' ? 'vp-search-tab-root' : 'vp-overlay'"
-        @click.self="mode === 'overlay' && closeDialog()"
-      >
-        <div
-          class="vp-dialog"
-          :class="{ 'vp-dialog--tab': mode === 'tab' }"
-        >
-          <!-- 头部 -->
-          <DialogHeader
-            :i18n="i18n"
-            :mode="mode"
-            :is-floating="isFloating"
-            @close="closeDialog"
-            @open-floating="handleOpenFloating"
-          />
+    <!-- Tab 切换栏（共享 Tabs 五件套；受控 value，非 lazy 以保留两个视图内部状态） -->
+    <PanelTabs
+      v-model="activeTab"
+      :tabs="panelTabs"
+      :aria-label="i18n.title"
+    />
 
-          <!-- Tab 切换栏（共享 Tabs 五件套；受控 value，非 lazy 以保留两个视图内部状态） -->
-          <PanelTabs
-            v-model="activeTab"
-            :tabs="panelTabs"
-            :aria-label="i18n.title"
-          />
+    <!-- 文件搜索视图 -->
+    <template v-if="activeTab === 'search'">
+      <SearchBar
+        ref="searchBarRef"
+        v-model="searchQuery"
+        :i18n="i18n"
+        :is-searching="searchState.status === 'loading'"
+        :can-search="pathFilterActive"
+        @search="handleSearch"
+        @empty-search="handleEmptySearch"
+        @clear="handleClear"
+      />
 
-          <!-- 文件搜索视图 -->
-          <template v-if="activeTab === 'search'">
-            <SearchBar
-              ref="searchBarRef"
-              v-model="searchQuery"
-              :i18n="i18n"
-              :is-searching="searchState.status === 'loading'"
-              :can-search="pathFilterActive"
-              @search="handleSearch"
-              @empty-search="handleEmptySearch"
-              @clear="handleClear"
-            />
+      <SearchOptions
+        :options="options"
+        :i18n="i18n"
+        @update:options="handleOptionUpdate"
+      />
 
-            <SearchOptions
-              :options="options"
-              :i18n="i18n"
-              @update:options="handleOptionUpdate"
-            />
+      <FrequentKeywords
+        :keywords="options.frequentKeywords"
+        :i18n="i18n"
+        @insert="handleKeywordInsert"
+        @add="handleKeywordAdd"
+        @delete="handleKeywordDelete"
+      />
 
-            <FrequentKeywords
-              :keywords="options.frequentKeywords"
-              :i18n="i18n"
-              @insert="handleKeywordInsert"
-              @add="handleKeywordAdd"
-              @delete="handleKeywordDelete"
-            />
+      <AdvancedHelpPanel
+        v-if="options.advancedMode"
+        :i18n="i18n"
+        @insert="handleSyntaxInsert"
+      />
 
-            <AdvancedHelpPanel
-              v-if="options.advancedMode"
-              :i18n="i18n"
-              @insert="handleSyntaxInsert"
-            />
+      <ServiceWarning
+        v-if="!serviceAvailable"
+        :i18n="i18n"
+        @retry="checkService"
+      />
 
-            <ServiceWarning
-              v-if="!serviceAvailable"
-              :i18n="i18n"
-              @retry="checkService"
-            />
+      <SearchResults
+        :state="searchState"
+        :i18n="i18n"
+        @item-open="handleItemOpen"
+        @item-show-in-folder="handleItemShowInFolder"
+        @item-copy-path="handleItemCopyPath"
+        @item-delete="handleItemDelete"
+      />
 
-            <SearchResults
-              :state="searchState"
-              :i18n="i18n"
-              @item-open="handleItemOpen"
-              @item-show-in-folder="handleItemShowInFolder"
-              @item-copy-path="handleItemCopyPath"
-              @item-delete="handleItemDelete"
-            />
+      <DialogFooter
+        :config="config"
+        :i18n="i18n"
+        @update:config="handleConfigUpdate"
+      />
+    </template>
 
-            <DialogFooter
-              :config="config"
-              :i18n="i18n"
-              @update:config="handleConfigUpdate"
-            />
-          </template>
-
-          <!-- 缓存清理视图 -->
-          <CacheCleanPanel
-            v-else
-            :i18n="i18n"
-            :settings="cacheSettings"
-            :update-settings="updateCacheSettings"
-            :set-root-enabled="setCacheRootEnabled"
-            :history="historyStorage"
-          />
-        </div>
-      </div>
-    </Transition>
-  </Teleport>
+    <!-- 缓存清理视图 -->
+    <CacheCleanPanel
+      v-else
+      :i18n="i18n"
+      :settings="cacheSettings"
+      :update-settings="updateCacheSettings"
+      :set-root-enabled="setCacheRootEnabled"
+      :history="historyStorage"
+    />
+  </SearchPanelShell>
 </template>
 
 <script setup lang="ts">
@@ -120,9 +102,9 @@ import { getCacheCleanHistory } from "./cacheScan/history"
 import AdvancedHelpPanel from "./components/AdvancedHelpPanel.vue"
 import CacheCleanPanel from "./components/cacheClean/index.vue"
 import DialogFooter from "./components/DialogFooter.vue"
-import DialogHeader from "./components/DialogHeader.vue"
 import FrequentKeywords from "./components/FrequentKeywords.vue"
 import PanelTabs from "./components/PanelTabs.vue"
+import SearchPanelShell from "./components/SearchPanelShell.vue"
 import SearchBar from "./components/SearchBar.vue"
 import SearchOptions from "./components/SearchOptions.vue"
 import SearchResults from "./components/SearchResults.vue"
@@ -232,6 +214,11 @@ const closeDialog = () => {
   emit("update:visible", false)
 }
 
+/** 共享 Dialog 的关闭请求（关闭按钮 / Esc / 遮罩）统一走 closeDialog */
+const handleOverlayVisible = (value: boolean) => {
+  if (!value) closeDialog()
+}
+
 /** 执行搜索 / 空文件夹搜索 */
 const handleSearch = () => {
   void search()
@@ -305,7 +292,3 @@ onUnmounted(() => {
   disposeSearch()
 })
 </script>
-
-<style scoped lang="scss">
-@use "./styles/index.scss";
-</style>

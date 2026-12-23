@@ -1,71 +1,66 @@
 <!-- 重命名弹窗：只改文件名（同目录），扩展名缺失自动补全，非法字符由父层校验 -->
 <template>
   <Teleport to="body">
-    <div
+    <Dialog
+      :visible="true"
       class="rm-rename"
-      @click.self="emit('cancel')"
+      :close-label="i18n.cancel"
+      dismissable-mask
+      @update:visible="emit('cancel')"
     >
-      <div class="rm-rename__panel">
-        <div class="rm-rename__header">
-          <span class="rm-rename__title">{{ i18n.renameTitle }}</span>
-          <button
-            class="rm-rename__close"
-            :title="i18n.cancel"
-            @click="emit('cancel')"
-          >
-            <IconWrapper
-              name="close"
-              :size="14"
-            />
-          </button>
-        </div>
+      <!-- 弹窗头部：标题由 DialogHeading 排布，关闭由共享动作区渲染 -->
+      <template #header="{ headerId }">
+        <DialogHeading
+          :title="i18n.renameTitle"
+          :title-id="headerId"
+        />
+      </template>
 
-        <div class="rm-rename__body">
-          <div
-            class="rm-rename__path"
-            :title="item.path"
-          >
-            {{ item.path }}
-          </div>
-          <input
-            ref="inputRef"
-            v-model="name"
-            class="rm-rename__input"
-            type="text"
-            :placeholder="i18n.renamePlaceholder"
-            @keyup.enter="submit"
-          >
-          <div
-            v-if="error"
-            class="rm-rename__error"
-          >
-            {{ error }}
-          </div>
-          <div
-            v-else
-            class="rm-rename__hint"
-          >
-            {{ i18n.renameAutoExt }}
-          </div>
+      <div class="rm-rename__body">
+        <div
+          class="rm-rename__path"
+          :title="item.path"
+        >
+          {{ item.path }}
         </div>
-
-        <div class="rm-rename__footer">
-          <button
-            class="rm-rename__btn"
-            @click="emit('cancel')"
-          >
-            {{ i18n.cancel }}
-          </button>
-          <button
-            class="rm-rename__btn is-primary"
-            :disabled="!name.trim()"
-            @click="submit"
-          >
-            {{ i18n.rename }}
-          </button>
+        <input
+          ref="inputRef"
+          v-model="name"
+          class="rm-rename__input"
+          type="text"
+          :placeholder="i18n.renamePlaceholder"
+          @keyup.enter="submit"
+        >
+        <div
+          v-if="error"
+          class="rm-rename__error"
+        >
+          {{ error }}
+        </div>
+        <div
+          v-else
+          class="rm-rename__hint"
+        >
+          {{ i18n.renameAutoExt }}
         </div>
       </div>
-    </div>
+
+      <template #footer>
+        <button
+          class="rm-rename__btn"
+          @click="emit('cancel')"
+        >
+          {{ i18n.cancel }}
+        </button>
+        <button
+          class="rm-rename__btn is-primary"
+          :disabled="!name.trim()"
+          @click="submit"
+        >
+          {{ i18n.rename }}
+        </button>
+      </template>
+    </Dialog>
   </Teleport>
 </template>
 
@@ -79,7 +74,8 @@ import {
   onMounted,
   ref,
 } from "vue"
-import IconWrapper from "@/components/IconWrapper.vue"
+import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 
 interface Props {
   i18n: ResourceManagerI18n

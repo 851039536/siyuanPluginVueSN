@@ -1,10 +1,14 @@
 @use "@/variables.scss" as *;
 @use "./mixins" as *;
 
-// Reflog 浏览器（组合选择器提升优先级，理由同 ResetDialog）
-.gp-dialog.gp-reflog-dialog {
-  width: 760px;
-  max-width: 94vw;
+// Reflog 浏览器：外壳由共享 Dialog 承担，这里只覆盖宽度
+.si-dialog.gp-reflog-dialog {
+  --si-dialog-width: min(760px, 94vw);
+}
+
+// 内容沿用原 .gp-dialog-body 的内边距，共享内容区不再叠加一层
+.si-dialog.gp-reflog-dialog .si-dialog__content {
+  padding: 0;
 }
 
 .gp-reflog-hint {

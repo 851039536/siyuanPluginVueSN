@@ -1,23 +1,43 @@
 <template>
-  <div
-    v-if="visible"
-    class="decrypt-overlay"
-    @click.self="handleClose"
-  >
-    <div
+  <Teleport to="body">
+    <Dialog
       class="decrypt-dialog"
-      @click.stop
+      :visible="visible"
+      :close-label="i18n.close"
+      :dismissable-mask="!isDecrypting"
+      :close-on-escape="!isDecrypting"
+      @update:visible="handleDialogVisible"
     >
+      <!-- 标题行：当前步骤标题（图标 + 文案）由 DialogHeading 排布，关闭由共享动作区渲染 -->
+      <template #header="{ headerId }">
+        <DialogHeading
+          :title="step === 'input' ? i18n.decryptText : i18n.decryptSuccess"
+          :title-id="headerId"
+        >
+          <template #icon>
+            <IconWrapper
+              :name="step === 'input' ? 'pageLock' : 'success'"
+              :size="16"
+            />
+          </template>
+        </DialogHeading>
+      </template>
+      <!-- 解密中禁止关闭：在共享动作位内覆写关闭按钮并置为 disabled -->
+      <template #closebutton>
+        <Button
+          variant="ghost"
+          size="small"
+          icon="close"
+          :title="i18n.close"
+          :aria-label="i18n.close"
+          :disabled="isDecrypting"
+          @click="handleClose"
+        />
+      </template>
+
       <!-- 步骤1：密码输入 -->
       <template v-if="step === 'input'">
         <div class="dialog-section">
-          <h3 class="dialog-title">
-            <IconWrapper
-              name="pageLock"
-              :size="16"
-            />
-            {{ i18n.decryptText }}
-          </h3>
           <p class="dialog-desc">
             {{ i18n.enterPasswordToDecrypt }}
           </p>
@@ -31,6 +51,7 @@
             type="password"
             :placeholder="i18n.enterPassword"
             class="password-input"
+            autofocus
             @keydown.enter="handleDecrypt"
           />
           <div
@@ -44,6 +65,7 @@
         <div class="dialog-actions">
           <button
             class="btn btn-secondary"
+            :disabled="isDecrypting"
             @click="handleClose"
           >
             {{ i18n.cancel }}
@@ -61,13 +83,6 @@
       <!-- 步骤2：解密结果 -->
       <template v-else-if="step === 'result'">
         <div class="dialog-section">
-          <h3 class="dialog-title">
-            <IconWrapper
-              name="success"
-              :size="16"
-            />
-            {{ i18n.decryptSuccess }}
-          </h3>
           <p class="dialog-desc">
             {{ i18n.decryptResultHint }}
           </p>
@@ -112,8 +127,8 @@
           </button>
         </div>
       </template>
-    </div>
-  </div>
+    </Dialog>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
@@ -123,6 +138,9 @@ import {
   ref,
   watch,
 } from "vue"
+import Button from "@/components/Button.vue"
+import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import IconWrapper from "@/components/IconWrapper.vue"
 import {
   decryptText,
@@ -180,6 +198,7 @@ watch(
 
 // 处理解密
 const handleDecrypt = async () => {
+  if (isDecrypting.value) return
   const pwd = password.value.trim()
   if (!pwd) {
     errorMsg.value = props.i18n.passwordEmpty
@@ -201,6 +220,7 @@ const handleDecrypt = async () => {
     })
   } catch (_error) {
     errorMsg.value = props.i18n.decryptFailed
+  } finally {
     isDecrypting.value = false
   }
 }
@@ -227,8 +247,14 @@ const replaceContent = () => {
 
 // 关闭
 const handleClose = () => {
+  if (isDecrypting.value) return
   emit("update:visible", false)
   emit("close")
+}
+
+/** 共享 Dialog 的关闭请求（关闭按钮 / 遮罩 / Esc）统一回到原关闭流程 */
+const handleDialogVisible = (next: boolean) => {
+  if (!next) handleClose()
 }
 </script>
 

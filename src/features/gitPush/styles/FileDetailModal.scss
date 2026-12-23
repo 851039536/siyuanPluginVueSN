@@ -2,50 +2,29 @@
 @use "@/variables.scss" as *;
 @use "./mixins" as *;
 
-// 遮罩：几何/底色/z-index 收敛到 overlay-base（原为 z-index 9999 + rgba 0.4 + backdrop-filter，
-// 三者均偏离 AGENTS_STYLE 的遮罩规范；blur 在 Electron 下有滚动性能开销）
-.gpr-fm-overlay {
-  @include overlay-base;
-  // Teleport 到 body 后取不到面板上的 diff 着色变量，须在此重新注入
+// 外壳由共享 Dialog 承担，这里只覆盖宽度与内容区布局。
+// Teleport 到 body 后取不到面板上的 diff 着色变量，须在弹窗面板上重新注入。
+.si-dialog.gpr-fm-dialog {
   @include gp-diff-color-vars;
+
+  --si-dialog-width: min(680px, 92vw);
+  max-height: 85vh;
 }
 
-// 弹窗卡片（Codex 风格：边框 + 圆角，无阴影；加宽适配 diff 代码块）
-.gpr-fm-dialog {
-  width: 680px;
-  max-width: 92vw;
-  max-height: 85vh;
+// 内容区去掉共享内边距：.gpr-fm-body 自行负责内边距与滚动
+.si-dialog.gpr-fm-dialog .si-dialog__content {
+  padding: 0;
   display: flex;
   flex-direction: column;
-  background: var(--b3-theme-background);
-  border: 1px solid var(--b3-border-color);
-  border-radius: $r-md;
   overflow: hidden;
-}
-
-// ── 头部 ──
-
-.gpr-fm-header {
-  @include dialog-header;
-  // 本弹窗头部用 surface 实底（与内容区背景区分）
-  background: var(--b3-theme-surface);
-}
-
-// 标题（图标 + 文字）
-.gpr-fm-title {
-  display: flex;
-  align-items: center;
-  gap: $s-2;
-  min-width: 0;
-  font-size: $t-xs;
-  font-weight: $fw-semibold;
-  color: var(--b3-theme-on-background);
 }
 
 // ── 正文 ──
 
 .gpr-fm-body {
   display: flex;
+  flex: 1;
+  min-height: 0;
   flex-direction: column;
   gap: $s-3;
   padding: $s-3;
@@ -103,7 +82,7 @@
 }
 
 // 新增行数（绿色强调，与 git diff 一致）
-// 复用 .gpr-fm-overlay 上 gp-diff-color-vars 注入的变量，随主题明暗自动切换，避免硬编码色在暗色下对比度不足
+// 复用 .si-dialog.gpr-fm-dialog 上 gp-diff-color-vars 注入的变量，随主题明暗自动切换，避免硬编码色在暗色下对比度不足
 .gpr-fm-added {
   color: var(--gp-diff-add-color);
 }

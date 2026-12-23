@@ -1,46 +1,29 @@
-// 移动资源弹窗（Teleport 至 body，样式自持；遮罩点击取消）。遮罩/关闭按钮/表单输入/过渡见 _mixins.scss
+// 移动资源弹窗（外壳/标题栏/关闭/过渡由共享 Dialog 承担，此处只管内容区）
 @use "./_mixins.scss" as *;
 @use "@/variables.scss" as *;
 
-// 遮罩：全屏固定、半透明黑（禁 backdrop-filter，对齐 gitPush 范式）
-.rm-move-mask {
-  @include dialog-mask;
+// 保持原有宽度（移动 520px；压缩弹窗在同批规则中收窄到 460px）
+:deep(.si-dialog.rm-move-dialog) {
+  --si-dialog-pad: #{$s-3};
+  --si-dialog-width: min(92vw, 520px);
 }
-.rm-move-dialog {
+
+// 内容区纵向 flex + 去默认内边距：由原 body wrapper 负责滚动
+:deep(.rm-move-dialog .si-dialog__content) {
   display: flex;
   flex-direction: column;
-  width: min(92vw, 520px);
-  max-height: 99vh;
-  background: var(--b3-theme-surface);
-  border: 1px solid var(--b3-border-color);
-  border-radius: $r-base;
+  padding: 0;
   overflow: hidden;
+}
 
-  &__header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: $s-2;
-    padding: $s-2 $s-3;
-    border-bottom: 1px solid var(--b3-border-color);
-    flex-shrink: 0;
-  }
-
-  &__title {
-    font-size: $t-xs;
-    font-weight: $fw-semibold;
-    color: var(--b3-theme-on-background);
-  }
-
-  &__icon {
-    @include dialog-close-btn;
-  }
-
+.rm-move-dialog {
   &__body {
     display: flex;
     flex-direction: column;
     gap: $s-2;
     padding: $s-3;
+    flex: 1;
+    min-height: 0;
     overflow-y: auto;
   }
 
@@ -54,14 +37,6 @@
     border-radius: $r-sm;
   }
 
-  &__footer {
-    display: flex;
-    justify-content: flex-end;
-    gap: $s-1;
-    padding: $s-2 $s-3;
-    border-top: 1px solid var(--b3-border-color);
-    flex-shrink: 0;
-  }
 }
 
 // 行：两列 grid（固定标签列 + 内容列）；--stack 内容为纵向两块
@@ -140,9 +115,4 @@
     opacity: 0.45;
     cursor: not-allowed;
   }
-}
-
-// 过渡：淡入淡出 + 轻微缩放（0.12s，对齐 gitPush 范式）
-.rm-move-fade {
-  @include dialog-fade(".rm-move-dialog");
 }

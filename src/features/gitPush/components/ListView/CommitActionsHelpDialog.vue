@@ -3,30 +3,22 @@
   <Teleport to="body">
     <Dialog
       :visible="true"
-      :closable="false"
       size="medium"
       :style="dialogStyle"
       @update:visible="emit('close')"
     >
       <template #header="{ headerId }">
-        <div class="gp-cah__title-row">
-          <Icon
-            icon="mdi:help-circle-outline"
-            height="12"
-          />
-          <span
-            :id="headerId"
-            class="gp-cah__title"
-          >{{ i18n.commitActionsHelpTitle }}</span>
-        </div>
-        <Button
-          variant="ghost"
-          size="xsmall"
-          dense
-          icon="close"
-          :title="i18n.close"
-          @click="emit('close')"
-        />
+        <DialogHeading
+          :title="i18n.commitActionsHelpTitle"
+          :title-id="headerId"
+        >
+          <template #icon>
+            <Icon
+              icon="mdi:help-circle-outline"
+              height="12"
+            />
+          </template>
+        </DialogHeading>
       </template>
 
       <div class="gp-cah">
@@ -70,6 +62,7 @@
 import { Icon } from "@iconify/vue"
 import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 
 const props = defineProps<{
   i18n: Record<string, any>

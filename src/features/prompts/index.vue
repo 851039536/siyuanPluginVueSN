@@ -91,27 +91,29 @@
   />
 
   <!-- 删除确认（共享 ConfirmDialog；内容带被删标题） -->
-  <ConfirmDialog
-    :visible="deleteTarget !== null"
-    :header="t.deleteConfirmTitle"
-    accept-severity="danger"
-    :accept-label="t.deleteConfirmOK"
-    :reject-label="t.cancel"
-    :accept-loading="deleting"
-    :close-label="t.close"
-    :aria-label="t.deleteConfirmTitle"
-    @confirm="confirmDelete"
-    @cancel="deleteTarget = null"
-  >
-    <div class="vp-delete-msg">
-      <p class="vp-delete-msg__title">
-        {{ deleteTarget?.title }}
-      </p>
-      <p class="vp-delete-msg__text">
-        {{ t.deleteConfirmMsg }}
-      </p>
-    </div>
-  </ConfirmDialog>
+  <Teleport to="body">
+    <ConfirmDialog
+      :visible="deleteTarget !== null"
+      :header="t.deleteConfirmTitle"
+      accept-severity="danger"
+      :accept-label="t.deleteConfirmOK"
+      :reject-label="t.cancel"
+      :accept-loading="deleting"
+      :close-label="t.close"
+      :aria-label="t.deleteConfirmTitle"
+      @confirm="confirmDelete"
+      @cancel="deleteTarget = null"
+    >
+      <div class="vp-delete-msg">
+        <p class="vp-delete-msg__title">
+          {{ deleteTarget?.title }}
+        </p>
+        <p class="vp-delete-msg__text">
+          {{ t.deleteConfirmMsg }}
+        </p>
+      </div>
+    </ConfirmDialog>
+  </Teleport>
 </template>
 
 <script setup lang="ts">

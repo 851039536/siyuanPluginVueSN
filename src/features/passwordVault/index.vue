@@ -1,170 +1,178 @@
 <!-- 密码箱主弹窗 — 登录/主列表容器 + 编排各子弹窗（表单/类别/改密/备份还原） -->
 <template>
   <Teleport to="body">
-    <Transition name="fade">
+    <Dialog
+      class="password-vault-dialog vault-main"
+      :class="{ 'is-login': !isLoggedIn }"
+      :visible="visible"
+      size="large"
+      :show-header="isLoggedIn"
+      :aria-label="isLoggedIn ? undefined : '密码箱'"
+      :close-on-escape="!hasOpenSubmodal"
+      dismissable-mask
+      @update:visible="handleDialogVisible"
+    >
+      <!-- 标题栏：图标 + 标题 + 条目计数；备份操作放动作区，关闭由共享 Dialog 最后渲染 -->
+      <template #header="{ headerId }">
+        <DialogHeading
+          title="密码箱"
+          :title-id="headerId"
+          :context="`${filteredEntries.length}/${entries.length}条`"
+        >
+          <template #icon>
+            <Icon
+              icon="mdi:shield-lock-outline"
+              height="16"
+            />
+          </template>
+        </DialogHeading>
+      </template>
+      <template #header-actions>
+        <Button
+          icon="cloudUpload"
+          variant="ghost"
+          size="xsmall"
+          title="备份与还原"
+          aria-label="备份与还原"
+          @click="showBackupPanel = true"
+        />
+      </template>
+
+      <!-- 登录界面 -->
       <div
-        v-if="visible"
-        class="password-vault-overlay"
-        @click.self="closeDialog"
+        v-if="!isLoggedIn"
+        class="vault-login"
       >
-        <Transition name="scale">
+        <PasswordVaultLogin
+          :is-first-time="isFirstTime"
+          :password-hint="passwordHint"
+          :login-error="loginError"
+          @login="handleLogin"
+          @close="closeDialog"
+          @forgot-password="showForgotPasswordOptions"
+          @restore="showBackupPanel = true"
+        />
+      </div>
+
+      <!-- 主界面 -->
+      <div
+        v-else
+        class="main-container"
+      >
+        <div class="dialog-body">
+          <!-- 分类筛选器 -->
+          <div class="category-filter">
+            <div class="category-chips">
+              <button
+                v-for="cat in [{
+                  id: 'all',
+                  name: '全部',
+                  color: '#b0aea5',
+                }, ...categories]"
+                :key="cat.id"
+                class="category-chip"
+                :class="{ active: selectedCategory === cat.id }"
+                :style="{ '--cat-color': cat.color }"
+                @click="selectedCategory = cat.id"
+              >
+                <span
+                  class="chip-dot"
+                  :style="{ backgroundColor: cat.color }"
+                ></span>
+                {{ cat.name }}
+              </button>
+            </div>
+            <Button
+              class="manage-categories-btn"
+              icon="settings"
+              variant="ghost"
+              size="xsmall"
+              title="管理类别"
+              aria-label="管理类别"
+              @click="showCategoryManager = true"
+            />
+          </div>
+
+          <div class="entries-controls">
+            <IconWrapper
+              name="search"
+              :size="16"
+              class="search-icon"
+            />
+            <Input
+              v-model="searchQuery"
+              type="text"
+              placeholder="搜索名称、账号或描述..."
+              size="xsmall"
+            />
+            <Button
+              icon="add"
+              variant="primary"
+              size="xsmall"
+              title="添加密码"
+              aria-label="添加密码"
+              @click="openAddModal"
+            />
+          </div>
+
           <div
-            v-if="visible"
-            class="password-vault-dialog"
-            :class="{ 'is-login': !isLoggedIn }"
+            v-if="undecryptableCount > 0"
+            class="vault-warning"
           >
-            <!-- 登录界面 -->
-            <PasswordVaultLogin
-              v-if="!isLoggedIn"
-              :is-first-time="isFirstTime"
-              :password-hint="passwordHint"
-              :login-error="loginError"
-              @login="handleLogin"
-              @close="closeDialog"
-              @forgot-password="showForgotPasswordOptions"
-              @restore="showBackupPanel = true"
+            有 {{ undecryptableCount }} 条数据无法解密（可能已损坏），已跳过；请从备份还原或检查数据文件。
+          </div>
+
+          <div class="entries-grid">
+            <EntryCard
+              v-for="entry in filteredEntries"
+              :key="entry.id"
+              :entry="entry"
+              @edit="editEntry"
+              @delete="deleteEntry"
             />
 
-            <!-- 主界面 -->
             <div
-              v-else
-              class="main-container"
+              v-if="filteredEntries.length === 0"
+              class="no-entries"
             >
-              <div class="dialog-header">
-                <div class="header-title">
-                  <IconWrapper
-                    name="settings"
-                    :size="22"
-                  />
-                  <h2>密码箱</h2>
-                  <span class="entry-count">{{ filteredEntries.length }}/{{ entries.length }}条</span>
-                </div>
-                <div class="header-actions">
-                  <Button
-                    icon="cloudUpload"
-                    variant="ghost"
-                    size="xsmall"
-                    title="备份与还原"
-                    @click="showBackupPanel = true"
-                  />
-                  <Button
-                    class="close-btn"
-                    icon="close"
-                    variant="ghost"
-                    size="xsmall"
-                    @click="closeDialog"
-                  />
-                </div>
-              </div>
-
-              <div class="dialog-body">
-                <!-- 分类筛选器 -->
-                <div class="category-filter">
-                  <div class="category-chips">
-                    <button
-                      v-for="cat in [{
-                        id: 'all',
-                        name: '全部',
-                        color: '#b0aea5',
-                      }, ...categories]"
-                      :key="cat.id"
-                      class="category-chip"
-                      :class="{ active: selectedCategory === cat.id }"
-                      :style="{ '--cat-color': cat.color }"
-                      @click="selectedCategory = cat.id"
-                    >
-                      <span
-                        class="chip-dot"
-                        :style="{ backgroundColor: cat.color }"
-                      ></span>
-                      {{ cat.name }}
-                    </button>
-                  </div>
-                  <Button
-                    class="manage-categories-btn"
-                    icon="settings"
-                    variant="ghost"
-                    size="xsmall"
-                    title="管理类别"
-                    @click="showCategoryManager = true"
-                  />
-                </div>
-
-                <div class="entries-controls">
-                  <IconWrapper
-                    name="search"
-                    :size="16"
-                    class="search-icon"
-                  />
-                  <Input
-                    v-model="searchQuery"
-                    type="text"
-                    placeholder="搜索名称、账号或描述..."
-                    size="xsmall"
-                  />
-                  <Button
-                    icon="add"
-                    variant="primary"
-                    size="xsmall"
-                    title="添加密码"
-                    @click="openAddModal"
-                  />
-                </div>
-
-                <div
-                  v-if="undecryptableCount > 0"
-                  class="vault-warning"
-                >
-                  有 {{ undecryptableCount }} 条数据无法解密（可能已损坏），已跳过；请从备份还原或检查数据文件。
-                </div>
-
-                <div class="entries-grid">
-                  <EntryCard
-                    v-for="entry in filteredEntries"
-                    :key="entry.id"
-                    :entry="entry"
-                    @edit="editEntry"
-                    @delete="deleteEntry"
-                  />
-
-                  <div
-                    v-if="filteredEntries.length === 0"
-                    class="no-entries"
-                  >
-                    {{ searchQuery ? '未找到匹配的条目' : '暂无密码条目，点击添加' }}
-                  </div>
-                </div>
-              </div>
-
-              <div class="dialog-footer">
-                <Button
-                  variant="ghost"
-                  size="xsmall"
-                  @click="showChangePasswordModal = true"
-                >
-                  <IconWrapper
-                    name="pageLock"
-                    :size="14"
-                  />
-                  修改密码
-                </Button>
-              </div>
-            </div>
-
-            <!-- 存储路径（底部栏） -->
-            <div
-              v-if="storagePath"
-              class="storage-footer"
-              title="点击复制存储路径"
-              @click="copyStoragePath"
-            >
-              <span class="storage-footer-label">数据文件:</span>
-              <span class="storage-footer-path">{{ storagePath }}</span>
+              {{ searchQuery ? '未找到匹配的条目' : '暂无密码条目，点击添加' }}
             </div>
           </div>
-        </Transition>
+        </div>
       </div>
-    </Transition>
+
+      <!-- 页脚：修改主密码 + 数据文件存储路径 -->
+      <template #footer>
+        <div class="vault-footer">
+          <div
+            v-if="isLoggedIn"
+            class="dialog-footer"
+          >
+            <Button
+              variant="ghost"
+              size="xsmall"
+              @click="showChangePasswordModal = true"
+            >
+              <IconWrapper
+                name="pageLock"
+                :size="14"
+              />
+              修改密码
+            </Button>
+          </div>
+
+          <div
+            v-if="storagePath"
+            class="storage-footer"
+            title="点击复制存储路径"
+            @click="copyStoragePath"
+          >
+            <span class="storage-footer-label">数据文件:</span>
+            <span class="storage-footer-path">{{ storagePath }}</span>
+          </div>
+        </div>
+      </template>
+    </Dialog>
   </Teleport>
 
   <!-- 添加/编辑条目弹窗 -->
@@ -199,31 +207,34 @@
   />
 
   <!-- 删除条目二次确认（替代 window.confirm） -->
-  <ConfirmDialog
-    :visible="deleteTargetId !== null"
-    header="删除密码条目"
-    :message="deleteConfirmMessage"
-    accept-label="删除"
-    reject-label="取消"
-    accept-severity="danger"
-    @confirm="confirmDeleteEntry"
-    @cancel="deleteTargetId = null"
-  />
+  <Teleport to="body">
+    <ConfirmDialog
+      :visible="deleteTargetId !== null"
+      header="删除密码条目"
+      :message="deleteConfirmMessage"
+      accept-label="删除"
+      reject-label="取消"
+      accept-severity="danger"
+      @confirm="confirmDeleteEntry"
+      @cancel="deleteTargetId = null"
+    />
+  </Teleport>
 </template>
 
 <script setup lang="ts">
 import type { PasswordEntry } from "./types"
 import type { PendingEntryData } from "./utils/parser"
+import { Icon } from "@iconify/vue"
 import { showMessage } from "siyuan"
 import {
   computed,
-  onMounted,
-  onUnmounted,
   ref,
   watch,
 } from "vue"
 import Button from "@/components/Button.vue"
 import ConfirmDialog from "@/components/ConfirmDialog.vue"
+import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import IconWrapper from "@/components/IconWrapper.vue"
 import Input from "@/components/Input.vue"
 import { usePlugin } from "@/main"
@@ -291,6 +302,18 @@ const deleteConfirmMessage = computed(() => {
 // 添加/编辑弹窗上下文
 const editingEntry = ref<PasswordEntry | null>(null)
 const prefillData = ref<PendingEntryData | null>(null)
+
+/**
+ * 是否有子弹窗 / 确认框正在主弹窗之上：
+ * 主弹窗此时关闭自身 Esc 处理，避免一次 Esc 连带关掉子弹窗（各子弹窗走自身共享 Dialog 的 Esc）。
+ */
+const hasOpenSubmodal = computed(() =>
+  showBackupPanel.value
+  || showCategoryManager.value
+  || showChangePasswordModal.value
+  || showAddModal.value
+  || deleteTargetId.value !== null,
+)
 
 // 过滤条目
 const filteredEntries = computed(() => {
@@ -397,22 +420,9 @@ const closeDialog = () => {
   emit("close")
 }
 
-// 键盘事件：Esc 关闭最上层弹窗
-const handleKeyDown = (event: KeyboardEvent) => {
-  if (!props.visible) return
-  if (event.key !== "Escape") return
-  // 备份面板（共享 Dialog）自行处理 Esc，避免连带关掉主弹窗
-  if (showBackupPanel.value) return
-
-  if (showCategoryManager.value) {
-    showCategoryManager.value = false
-  } else if (showChangePasswordModal.value) {
-    showChangePasswordModal.value = false
-  } else if (showAddModal.value) {
-    closeAddModal()
-  } else {
-    closeDialog()
-  }
+/** 共享 Dialog 的关闭请求（关闭按钮 / Esc / 遮罩）统一走 closeDialog */
+function handleDialogVisible(value: boolean) {
+  if (!value) closeDialog()
 }
 
 // 打开弹窗时加载验证信息
@@ -450,14 +460,6 @@ watch(pendingEntryData, (data) => {
 watch(isLoggedIn, (loggedIn) => {
   if (loggedIn && pendingEntryData.value) prefillFromPending(pendingEntryData.value)
 }, { immediate: true })
-
-onMounted(() => {
-  document.addEventListener("keydown", handleKeyDown)
-})
-
-onUnmounted(() => {
-  document.removeEventListener("keydown", handleKeyDown)
-})
 </script>
 
 <style lang="scss" scoped>

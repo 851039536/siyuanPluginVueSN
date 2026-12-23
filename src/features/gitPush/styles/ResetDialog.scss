@@ -1,9 +1,14 @@
 @use "@/variables.scss" as *;
 
-// 重置分支弹窗（组合选择器提升优先级：.gp-dialog 基础规则经 index.scss 后置加载会覆盖单类宽度）
-.gp-dialog.gp-reset-dialog {
-  width: 520px;
-  max-width: 92vw;
+// 重置分支弹窗：外壳由共享 Dialog 承担，这里只覆盖宽度
+.si-dialog.gp-reset-dialog {
+  --si-dialog-width: min(520px, 92vw);
+}
+
+// 内容与页脚沿用原 .gp-dialog-body / .gp-dialog-footer 的内边距，共享槽位不再叠加一层
+.si-dialog.gp-reset-dialog .si-dialog__content,
+.si-dialog.gp-reset-dialog .si-dialog__footer {
+  padding: 0;
 }
 
 .gp-reset-meta {

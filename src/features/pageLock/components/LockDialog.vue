@@ -5,27 +5,30 @@
     @click.stop
   >
     <div class="page-lock-dialog__header">
-      <div class="header-icon">
-        <IconWrapper
-          :name="headerIconName"
-          :size="20"
-        />
-      </div>
-      <!-- 弹窗标题："更新密码" / "文档密码" / "输入密码" -->
-      <h3>{{ title }}</h3>
-      <Button
-        class="page-lock-dialog__close"
-        variant="ghost"
-        size="xsmall"
-        @click="handleClose"
+      <!-- 标题行：图标 + 标题（"更新密码" / "文档密码" / "输入密码"），共享 DialogHeading 负责单行省略 -->
+      <DialogHeading
+        :title="title"
+        title-id="page-lock-dialog-title"
       >
         <template #icon>
-          <IconWrapper
-            name="close"
-            :size="18"
-          />
+          <span class="header-icon">
+            <IconWrapper
+              :name="headerIconName"
+              :size="18"
+            />
+          </span>
         </template>
-      </Button>
+      </DialogHeading>
+      <!-- 关闭按钮：共享 Button -->
+      <Button
+        variant="ghost"
+        size="small"
+        icon="close"
+        :icon-size="18"
+        :aria-label="cancelText"
+        :title="cancelText"
+        @click="handleClose"
+      />
     </div>
 
     <div class="page-lock-dialog__content">
@@ -129,6 +132,7 @@ import {
   ref,
 } from "vue"
 import Button from "@/components/Button.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import IconWrapper from "@/components/IconWrapper.vue"
 import Input from "@/components/Input.vue"
 

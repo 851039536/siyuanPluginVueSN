@@ -1,98 +1,89 @@
 <!-- 引用详情弹窗：按文档分组展示引用块，点击跳转 -->
 <template>
   <Teleport to="body">
-    <div
+    <Dialog
+      :visible="true"
       class="rm-refs"
-      @click.self="onClose"
+      :close-label="i18n.cancel"
+      dismissable-mask
+      @update:visible="onClose"
     >
-      <div class="rm-refs__panel">
-        <div class="rm-refs__header">
-          <div class="rm-refs__titles">
-            <span class="rm-refs__title">{{ i18n.referencesTitle }}</span>
-            <span
-              class="rm-refs__path"
-              :title="path"
-            >{{ path }}</span>
+      <!-- 标题行：标题 + 资源路径上下文，关闭由共享动作区渲染 -->
+      <template #header="{ headerId }">
+        <DialogHeading
+          :title="i18n.referencesTitle"
+          :title-id="headerId"
+          :context="path"
+          :context-title="path"
+        />
+      </template>
+
+      <div class="rm-refs__body">
+        <div
+          v-if="loading"
+          class="rm-refs__empty"
+        >
+          {{ i18n.loading }}
+        </div>
+        <div
+          v-else-if="refs.length === 0"
+          class="rm-refs__empty"
+        >
+          {{ i18n.noReferences }}
+        </div>
+        <template v-else>
+          <div
+            v-if="degraded"
+            class="rm-refs__degraded"
+          >
+            {{ i18n.catalogDegraded }}
           </div>
+          <div
+            v-for="group in groups"
+            :key="group.title"
+            class="rm-refs__group"
+          >
+            <div
+              class="rm-refs__doc"
+              :title="group.title"
+            >
+              {{ group.title }}
+              <span class="rm-refs__doc-count">{{ group.items.length }}</span>
+            </div>
+            <button
+              v-for="ref in group.items"
+              :key="`${ref.blockId}-${ref.type}`"
+              class="rm-refs__item"
+              @click="onOpenBlock(ref.blockId)"
+            >
+              <span class="rm-refs__type">{{ typeLabel(ref.type) }}</span>
+              <span class="rm-refs__snippet">{{ ref.snippet || ref.blockId }}</span>
+            </button>
+          </div>
+        </template>
+      </div>
+
+      <template #footer>
+        <span class="rm-refs__count">{{ i18n.refCountLabel }}: {{ refs.length }}</span>
+        <div class="rm-refs__actions">
           <button
-            class="rm-refs__close"
-            :title="i18n.cancel"
+            v-if="!deep"
+            class="rm-refs__btn"
+            :disabled="deepScanning"
+            :title="i18n.deepScanHint"
+            @click="onDeepScan"
+          >
+            {{ deepScanning ? i18n.loading : i18n.deepScan }}
+          </button>
+          <button
+            class="rm-refs__btn"
             @click="onClose"
           >
-            <IconWrapper
-              name="close"
-              :size="14"
-            />
+            {{ i18n.cancel }}
           </button>
         </div>
-
-        <div class="rm-refs__body">
-          <div
-            v-if="loading"
-            class="rm-refs__empty"
-          >
-            {{ i18n.loading }}
-          </div>
-          <div
-            v-else-if="refs.length === 0"
-            class="rm-refs__empty"
-          >
-            {{ i18n.noReferences }}
-          </div>
-          <template v-else>
-            <div
-              v-if="degraded"
-              class="rm-refs__degraded"
-            >
-              {{ i18n.catalogDegraded }}
-            </div>
-            <div
-              v-for="group in groups"
-              :key="group.title"
-              class="rm-refs__group"
-            >
-              <div
-                class="rm-refs__doc"
-                :title="group.title"
-              >
-                {{ group.title }}
-                <span class="rm-refs__doc-count">{{ group.items.length }}</span>
-              </div>
-              <button
-                v-for="ref in group.items"
-                :key="`${ref.blockId}-${ref.type}`"
-                class="rm-refs__item"
-                @click="onOpenBlock(ref.blockId)"
-              >
-                <span class="rm-refs__type">{{ typeLabel(ref.type) }}</span>
-                <span class="rm-refs__snippet">{{ ref.snippet || ref.blockId }}</span>
-              </button>
-            </div>
-          </template>
-        </div>
-
-          <div class="rm-refs__footer">
-            <span class="rm-refs__count">{{ i18n.refCountLabel }}: {{ refs.length }}</span>
-            <div class="rm-refs__actions">
-              <button
-                v-if="!deep"
-                class="rm-refs__btn"
-                :disabled="deepScanning"
-                :title="i18n.deepScanHint"
-                @click="onDeepScan"
-              >
-                {{ deepScanning ? i18n.loading : i18n.deepScan }}
-              </button>
-              <button
-                class="rm-refs__btn"
-                @click="onClose"
-              >
-                {{ i18n.cancel }}
-              </button>
-            </div>
-          </div>
-      </div>
-    </div>
+      </template>
+    </Dialog>
   </Teleport>
 </template>
 
@@ -102,7 +93,8 @@ import type {
   ResourceManagerI18n,
 } from "../types"
 import { computed } from "vue"
-import IconWrapper from "@/components/IconWrapper.vue"
+import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 
 interface Props {
   i18n: ResourceManagerI18n

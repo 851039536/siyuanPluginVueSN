@@ -1,0 +1,43 @@
+@use "../kit/variables.scss" as *;
+
+// 弹层标题栏的左侧内容布局。
+// 规则：标题尽量完整且永不换行；上下文占用剩余宽度并先省略；
+// 只有在标题自身都放不下时才压缩标题。关闭按钮与操作区不属于本组件，由弹层保证不收缩。
+.si-dialog-heading {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  overflow: hidden;
+  font-weight: inherit;
+
+  &__icon {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    opacity: 0.7;
+  }
+
+  &__title {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    font-weight: $fw-semibold;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  &__context {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    font-family: $ff-mono;
+    font-size: $t-2xs;
+    font-weight: normal;
+    opacity: 0.55;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}

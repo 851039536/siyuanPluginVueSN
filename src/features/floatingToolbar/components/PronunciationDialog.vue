@@ -1,30 +1,29 @@
 <!-- 谐音翻译弹窗组件：输入中英文自动生成谐音记忆，支持从单词本查询或 AI 生成 -->
 <template>
-  <div
-    v-if="visible"
-    class="pronunciation-overlay"
-    @click.self="closeDialog"
-  >
-    <div class="pronunciation-dialog">
-      <!-- 对话框头部 -->
-      <div class="dialog-header">
-        <div class="dialog-title">
-          <IconWrapper
-            name="sparkles"
-            color="inherit"
-            class="dialog-icon"
-          />
-          <!-- 弹窗标题："谐音翻译" -->
-          <span>{{ t('pronunciationHelp', '谐音翻译') }}</span>
-        </div>
-        <Button
-          variant="ghost"
-          size="xsmall"
-          icon="x"
-          :title="t('close', '关闭')"
-          @click="closeDialog"
-        />
-      </div>
+  <Teleport to="body">
+    <Dialog
+      class="pronunciation-dialog"
+      :visible="visible"
+      size="medium"
+      :close-label="t('close', '关闭')"
+      :close-on-escape="!showAddToCardDialog"
+      dismissable-mask
+      @update:visible="handleDialogVisible"
+    >
+      <!-- 对话框头部：图标 + 标题；关闭由共享 Dialog 在动作区最后渲染 -->
+      <template #header="{ headerId }">
+        <DialogHeading
+          :title="t('pronunciationHelp', '谐音翻译')"
+          :title-id="headerId"
+        >
+          <template #icon>
+            <Icon
+              icon="mdi:auto-fix"
+              height="14"
+            />
+          </template>
+        </DialogHeading>
+      </template>
 
       <!-- 对话框内容 -->
       <div class="dialog-body">
@@ -133,94 +132,99 @@
       </div>
 
       <!-- 对话框底部：右对齐紧凑按钮 -->
-      <div class="dialog-footer">
-        <!-- 按钮："复制结果" -->
-        <Button
-          variant="secondary"
-          icon="copy"
-          :disabled="!result"
-          @click="copyResult"
-        >
-          {{ t('copyResult', '复制结果') }}
-        </Button>
-        <!-- 按钮："关闭" -->
-        <Button
-          variant="primary"
-          @click="closeDialog"
-        >
-          {{ t('close', '关闭') }}
-        </Button>
-      </div>
-    </div>
-
-    <!-- 添加到单词本对话框 -->
-    <div
-      v-if="showAddToCardDialog"
-      class="dialog-overlay add-card-overlay"
-      @click.self="showAddToCardDialog = false"
-    >
-      <div
-        class="add-card-dialog"
-        @click.stop
-      >
-        <div class="add-card-header">
-          <!-- 弹窗标题："添加到单词本" -->
-          <h4>{{ t('addCardTitle', '添加到单词本') }}</h4>
-          <Button
-            variant="ghost"
-            size="xsmall"
-            icon="x"
-            @click="showAddToCardDialog = false"
-          />
-        </div>
-        <div class="add-card-body">
-          <div class="add-card-info">
-            <div class="info-item">
-              <!-- 标签："单词:" -->
-              <span class="info-label">{{ t('wordLabel', '单词:') }}</span>
-              <span class="info-value">{{ inputWord }}</span>
-            </div>
-          </div>
-          <div class="form-group">
-            <Select
-              v-model="selectedCategory"
-              :label="t('selectCategory', '选择类别')"
-              :placeholder="t('selectCategoryPlaceholder', '请选择类别')"
-              :options="categoryOptions"
-            />
-            <Input
-              v-if="selectedCategory === '__custom__'"
-              v-model="customCategoryInput"
-              :placeholder="t('customCategoryPlaceholder', '输入自定义类别')"
-            />
-          </div>
-        </div>
-        <div class="add-card-footer">
-          <!-- 按钮："取消" -->
+      <template #footer>
+        <div class="dialog-footer">
+          <!-- 按钮："复制结果" -->
           <Button
             variant="secondary"
-            @click="showAddToCardDialog = false"
+            icon="copy"
+            :disabled="!result"
+            @click="copyResult"
           >
-            {{ t('cancel', '取消') }}
+            {{ t('copyResult', '复制结果') }}
           </Button>
-          <!-- 按钮："添加" -->
+          <!-- 按钮："关闭" -->
           <Button
             variant="primary"
-            :disabled="!selectedCategory || (selectedCategory === '__custom__' && !customCategoryInput)"
-            @click="addToFlashcard"
+            @click="closeDialog"
           >
-            {{ t('add', '添加') }}
+            {{ t('close', '关闭') }}
           </Button>
         </div>
-      </div>
-    </div>
-  </div>
+      </template>
+
+      <!--
+        添加到单词本对话框：嵌套在主弹窗内容槽内，随主弹窗生命周期挂载 / 卸载；
+        自身仍 Teleport 到 body，叠在主弹窗之上。
+      -->
+      <Teleport to="body">
+        <Dialog
+          class="add-card-dialog"
+          :visible="showAddToCardDialog"
+          size="medium"
+          :close-label="t('close', '关闭')"
+          dismissable-mask
+          @update:visible="handleAddCardVisible"
+        >
+          <template #header="{ headerId }">
+            <!-- 弹窗标题："添加到单词本" -->
+            <DialogHeading
+              :title="t('addCardTitle', '添加到单词本')"
+              :title-id="headerId"
+            />
+          </template>
+          <div class="add-card-body">
+            <div class="add-card-info">
+              <div class="info-item">
+                <!-- 标签："单词:" -->
+                <span class="info-label">{{ t('wordLabel', '单词:') }}</span>
+                <span class="info-value">{{ inputWord }}</span>
+              </div>
+            </div>
+            <div class="form-group">
+              <Select
+                v-model="selectedCategory"
+                :label="t('selectCategory', '选择类别')"
+                :placeholder="t('selectCategoryPlaceholder', '请选择类别')"
+                :options="categoryOptions"
+              />
+              <Input
+                v-if="selectedCategory === '__custom__'"
+                v-model="customCategoryInput"
+                :placeholder="t('customCategoryPlaceholder', '输入自定义类别')"
+              />
+            </div>
+          </div>
+          <template #footer>
+            <div class="add-card-footer">
+              <!-- 按钮："取消" -->
+              <Button
+                variant="secondary"
+                @click="showAddToCardDialog = false"
+              >
+                {{ t('cancel', '取消') }}
+              </Button>
+              <!-- 按钮："添加" -->
+              <Button
+                variant="primary"
+                :disabled="!selectedCategory || (selectedCategory === '__custom__' && !customCategoryInput)"
+                @click="addToFlashcard"
+              >
+                {{ t('add', '添加') }}
+              </Button>
+            </div>
+          </template>
+        </Dialog>
+      </Teleport>
+    </Dialog>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
 import type { SelectOption } from "@/components/Select.vue"
 import type { Flashcard } from "@/utils/sharedStorage/flashcardStorage"
 import type PluginSample from "@/index"
+import { Icon } from "@iconify/vue"
 import {
   computed,
   nextTick,
@@ -229,7 +233,8 @@ import {
   watch,
 } from "vue"
 import Button from "@/components/Button.vue"
-import IconWrapper from "@/components/IconWrapper.vue"
+import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import Input from "@/components/Input.vue"
 import Label from "@/components/Label.vue"
 import Loader from "@/components/Loader.vue"
@@ -618,6 +623,16 @@ async function copyResult() {
 function closeDialog() {
   emit("update:visible", false)
   emit("close")
+}
+
+/** 共享 Dialog 的关闭请求（遮罩 / 关闭按钮 / Esc）统一回到原 closeDialog 流程 */
+function handleDialogVisible(next: boolean): void {
+  if (!next) closeDialog()
+}
+
+/** 添加到单词本子弹窗的开关（沿用原 showAddToCardDialog 状态） */
+function handleAddCardVisible(next: boolean): void {
+  showAddToCardDialog.value = next
 }
 
 // 组件卸载时释放组件级缓存

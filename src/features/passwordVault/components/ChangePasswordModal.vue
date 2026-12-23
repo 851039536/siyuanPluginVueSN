@@ -1,108 +1,110 @@
 <!-- 密码箱修改主密码弹窗 — 自包含，校验后直接调用认证层 composable 重新加密 -->
 <template>
   <Teleport to="body">
-    <Transition name="fade">
+    <Dialog
+      class="password-vault-dialog small"
+      :visible="visible"
+      size="small"
+      :close-label="'关闭'"
+      dismissable-mask
+      @update:visible="onVisibleChange"
+    >
+      <template #header="{ headerId }">
+        <DialogHeading
+          title="修改主密码"
+          :title-id="headerId"
+        >
+          <template #icon>
+            <Icon
+              icon="mdi:lock-reset"
+              height="14"
+            />
+          </template>
+        </DialogHeading>
+      </template>
+
       <div
-        v-if="visible"
-        class="password-vault-overlay modal-overlay"
-        @click="$emit('close')"
+        class="dialog-body"
       >
-        <Transition name="scale">
+        <form
+          class="change-password-form"
+          @submit.prevent="submit"
+        >
+          <Input
+            v-model="oldPassword"
+            label="当前密码"
+            type="password"
+            size="xsmall"
+            placeholder="请输入当前密码"
+            :show-password="true"
+            required
+          />
+
+          <Input
+            v-model="newPassword"
+            label="新密码"
+            type="password"
+            size="xsmall"
+            placeholder="请输入新密码"
+            :show-password="true"
+            :minlength="6"
+            required
+          />
+
+          <Input
+            v-model="confirmPassword"
+            label="确认新密码"
+            type="password"
+            size="xsmall"
+            placeholder="请再次输入新密码"
+            :show-password="true"
+            :minlength="6"
+            required
+          />
+
           <div
-            v-if="visible"
-            class="password-vault-dialog small"
-            @click.stop
+            v-if="errorMessage"
+            class="error-message"
           >
-            <div class="dialog-header">
-              <h2>修改主密码</h2>
-              <Button
-                icon="close"
-                variant="ghost"
-                size="xsmall"
-                @click="$emit('close')"
-              />
-            </div>
-
-            <div class="dialog-body">
-              <form
-                class="change-password-form"
-                @submit.prevent="submit"
-              >
-                <Input
-                  v-model="oldPassword"
-                  label="当前密码"
-                  type="password"
-                  size="xsmall"
-                  placeholder="请输入当前密码"
-                  :show-password="true"
-                  required
-                />
-
-                <Input
-                  v-model="newPassword"
-                  label="新密码"
-                  type="password"
-                  size="xsmall"
-                  placeholder="请输入新密码"
-                  :show-password="true"
-                  :minlength="6"
-                  required
-                />
-
-                <Input
-                  v-model="confirmPassword"
-                  label="确认新密码"
-                  type="password"
-                  size="xsmall"
-                  placeholder="请再次输入新密码"
-                  :show-password="true"
-                  :minlength="6"
-                  required
-                />
-
-                <div
-                  v-if="errorMessage"
-                  class="error-message"
-                >
-                  <IconWrapper
-                    name="error"
-                    :size="16"
-                  />
-                  {{ errorMessage }}
-                </div>
-
-                <div class="form-actions">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    @click="$emit('close')"
-                  >
-                    取消
-                  </Button>
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    :disabled="!oldPassword.trim() || !newPassword.trim() || !confirmPassword.trim()"
-                  >
-                    确认修改
-                  </Button>
-                </div>
-              </form>
-            </div>
+            <IconWrapper
+              name="error"
+              :size="16"
+            />
+            {{ errorMessage }}
           </div>
-        </Transition>
+
+          <div class="form-actions">
+            <Button
+              type="button"
+              variant="ghost"
+              @click="$emit('close')"
+            >
+              取消
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              :disabled="!oldPassword.trim() || !newPassword.trim() || !confirmPassword.trim()"
+            >
+              确认修改
+            </Button>
+          </div>
+        </form>
       </div>
-    </Transition>
+    </Dialog>
   </Teleport>
 </template>
 
 <script setup lang="ts">
+import { Icon } from "@iconify/vue"
 import { showMessage } from "siyuan"
 import {
   ref,
   watch,
 } from "vue"
 import Button from "@/components/Button.vue"
+import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import IconWrapper from "@/components/IconWrapper.vue"
 import Input from "@/components/Input.vue"
 import { usePasswordVaultAuth } from "../composables/usePasswordVaultAuth"
@@ -116,6 +118,11 @@ const props = defineProps<Props>()
 const emit = defineEmits<{
   (e: "close"): void
 }>()
+
+/** 共享 Dialog 的关闭请求（关闭按钮 / Esc / 遮罩）统一转为原 close 事件 */
+const onVisibleChange = (visible: boolean) => {
+  if (!visible) emit("close")
+}
 
 const { changePassword } = usePasswordVaultAuth()
 

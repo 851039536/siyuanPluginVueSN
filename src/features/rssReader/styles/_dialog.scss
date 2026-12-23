@@ -1,23 +1,21 @@
 @use "@/variables.scss" as *;
 @use "./mixins" as *;
 
+// RSS 设置面板（内联视图，仍在 .rss-reader-panel 内）：添加订阅源弹窗已迁至共享 Dialog，
+// 其专属样式见 AddFeedDialog.scss，不再复用本文件。
 .rss-reader-panel {
-  // --- 添加订阅对话框 / 设置面板（共享布局） ---
-  .rss-add-dialog,
   .rss-settings-panel {
     position: absolute; inset: 0;
     background: var(--b3-theme-background);
     z-index: 10;
     display: flex; flex-direction: column;
 
-    .dialog-header,
     .settings-header {
       display: flex; align-items: center;
       padding: $s-px6 $s-3;
       border-bottom: 1px solid var(--b3-border-color);
       min-height: 36px;
 
-      .dialog-title,
       .settings-title {
         font-size: $t-sm; font-weight: $fw-semibold; flex: 1;
       }
@@ -29,21 +27,18 @@
       }
     }
 
-    .dialog-body,
     .settings-body {
       flex: 1; padding: $s-3; overflow-y: auto;
 
-      .form-group,
       .setting-item {
         margin-bottom: $s-3;
-        label, .setting-label {
+        .setting-label {
           display: block; font-size: $t-sm; font-weight: $fw-medium;
           margin-bottom: $s-1;
         }
-        .setting-desc, .hint {
+        .setting-desc {
           font-size: $t-xs; color: var(--b3-theme-on-surface-light);
           margin-bottom: $s-1;
-          &.hint { margin-bottom: 0; margin-top: $s-1; }
         }
         input, select {
           width: 100%; padding: $s-px7 $s-px10;
@@ -64,39 +59,13 @@
         }
       }
     }
-
-    .dialog-footer {
-      padding: $s-2 $s-3;
-      border-top: 1px solid var(--b3-border-color);
-      display: flex; justify-content: flex-end; gap: $s-2;
-
-      button {
-        padding: $s-px5 $s-3; border-radius: $r-sm;
-        font-size: $t-sm; font-weight: $fw-semibold; cursor: pointer;
-        transition: $rr-transition;
-        border: 1px solid var(--b3-border-color);
-        background: transparent; color: var(--b3-theme-on-surface);
-
-        &.primary {
-          background: $rr-accent; color: $c-bg; border-color: $rr-accent;
-          &:hover { opacity: 0.9; }
-          &:disabled { opacity: 0.35; cursor: not-allowed; }
-        }
-        &:hover:not(:disabled) {
-          background: var(--b3-theme-surface-lighter);
-          border-color: var(--b3-theme-primary);
-        }
-      }
-    }
   }
 }
 
 // 移动端：视觉尺寸保持 32–36px（Primer medium 档），关闭按钮命中区扩到 40px
 @include mobile {
   .rss-reader-panel {
-    .rss-add-dialog,
     .rss-settings-panel {
-      .dialog-header,
       .settings-header {
         min-height: 40px;
         padding: $s-1 $s-2;
@@ -106,21 +75,6 @@
           width: 32px;
           height: 32px;
           font-size: $t-base;
-        }
-      }
-
-      // 添加订阅源的 URL/分组输入框：按内容撑高仅约 33px，抬到 36px 保证可点
-      .dialog-body input {
-        min-height: 36px;
-      }
-
-      .dialog-footer {
-        padding: $s-1 $s-2;
-
-        button {
-          min-height: 36px;
-          padding-left: $s-4;
-          padding-right: $s-4;
         }
       }
     }

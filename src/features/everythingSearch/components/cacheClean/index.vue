@@ -150,19 +150,21 @@
     />
 
     <!-- 确认弹窗（受控；confirm 不自动关闭，由 doClean 决定时机） -->
-    <ConfirmDialog
-      v-model:visible="confirmVisible"
-      :header="confirmTitle"
-      :message="confirmMessage"
-      icon="warning"
-      :accept-label="confirmAcceptLabel"
-      :reject-label="confirmRejectLabel"
-      accept-icon="delete"
-      :accept-severity="settings.mode === 'permanent' ? 'danger' : 'primary'"
-      size="small"
-      @confirm="doClean"
-      @cancel="closeConfirm"
-    />
+    <Teleport to="body">
+      <ConfirmDialog
+        v-model:visible="confirmVisible"
+        :header="confirmTitle"
+        :message="confirmMessage"
+        icon="warning"
+        :accept-label="confirmAcceptLabel"
+        :reject-label="confirmRejectLabel"
+        accept-icon="delete"
+        :accept-severity="settings.mode === 'permanent' ? 'danger' : 'primary'"
+        size="small"
+        @confirm="doClean"
+        @cancel="closeConfirm"
+      />
+    </Teleport>
   </div>
 </template>
 

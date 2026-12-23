@@ -131,15 +131,17 @@
       @saved="onCardSaved"
     />
 
-    <ConfirmDialog
-      v-model:visible="deleteConfirmVisible"
-      :header="t.deleteCard"
-      :message="t.confirmDelete"
-      :accept-label="t.deleteCard"
-      :reject-label="t.cancel"
-      accept-severity="danger"
-      @confirm="confirmDelete"
-    />
+    <Teleport to="body">
+      <ConfirmDialog
+        v-model:visible="deleteConfirmVisible"
+        :header="t.deleteCard"
+        :message="t.confirmDelete"
+        :accept-label="t.deleteCard"
+        :reject-label="t.cancel"
+        accept-severity="danger"
+        @confirm="confirmDelete"
+      />
+    </Teleport>
   </div>
 </template>
 

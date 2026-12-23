@@ -11,7 +11,7 @@
     <component
       :is="embedded ? 'div' : Dialog"
       :class="embedded ? 'wt-stream-embedded' : 'wt-stream-dialog'"
-      v-bind="embedded ? { 'aria-label': i18n.diffStreamTitle } : { visible: true, size: 'large', dismissableMask: true, closable: false, 'aria-label': i18n.diffStreamTitle }"
+      v-bind="embedded ? { 'aria-label': i18n.diffStreamTitle } : { visible: true, size: 'large', dismissableMask: true, 'aria-label': i18n.diffStreamTitle }"
       @update:visible="handleDialogVisibleUpdate"
     >
       <template
@@ -29,7 +29,6 @@
           :total="streamFiles.length"
           @prev="stepFile(-1)"
           @next="stepFile(1)"
-          @close="$emit('close')"
         />
       </template>
       <DiffReviewStreamHeader
@@ -41,7 +40,6 @@
         :counts="counts"
         :active-index="activeIndex"
         :total="streamFiles.length"
-        embedded
         @prev="stepFile(-1)"
         @next="stepFile(1)"
       />

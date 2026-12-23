@@ -1,130 +1,130 @@
 <!-- HTML展示 - 主弹窗容器，编排各子组件 -->
 <template>
   <Teleport to="body">
-    <Transition name="fade">
-      <div
-        v-if="visible"
-        class="html-viewer-overlay"
-        @click.self="closeDialog"
-      >
-        <Transition name="scale">
-          <div
-            v-if="visible"
-            class="html-viewer-dialog"
+    <Dialog
+      class="html-viewer-dialog"
+      :visible="visible"
+      size="large"
+      :close-on-escape="mainCloseOnEscape"
+      dismissable-mask
+      @update:visible="handleMainVisibleChange"
+    >
+      <!-- 头部：标题 + 模式切换 / 保存（关闭由共享 Dialog 在动作区最后渲染） -->
+      <template #header="{ headerId }">
+        <DialogHeading
+          :title="t.title"
+          :title-id="headerId"
+        >
+          <template #icon>
+            <Icon
+              icon="mdi:web"
+              height="16"
+            />
+          </template>
+        </DialogHeading>
+      </template>
+      <template #header-actions>
+        <div class="mode-switcher">
+          <button
+            v-for="m in modes"
+            :key="m.key"
+            class="mode-btn"
+            :class="{ active: viewMode === m.key }"
+            :title="m.label"
+            @click="viewMode = m.key"
           >
-            <!-- 头部 -->
-            <div class="dialog-header">
-              <div class="header-title">
-                <IconWrapper
-                  name="browser"
-                  :size="22"
-                />
-                <h2>{{ t.title }}</h2>
-              </div>
-              <div class="header-actions">
-                <div class="mode-switcher">
-                  <button
-                    v-for="m in modes"
-                    :key="m.key"
-                    class="mode-btn"
-                    :class="{ active: viewMode === m.key }"
-                    :title="m.label"
-                    @click="viewMode = m.key"
-                  >
-                    {{ m.label }}
-                  </button>
-                </div>
-                <Button
-                  icon="add"
-                  variant="primary"
-                  size="xsmall"
-                  @click="openSaveModal"
-                >
-                  {{ t.saveSnippet }}
-                </Button>
-                <Button
-                  icon="close"
-                  variant="ghost"
-                  size="xsmall"
-                  @click="closeDialog"
-                />
-              </div>
-            </div>
+            {{ m.label }}
+          </button>
+        </div>
+        <Button
+          icon="add"
+          variant="primary"
+          size="xsmall"
+          @click="openSaveModal"
+        >
+          {{ t.saveSnippet }}
+        </Button>
+      </template>
 
-            <!-- 内容区 -->
-            <div class="dialog-body">
-              <div class="content-area">
-                <HtmlSourcePanel
-                  v-if="viewMode === 'source' || viewMode === 'split'"
-                  v-model="htmlContent"
-                  :split="viewMode === 'split'"
-                  :is-json-formatted="isJsonFormatted"
-                  :i18n="t"
-                  @copy-source="clipboard.copySource"
-                  @copy-rendered="clipboard.copyRenderedContent"
-                  @copy-text-table="clipboard.copyAsTextTable"
-                  @format-html="formatHtml"
-                  @normalize-widths="normalizeContentWidths"
-                  @format-json="formatJsonContent"
-                />
-                <HtmlPreviewPanel
-                  v-if="viewMode === 'preview' || viewMode === 'split'"
-                  ref="previewPanelRef"
-                  :preview-html="previewHtml"
-                  :split="viewMode === 'split'"
-                  :is-json-formatted="isJsonFormatted"
-                  @copy-json-html="copyFormattedJsonHtml"
-                  @copy-rendered="clipboard.copyRenderedContent"
-                  @copy-text-table="clipboard.copyAsTextTable"
-                  @copy-image="clipboard.copyAsImage"
-                  @revert-json="isJsonFormatted = false"
-                />
-              </div>
-            </div>
-
-            <!-- 底部：片段库入口 -->
-            <div class="dialog-footer">
-              <Button
-                variant="ghost"
-                size="xsmall"
-                @click="showSnippetLibrary = true"
-              >
-                <IconWrapper
-                  name="folder"
-                  :size="14"
-                />
-                {{ t.snippetLibrary }} ({{ snippetCount }})
-              </Button>
-              <div class="footer-info">
-                <span
-                  v-if="htmlContent"
-                  class="content-size"
-                >{{ contentSizeLabel }}</span>
-              </div>
-            </div>
-          </div>
-        </Transition>
+      <!-- 内容区：保留原 .dialog-body，由它负责内边距与滚动 -->
+      <div class="dialog-body">
+        <div class="content-area">
+          <HtmlSourcePanel
+            v-if="viewMode === 'source' || viewMode === 'split'"
+            v-model="htmlContent"
+            :split="viewMode === 'split'"
+            :is-json-formatted="isJsonFormatted"
+            :i18n="t"
+            @copy-source="clipboard.copySource"
+            @copy-rendered="clipboard.copyRenderedContent"
+            @copy-text-table="clipboard.copyAsTextTable"
+            @format-html="formatHtml"
+            @normalize-widths="normalizeContentWidths"
+            @format-json="formatJsonContent"
+          />
+          <HtmlPreviewPanel
+            v-if="viewMode === 'preview' || viewMode === 'split'"
+            ref="previewPanelRef"
+            :preview-html="previewHtml"
+            :split="viewMode === 'split'"
+            :is-json-formatted="isJsonFormatted"
+            @copy-json-html="copyFormattedJsonHtml"
+            @copy-rendered="clipboard.copyRenderedContent"
+            @copy-text-table="clipboard.copyAsTextTable"
+            @copy-image="clipboard.copyAsImage"
+            @revert-json="isJsonFormatted = false"
+          />
+        </div>
       </div>
-    </Transition>
+
+      <!-- 底部：片段库入口 -->
+      <template #footer>
+        <div class="dialog-footer">
+          <Button
+            variant="ghost"
+            size="xsmall"
+            @click="showSnippetLibrary = true"
+          >
+            <IconWrapper
+              name="folder"
+              :size="14"
+            />
+            {{ t.snippetLibrary }} ({{ snippetCount }})
+          </Button>
+          <div class="footer-info">
+            <span
+              v-if="htmlContent"
+              class="content-size"
+            >{{ contentSizeLabel }}</span>
+          </div>
+        </div>
+      </template>
+    </Dialog>
   </Teleport>
 
-  <!-- 子组件弹窗 -->
-  <SnippetEditModal
-    v-model:visible="showEditModal"
-    :snippet="editingSnippet"
-    :categories="categories"
-    :default-content="htmlContent"
-    @save="handleSaveEdit"
-  />
+  <!--
+    子组件弹窗：按层级从低到高排列（片段库 → 编辑 → 分类），
+    三者 Teleport 到 body 后的 DOM 顺序即视觉叠放与 Esc 优先级（分类 > 编辑 > 片段库）。
+  -->
   <SnippetLibrary
     v-model:visible="showSnippetLibrary"
     :snippets="snippets"
     :categories="categories"
+    :close-on-escape="!showCategoryManager && !showEditModal"
     @load-snippet="loadSnippet"
     @edit-snippet="editSnippet"
     @delete-snippet="deleteSnippet"
     @create-snippet="openCreateSnippet"
     @manage-categories="showCategoryManager = true"
+  />
+  <SnippetEditModal
+    :visible="showEditModal"
+    :snippet="editingSnippet"
+    :categories="categories"
+    :default-content="htmlContent"
+    :close-on-escape="!showCategoryManager"
+    @update:visible="handleEditVisibleChange"
+    @save="handleSaveEdit"
   />
   <CategoryManager
     v-model:visible="showCategoryManager"
@@ -136,6 +136,7 @@
 
 <script setup lang="ts">
 import type { HtmlSnippet } from "./types"
+import { Icon } from "@iconify/vue"
 import { showMessage } from "siyuan"
 import {
   computed,
@@ -145,6 +146,8 @@ import {
   watch,
 } from "vue"
 import Button from "@/components/Button.vue"
+import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import IconWrapper from "@/components/IconWrapper.vue"
 import { usePlugin } from "@/main"
 import { copyToClipboard } from "@/utils/domUtils"
@@ -199,6 +202,11 @@ const showCategoryManager = ref(false)
 const editingSnippet = ref<HtmlSnippet | null>(null)
 const snippets = ref<HtmlSnippet[]>([])
 const categories = ref([...DEFAULT_CATEGORIES])
+
+/** 最上层子弹窗可见时主弹窗不再响应 Esc，还原原有「一次只关最上层」的优先级 */
+const mainCloseOnEscape = computed(() =>
+  !showCategoryManager.value && !showEditModal.value && !showSnippetLibrary.value,
+)
 
 const snippetCount = computed(() => snippets.value.length)
 const contentSizeLabel = computed(() => {
@@ -370,14 +378,15 @@ function closeDialog() {
   emit("close")
 }
 
-function handleKeyDown(event: KeyboardEvent) {
-  if (!props.visible) return
-  if (event.key === "Escape") {
-    if (showCategoryManager.value) showCategoryManager.value = false
-    else if (showEditModal.value) { showEditModal.value = false; editingSnippet.value = null }
-    else if (showSnippetLibrary.value) showSnippetLibrary.value = false
-    else closeDialog()
-  }
+/** 共享 Dialog 的关闭请求（遮罩 / 关闭按钮 / Esc）统一回到原有 closeDialog 流程 */
+function handleMainVisibleChange(next: boolean): void {
+  if (!next) closeDialog()
+}
+
+/** 编辑弹窗关闭时同步清空编辑目标（沿用原 Esc 关闭路径的行为） */
+function handleEditVisibleChange(next: boolean): void {
+  showEditModal.value = next
+  if (!next) editingSnippet.value = null
 }
 
 function handleOpenHtmlViewer(event: CustomEvent) {
@@ -390,13 +399,11 @@ watch(() => props.visible, async (newVal) => {
 })
 
 onMounted(() => {
-  document.addEventListener("keydown", handleKeyDown)
   window.addEventListener("openHtmlViewer", handleOpenHtmlViewer as EventListener)
 })
 
 onUnmounted(() => {
   clearPreviewTimer()
-  document.removeEventListener("keydown", handleKeyDown)
   window.removeEventListener("openHtmlViewer", handleOpenHtmlViewer as EventListener)
 })
 </script>

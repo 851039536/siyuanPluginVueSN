@@ -1,50 +1,27 @@
 /**
  * 解密对话框 — Codex 风格
  * 边框优先（禁用 box-shadow 作主要样式），全局设计 Token
+ *
+ * 弹窗外壳（遮罩 / 定位 / 标题栏 / 关闭 / 过渡 / Esc / 焦点归还）由共享 Dialog 承担；
+ * Dialog 的 class 落到 .si-dialog 面板，这里只覆盖宽度与保留槽位内原有布局。
  */
 @use "@/variables.scss" as *;
 
-// 遮罩层
-.decrypt-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 10000;
-  /* 父容器 .plugin-app-main 设置了 pointer-events: none，
-     需在遮罩层重新启用，否则点击事件无法触发关闭 */
-  pointer-events: auto;
+// 保留原面板宽度 500px、90% 上限、80vh 高度上限与圆角
+:deep(.si-dialog.decrypt-dialog) {
+  --si-dialog-width: 500px;
+  max-width: 90vw;
+  max-height: 80vh;
+  border-radius: $r-lg;
 }
 
-// 对话框主体（边框 + 圆角，禁用 box-shadow）
-.decrypt-dialog {
-  background: var(--b3-theme-background);
-  border: 1px solid var(--b3-border-color);
-  border-radius: $r-lg;
+// 内容区沿用原面板的 24px 内边距；滚动仍由共享 .si-dialog__content 承担
+:deep(.si-dialog.decrypt-dialog .si-dialog__content) {
   padding: $s-6;
-  max-width: 500px;
-  width: 90%;
-  max-height: 80vh;
-  overflow-y: auto;
 }
 
 .dialog-section {
   margin-bottom: $s-5;
-}
-
-.dialog-title {
-  margin: 0 0 $s-2 0;
-  font-size: $t-lg;
-  font-weight: $fw-semibold;
-  color: var(--b3-theme-on-background);
-  display: flex;
-  align-items: center;
-  gap: $s-2;
 }
 
 .dialog-desc {

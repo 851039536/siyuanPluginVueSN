@@ -1,6 +1,9 @@
 /**
  * 谐音对话框样式 - 优化版本
  * 使用公共样式变量和混合宏
+ *
+ * 弹窗外壳（遮罩 / 定位 / 层级 / 过渡 / Esc / 焦点归还）由共享 Dialog 承担；
+ * Dialog 的 class 落到 .si-dialog 面板，这里只覆盖宽度并保留槽位内原有 body / footer 布局。
  */
 
 @use "../styles" as ft;
@@ -10,29 +13,19 @@
 // $r-base 已移至全局 @/variables.scss，此处不再重复定义
 
 // ========================================
-// 遮罩层和对话框主体
+// 主弹窗：宽度覆盖 + 内容区 / 页脚由原 wrapper 负责
 // ========================================
-.pronunciation-overlay {
-  @include ft.dialog-overlay;
+:deep(.si-dialog.pronunciation-dialog) {
+  --si-dialog-width: 500px;
+  max-height: 85vh;
 }
 
-.pronunciation-dialog {
-  @include ft.dialog-container(500px);
-}
-
-// ========================================
-// 对话框头部
-// ========================================
-.dialog-header {
-  @include ft.dialog-header(true);
-}
-
-.dialog-title {
-  @include ft.dialog-title(true);
-}
-
-.dialog-icon {
-  @include ft.dialog-icon(22px, true);
+// 内容区 padding 归零：滚动与间距交给原有 .dialog-body（保留原内部类名）
+:deep(.si-dialog.pronunciation-dialog .si-dialog__content) {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
 }
 
 // ========================================
@@ -41,6 +34,7 @@
 .dialog-body {
   @include ft.dialog-body;
   @include ft.custom-scrollbar;
+  min-height: 0;
 }
 
 // ========================================
@@ -164,37 +158,35 @@
 // 对话框底部
 // ========================================
 .dialog-footer {
-  @include ft.dialog-footer;
+  display: flex;
   justify-content: flex-end;
+  gap: g.$s-3;
+  width: 100%;
+
+  @media (max-width: ft.$breakpoint-sm) {
+    flex-direction: column;
+    gap: g.$s-2;
+  }
 }
 
 // ========================================
 // 添加到单词本对话框
 // ========================================
-.add-card-overlay {
-  @include ft.dialog-overlay;
-  z-index: ft.$z-dropdown;
+:deep(.si-dialog.add-card-dialog) {
+  --si-dialog-width: 380px;
 }
 
-.add-card-dialog {
-  @include ft.dialog-container(380px);
-}
-
-.add-card-header {
-  @include ft.flex-between;
-  padding: g.$s-3 g.$s-4;
-  border-bottom: 1px solid var(--b3-theme-surface-lighter);
-  background: var(--b3-theme-surface);
-
-  h4 {
-    margin: 0;
-    font-size: g.$t-sm;
-    font-weight: g.$fw-semibold;
-    color: var(--b3-theme-on-background);
-  }
+:deep(.si-dialog.add-card-dialog .si-dialog__content) {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
 }
 
 .add-card-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
   padding: g.$s-4;
   @include ft.flex-column(g.$s-3);
 }
@@ -232,7 +224,5 @@
   display: flex;
   justify-content: flex-end;
   gap: g.$s-3;
-  padding: g.$s-3 g.$s-4;
-  border-top: 1px solid var(--b3-theme-surface-lighter);
-  background: var(--b3-theme-surface);
+  width: 100%;
 }

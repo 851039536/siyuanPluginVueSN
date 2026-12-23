@@ -3,32 +3,42 @@
 @use "./mixins" as *;
 @use "./ReviewHost.scss";
 
-.gp-dialog.rcd-dialog {
+.si-dialog.rcd-dialog {
   // 720px 是两侧共用值：新增的文件面板/总览在该宽度下仍能容纳路径 + 两侧行数，
   // 不因桌面端更宽而把插件 Dock 的弹窗基线一起抬高（宿主宽度差异不上移）。
-  width: 720px;
-  max-width: 94vw;
+  --si-dialog-width: min(720px, 94vw);
   // 新增的「总览 + 建议 + 文件面板」会把内容拉长：弹窗整体限高、正文独立滚动，
   // 保证底部合并入口始终可见（否则窄屏下按钮被挤出视口，用户以为没有合并入口）。
   max-height: 86vh;
-  display: flex;
-  flex-direction: column;
 
+  // 内容与页脚沿用原 .gp-dialog-body / .gp-dialog-footer 的内边距，共享槽位不再叠加一层
+  .si-dialog__content {
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .si-dialog__footer {
+    padding: 0;
+  }
+
+  // 正文是唯一滚动容器（长列表独立滚动，页脚合并入口始终可见）
   .gp-dialog-body {
+    flex: 1;
     min-height: 0;
     overflow-y: auto;
   }
 }
 
 // 同一窗体切到「改动审阅」下钻页时变宽变高：左侧目录树 + 右侧连续流需要横向空间
-.gp-dialog.rcd-dialog.rcd-dialog--wide {
-  width: min(1280px, 96vw);
-  max-width: 96vw;
+.si-dialog.rcd-dialog.rcd-dialog--wide {
+  --si-dialog-width: min(1280px, 96vw);
   height: min(900px, 90vh);
   max-height: 90vh;
 }
 
-.gp-dialog.rcd-dialog.rcd-dialog--wide .gp-dialog-body.rcd-body--review {
+.rcd-dialog--wide .gp-dialog-body.rcd-body--review {
   display: flex;
   flex: 1;
   gap: $s-2;

@@ -4,34 +4,23 @@
   <Teleport to="body">
     <Dialog
       :visible="visible"
-      :closable="false"
       size="large"
       @update:visible="emit('update:visible', $event)"
     >
-      <!-- 自定义标题栏：图标 + 标题 + 项目 / 对比区间，关闭按钮由这里显式渲染 -->
+      <!-- 标题栏：图标 + 标题 + 项目 / 对比区间；关闭由共享 Dialog 承担 -->
       <template #header="{ headerId }">
-        <div class="gp-compare__title-row">
-          <Icon
-            icon="mdi:file-compare"
-            height="12"
-          />
-          <span
-            :id="headerId"
-            class="gp-compare__title"
-          >{{ i18n.compareTitle }}</span>
-          <span
-            class="gp-compare__title-context"
-            :title="headerContext"
-          >{{ headerContext }}</span>
-        </div>
-        <Button
-          variant="ghost"
-          size="xsmall"
-          dense
-          icon="close"
-          :title="i18n.close"
-          @click="emit('update:visible', false)"
-        />
+        <DialogHeading
+          :title="i18n.compareTitle"
+          :title-id="headerId"
+          :context="headerContext"
+        >
+          <template #icon>
+            <Icon
+              icon="mdi:file-compare"
+              height="12"
+            />
+          </template>
+        </DialogHeading>
       </template>
       <div class="gp-compare">
         <!-- 左栏：对比范围 / 提交列表 / 文件清单 -->
@@ -264,6 +253,7 @@ import Button from "@/components/Button.vue"
 import Checkbox from "@/components/Checkbox.vue"
 import Select from "@/components/Select.vue"
 import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import DiffLines from "../common/DiffLines.vue"
 
 const props = defineProps<{

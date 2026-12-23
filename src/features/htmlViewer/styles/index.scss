@@ -2,66 +2,43 @@
 @use "@/components/kit/transitions";
 
 // HTML展示功能样式（非 scoped，子组件共享类名）
-
-.html-viewer-overlay {
-  @include si-overlay(99999);
-
-  &.modal-overlay {
-    z-index: 10001;
-  }
-}
-
-.html-viewer-dialog {
-  background: var(--b3-theme-surface);
-  border-radius: $r-lg;
-  width: 90vw;
-  max-width: 1100px;
-  height: 80vh;
-  max-height: 750px;
-  display: flex;
-  flex-direction: column;
-  border: 1px solid rgba(0, 0, 0, 0.1);
-  overflow: hidden;
+//
+// 弹窗外壳（遮罩 / 定位 / 层级 / 过渡 / Esc / 焦点归还）由共享 Dialog 承担；
+// Dialog 的 class 落到 .si-dialog 面板，这里只做宽度与高度映射。
+.si-dialog-mask .si-dialog.html-viewer-dialog {
+  --si-dialog-width: min(90vw, 1100px);
+  height: min(80vh, 750px);
+  max-height: min(80vh, 750px);
 
   &.small {
-    width: 480px;
+    --si-dialog-width: 480px;
     height: auto;
     max-height: 80vh;
   }
 
   &.category-manager {
-    width: 520px;
+    --si-dialog-width: 520px;
     height: auto;
     max-height: 70vh;
   }
 }
 
-.dialog-header {
+// 内容区 padding 归零：由原有 .dialog-body 负责内边距与滚动（保留原内部类名）
+.si-dialog-mask .si-dialog.html-viewer-dialog .si-dialog__content {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: $s-px14 $s-5;
-  border-bottom: 1px solid var(--b3-theme-background-light);
-  flex-shrink: 0;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
 
-  .header-title {
-    display: flex;
-    align-items: center;
-    gap: $s-px10;
+// 页脚沿用共享 .si-dialog__footer 的描边 / 底色 / 右对齐，只保留原紧凑内边距
+.si-dialog-mask .si-dialog.html-viewer-dialog .si-dialog__footer {
+  padding: $s-px10 $s-5;
+}
 
-    h2 {
-      margin: 0;
-      font-size: $t-base;
-      font-weight: $fw-semibold;
-      color: var(--b3-theme-on-surface);
-    }
-  }
-
-  .header-actions {
-    display: flex;
-    align-items: center;
-    gap: $s-2;
-  }
+// 头部动作区：模式切换与保存按钮之间恢复原 8px 间距
+.si-dialog-mask .si-dialog.html-viewer-dialog .si-dialog__header-actions {
+  gap: $s-2;
 }
 
 .mode-switcher {
@@ -92,8 +69,9 @@
   }
 }
 
-.dialog-body {
+.html-viewer-dialog .dialog-body {
   flex: 1;
+  min-height: 0;
   overflow: auto;
   padding: $s-4 $s-5;
 }
@@ -164,13 +142,11 @@
   background: $c-bg;
 }
 
-.dialog-footer {
+.html-viewer-dialog .dialog-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: $s-px10 $s-5;
-  border-top: 1px solid var(--b3-theme-background-light);
-  flex-shrink: 0;
+  width: 100%;
 
   .footer-info {
     display: flex;

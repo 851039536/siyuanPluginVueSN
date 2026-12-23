@@ -1,39 +1,27 @@
-// 引用详情弹窗样式：文档分组 + 命中片段列表。
+// 引用详情弹窗样式：文档分组 + 命中片段列表（外壳/标题栏/关闭/页脚由共享 Dialog 承担）。
 @use "../styles/_mixins.scss" as *;
 @use "@/variables.scss" as *;
 
+// 保持原有宽度；标题 + 路径上下文由 DialogHeading 排布
+:deep(.si-dialog.rm-refs) {
+  --si-dialog-pad: #{$s-3};
+  --si-dialog-width: min(92vw, 560px);
+}
+
+// 内容区纵向 flex + 去默认内边距：由原 body wrapper 负责滚动
+:deep(.rm-refs .si-dialog__content) {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+// 页脚：引用计数居左、操作按钮居右（沿用原 space-between 布局）
+:deep(.rm-refs .si-dialog__footer) {
+  justify-content: space-between;
+}
+
 .rm-refs {
-  @include dialog-mask;
-
-  &__panel {
-    @include rm-dialog-panel(560px);
-  }
-
-  &__header {
-    @include rm-dialog-header;
-  }
-
-  &__titles {
-    display: flex;
-    flex-direction: column;
-    gap: $s-px2;
-    min-width: 0;
-  }
-
-  &__title {
-    @include rm-dialog-title;
-  }
-
-  &__path {
-    @include text-ellipsis;
-    font-size: $t-2xs;
-    color: var(--b3-theme-on-surface-light);
-  }
-
-  &__close {
-    @include dialog-close-btn;
-  }
-
   &__body {
     @include rm-dialog-body;
     display: flex;
@@ -111,11 +99,6 @@
     @include text-ellipsis;
   }
 
-  &__footer {
-    @include rm-dialog-footer;
-    justify-content: space-between;
-  }
-
   &__actions {
     display: flex;
     align-items: center;
@@ -131,4 +114,3 @@
     @include rm-dialog-btn;
   }
 }
-

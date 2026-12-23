@@ -4,35 +4,24 @@
   <Teleport to="body">
     <Dialog
       :visible="true"
-      :closable="false"
       size="large"
       :style="dialogStyle"
       @update:visible="emit('close')"
     >
-      <!-- 自定义标题栏：图标 + 标题 + 区间摘要 + 关闭（默认标题栏放不下区间信息） -->
+      <!-- 标题栏：图标 + 标题 + 区间摘要；关闭由共享 Dialog 承担 -->
       <template #header="{ headerId }">
-        <div class="gp-rb__title-row">
-          <Icon
-            icon="mdi:source-branch-sync"
-            height="12"
-          />
-          <span
-            :id="headerId"
-            class="gp-rb__title"
-          >{{ i18n.rebaseTitle }}</span>
-          <span
-            v-if="!initError && rows.length"
-            class="gp-rb__title-range"
-          >{{ i18n.rebaseRangeValue.replace("{0}", String(rows.length)).replace("{1}", baseLabel) }}</span>
-        </div>
-        <Button
-          variant="ghost"
-          size="xsmall"
-          dense
-          icon="close"
-          :title="i18n.close"
-          @click="emit('close')"
-        />
+        <DialogHeading
+          :title="i18n.rebaseTitle"
+          :title-id="headerId"
+          :context="!initError && rows.length ? i18n.rebaseRangeValue.replace('{0}', String(rows.length)).replace('{1}', baseLabel) : ''"
+        >
+          <template #icon>
+            <Icon
+              icon="mdi:source-branch-sync"
+              height="12"
+            />
+          </template>
+        </DialogHeading>
       </template>
 
       <div class="gp-rb">
@@ -275,6 +264,7 @@ import {
 import { getErrorMessage } from "@/utils/stringUtils"
 import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import Select from "@/components/Select.vue"
 import Textarea from "@/components/Textarea.vue"
 import { useCardServices } from "../../composables/useCardServices"

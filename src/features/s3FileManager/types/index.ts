@@ -94,6 +94,12 @@ export const FILE_OP_CONCURRENCY = 4
 /** 上传/下载传输并发数（带宽易饱和，用小并发） */
 export const TRANSFER_CONCURRENCY = 2
 
+/** 文件管理器的大文件分片阈值（低于共享层默认 100MB，避免整份文件常驻内存） */
+export const FILE_MANAGER_MULTIPART_THRESHOLD = 16 * 1024 * 1024
+
+/** 单个大文件的分片并发数（每片独立 Buffer，内存按此上限增长） */
+export const FILE_MANAGER_PART_CONCURRENCY = 2
+
 /** 大目录增量渲染批大小（超出后显示"加载更多"） */
 export const RENDER_BATCH_SIZE = 200
 

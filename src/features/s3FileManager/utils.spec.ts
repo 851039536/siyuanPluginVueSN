@@ -11,6 +11,7 @@ import {
   buildEntries,
   buildFailDetail,
   compareEntries,
+  isPrefixWithin,
   isValidEntryName,
   joinPrefix,
   nameFromKey,
@@ -188,5 +189,14 @@ describe("compareEntries（排序比较器）", () => {
   it("同值回退到名称 localeCompare（numeric）", () => {
     const a2 = { ...fileA, size: 1 }
     expect(compareEntries(a2, fileB, "size", true)).toBeLessThan(0)
+  })
+})
+
+describe("isPrefixWithin（目录缓存精准失效）", () => {
+  it("相同前缀与其后代命中，兄弟目录不命中", () => {
+    expect(isPrefixWithin("a/b/", "a/")).toBe(true)
+    expect(isPrefixWithin("a/", "a/")).toBe(true)
+    expect(isPrefixWithin("ab/", "a/")).toBe(false)
+    expect(isPrefixWithin("a/b/", "a/b/c/")).toBe(false)
   })
 })

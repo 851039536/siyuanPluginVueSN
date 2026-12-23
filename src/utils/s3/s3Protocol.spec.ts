@@ -8,8 +8,11 @@ import { S3_ERROR_SUMMARY_MAX_LENGTH } from "./errorText"
 import {
   amzDate,
   buildCompleteMultipartBody,
+  buildDeleteObjectsBody,
   dateStamp,
   formatS3Error,
+  md5Base64,
+  parseDeleteObjectsXml,
   parseListDirXml,
   parseListObjectsXml,
   parseS3Error,
@@ -526,5 +529,41 @@ describe("sortQueryString", () => {
   it("排序为稳定字典序（大小写敏感，`Z` 先于 `a`）", () => {
     // JS 默认 sort 按 UTF-16 码元，大写字母码元小于小写
     expect(sortQueryString("a=1&Z=2")).toBe("Z=2&a=1")
+  })
+})
+
+// ========== DeleteObjects ==========
+
+describe("DeleteObjects XML", () => {
+  it("构造 Quiet 请求体并转义 key 中的 XML 特殊字符", () => {
+    const xml = buildDeleteObjectsBody(["a&b/<c>.txt", "normal.txt"])
+    expect(xml).toContain("<Quiet>true</Quiet>")
+    expect(xml).toContain("<Key>a&amp;b/&lt;c&gt;.txt</Key>")
+    expect(xml).toContain("<Key>normal.txt</Key>")
+    expect(xml).not.toContain("<Key>a&b")
+  })
+
+  it("拒绝空批次与超过 1000 个 key 的批次", () => {
+    expect(() => buildDeleteObjectsBody([])).toThrow(/at least one key/)
+    expect(() => buildDeleteObjectsBody(Array.from({ length: 1001 }, (_, i) => `k${i}`))).toThrow(/at most 1000/)
+  })
+
+  it("解析 200 响应中的逐 key 错误，且保留空 key 的整批错误", () => {
+    const xml = `<DeleteResult>
+      <Deleted><Key>ok.txt</Key></Deleted>
+      <Error><Key>bad&amp;key</Key><Code>AccessDenied</Code><Message>Denied</Message></Error>
+      <Error><Code>InternalError</Code><Message>Whole batch failed</Message></Error>
+    </DeleteResult>`
+    const result = parseDeleteObjectsXml(xml)
+    expect(result.deleted).toEqual(["ok.txt"])
+    expect(result.errors).toHaveLength(2)
+    expect(result.errors[0]).toMatchObject({ key: "bad&key", code: "AccessDenied", message: "Denied" })
+    expect(result.errors[1].key).toBe("")
+    expect(result.errors[1].code).toBe("InternalError")
+  })
+
+  it("Content-MD5 为请求体的 base64 MD5", () => {
+    const body = buildDeleteObjectsBody(["测试.txt"])
+    expect(md5Base64(body)).toBe(createHash("md5").update(body).digest("base64"))
   })
 })

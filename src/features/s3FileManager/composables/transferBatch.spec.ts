@@ -101,6 +101,30 @@ describe("runTransferBatch", () => {
     expect(result.failed).toEqual([])
   })
 
+  it("在途任务被硬取消抛出 AbortError：不计失败、不计成功", async () => {
+    const errors: unknown[] = []
+    const { report } = collector()
+    let cancelled = false
+    const result = await runTransferBatch(
+      [task("a", async () => {
+        cancelled = true
+        const err = new Error("cancelled")
+        err.name = "AbortError"
+        throw err
+      })],
+      {
+        label: "下载中",
+        isCancelled: () => cancelled,
+        report,
+        onTaskError: (_task, err) => errors.push(err),
+      },
+    )
+
+    expect(result.failed).toEqual([])
+    expect(result.successCount).toBe(0)
+    expect(errors).toEqual([])
+  })
+
   it("并发任务的字节分数求和后参与进度，避免进度回退", async () => {
     let release: (() => void) | undefined
     const gate = new Promise<void>((resolve) => { release = resolve })

@@ -13,7 +13,7 @@ import { getErrorMessage } from "@/utils/stringUtils"
 import type { S3Entry, SortField } from "../types"
 import { MAX_CACHE_DIRS, RENDER_BATCH_SIZE } from "../types"
 import {
-  buildEntries, compareEntries, normalizeListing,
+  buildEntries, compareEntries, isPrefixWithin, normalizeListing,
   parentPrefix, prefixFromSegments, relativeSegments,
 } from "../utils"
 
@@ -143,7 +143,7 @@ export function useS3Entries(deps: {
       // delimiter 被静默忽略时（OpenList 等代理返回扁平递归结果）listDir 本身就能成功返回，
       // normalizeListing 会把嵌套对象折回当前层 —— 无需切换到更重的 client.list 全量路径
       const { files, folders } = normalizeListing(
-        listing ?? { files: await client.list(prefix), folders: [] },
+        listing ?? { files: await client.list(prefix, { failOnIncomplete: true }), folders: [] },
         prefix,
       )
 
@@ -183,9 +183,21 @@ export function useS3Entries(deps: {
     return loadDir(currentPrefix.value, true)
   }
 
-  /** 失效全部目录缓存（写操作后调用） */
-  function invalidateCache(): void {
-    cache.clear()
+  /**
+   * 失效目录缓存。
+   * 不传前缀 = 清空全部（切换连接/根目录）；传前缀 = 只删该目录及其后代缓存，
+   * 避免复制到其他目录或一次小改动就把整个 LRU 清空。
+   */
+  function invalidateCache(prefixes?: string[]): void {
+    if (!prefixes || prefixes.length === 0) {
+      cache.clear()
+      return
+    }
+    for (const cachedPrefix of [...cache.keys()]) {
+      if (prefixes.some((prefix) => isPrefixWithin(cachedPrefix, prefix))) {
+        cache.delete(cachedPrefix)
+      }
+    }
   }
 
   /** 重置 delimiter 能力探测（切换 endpoint/bucket 后旧探测结果不再适用） */

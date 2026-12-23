@@ -8,7 +8,13 @@ import { ref } from "vue"
 import { showMessage } from "siyuan"
 import type { S3Client } from "@/utils/s3/s3Client"
 import { copyObject, createFolder } from "@/utils/s3/s3ObjectOps"
-import { runWithConcurrency } from "@/utils/s3/concurrency"
+import {
+  deleteObjectsBatch,
+  DeleteObjectsUnsupportedError,
+  isDeleteObjectsUnsupported,
+} from "@/utils/s3/s3BatchOps"
+import { isRetryableError, runWithConcurrency, runWithRetries } from "@/utils/s3/concurrency"
+import { MAX_DELETE_OBJECTS_KEYS } from "@/utils/s3/s3Protocol"
 import { summarizeS3ErrorText } from "@/utils/s3/errorText"
 import { getErrorMessage } from "@/utils/stringUtils"
 import type { FileOpLog, FileOpType, S3Entry, S3FileManagerI18n } from "../types"
@@ -26,7 +32,8 @@ export function useS3FileOps(deps: {
   i18n: S3FileManagerI18n
   addLog: (entry: Omit<FileOpLog, "id" | "time" | "hostname">) => void
   /** 写操作完成后回调：失效全部缓存 + 刷新当前目录 */
-  afterMutation: () => Promise<void>
+  /** 写操作完成后回调：仅失效受影响前缀，并在当前目录受影响时刷新 */
+  afterMutation: (affectedPrefixes?: string[]) => Promise<void>
   /** 其他长任务是否进行中（如上传/下载），冲突时拒绝启动本操作 */
   isTransferring: () => boolean
 }) {
@@ -45,7 +52,7 @@ export function useS3FileOps(deps: {
   async function collectKeys(entry: S3Entry): Promise<string[]> {
     if (!entry.isFolder) { return [entry.key] }
     const client = deps.requireClient()
-    const all = await client.list(entry.key)
+    const all = await client.list(entry.key, { failOnIncomplete: true })
     const keys = all.map((f) => f.key)
     // 文件夹占位对象可能不在列举结果中，补入以保证空文件夹也被处理
     if (!keys.includes(entry.key)) { keys.push(entry.key) }
@@ -84,12 +91,15 @@ export function useS3FileOps(deps: {
    * 操作骨架：busy 状态、统一错误提示、日志与刷新。
    * fn 内已自行写日志的失败经 LoggedError 标记，避免 catch 中重复记录。
    */
-  async function runOp(fn: () => Promise<void>): Promise<void> {
+  async function runOp(fn: (markChanged: (...prefixes: string[]) => void) => Promise<void>): Promise<void> {
     if (opBusy.value || deps.isTransferring()) { return }
     opError.value = ""
     opBusy.value = true
+    const changedPrefixes = new Set<string>()
     try {
-      await fn()
+      await fn((...prefixes) => {
+        for (const prefix of prefixes) { changedPrefixes.add(prefix) }
+      })
     } catch (err) {
       const detail = summarizeS3ErrorText(getErrorMessage(err)) || "unknown"
       opError.value = detail
@@ -97,7 +107,8 @@ export function useS3FileOps(deps: {
     } finally {
       opBusy.value = false
       opProgress.value = null
-      await deps.afterMutation()
+      // 只有真正改变了远端前缀才失效缓存/刷新；预检失败不产生额外列举请求
+      if (changedPrefixes.size > 0) { await deps.afterMutation([...changedPrefixes]) }
     }
   }
 
@@ -131,16 +142,73 @@ export function useS3FileOps(deps: {
   async function runCopies(pairs: CopyPair[], label: string): Promise<string[]> {
     const client = deps.requireClient()
     return runBatch(pairs, label, async (pair) => {
-      await copyObject(client, pair.src, pair.dest)
+      const result = await runWithRetries(
+        () => copyObject(client, pair.src, pair.dest),
+        undefined,
+        isRetryableError,
+      )
+      if (!result.ok) { throw result.error }
     })
   }
 
   /** 并发删除 key 列表，返回失败的 key 列表 */
   async function runDeletes(keys: string[], label: string): Promise<string[]> {
     const client = deps.requireClient()
-    return runBatch(keys, label, async (key) => {
-      await client.delete(key)
-    })
+    const uniqueKeys = [...new Set(keys)]
+    const failed: string[] = []
+    const total = uniqueKeys.length
+    let done = 0
+    const updateProgress = (): void => {
+      opProgress.value = { label, done, total }
+    }
+    if (total === 0) { return failed }
+    updateProgress()
+
+    /** 单对象回退：仅用于服务端明确不支持 DeleteObjects 的端点 */
+    const deleteSingleChunk = async (chunk: string[]): Promise<void> => {
+      await runWithConcurrency(chunk, FILE_OP_CONCURRENCY, async (key) => {
+        try {
+          const result = await runWithRetries(
+            () => client.delete(key),
+            undefined,
+            isRetryableError,
+          )
+          if (!result.ok) { throw result.error }
+        } catch {
+          failed.push(key)
+        }
+        done++
+        updateProgress()
+      })
+    }
+
+    for (let offset = 0; offset < total; offset += MAX_DELETE_OBJECTS_KEYS) {
+      const chunk = uniqueKeys.slice(offset, offset + MAX_DELETE_OBJECTS_KEYS)
+      if (isDeleteObjectsUnsupported(client)) {
+        await deleteSingleChunk(chunk)
+        continue
+      }
+
+      let batchFailed: string[] = []
+      const result = await runWithRetries(async () => {
+        const response = await deleteObjectsBatch(client, chunk)
+        batchFailed = response.failed.map((error) => error.key)
+      }, undefined, (err) => !(err instanceof DeleteObjectsUnsupportedError) && isRetryableError(err))
+
+      if (!result.ok) {
+        if (result.error instanceof DeleteObjectsUnsupportedError) {
+          await deleteSingleChunk(chunk)
+          continue
+        }
+        // 整批请求失败：把该批全部记入失败清单，后续批次仍继续
+        failed.push(...chunk)
+      } else {
+        failed.push(...batchFailed)
+      }
+      done += chunk.length
+      updateProgress()
+    }
+    return failed
   }
 
   /** 批量条目名摘要（单条用名称，多条用数量） */
@@ -175,10 +243,11 @@ export function useS3FileOps(deps: {
 
   /** 新建文件夹（名称合法性由调用方 FmNameDialog 校验） */
   async function createNewFolder(parentDirPrefix: string, name: string): Promise<void> {
-    await runOp(async () => {
+    await runOp(async (markChanged) => {
       const client = deps.requireClient()
       try {
         await createFolder(client, joinPrefix(parentDirPrefix, name.trim(), true))
+        markChanged(parentDirPrefix)
         deps.addLog({ type: "createFolder", action: i18n.actionCreateFolder, fileName: name.trim(), success: true })
         showMessage(i18n.createFolderSuccess, 2000, "info")
       } catch (err) {
@@ -190,13 +259,14 @@ export function useS3FileOps(deps: {
 
   /** 重命名（复制到新名 → 全部成功后删除源） */
   async function renameEntry(entry: S3Entry, newName: string): Promise<void> {
-    await runOp(async () => {
+    await runOp(async (markChanged) => {
       const parent = parentPrefix(entry.key)
       const trimmed = newName.trim()
       try {
         // 借用 buildCopyPairs：key 仍为旧路径（源），name 换新名（目标拼接用）
         const pairs = await buildCopyPairs({ ...entry, name: trimmed }, parent)
         const copyFailed = await runCopies(pairs, i18n.statusCopying)
+        if (pairs.length > copyFailed.length) { markChanged(parent) }
         if (copyFailed.length > 0) {
           logFailure("rename", i18n.actionRename, entry.name, i18n.renameFailed, copyFailed)
           throw new LoggedError(i18n.renameFailed)
@@ -224,9 +294,10 @@ export function useS3FileOps(deps: {
   async function copyEntries(entries: S3Entry[], destPrefix: string): Promise<void> {
     const movable = filterMovableEntries(entries, destPrefix)
     if (!movable) { return }
-    await runOp(async () => {
+    await runOp(async (markChanged) => {
       const pairs = await buildPairs(movable, destPrefix)
       const failed = await runCopies(pairs, i18n.statusCopying)
+      if (pairs.length > failed.length) { markChanged(destPrefix) }
       deps.addLog({
         type: "copy", action: i18n.actionCopy,
         fileName: summarizeNames(movable), itemCount: pairs.length,
@@ -243,14 +314,18 @@ export function useS3FileOps(deps: {
   async function moveEntries(entries: S3Entry[], destPrefix: string): Promise<void> {
     const movable = filterMovableEntries(entries, destPrefix)
     if (!movable) { return }
-    await runOp(async () => {
+    await runOp(async (markChanged) => {
       const pairs = await buildPairs(movable, destPrefix)
       const copyFailed = await runCopies(pairs, i18n.statusCopying)
+      if (pairs.length > copyFailed.length) { markChanged(destPrefix) }
       if (copyFailed.length > 0) {
         logFailure("move", i18n.actionMove, summarizeNames(movable), i18n.moveFailed, copyFailed, pairs.length)
         throw new LoggedError(i18n.moveFailed)
       }
       const deleteFailed = await runDeletes(pairs.map((p) => p.src), i18n.statusDeleting)
+      if (deleteFailed.length < pairs.length) {
+        for (const pair of pairs) { markChanged(parentPrefix(pair.src)) }
+      }
       deps.addLog({
         type: "move", action: i18n.actionMove,
         fileName: summarizeNames(movable), itemCount: pairs.length,
@@ -264,12 +339,15 @@ export function useS3FileOps(deps: {
 
   /** 删除条目（文件夹递归；确认弹窗由调用方处理） */
   async function deleteEntries(entries: S3Entry[]): Promise<void> {
-    await runOp(async () => {
+    await runOp(async (markChanged) => {
       const keySet = new Set<string>()
       for (const entry of entries) {
         for (const key of await collectKeys(entry)) { keySet.add(key) }
       }
       const failed = await runDeletes([...keySet], i18n.statusDeleting)
+      if (failed.length < keySet.size) {
+        for (const entry of entries) { markChanged(parentPrefix(entry.key)) }
+      }
       deps.addLog({
         type: "delete", action: i18n.actionDelete,
         fileName: summarizeNames(entries), itemCount: keySet.size,

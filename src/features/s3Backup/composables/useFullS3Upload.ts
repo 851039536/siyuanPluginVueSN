@@ -27,7 +27,6 @@ import {
   getBaseName,
   makeBackupTimestamp,
   runWithConcurrency,
-  withRetry,
 } from "../utils"
 
 /** 依赖注入：全部来自 index.vue 已有的状态与方法 */
@@ -220,11 +219,11 @@ export function useFullS3Upload(deps: FullS3UploadDeps) {
 
         // 本 worker 已上报的最大百分比（并发 worker 间共享 processedCount 会造成读值竞态，用本地值去重）
         let lastReportedPercent = -1
-        // 上传（带重试，复用 utils.withRetry）与哈希并行执行；上传为磁盘路径流式/分片，不整体 readFile 驻留内存
-        const [uploadResult, hashResult] = await Promise.allSettled([
-          withRetry(
+        // 上传（重试由共享层 uploadFileSmart 内部按文件/分片处理，避免外层再整文件重传）与哈希并行执行
+        const uploadPromise = (async (): Promise<boolean> => {
+          try {
             // 字节级进度：单文件内发送比例折算到总进度（否则单大 ZIP 上传全程 0% 直跳 100%）
-            () => deps.uploadFileSmart(file.fullPath, s3Key, (sent, total) => {
+            await deps.uploadFileSmart(file.fullPath, s3Key, (sent, total) => {
               // 空文件 total 为 0（避免 0/0 得到 NaN）；并发 worker 共享 processedCount 时上限截断到 100
               const fileRatio = total > 0 ? sent / total : 1
               const percent = Math.min(100, Math.round(((processedCount + fileRatio) / files.length) * 100))
@@ -235,19 +234,22 @@ export function useFullS3Upload(deps: FullS3UploadDeps) {
                   percent,
                 }
               }
-            }),
-            `上传失败: ${file.relativePath}`,
-            (error) => {
-              firstUploadFailure ??= {
-                label: file.relativePath,
-                error: getErrorMessage(error),
-              }
-            },
-          ),
+            })
+            return true
+          } catch (error) {
+            firstUploadFailure ??= {
+              label: file.relativePath,
+              error: getErrorMessage(error),
+            }
+            return false
+          }
+        })()
+        const [uploadResult, hashResult] = await Promise.allSettled([
+          uploadPromise,
           backupManager.computeFileHash(file.fullPath),
         ])
 
-        // withRetry 内部已吞异常，失败原因经 onFailure 收集、批末统一输出；此处只判返回值（rejected 分支为防御性保留）
+        // 失败原因已收集到 firstUploadFailure，批末统一输出；此处只判返回值
         if (uploadResult.status === "rejected" || uploadResult.value === false) {
           failedCount++
           processedCount++

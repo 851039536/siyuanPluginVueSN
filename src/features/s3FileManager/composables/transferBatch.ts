@@ -90,8 +90,12 @@ export async function runTransferBatch(
       })
       successCount++
     } catch (err) {
-      deps.onTaskError?.(task, err)
-      failed.push(task.label)
+      const aborted = err instanceof Error && err.name === "AbortError"
+      // 硬取消会中止在途请求：取消导致的 AbortError 不算失败，也不写入失败清单
+      if (!aborted && !deps.isCancelled()) {
+        deps.onTaskError?.(task, err)
+        failed.push(task.label)
+      }
     } finally {
       fractions.delete(task.key)
     }

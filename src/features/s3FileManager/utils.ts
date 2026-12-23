@@ -51,6 +51,11 @@ export function relativeSegments(prefix: string, root: string): string[] {
   return splitPrefixSegments(relative)
 }
 
+/** prefix 是否等于 ancestor 或位于其下（目录缓存失效/当前目录刷新判定共用） */
+export function isPrefixWithin(prefix: string, ancestor: string): boolean {
+  return prefix === ancestor || prefix.startsWith(ancestor)
+}
+
 // ========== 名称校验 ==========
 
 /** 校验文件/文件夹名称合法性（禁止路径分隔符、空名、纯点名） */

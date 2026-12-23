@@ -253,6 +253,7 @@ import { useFmConfirm } from "./composables/useFmConfirm"
 import { useFmPrefs } from "./composables/useFmPrefs"
 import FmToolbar from "./components/FmToolbar.vue"
 import { S3_FM_FIRST_OPEN_EVENT } from "./types"
+import { isPrefixWithin } from "./utils"
 import FmBreadcrumb from "./components/FmBreadcrumb.vue"
 import FmEntryList from "./components/FmEntryList.vue"
 import FmContextMenu from "./components/FmContextMenu.vue"
@@ -322,11 +323,14 @@ function requestClearLogsConfirm(): void {
   })
 }
 
-/** 写操作后：失效缓存 + 刷新 + 清空选中 */
-async function afterMutation(): Promise<void> {
-  invalidateCache()
+/** 写操作后：精准失效受影响前缀；只有当前目录受影响时才重新列举 */
+async function afterMutation(affectedPrefixes?: string[]): Promise<void> {
+  invalidateCache(affectedPrefixes)
   clearSelection()
-  await refresh()
+  if (!affectedPrefixes || affectedPrefixes.length === 0) { return }
+  const current = currentPrefix.value
+  const currentAffected = affectedPrefixes.some((prefix) => isPrefixWithin(current, prefix))
+  if (currentAffected) { await refresh() }
 }
 
 const { opBusy, opProgress, opError, createNewFolder, renameEntry, copyEntries, moveEntries, deleteEntries } = useS3FileOps({

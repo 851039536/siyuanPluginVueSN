@@ -41,6 +41,14 @@ export interface RetryResult {
   error?: unknown
 }
 
+/** 明确不可重试的错误（调用方已判定为永久失败，避免外层重试放大请求） */
+export class NonRetryableError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = "NonRetryableError"
+  }
+}
+
 /** 重试退避策略：首次延迟与抖动幅度 */
 const RETRY_BASE_DELAY_MS = 300
 const RETRY_MAX_DELAY_MS = 3000
@@ -52,11 +60,18 @@ const RETRY_MAX_DELAY_MS = 3000
  * - `S3HttpError` 携带 HTTP 状态码：5xx / 429 服务端侧可重试，403/404 等 4xx 重试不可能成功；
  * - 其余（编程错误等）不重试。
  */
-function isRetryableError(err: unknown): boolean {
+export function isRetryableError(err: unknown): boolean {
+  if (err instanceof NonRetryableError) { return false }
+  if (err instanceof Error && (err.name === "AbortError" || err.name === "NonRetryableError")) { return false }
   if (err instanceof S3HttpError) {
     return err.status >= 500 || err.status === 429
   }
-  // 网络层错误没有 status；S3HttpError 之外的 Error 一律视为传输层可重试
+  // 本地文件系统错误重试通常无意义（文件消失/无权限/磁盘满等）
+  const code = (err as { code?: unknown } | null)?.code
+  if (typeof code === "string" && /^(EACCES|EPERM|ENOENT|EISDIR|ENOTDIR|ENOSPC|EROFS|EEXIST)$/.test(code)) {
+    return false
+  }
+  // 网络层错误没有 status；S3HttpError 之外的 Error 视为传输层可重试
   return true
 }
 

@@ -27,6 +27,11 @@ export function sha256Hex(data: string | Buffer): string {
   return requireCrypto().createHash("sha256").update(data).digest("hex")
 }
 
+/** MD5 哈希，返回 base64 字符串（DeleteObjects 等请求体校验头使用） */
+export function md5Base64(data: string | Buffer): string {
+  return requireCrypto().createHash("md5").update(data).digest("base64")
+}
+
 /** HMAC-SHA256，返回 Buffer */
 export function hmacSha256(key: Buffer | string, data: string): Buffer {
   const keyBuf = typeof key === "string" ? Buffer.from(key, "utf-8") : key
@@ -86,6 +91,16 @@ function unescapeXml(s: string): string {
     .replace(/&quot;/g, "\"")
     .replace(/&apos;/g, "'")
     .replace(/&amp;/g, "&")
+}
+
+/** 转义 XML 文本节点（DeleteObjects 的 Key 可能包含 & < > 等字符） */
+export function escapeXmlText(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;")
 }
 
 /** ListObjects 单页解析结果 */
@@ -199,6 +214,66 @@ export function parseSingleTag(xml: string, tag: string): string {
   const re = new RegExp(`<${tag}>([\\s\\S]*?)<\\/${tag}>`)
   const m = re.exec(xml)
   return m ? unescapeXml(m[1]) : ""
+}
+
+// ========== DeleteObjects XML ==========
+
+/** DeleteObjects 请求体上限（S3 单次请求最多 1000 个 key） */
+export const MAX_DELETE_OBJECTS_KEYS = 1000
+
+/** 构造 DeleteObjects 请求体（Quiet=true，只返回失败项以降低响应体积） */
+export function buildDeleteObjectsBody(keys: string[]): string {
+  if (keys.length === 0) {
+    throw new Error("S3 delete objects requires at least one key")
+  }
+  if (keys.length > MAX_DELETE_OBJECTS_KEYS) {
+    throw new Error(`S3 delete objects accepts at most ${MAX_DELETE_OBJECTS_KEYS} keys per request`)
+  }
+  const objects = keys.map((key) => `  <Object><Key>${escapeXmlText(key)}</Key></Object>`).join("\n")
+  return `<Delete>\n  <Quiet>true</Quiet>\n${objects}\n</Delete>`
+}
+
+/** DeleteObjects 响应中单个失败项 */
+export interface DeleteObjectError {
+  key: string
+  code: string
+  message: string
+}
+
+/** DeleteObjects 响应解析结果（Deleted 仅在服务端未遵守 Quiet 时出现，作为兼容信息保留） */
+export interface DeleteObjectsResult {
+  deleted: string[]
+  errors: DeleteObjectError[]
+}
+
+/**
+ * 解析 DeleteObjects 响应。
+ * 该接口即使 HTTP 200 也可能逐 key 返回 <Error>，调用方必须检查 errors；
+ * 若出现没有 Key 的错误块（整批失败），以空 key 保留，避免被当作成功。
+ */
+export function parseDeleteObjectsXml(xml: string): DeleteObjectsResult {
+  const deleted: string[] = []
+  const errors: DeleteObjectError[] = []
+  const deletedRe = /<Deleted>[\s\S]*?<Key>([\s\S]*?)<\/Key>[\s\S]*?<\/Deleted>/g
+  let deletedMatch: RegExpExecArray | null
+  while ((deletedMatch = deletedRe.exec(xml)) !== null) {
+    deleted.push(unescapeXml(deletedMatch[1]))
+  }
+
+  const errorRe = /<Error>([\s\S]*?)<\/Error>/g
+  let errorMatch: RegExpExecArray | null
+  while ((errorMatch = errorRe.exec(xml)) !== null) {
+    const block = errorMatch[1]
+    const keyMatch = /<Key>([\s\S]*?)<\/Key>/.exec(block)
+    const codeMatch = /<Code>([\s\S]*?)<\/Code>/.exec(block)
+    const messageMatch = /<Message>([\s\S]*?)<\/Message>/.exec(block)
+    errors.push({
+      key: keyMatch ? unescapeXml(keyMatch[1]) : "",
+      code: codeMatch ? compactS3ErrorText(codeMatch[1], 80) : "Unknown",
+      message: messageMatch ? compactS3ErrorText(messageMatch[1]) : summarizeS3ErrorBody(block),
+    })
+  }
+  return { deleted, errors }
 }
 
 /**

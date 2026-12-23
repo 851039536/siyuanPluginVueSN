@@ -5,7 +5,7 @@
  * 与文件夹占位对象创建。独立模块承载以避免 s3Client.ts 突破单文件行数阈值。
  */
 import type { S3Client } from "./s3Client"
-import { MAX_LIST_PAGES } from "./s3Client"
+import { createAbortError, MAX_LIST_PAGES, S3ListingIncompleteError } from "./s3Client"
 import type { NodeResponse } from "./s3Protocol"
 import type { S3FileInfo } from "./types"
 import { parseListDirXml, formatS3Error, parseS3Error, S3HttpError } from "./s3Protocol"
@@ -18,6 +18,13 @@ export interface S3DirListing {
   files: S3FileInfo[]
   /** 子目录前缀（以 / 结尾，如 "photos/2026/"） */
   folders: string[]
+}
+
+export interface S3ListDirOptions {
+  maxPages?: number
+  /** 达到页上限/续传令牌异常时是否抛错；默认抛错，避免把部分结果用于删除等写操作 */
+  failOnIncomplete?: boolean
+  signal?: AbortSignal
 }
 
 /**
@@ -43,18 +50,30 @@ function isDelimiterUnsupported(response: NodeResponse, body: string): boolean {
  * 目录式列举：ListObjects V1 + delimiter=/，仅返回 prefix 直接子层的文件与子目录
  * （沿用 V1 规避 OpenList/Alist 等代理对 V2 的兼容风险），marker 自动翻页聚合
  */
-export async function listDir(client: S3Client, prefix: string): Promise<S3DirListing> {
+export async function listDir(client: S3Client, prefix: string, options: S3ListDirOptions = {}): Promise<S3DirListing> {
   const files: S3FileInfo[] = []
   const folderSet = new Set<string>()
+  const maxPages = options.maxPages ?? MAX_LIST_PAGES
+  const failOnIncomplete = options.failOnIncomplete !== false
+  const seenMarkers = new Set<string>()
   let marker = ""
 
-  for (let page = 0; page < MAX_LIST_PAGES; page++) {
+  for (let page = 0; ; page++) {
+    if (options.signal?.aborted) { throw createAbortError() }
+    if (page >= maxPages) {
+      const message = `S3 list directory exceeded ${maxPages} pages`
+      if (!failOnIncomplete) {
+        console.warn(`[S3] ${message}，返回已收集的 ${files.length} 条（结果可能不完整）`)
+        return { files, folders: [...folderSet] }
+      }
+      throw new S3ListingIncompleteError(message)
+    }
     let query = `delimiter=${encodeURIComponent("/")}&max-keys=1000&prefix=${encodeURIComponent(prefix)}`
     if (marker) {
       query += `&marker=${encodeURIComponent(marker)}`
     }
 
-    const response = await client.sendRequest("GET", "", query)
+    const response = await client.sendRequest("GET", "", query, { signal: options.signal })
     if (!response.ok) {
       const body = await response.text()
       const message = formatS3Error(response, body, "S3 list directory")
@@ -76,14 +95,23 @@ export async function listDir(client: S3Client, prefix: string): Promise<S3DirLi
       folderSet.add(normalized)
     }
 
-    if (!isTruncated || !nextMarker) {
+    if (!isTruncated) {
       return { files, folders: [...folderSet] }
     }
+    if (!nextMarker) {
+      const message = "S3 list directory reported truncation without a continuation marker"
+      if (!failOnIncomplete) {
+        console.warn(`[S3] ${message}，返回已收集的 ${files.length} 条（结果可能不完整）`)
+        return { files, folders: [...folderSet] }
+      }
+      throw new S3ListingIncompleteError(message)
+    }
+    if (seenMarkers.has(nextMarker)) {
+      throw new S3ListingIncompleteError("S3 list directory returned a repeated continuation marker")
+    }
+    seenMarkers.add(nextMarker)
     marker = nextMarker
   }
-
-  console.warn(`[S3] 目录列举超过 ${MAX_LIST_PAGES} 页上限，返回已收集的 ${files.length} 条（结果可能不完整）`)
-  return { files, folders: [...folderSet] }
 }
 
 // ========== 对象复制 ==========
@@ -100,7 +128,7 @@ export async function copyObject(client: S3Client, srcKey: string, destKey: stri
 
   if (!response.ok) {
     const body = await response.text()
-    throw new Error(formatS3Error(response, body, "S3 copy object"))
+    throw new S3HttpError(formatS3Error(response, body, "S3 copy object"), response.status)
   }
   // CopyObject 的错误可能藏在 200 响应体中（AWS 已知行为：连接保活时先回 200 再在 body 报错）
   const text = await response.text()

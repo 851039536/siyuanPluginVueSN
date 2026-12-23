@@ -1,12 +1,12 @@
 /**
  * S3 文件管理器上传/下载 composable
  *
- * 上传：Electron 多选文件 → 共享层大文件感知上传（>100MB 自动 16MB 分片，
- * 内存峰值恒定；存储端不支持分片时由共享层降级整包并告警）→ 带字节进度上报。
+ * 上传：Electron 多选文件 → 共享层大文件感知上传（文件管理器 >16MB 自动 16MB 分片、
+ * 默认 2 片并发；分片内重试；存储端不支持分片时由共享层降级整包并告警）→ 带字节进度上报。
  * 下载：选择目标目录 → 流式写盘（文件夹递归保持相对结构）。
  * 进度经面板内进度条 + 状态栏任务双通道上报，整数百分比变化才更新响应式。
  *
- * 上传与下载共用同一套批处理骨架（`runTransferBatch`）：软取消、字节分数聚合、
+ * 上传与下载共用同一套批处理骨架（`runTransferBatch`）：硬取消、字节分数聚合、
  * 失败清单收集只写一份，两条链路仅在「单个任务怎么执行」上不同。
  */
 import { ref } from "vue"
@@ -22,7 +22,12 @@ import { pickDirectory, pickFiles, getPathsFromFiles } from "@/utils/electronDia
 import { getErrorMessage } from "@/utils/stringUtils"
 import { useStatusBarTask } from "@/features/statusBar/composables/useStatusBarTask"
 import type { ConfirmRequest, FileOpLog, S3Entry, S3FileManagerI18n } from "../types"
-import { TRANSFER_CONCURRENCY } from "../types"
+import {
+  FILE_MANAGER_MULTIPART_THRESHOLD,
+  FILE_MANAGER_PART_CONCURRENCY,
+  FILE_OP_CONCURRENCY,
+  TRANSFER_CONCURRENCY,
+} from "../types"
 import { buildFailDetail, nameFromKey } from "../utils"
 import { runTransferBatch } from "./transferBatch"
 
@@ -44,45 +49,32 @@ interface UploadTask {
   name: string
 }
 
-/** 递归收集目录下全部文件的绝对路径 */
-async function collectDirFiles(
+/**
+ * 一次遍历本地目录树，同时收集文件绝对路径与空目录远端前缀。
+ * 空目录在 S3 里没有对应对象，必须补 0 字节占位对象才能在远端保真；
+ * 此前拆成 collectDirFiles + collectEmptyDirs 两次递归 readdir，目录树被完整读了两遍。
+ */
+async function scanLocalDir(
   fs: typeof import("node:fs"),
   pathMod: typeof import("node:path"),
   dir: string,
-): Promise<string[]> {
-  const result: string[] = []
+  remotePrefix: string,
+): Promise<{ files: string[], emptyDirs: string[] }> {
   const entries = await fs.promises.readdir(dir, { withFileTypes: true })
+  if (entries.length === 0) { return { files: [], emptyDirs: [remotePrefix] } }
+  const files: string[] = []
+  const emptyDirs: string[] = []
   for (const ent of entries) {
     const full = pathMod.join(dir, ent.name)
     if (ent.isDirectory()) {
-      result.push(...await collectDirFiles(fs, pathMod, full))
+      const child = await scanLocalDir(fs, pathMod, full, `${remotePrefix}${ent.name}/`)
+      files.push(...child.files)
+      emptyDirs.push(...child.emptyDirs)
     } else if (ent.isFile()) {
-      result.push(full)
+      files.push(full)
     }
   }
-  return result
-}
-
-/**
- * 递归收集「没有任何子项」的目录，按远端 key 前缀写入 out。
- * 空目录在 S3 里没有对应对象，必须补 0 字节占位对象才能在远端保真。
- */
-async function collectEmptyDirs(
-  fs: typeof import("node:fs"),
-  pathMod: typeof import("node:path"),
-  dir: string,
-  relKey: string,
-  out: string[],
-): Promise<void> {
-  const entries = await fs.promises.readdir(dir, { withFileTypes: true })
-  if (entries.length === 0) {
-    out.push(relKey)
-    return
-  }
-  for (const ent of entries) {
-    if (!ent.isDirectory()) { continue }
-    await collectEmptyDirs(fs, pathMod, pathMod.join(dir, ent.name), `${relKey}${ent.name}/`, out)
-  }
+  return { files, emptyDirs }
 }
 
 /** 拖入项展开结果 */
@@ -123,9 +115,9 @@ async function collectDropTasks(
     const baseName = pathMod.basename(p)
     plan.topLevelNames.push(baseName)
     if (stat.isDirectory()) {
-      const files = await collectDirFiles(fs, pathMod, p)
-      await collectEmptyDirs(fs, pathMod, p, `${destPrefix}${baseName}/`, plan.placeholders)
-      for (const filePath of files) {
+      const scan = await scanLocalDir(fs, pathMod, p, `${destPrefix}${baseName}/`)
+      plan.placeholders.push(...scan.emptyDirs)
+      for (const filePath of scan.files) {
         const rel = filePath.slice(p.length + 1).split(pathMod.sep).join("/")
         plan.tasks.push({ path: filePath, name: pathMod.basename(filePath), key: `${destPrefix}${baseName}/${rel}` })
       }
@@ -143,8 +135,8 @@ export function useS3Transfer(deps: {
   currentPrefix: Ref<string>
   getEntries: () => S3Entry[]
   addLog: (entry: Omit<FileOpLog, "id" | "time" | "hostname">) => void
-  /** 传输完成后回调：失效缓存 + 刷新当前目录（下载不改远端可不刷新，由实现决定） */
-  afterMutation: () => Promise<void>
+  /** 传输完成后回调：仅失效受影响前缀，并在当前目录受影响时刷新 */
+  afterMutation: (affectedPrefixes?: string[]) => Promise<void>
   /** 确认回调（由宿主的共享确认框承载，返回 Promise<boolean>） */
   requestConfirm: ConfirmRequest
   /** 面板是否已卸载：卸载后不再触发刷新等副作用 */
@@ -157,24 +149,30 @@ export function useS3Transfer(deps: {
   /** 最近一次传输失败的短摘要（供面板内提示条展示，不写控制台） */
   const transferError = ref("")
   /**
-   * 软取消标志：置真后并发池的 worker 在**下一个任务开始前**退出，
-   * 在途文件不中断（共享层无 abort 通道，硬中断需 req.destroy 透出，影响面大）。
+   * 取消标志：置真后并发池的 worker 在下一个任务开始前退出；同时在途请求经
+   * transferAbort 的 AbortSignal 中止（Multipart 会 abort 会话，下载会清理临时文件）。
    * 每次传输开始时复位。
    */
   let cancelRequested = false
+  /** 当前批次的硬取消通道：取消时中止在途请求/分片，而不是等整份文件传完 */
+  let transferAbort: AbortController | null = null
 
   const statusTask = useStatusBarTask("s3-file-manager", "mdi:folder-network")
 
-  /** 用户请求取消：停止尚未开始的任务（在途文件传完后统一收尾） */
+  /** 用户请求取消：停止后续任务，并通过 AbortSignal 中止在途请求/分片 */
   function cancelTransfers(): void {
     cancelRequested = true
+    transferAbort?.abort()
   }
 
   /** 更新进度（整数百分比变化才触发响应式，避免高频更新；fraction 为全部进行中任务的字节分数之和） */
   function reportProgress(label: string, currentFile: string, done: number, total: number, fraction: number, indeterminate = false): void {
     const percent = indeterminate ? 0 : Math.round(((done + fraction) / total) * 100)
     const prev = transferProgress.value
-    if (prev && prev.percent === percent && prev.currentFile === currentFile && prev.indeterminate === indeterminate) { return }
+    if (
+      prev && prev.percent === percent && prev.currentFile === currentFile
+      && prev.indeterminate === indeterminate && prev.done === done && prev.total === total
+    ) { return }
     transferProgress.value = { label, currentFile, done, total, percent, indeterminate }
     statusTask.progress({ label, percent: indeterminate ? undefined : percent })
   }
@@ -186,12 +184,13 @@ export function useS3Transfer(deps: {
   }
 
   /** 传输结束统一收尾：复位状态，仅在未卸载且确有成功项时刷新目录 */
-  async function finishTransfer(successCount: number): Promise<void> {
+  async function finishTransfer(successCount: number, affectedPrefix?: string): Promise<void> {
     transferring.value = false
     transferProgress.value = null
+    transferAbort = null
     // 面板已卸载（插件卸载 / 重复注册销毁旧实例）时不再发网络请求
     if (successCount > 0 && !deps.isDisposed()) {
-      await deps.afterMutation()
+      await deps.afterMutation(affectedPrefix ? [affectedPrefix] : undefined)
     }
   }
 
@@ -207,7 +206,12 @@ export function useS3Transfer(deps: {
   // ========== 上传 ==========
 
   /** 核心并发上传：逐文件走共享层大文件感知上传 → 汇总日志与状态栏上报 */
-  async function runUpload(tasks: UploadTask[], summaryName: string, folderPlaceholders: string[] = []): Promise<void> {
+  async function runUpload(
+    tasks: UploadTask[],
+    summaryName: string,
+    folderPlaceholders: string[] = [],
+    destPrefix?: string,
+  ): Promise<void> {
     // 空目录占位也是有效工作：仅"既无文件又无占位"才是空转
     if (transferring.value || (tasks.length === 0 && folderPlaceholders.length === 0)) { return }
     const client = deps.requireClient()
@@ -215,6 +219,7 @@ export function useS3Transfer(deps: {
     transferring.value = true
     transferError.value = ""
     cancelRequested = false
+    transferAbort = new AbortController()
     const failed: string[] = []
     let successCount = 0
     /** 本批次首个失败（批末统一记一条，避免逐文件 + 重试刷屏） */
@@ -224,6 +229,7 @@ export function useS3Transfer(deps: {
       // 空文件夹没有文件任务，但需要占位对象才能在远端保真（拖入"只有空子文件夹的目录"）
       if (folderPlaceholders.length > 0) {
         await runWithConcurrency(folderPlaceholders, TRANSFER_CONCURRENCY, async (key) => {
+          if (cancelRequested) { return }
           try {
             await createFolder(client, key)
             successCount++
@@ -239,9 +245,18 @@ export function useS3Transfer(deps: {
           key: task.key,
           label: task.name,
           context: task.path,
-          // 共享层入口：>100MB 自动分片（16MB 峰值），≤100MB 整包单 PUT 但强制分块写
+          // 共享层入口：文件管理器显式降低分片阈值并在内部重试，避免外层整文件重传
           run: (onProgress: (fraction: number) => void) =>
-            withRetries(() => uploadFileSmart(client, task.path, task.key, (sent, total) => onProgress(sent / total))),
+            uploadFileSmart(
+              client, task.path, task.key,
+              (sent, total) => onProgress(sent / total),
+              {
+                multipartThreshold: FILE_MANAGER_MULTIPART_THRESHOLD,
+                partConcurrency: FILE_MANAGER_PART_CONCURRENCY,
+                retry: true,
+                signal: transferAbort?.signal,
+              },
+            ),
         })),
         {
           label: i18n.statusUploading,
@@ -286,7 +301,7 @@ export function useS3Transfer(deps: {
         }
       }
     } finally {
-      await finishTransfer(successCount)
+      await finishTransfer(successCount, destPrefix)
     }
   }
 
@@ -316,7 +331,7 @@ export function useS3Transfer(deps: {
       const name = path.basename(p)
       return { path: p, name, key: `${destPrefix}${name}` }
     })
-    await runUpload(tasks, `${paths.length} ${i18n.itemsUnit}`)
+    await runUpload(tasks, `${paths.length} ${i18n.itemsUnit}`, [], destPrefix)
   }
 
   /** 拖入的文件/文件夹上传到当前目录（文件夹递归保持相对结构；重名确认覆盖） */
@@ -353,26 +368,32 @@ export function useS3Transfer(deps: {
 
     // 只拖入空文件夹时文件任务为 0，摘要退回顶层项数，避免日志出现"0 项"
     const summaryCount = plan.tasks.length || plan.topLevelNames.length
-    await runUpload(plan.tasks, `${summaryCount} ${i18n.itemsUnit}`, plan.placeholders)
+    await runUpload(plan.tasks, `${summaryCount} ${i18n.itemsUnit}`, plan.placeholders, destPrefix)
   }
 
   // ========== 下载 ==========
 
   /** 收集下载任务：文件 → 目录/名称；文件夹 → 递归列举并保持相对结构。
    *  同时返回空文件夹的本地目录列表（无文件任务但仍需 mkdir 保真）。 */
-  async function collectDownloadTasks(entries: S3Entry[], destDir: string, pathMod: { join: (...parts: string[]) => string; sep: string }): Promise<{ tasks: { key: string; dest: string }[]; emptyDirs: string[] }> {
+  async function collectDownloadTasks(
+    entries: S3Entry[],
+    destDir: string,
+    pathMod: { join: (...parts: string[]) => string; sep: string },
+    signal?: AbortSignal,
+  ): Promise<{ tasks: { key: string; dest: string }[]; emptyDirs: string[] }> {
     const client = deps.requireClient()
     /** 目标目录必须带分隔符参与前缀比较，避免 /tmp/foo 与 /tmp/foobar 兄弟目录误判为同目录 */
     const destRoot = destDir.endsWith(pathMod.sep) ? destDir : `${destDir}${pathMod.sep}`
     const tasks: { key: string; dest: string }[] = []
     const emptyDirs: string[] = []
     for (const entry of entries) {
-      if (!entry.isFolder) {
-        tasks.push({ key: entry.key, dest: pathMod.join(destDir, entry.name) })
-        continue
-      }
+      if (!entry.isFolder) { tasks.push({ key: entry.key, dest: pathMod.join(destDir, entry.name) }) }
+    }
+    const folderEntries = entries.filter((entry) => entry.isFolder)
+    // 多个选中文件夹并行列举；每个文件夹内部仍按页完整收集后再传输
+    await runWithConcurrency(folderEntries, FILE_OP_CONCURRENCY, async (entry) => {
       const entryDir = pathMod.join(destDir, entry.name)
-      const all = await client.list(entry.key)
+      const all = await client.list(entry.key, { failOnIncomplete: true, signal })
       let hasFiles = false
       for (const f of all) {
         // 跳过文件夹占位对象（key 以 / 结尾）
@@ -386,7 +407,7 @@ export function useS3Transfer(deps: {
       }
       // 空文件夹本地目录保真（有文件的目录由 download 内建 mkdir 覆盖）
       if (!hasFiles) { emptyDirs.push(entryDir) }
-    }
+    })
     return { tasks, emptyDirs }
   }
 
@@ -405,6 +426,7 @@ export function useS3Transfer(deps: {
     transferring.value = true
     transferError.value = ""
     cancelRequested = false
+    transferAbort = new AbortController()
     const failed: string[] = []
     let successCount = 0
     let taskCount = 0
@@ -414,7 +436,7 @@ export function useS3Transfer(deps: {
     let byteTotalUnknown = false
 
     try {
-      const collected = await collectDownloadTasks(entries, destDir, node.path)
+      const collected = await collectDownloadTasks(entries, destDir, node.path, transferAbort?.signal)
       const tasks = collected.tasks
       taskCount = tasks.length
       // 空文件夹保真：本地目录照建（不是失败），但无下载任务时不弹进度条
@@ -431,16 +453,19 @@ export function useS3Transfer(deps: {
       // 与上传侧的撞名确认对齐——先 stat 目标，已存在才弹确认
       const existingDests: string[] = []
       const destSet = new Set<string>()
-      for (const task of tasks) {
-        if (destSet.has(task.dest)) { continue }
+      const uniqueDestTasks = tasks.filter((task) => {
+        if (destSet.has(task.dest)) { return false }
         destSet.add(task.dest)
+        return true
+      })
+      await runWithConcurrency(uniqueDestTasks, FILE_OP_CONCURRENCY, async (task) => {
         try {
           await node.fs.promises.stat(task.dest)
           existingDests.push(task.dest)
         } catch {
           // 不存在 → 可下载
         }
-      }
+      })
       if (existingDests.length > 0) {
         const display = existingDests.map((p) => node.path.basename(p))
         const summary = display.length > 3 ? `${display.length} ${i18n.itemsUnit}` : display.join(", ")
@@ -463,7 +488,7 @@ export function useS3Transfer(deps: {
               } else {
                 onProgress(0)
               }
-            })),
+            }, transferAbort?.signal)),
         })),
         {
           label: i18n.statusDownloading,
@@ -506,6 +531,11 @@ export function useS3Transfer(deps: {
         }
       }
     } catch (err) {
+      if (cancelRequested) {
+        statusTask.complete(i18n.downloadCancelled)
+        showMessage(i18n.downloadCancelled, 2000, "info")
+        return
+      }
       statusTask.fail(i18n.downloadFailed)
       const detail = summarizeS3ErrorText(getErrorMessage(err)) || "unknown"
       transferError.value = detail

@@ -160,7 +160,8 @@ export function useS3Backup(options: {
   /** 大文件感知上传（磁盘文件路径版）：>100MB 自动 Multipart 分片，存储端不支持时降级单 PUT；onProgress 按文件总字节上报 */
   async function uploadFileSmart(filePath: string, key: string, onProgress?: (sent: number, total: number) => void): Promise<void> {
     const client = requireClient()
-    await uploadFileSmartShared(client, filePath, key, onProgress)
+    // 重试收敛到共享层：小文件单 PUT、Multipart 按片重试，外层不再整文件重传
+    await uploadFileSmartShared(client, filePath, key, onProgress, { retry: true })
   }
 
   /** 删除 S3 对象；syncList 为 true 时同步从 backupList 移除（云端列表删除场景） */

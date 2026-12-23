@@ -25,6 +25,39 @@ import type { NodeResponse } from "./s3Protocol"
 /** ListObjects 自动翻页的防御性上限（100 页 × 1000 = 10 万对象） */
 export const MAX_LIST_PAGES = 100
 
+/** 列举达到页上限但服务端仍表示有后续页：结果不完整，写操作必须停止 */
+export class S3ListingIncompleteError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = "S3ListingIncompleteError"
+  }
+}
+
+/** 统一取消错误（name=AbortError，重试器不会重试） */
+export function createAbortError(): Error {
+  const error = new Error("S3 operation cancelled")
+  error.name = "AbortError"
+  return error
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) { throw createAbortError() }
+}
+
+/** 单页 ListObjects 结果 */
+export interface S3ListPage {
+  files: S3FileInfo[]
+  isTruncated: boolean
+  nextMarker: string
+}
+
+/** 列举选项：默认保留旧行为（达到上限返回部分并告警），文件管理器显式要求 failOnIncomplete */
+export interface S3ListOptions {
+  maxPages?: number
+  failOnIncomplete?: boolean
+  signal?: AbortSignal
+}
+
 // ========== 工具函数 ==========
 
 /** 获取 fs/path 模块（fs 为 promises API，fsRaw 供 createWriteStream 流式写盘用） */
@@ -167,9 +200,14 @@ export class S3Client {
    * 直接上传 Buffer 内容到 S3（跳过本地文件读写；onProgress 上报字节级发送进度）
    * 已知限制：整包 Buffer 驻留内存；流式上传需 UNSIGNED-PAYLOAD 签名 + 调用方哈希计算重构，留待后续优化
    */
-  async uploadBuffer(buffer: Buffer, key: string, onProgress?: (sent: number, total: number) => void): Promise<void> {
+  async uploadBuffer(
+    buffer: Buffer,
+    key: string,
+    onProgress?: (sent: number, total: number) => void,
+    signal?: AbortSignal,
+  ): Promise<void> {
     const url = this.buildUrl(key)
-    const response = await this.request("PUT", this.buildUri(key), "", url, buffer, onProgress)
+    const response = await this.request("PUT", this.buildUri(key), "", url, buffer, onProgress, undefined, undefined, undefined, signal)
 
     if (!response.ok) {
       const body = await response.text()
@@ -185,16 +223,24 @@ export class S3Client {
     key: string,
     localPath: string,
     onProgress?: (received: number, total: number) => void,
+    signal?: AbortSignal,
   ): Promise<void> {
     const { fs, path } = requireFsPath()
     await fs.mkdir(path.dirname(localPath), { recursive: true })
 
     const url = this.buildUrl(key)
-    const response = await this.request("GET", this.buildUri(key), "", url, null, undefined, localPath, undefined, onProgress)
-
-    if (!response.ok) {
-      const body = await response.text()
-      throw new S3HttpError(formatS3Error(response, body, "S3 download"), response.status)
+    // 先写同目录临时文件：响应被截断/写盘失败时不能留下可被当作有效备份的最终文件
+    const tempPath = `${localPath}.s3part-${Date.now()}-${Math.random().toString(36).slice(2)}`
+    try {
+      const response = await this.request("GET", this.buildUri(key), "", url, null, undefined, tempPath, undefined, onProgress, signal)
+      if (!response.ok) {
+        const body = await response.text()
+        throw new S3HttpError(formatS3Error(response, body, "S3 download"), response.status)
+      }
+      await fs.rename(tempPath, localPath)
+    } catch (err) {
+      await fs.unlink(tempPath).catch(() => { /* 临时文件可能尚未创建 */ })
+      throw err
     }
   }
 
@@ -212,40 +258,85 @@ export class S3Client {
     return response.text()
   }
 
-  /** 列举指定前缀的全部文件（IsTruncated 时按 marker 自动翻页） */
-  async list(prefix: string): Promise<S3FileInfo[]> {
-    const all: S3FileInfo[] = []
+  /** 读取对象元信息（不存在返回 null；用于分片 Complete 响应丢失后的结果核验） */
+  async headObject(key: string, signal?: AbortSignal): Promise<{ size: number, etag: string } | null> {
+    const response = await this.sendRequest("HEAD", key, "", { signal })
+    if (response.status === 404) { return null }
+    if (!response.ok) {
+      throw new S3HttpError(`S3 head object failed: HTTP ${response.status}`, response.status)
+    }
+    return {
+      size: Number(response.headers?.["content-length"]) || 0,
+      etag: String(response.headers?.["etag"] ?? "").replace(/^"|"$/g, ""),
+    }
+  }
+
+  /** 拉取 ListObjects 单页（不自动翻页；供分页/流式消费方使用） */
+  async listPage(prefix: string, marker = "", signal?: AbortSignal): Promise<S3ListPage> {
+    throwIfAborted(signal)
+    let query = `prefix=${encodeURIComponent(prefix)}&max-keys=1000`
+    if (marker) {
+      query += `&marker=${encodeURIComponent(marker)}`
+    }
+    const response = await this.request("GET", this.buildUri(""), query, this.buildUrl(""), null, undefined, undefined, undefined, undefined, signal)
+    if (!response.ok) {
+      const body = await response.text()
+      throw new S3HttpError(formatS3Error(response, body, "S3 list objects"), response.status)
+    }
+    return parseListObjectsXml(await response.text())
+  }
+
+  /**
+   * 按页产出 ListObjects 结果。
+   * 页上限只约束单次列举的防御性边界；达到上限时抛 S3ListingIncompleteError，
+   * 调用方不得把已收集的部分结果用于删除/移动等破坏性操作。
+   */
+  async *listPages(prefix: string, options: S3ListOptions = {}): AsyncGenerator<S3ListPage> {
+    const maxPages = options.maxPages ?? MAX_LIST_PAGES
+    const seenMarkers = new Set<string>()
     let marker = ""
-
-    for (let page = 0; page < MAX_LIST_PAGES; page++) {
-      let query = `prefix=${encodeURIComponent(prefix)}&max-keys=1000`
-      if (marker) {
-        query += `&marker=${encodeURIComponent(marker)}`
+    let pages = 0
+    while (true) {
+      throwIfAborted(options.signal)
+      if (pages >= maxPages) {
+        throw new S3ListingIncompleteError(`S3 list objects exceeded ${maxPages} pages (${pages * 1000} objects max)`)
       }
-
-      const response = await this.request("GET", this.buildUri(""), query, this.buildUrl(""), null)
-      if (!response.ok) {
-        const body = await response.text()
-        throw new S3HttpError(formatS3Error(response, body, "S3 list objects"), response.status)
+      const page = await this.listPage(prefix, marker, options.signal)
+      pages++
+      yield page
+      if (!page.isTruncated) { return }
+      if (!page.nextMarker) {
+        throw new S3ListingIncompleteError("S3 list objects reported truncation without a continuation marker")
       }
+      if (seenMarkers.has(page.nextMarker)) {
+        throw new S3ListingIncompleteError("S3 list objects returned a repeated continuation marker")
+      }
+      seenMarkers.add(page.nextMarker)
+      marker = page.nextMarker
+    }
+  }
 
-      const { files, isTruncated, nextMarker } = parseListObjectsXml(await response.text())
-      all.push(...files)
-
-      if (!isTruncated || !nextMarker) {
+  /** 列举指定前缀的全部文件（IsTruncated 时按 marker 自动翻页） */
+  async list(prefix: string, options: S3ListOptions = {}): Promise<S3FileInfo[]> {
+    const all: S3FileInfo[] = []
+    try {
+      for await (const page of this.listPages(prefix, options)) {
+        all.push(...page.files)
+      }
+    } catch (err) {
+      if (err instanceof S3ListingIncompleteError && !options.failOnIncomplete) {
+        console.warn(`[S3] ${err.message}，返回已收集的 ${all.length} 条（结果可能不完整）`)
         return all
       }
-      marker = nextMarker
+      throw err
     }
-
-    console.warn(`[S3] 列举超过 ${MAX_LIST_PAGES} 页上限，返回已收集的 ${all.length} 条（结果可能不完整）`)
     return all
   }
 
   /** 删除文件 */
-  async delete(key: string): Promise<void> {
+  async delete(key: string, signal?: AbortSignal): Promise<void> {
     const url = this.buildUrl(key)
-    const response = await this.request("DELETE", this.buildUri(key), "", url, null)
+    const response = await this.request("DELETE", this.buildUri(key), "", url, null, undefined, undefined, undefined, undefined, signal)
 
     if (!response.ok && response.status !== 204) {
       const body = await response.text()
@@ -264,11 +355,16 @@ export class S3Client {
     method: string,
     key: string,
     queryString: string,
-    opts?: { body?: Buffer | null; extraHeaders?: Record<string, string>; onProgress?: (sent: number, total: number) => void },
+    opts?: {
+      body?: Buffer | null
+      extraHeaders?: Record<string, string>
+      onProgress?: (sent: number, total: number) => void
+      signal?: AbortSignal
+    },
   ): Promise<NodeResponse> {
     return this.request(
       method, this.buildUri(key), queryString, this.buildUrl(key),
-      opts?.body ?? null, opts?.onProgress, undefined, opts?.extraHeaders,
+      opts?.body ?? null, opts?.onProgress, undefined, opts?.extraHeaders, undefined, opts?.signal,
     )
   }
 
@@ -338,6 +434,7 @@ export class S3Client {
     saveToPath?: string,
     extraHeaders?: Record<string, string>,
     onDownloadProgress?: (received: number, total: number) => void,
+    signal?: AbortSignal,
   ): Promise<NodeResponse> {
     const now = new Date()
     const amzDateStr = amzDate(now)
@@ -389,7 +486,9 @@ export class S3Client {
     }
 
     if (body) {
-      reqHeaders["Content-Type"] = "application/octet-stream"
+      if (!reqHeaders["Content-Type"] && !reqHeaders["content-type"]) {
+        reqHeaders["Content-Type"] = "application/octet-stream"
+      }
       reqHeaders["Content-Length"] = String(body.length)
     }
 
@@ -416,9 +515,38 @@ export class S3Client {
     }
 
     return new Promise<NodeResponse>((resolve, reject) => {
+      let activeReq: any = null
+      let settled = false
+      let cleanupAbort = (): void => {}
+      const finishResolve = (value: NodeResponse): void => {
+        if (settled) { return }
+        settled = true
+        cleanupAbort()
+        resolve(value)
+      }
+      const finishReject = (err: unknown): void => {
+        if (settled) { return }
+        settled = true
+        cleanupAbort()
+        reject(err instanceof Error ? err : new Error(String(err)))
+      }
+      if (signal?.aborted) {
+        finishReject(createAbortError())
+        return
+      }
+      if (signal) {
+        const onAbort = (): void => {
+          const err = createAbortError()
+          try { activeReq?.destroy(err) } catch { /* 请求已结束 */ }
+          finishReject(err)
+        }
+        signal.addEventListener("abort", onAbort, { once: true })
+        cleanupAbort = () => signal.removeEventListener("abort", onAbort)
+      }
+
       const doRequest = (reqTransport: any, reqOptions: any, currentUrl: string, redirectCount: number) => {
         if (redirectCount > 5) {
-          reject(new Error("S3 request failed: too many redirects (>5), please check the endpoint configuration"))
+          finishReject(new Error("S3 request failed: too many redirects (>5), please check the endpoint configuration"))
           return
         }
         const req = reqTransport.request(reqOptions, (res: any) => {
@@ -466,14 +594,25 @@ export class S3Client {
               // 清理半成品文件，避免残留损坏文件被当作有效备份
               output.destroy()
               fs.unlink(saveToPath).catch(() => { /* 忽略清理失败 */ })
-              reject(new Error(`S3 download write failed: ${err.message}`))
+              finishReject(new Error(`S3 download write failed: ${err.message}`))
             }
             res.on("error", fail)
+            res.on("aborted", () => fail(new Error("S3 download response aborted")))
             output.on("error", fail)
+            let received = 0
+            const expectedBytes = Number(res.headers["content-length"]) || 0
             output.on("finish", () => {
               if (settled) return
+              if (res.complete === false) {
+                fail(new Error("S3 download response ended before completion"))
+                return
+              }
+              if (expectedBytes > 0 && received !== expectedBytes) {
+                fail(new Error(`S3 download size mismatch: expected ${expectedBytes}, received ${received}`))
+                return
+              }
               settled = true
-              resolve({
+              finishResolve({
                 ok: true,
                 status: res.statusCode,
                 text: async () => "",
@@ -483,13 +622,12 @@ export class S3Client {
             // 必须先 pipe 再挂计数监听：'data' 监听会让流进入 flowing 模式，
             // 若先挂监听再 pipe，pipe 接管前到达的分块会被计数却未写盘（文件损坏）。
             res.pipe(output)
+            res.on("data", (chunk: Buffer) => { received += chunk.length })
             // 字节级下载进度：total 取 Content-Length（分块传输/代理未给该头时为 0，
             // 此时调用方只能按未知总量处理，不可自行猜总量）
             if (onDownloadProgress) {
-              const total = Number(res.headers["content-length"]) || 0
-              let received = 0
+              const total = expectedBytes
               res.on("data", (chunk: Buffer) => {
-                received += chunk.length
                 onDownloadProgress(received, total)
               })
             }
@@ -501,7 +639,7 @@ export class S3Client {
             chunks.push(chunk)
           })
           res.on("error", (err: Error) => {
-            reject(new Error(`S3 response read failed: ${err.message}`))
+            finishReject(new Error(`S3 response read failed: ${err.message}`))
           })
           res.on("end", () => {
             const responseBody = Buffer.concat(chunks)
@@ -513,7 +651,7 @@ export class S3Client {
             //     console.warn(`[S3] 响应体: ${bodyPreview}`)
             //   }
             // }
-            resolve({
+            finishResolve({
               ok,
               status: res.statusCode,
               text: async () => responseBody.toString("utf-8"),
@@ -521,6 +659,7 @@ export class S3Client {
             })
           })
         })
+        activeReq = req
 
         // 上传请求超时可配置（默认 240s，大文件上传 + 服务端处理；旧配置缺字段时回退默认值），其他请求 30s
         const configuredTimeout = this.config.uploadTimeoutSec ?? 0
@@ -531,7 +670,7 @@ export class S3Client {
         })
 
         req.on("error", (err: any) => {
-          reject(new Error(`S3 request failed: ${err.message}`))
+          finishReject(new Error(`S3 request failed: ${err.message}`))
         })
 
         if (body && onProgress) {

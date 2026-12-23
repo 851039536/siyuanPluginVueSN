@@ -191,18 +191,22 @@
     </Dialog>
   </Teleport>
 
-  <ConfirmDialog
-    :visible="confirm.visible"
-    :header="confirm.force ? i18n.deleteBranchForceConfirm : i18n.deleteBranchConfirm"
-    :message="(confirm.force ? i18n.deleteBranchForceBody : i18n.deleteBranchConfirmBody).replace('{0}', confirm.branch)"
-    :accept-label="i18n.delete"
-    :reject-label="i18n.cancel"
-    accept-severity="danger"
-    :accept-loading="!!deleting"
-    @update:visible="onConfirmVisible"
-    @confirm="doDelete"
-    @cancel="confirm.visible = false"
-  />
+  <!-- 删除确认必须 Teleport 到 body：它与管理弹窗同为 z-index 10000，只剩 DOM 顺序决胜负；
+       管理弹窗已在 body 末尾，不 Teleport 的确认框就排在后面被盖住（实测遮罩盖住确认框）。独立 Teleport 不进上面的子树，避免 Teleport 嵌套。 -->
+  <Teleport to="body">
+    <ConfirmDialog
+      :visible="confirm.visible"
+      :header="confirm.force ? i18n.deleteBranchForceConfirm : i18n.deleteBranchConfirm"
+      :message="(confirm.force ? i18n.deleteBranchForceBody : i18n.deleteBranchConfirmBody).replace('{0}', confirm.branch)"
+      :accept-label="i18n.delete"
+      :reject-label="i18n.cancel"
+      accept-severity="danger"
+      :accept-loading="!!deleting"
+      @update:visible="onConfirmVisible"
+      @confirm="doDelete"
+      @cancel="confirm.visible = false"
+    />
+  </Teleport>
 </template>
 
 <script setup lang="ts">

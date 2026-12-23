@@ -68,6 +68,39 @@ describe("createGitProgressParser", () => {
     expect(events).toHaveLength(0)
   })
 
+  it("参考命令的推送输出逐阶段解析，增量压缩独立且不补百分比", () => {
+    const parser = createGitProgressParser()
+    const raw = [
+      "Enumerating objects: 46, done.",
+      "Counting objects: 100% (46/46), done.",
+      "Delta compression using up to 16 threads",
+      "Compressing objects: 100% (23/23), done.",
+      "Writing objects:  14% (4/27), 3.03 MiB | 655.00 KiB/s",
+      "",
+    ].join("\n")
+    const events = parser.push(raw)
+    expect(events.map((e) => [e.stage, e.percent])).toEqual([
+      ["enumerating", undefined],
+      ["counting", 100],
+      ["deltaCompression", undefined],
+      ["compressing", 100],
+      ["writing", 14],
+    ])
+    expect(events[4].detail).toBe("Writing objects:  14% (4/27), 3.03 MiB | 655.00 KiB/s")
+  })
+
+  it("终端着色转义与退格不进入详情，也不妨碍识别阶段", () => {
+    const parser = createGitProgressParser()
+    const events = parser.push(
+      "\u001b[32mWriting objects: 50% (1/2), 1.00 MiB | 1.00 MiB/s\u001b[0m\b\r",
+    )
+    expect(events[0]).toMatchObject({
+      stage: "writing",
+      percent: 50,
+      detail: "Writing objects: 50% (1/2), 1.00 MiB | 1.00 MiB/s",
+    })
+  })
+
   it("flush 输出残留半行", () => {
     const parser = createGitProgressParser()
     expect(parser.push("Resolving deltas: 77% (7/9)")).toEqual([])

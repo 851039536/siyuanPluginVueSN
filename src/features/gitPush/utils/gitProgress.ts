@@ -11,6 +11,22 @@ export interface GitProgressLineEvent {
 /** --progress 进度行（含远端 sideband 转发的 remote: 前缀） */
 const PROGRESS_LINE_RE = /^(?:remote:\s*)?(?:enumerating objects|counting objects|compressing objects|writing objects|receiving objects|unpacking objects|resolving deltas|delta compression using)\b/i
 
+// git 的进度行来自终端语义：用户配置强制着色时夹带 ANSI 转义；Windows 上还可能残留退格等控制字符。
+// 在识别阶段之前清掉它们，避免原样进入详情文本后变成不可见字符或破坏阶段匹配。
+const OSC_ESCAPE_RE = /\u001b\][^\u0007]*(?:\u0007|\u001b\\)/g
+const CSI_ESCAPE_RE = /\u001b\[[0-?]*[ -/]*[@-~]/g
+const OTHER_ESCAPE_RE = /\u001b[@-_]/g
+const CONTROL_CHAR_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g
+
+function sanitizeTerminalLine(raw: string): string {
+  return raw
+    .replace(OSC_ESCAPE_RE, "")
+    .replace(CSI_ESCAPE_RE, "")
+    .replace(OTHER_ESCAPE_RE, "")
+    .replace(CONTROL_CHAR_RE, "")
+    .trim()
+}
+
 /**
  * 从 git 输出中剔除 --progress 进度行，保留其余原文。
  *
@@ -31,7 +47,8 @@ export function stripGitProgress(text: string): string {
 const STAGE_RULES: { re: RegExp, stage: GitProgressStage }[] = [
   { re: /^enumerating objects/i, stage: "enumerating" },
   { re: /^counting objects/i, stage: "counting" },
-  { re: /^(delta compression using|compressing objects)/i, stage: "compressing" },
+  { re: /^delta compression using/i, stage: "deltaCompression" },
+  { re: /^compressing objects/i, stage: "compressing" },
   { re: /^writing objects/i, stage: "writing" },
   { re: /^receiving objects/i, stage: "receiving" },
   { re: /^unpacking objects/i, stage: "unpacking" },
@@ -117,7 +134,7 @@ export function createGitProgressParser() {
   }
 
   function consume(raw: string): GitProgressLineEvent[] {
-    const line = raw.trim()
+    const line = sanitizeTerminalLine(raw)
     if (!line) return []
     const event = parseLine(line)
     return event && shouldEmit(event) ? [event] : []

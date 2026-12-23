@@ -36,7 +36,38 @@
         >{{ row.percent }}%</span>
         <span class="gp-pipeline-lane-elapsed">{{ row.elapsed }}s</span>
       </div>
-      <ol class="gp-pipeline-stages">
+      <!-- 推送详细过程：每个已执行阶段保留最后一条真实输出，便于直接核对对象数 / 体积 / 速度 -->
+      <ol
+        v-if="showStageDetails"
+        class="gp-pipeline-process"
+      >
+        <li
+          v-for="stage in row.processStages"
+          :key="stage.key"
+          class="gp-pipeline-process-stage"
+          :class="[`gp-pipeline-stage--${stage.status}`, { 'is-stalled': stage.stalled }]"
+          :aria-current="stage.status === 'running' ? 'step' : undefined"
+        >
+          <span
+            class="gp-pipeline-dot"
+            aria-hidden="true"
+          />
+          <div class="gp-pipeline-process-body">
+            <span class="gp-pipeline-process-label">
+              {{ stage.label }}<template v-if="stage.stalled"> · {{ i18n.opStageStillWorking }}</template>
+            </span>
+            <p
+              v-if="stage.detail"
+              class="gp-pipeline-stage-detail"
+              :title="stage.detail"
+            >{{ stage.detail }}</p>
+          </div>
+        </li>
+      </ol>
+      <ol
+        v-else
+        class="gp-pipeline-stages"
+      >
         <li
           v-for="(stage, idx) in row.lane.stages"
           :key="stage.key"
@@ -93,11 +124,14 @@ const props = withDefaults(defineProps<{
   compact?: boolean
   /** 展示当前阶段最后一条真实输出（排障与仓库扫描时开启） */
   showDetail?: boolean
+  /** 逐阶段展开真实输出（推送过程用；普通阶段链保持紧凑） */
+  showStageDetails?: boolean
   /** 联动高亮作用域（项目 id）；不传则本实例不参与卡片 ↔ Dock 联动 */
   scope?: string
 }>(), {
   compact: false,
   showDetail: false,
+  showStageDetails: false,
   scope: undefined,
 })
 
@@ -131,6 +165,10 @@ const rows = computed(() => props.lanes.map((lane) => {
     elapsed: elapsedSeconds(lane.startedAt, lane.endedAt, now.value),
     currentStageLabel: current ? stageLabel(current.key) : "",
     detail: current?.detail ?? "",
+    // skipped 是 git 没有输出的阶段，不是实际执行过的步骤；不列出来，避免把“未观测”当过程展示
+    processStages: lane.stages
+      .filter((stage) => stage.status !== "skipped")
+      .map((stage) => ({ ...stage, label: stageLabel(stage.key) })),
   }
 }))
 

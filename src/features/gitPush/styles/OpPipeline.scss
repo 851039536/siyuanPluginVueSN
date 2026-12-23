@@ -89,7 +89,8 @@
   padding: 0;
 
   .gp-pipeline-lane { gap: 0; }
-  .gp-pipeline-stages { display: none; }
+  .gp-pipeline-stages,
+  .gp-pipeline-process { display: none; }
   .gp-pipeline-label { max-width: 140px; }
 
   // 名称与当前阶段之间补一个分隔点，避免「提交分析 扫描提交记录」粘在一起
@@ -188,6 +189,53 @@
   opacity: 0.45;
 
   .gp-pipeline-dot { border-style: dashed; }
+}
+
+// 推送详细过程：纵向列出实际观测到的阶段，每条保留该阶段最后一条 git 输出
+.gp-pipeline-process {
+  display: flex;
+  flex-direction: column;
+  gap: $s-px3;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gp-pipeline-process-stage {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+
+  .gp-pipeline-dot {
+    flex: 0 0 auto;
+    margin-top: $s-1;
+  }
+}
+
+.gp-pipeline-process-stage.gp-pipeline-stage--pending {
+  color: var(--b3-theme-on-surface-light);
+}
+
+.gp-pipeline-process-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: $s-px2;
+  min-width: 0;
+}
+
+.gp-pipeline-process-label {
+  line-height: $lh-tight;
+}
+
+// 对象数、体积和速度来自 git 原文；窄卡片里允许换行，不能为省高度把速度截掉
+.gp-pipeline-stage-detail {
+  margin: 0;
+  color: var(--b3-theme-on-surface-light);
+  font-variant-numeric: tabular-nums;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 // 长时间无输出：改琥珀色并闪烁，但阶段不推进

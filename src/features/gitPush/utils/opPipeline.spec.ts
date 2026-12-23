@@ -92,9 +92,30 @@ describe("opPipeline", () => {
   it("跳到后续阶段时中间阶段标 skipped 而非 done", () => {
     const lane = applyStage(makeLane(), "compressing", 50, "Compressing objects: 50%", 2000)
     expect(lane.stages.map((s) => s.status)).toEqual([
-      "skipped", "skipped", "skipped", "running", "pending", "pending", "pending",
+      "skipped", "skipped", "skipped", "skipped", "running", "pending", "pending", "pending",
     ])
-    expect(lane.stages[3]).toMatchObject({ percent: 50, startedAt: 2000 })
+    expect(lane.stages[4]).toMatchObject({ percent: 50, startedAt: 2000 })
+  })
+
+  it("推送阶段按 git 输出顺序排列，增量压缩独立于压缩对象", () => {
+    expect(PUSH_STAGE_PLAN).toEqual([
+      "prepare", "enumerating", "counting", "deltaCompression",
+      "compressing", "writing", "remote", "updating",
+    ])
+  })
+
+  it("进入下一阶段后保留已完成阶段的最后一条真实输出", () => {
+    let lane = applyStage(makeLane(), "counting", 100, "Counting objects: 100% (46/46), done.", 2000)
+    lane = applyStage(lane, "deltaCompression", undefined, "Delta compression using up to 16 threads", 3000)
+    expect(lane.stages.find((s) => s.key === "counting")).toMatchObject({
+      status: "done",
+      detail: "Counting objects: 100% (46/46), done.",
+    })
+    expect(lane.stages.find((s) => s.key === "deltaCompression")).toMatchObject({
+      status: "running",
+      percent: undefined,
+      detail: "Delta compression using up to 16 threads",
+    })
   })
 
   it("后续阶段开始时前一 running 阶段收敛为 done", () => {

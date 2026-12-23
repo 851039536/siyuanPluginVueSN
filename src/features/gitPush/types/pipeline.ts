@@ -5,6 +5,7 @@ import type { PlatformKey } from "./meta"
 export type GitProgressStage =
   | "enumerating"
   | "counting"
+  | "deltaCompression"
   | "compressing"
   | "writing"
   | "receiving"

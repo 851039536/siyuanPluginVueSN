@@ -10,6 +10,7 @@
         :lanes="lanes"
         :i18n="i18n"
         :scope="projectId"
+        :show-stage-details="action === 'push'"
       />
       <div class="gp-console-line gp-console-line--run gp-pipeline-elapsed">
         <span class="gp-console-action">{{ runningText }}</span>

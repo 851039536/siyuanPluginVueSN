@@ -13,6 +13,7 @@ export const STAGE_DOC_KEYS: Record<PipelineStageKey, StageDocKeys> = {
   prepare: { what: "opStageDocPrepare", pitfall: "opStagePitfallPrepare" },
   enumerating: { what: "opStageDocEnumerating", cmd: "opStageCmdEnumerating", pitfall: "opStagePitfallEnumerating" },
   counting: { what: "opStageDocCounting", cmd: "opStageCmdCounting", pitfall: "opStagePitfallCounting" },
+  deltaCompression: { what: "opStageDocDeltaCompression", cmd: "opStageCmdDeltaCompression", pitfall: "opStagePitfallDeltaCompression" },
   compressing: { what: "opStageDocCompressing", cmd: "opStageCmdCompressing", pitfall: "opStagePitfallCompressing" },
   writing: { what: "opStageDocWriting", cmd: "opStageCmdWriting", pitfall: "opStagePitfallWriting" },
   receiving: { what: "opStageDocReceiving", cmd: "opStageCmdReceiving", pitfall: "opStagePitfallReceiving" },

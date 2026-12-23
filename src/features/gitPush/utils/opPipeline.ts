@@ -21,6 +21,7 @@ export const PIPELINE_STAGE_LABEL_KEY: Record<PipelineStageKey, string> = {
   prepare: "opStagePrepare",
   enumerating: "opStageEnumerating",
   counting: "opStageCounting",
+  deltaCompression: "opStageDeltaCompression",
   compressing: "opStageCompressing",
   writing: "opStageWriting",
   receiving: "opStageReceiving",
@@ -60,9 +61,9 @@ export const PIPELINE_STAGE_LABEL_KEY: Record<PipelineStageKey, string> = {
   tagPushExec: "opStageTagPushExec",
 }
 
-/** 推送：git 会按 枚举 → 计数 → 压缩 → 写入 → 远端 → 更新引用 输出 */
+/** 推送：git 会按 枚举 → 计数 → 增量压缩 → 压缩 → 写入 → 远端 → 更新引用 输出 */
 export const PUSH_STAGE_PLAN: readonly PipelineStageKey[] = [
-  "prepare", "enumerating", "counting", "compressing", "writing", "remote", "updating",
+  "prepare", "enumerating", "counting", "deltaCompression", "compressing", "writing", "remote", "updating",
 ]
 
 /** 拉取 / fetch：git 按 枚举 → 计数 → 压缩 → 接收 → 解包 → 解析增量 → 更新引用 输出 */

@@ -7,6 +7,7 @@
       class="we-dialog"
       :visible="true"
       size="large"
+      header-size="small"
       :draggable="true"
       :aria-label="i18n.workspaceFilesTitle"
       @update:visible="emit('close')"

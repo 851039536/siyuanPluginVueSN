@@ -53,7 +53,8 @@
                 <Button
                   v-if="closable"
                   variant="ghost"
-                  :size="size"
+                  size="xsmall"
+                  dense
                   :icon="$slots.closeicon ? undefined : 'close'"
                   :aria-label="closeLabel"
                   :title="closeLabel"

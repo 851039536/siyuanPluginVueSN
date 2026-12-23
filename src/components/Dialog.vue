@@ -57,7 +57,8 @@
                 <Button
                   v-if="closable"
                   variant="ghost"
-                  :size="effectiveHeaderSize"
+                  size="xsmall"
+                  dense
                   :icon="$slots.closeicon ? undefined : 'close'"
                   :aria-label="closeLabel"
                   :title="closeLabel"
@@ -151,16 +152,17 @@ interface Props {
   /** 尺寸档位：驱动弹窗宽度、内边距与基准字号 */
   size?: DialogSize
   /**
-   * 标题栏档位（默认与 `size` 同档，零行为变化）。
-   * 只影响标题字号与关闭按钮尺寸，不动弹窗宽度 / 内容字号 / 内边距。
+   * 标题栏档位（默认与 `size` 同档）。
+   * 只影响标题字号，不动弹窗宽度 / 内容字号 / 内边距；关闭按钮统一为紧凑的 xsmall dense（20px），
+   * 避免各窗口的关闭按钮随 size 放大到 44px、顶栏高度失衡。
    * 用于「宽弹窗 + 小号内容」：宽度需要 `medium` / `large`、内容却是 `xsmall` 控件时，
-   * 标题栏不该跟着放大（否则关闭按钮 36/44px、标题 14/16px，比内容重一档）。
+   * 标题栏字号不该跟着放大（否则标题 14/16px，比内容重一档）。
    */
   headerSize?: DialogSize
   /** 关闭按钮的无障碍名称（默认中文，可覆盖为调用方 i18n） */
   closeLabel?: string
   /**
-   * 处理中禁用关闭按钮：按钮仍由弹层统一渲染，尺寸随标题栏档位；
+   * 处理中禁用关闭按钮：按钮仍由弹层统一渲染，保持统一的紧凑尺寸；
    * 是否同时禁用遮罩 / Esc 由调用方按场景联动。
    */
   closeDisabled?: boolean

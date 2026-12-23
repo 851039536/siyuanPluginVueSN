@@ -67,6 +67,7 @@
             variant="ghost"
             size="xsmall"
             icon="close"
+            :title="i18n.removeHeader || '移除请求头'"
             @click="removeHeader(index)"
           />
         </div>

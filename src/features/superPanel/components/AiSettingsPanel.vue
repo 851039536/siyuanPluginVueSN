@@ -9,6 +9,7 @@
         size="xsmall"
         icon="close"
         :icon-size="14"
+        title="关闭"
         @click="handleClose"
       />
     </div>

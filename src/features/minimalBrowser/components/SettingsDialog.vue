@@ -8,6 +8,7 @@
       :visible="true"
       size="small"
       :close-label="closeLabel"
+      :close-disabled="saving"
       :dismissable-mask="!saving"
       :close-on-escape="!saving"
       @update:visible="onVisibleChange"
@@ -27,19 +28,6 @@
         </DialogHeading>
       </template>
       <!-- 保存期间禁止关闭：在共享动作位内覆盖关闭按钮，保留忙碌态 -->
-      <template #closebutton>
-        <Button
-          variant="ghost"
-          size="xsmall"
-          dense
-          icon="close"
-          :title="closeLabel"
-          :aria-label="closeLabel"
-          :disabled="saving"
-          @click="requestClose"
-        />
-      </template>
-
       <div class="mb-settings-body">
         <div class="mb-settings-field">
           <label class="mb-settings-label">

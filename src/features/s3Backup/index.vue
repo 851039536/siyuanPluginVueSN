@@ -9,6 +9,7 @@
         variant="ghost"
         size="xsmall"
         icon="close"
+        title="关闭"
         @click="handleClose"
       />
     </div>

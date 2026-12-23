@@ -8,6 +8,7 @@
       :close-on-escape="!merging"
       :dismissable-mask="!merging"
       :close-label="i18n.close"
+      :close-disabled="merging"
       @update:visible="emit('close')"
     >
       <template #header="{ headerId }">
@@ -42,19 +43,6 @@
         </div>
       </template>
       <!-- 合并执行中禁止关闭：在共享动作位内覆盖关闭按钮，保留忙碌态 -->
-      <template #closebutton>
-        <Button
-          variant="ghost"
-          size="xsmall"
-          dense
-          icon="close"
-          :title="i18n.close"
-          :aria-label="i18n.close"
-          :disabled="merging"
-          @click="emit('close')"
-        />
-      </template>
-
       <div
         class="gp-dialog-body"
         :class="{ 'rcd-body--review': contentTab === 'diff' }"

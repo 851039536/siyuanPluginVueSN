@@ -7,6 +7,7 @@
       class="wn-dialog wn-category-manager"
       :visible="visible"
       size="small"
+      :close-disabled="busy"
       :dismissable-mask="!busy"
       :close-on-escape="!busy"
       @update:visible="handleDialogVisible"
@@ -19,18 +20,6 @@
         />
       </template>
       <!-- 添加 / 删除进行中禁止关闭：在共享动作位内覆盖关闭按钮，保留忙碌态 -->
-      <template #closebutton>
-        <Button
-          variant="ghost"
-          size="xsmall"
-          dense
-          icon="close"
-          title="关闭"
-          aria-label="关闭"
-          :disabled="busy"
-          @click="handleClose"
-        />
-      </template>
       <div class="wn-dialog-body">
         <div class="wn-add-category-row">
           <!-- 类别名称 -->

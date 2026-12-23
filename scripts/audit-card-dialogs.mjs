@@ -5,7 +5,7 @@
  * 规则不是靠记忆执行：全部 features 下的
  *   1. <Dialog> / <Drawer> 必须位于 <Teleport to="body"> 内；
  *   2. 标题栏布局与关闭按钮由共享弹层拥有：普通 <template #header> 内不得自绘
- *      带 close 图标的关闭按钮；额外操作放 #header-actions，特殊关闭态才用 #closebutton；
+ *      带 close 图标的关闭按钮；额外操作放 #header-actions，禁用关闭用 :close-disabled；
  *   3. <ConfirmDialog> 必须位于 <Teleport to="body"> 内；
  *   4. 自定义遮罩弹窗（模板里含 gp-mask / gca-mask / gpr-fm-overlay / gp-cmd-overlay 类）：
  *      遮罩要么在本文件内被 Teleport 包住，要么所有使用该组件的地方都在 Teleport 内。
@@ -28,7 +28,8 @@ if (!FEATURE_ROOT) {
 
 const RULE_DESCRIPTIONS = {
   teleport: "必须在 <Teleport to=\"body\"> 内",
-  headerClose: "不得在 #header 内自绘关闭按钮：由 Dialog / Drawer 内置关闭承担，特殊禁用态用 #closebutton",
+  headerClose: "不得在 #header 内自绘关闭按钮：由 Dialog / Drawer 内置关闭承担，禁用用 :close-disabled",
+  closebutton: "关闭按钮归共享弹层所有：禁用用 :close-disabled，不要覆写 #closebutton",
 }
 
 /**
@@ -81,6 +82,12 @@ function hasHeaderSlot(node) {
   return (node.children ?? []).some((child) => child.type === 1 && child.tag === "template"
     && (child.props ?? []).some((prop) =>
       prop.type === 7 && prop.name === "slot" && prop.arg?.type === 4 && prop.arg.content === "header"))
+}
+
+function hasCloseButtonSlot(node) {
+  return (node.children ?? []).some((child) => child.type === 1 && child.tag === "template"
+    && (child.props ?? []).some((prop) =>
+      prop.type === 7 && prop.name === "slot" && prop.arg?.type === 4 && prop.arg.content === "closebutton"))
 }
 
 function headerSlotNode(node) {
@@ -148,6 +155,7 @@ function collectViolations(root) {
       if (hasHeaderSlot(node) && containsCloseButton(headerSlotNode(node))) {
         missing.push("headerClose")
       }
+      if (hasCloseButtonSlot(node)) missing.push("closebutton")
       if (missing.length) {
         violations.push({
           line: node.loc.start.line,

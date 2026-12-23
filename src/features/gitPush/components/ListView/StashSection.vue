@@ -47,6 +47,7 @@
           size="xsmall"
           dense
           icon="close"
+          :title="i18n.cancel || '取消'"
           @click="cancel"
         />
       </template>

@@ -8,6 +8,7 @@
       :close-on-escape="!busy"
       :dismissable-mask="!busy"
       :close-label="i18n.close"
+      :close-disabled="busy"
       @update:visible="emit('close')"
     >
       <template #header="{ headerId }">
@@ -41,19 +42,6 @@
         </div>
       </template>
       <!-- 执行中禁止关闭：在共享动作位内覆盖关闭按钮，保留忙碌态 -->
-      <template #closebutton>
-        <Button
-          variant="ghost"
-          size="xsmall"
-          dense
-          icon="close"
-          :title="i18n.close"
-          :aria-label="i18n.close"
-          :disabled="busy"
-          @click="emit('close')"
-        />
-      </template>
-
       <div
         class="gp-dialog-body"
         :class="{ 'gp-drop-body--review': contentTab === 'diff' }"
@@ -367,7 +355,6 @@ import {
   onMounted,
   ref,
 } from "vue"
-import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
 import Loader from "@/components/Loader.vue"
 import { copyToClipboard } from "@/utils/domUtils"

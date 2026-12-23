@@ -7,6 +7,7 @@
       :close-on-escape="!busy"
       :dismissable-mask="!busy"
       :close-label="i18n.close"
+      :close-disabled="busy"
       @update:visible="onMaskClose"
     >
       <template #header="{ headerId }">
@@ -17,19 +18,6 @@
         />
       </template>
       <!-- 执行中禁止关闭：在共享动作位内覆盖关闭按钮，保留忙碌态 -->
-      <template #closebutton>
-        <Button
-          variant="ghost"
-          size="xsmall"
-          dense
-          icon="close"
-          :title="i18n.close"
-          :aria-label="i18n.close"
-          :disabled="busy"
-          @click="emit('close')"
-        />
-      </template>
-
       <div class="gp-dialog-body">
         <!-- 加载中 -->
         <div
@@ -293,7 +281,6 @@ import {
   onMounted,
   ref,
 } from "vue"
-import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
 import DialogHeading from "@/components/DialogHeading.vue"
 import Loader from "@/components/Loader.vue"

@@ -8,6 +8,7 @@
       :close-on-escape="!dialogBusy"
       :dismissable-mask="!dialogBusy"
       :close-label="i18n.close"
+      :close-disabled="dialogBusy"
       @update:visible="onDialogVisible"
     >
       <template #header="{ headerId }">
@@ -18,19 +19,6 @@
         />
       </template>
       <!-- 执行中 / 二次确认打开时禁止关闭：在共享动作位内覆盖关闭按钮，保留忙碌态 -->
-      <template #closebutton>
-        <Button
-          variant="ghost"
-          size="xsmall"
-          dense
-          icon="close"
-          :title="i18n.close"
-          :aria-label="i18n.close"
-          :disabled="dialogBusy"
-          @click="requestClose"
-        />
-      </template>
-
       <div class="gp-dialog-body">
         <!-- ── 阶段 1：策略表单 ── -->
         <template v-if="phase === 'plan'">

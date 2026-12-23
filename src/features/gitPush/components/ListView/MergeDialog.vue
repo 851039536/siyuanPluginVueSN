@@ -5,6 +5,8 @@
     <Dialog
       :visible="visible"
       size="small"
+      :close-label="i18n.close"
+      :close-disabled="busy"
       @update:visible="emit('update:visible', $event)"
     >
       <template #header="{ headerId }">
@@ -20,18 +22,6 @@
             />
           </template>
         </DialogHeading>
-      </template>
-      <!-- 合并执行中禁止关闭：在共享动作位内覆盖关闭按钮，保留忙碌态 -->
-      <template #closebutton>
-        <Button
-          variant="ghost"
-          size="xsmall"
-          dense
-          icon="close"
-          :title="i18n.close"
-          :disabled="busy"
-          @click="close"
-        />
       </template>
       <div class="gp-merge">
         <p class="gp-merge__target">

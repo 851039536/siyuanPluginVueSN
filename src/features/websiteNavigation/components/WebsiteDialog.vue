@@ -7,6 +7,7 @@
       class="wn-dialog"
       :visible="visible"
       size="small"
+      :close-disabled="saving"
       :dismissable-mask="!saving"
       :close-on-escape="!saving"
       @update:visible="handleDialogVisible"
@@ -19,18 +20,6 @@
         />
       </template>
       <!-- 保存期间禁止关闭：在共享动作位内覆盖关闭按钮，保留忙碌态 -->
-      <template #closebutton>
-        <Button
-          variant="ghost"
-          size="xsmall"
-          dense
-          icon="close"
-          title="关闭"
-          aria-label="关闭"
-          :disabled="saving"
-          @click="handleClose"
-        />
-      </template>
       <div class="wn-dialog-body">
         <div class="wn-form-group">
           <!-- 名称 -->

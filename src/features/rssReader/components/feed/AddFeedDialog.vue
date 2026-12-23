@@ -7,6 +7,7 @@
       :visible="true"
       class="rss-add-dialog"
       :close-label="i18n.cancel"
+      :close-disabled="adding"
       :dismissable-mask="!adding"
       :close-on-escape="!adding"
       @update:visible="handleDialogVisible"
@@ -19,18 +20,6 @@
         />
       </template>
       <!-- 添加中禁止关闭：在共享动作位内覆盖关闭按钮并置为 disabled -->
-      <template #closebutton>
-        <Button
-          variant="ghost"
-          size="small"
-          icon="close"
-          :aria-label="i18n.cancel"
-          :title="i18n.cancel"
-          :disabled="adding"
-          @click="handleClose"
-        />
-      </template>
-
       <div class="dialog-body">
         <div class="form-group">
           <!-- 订阅地址标签 -->

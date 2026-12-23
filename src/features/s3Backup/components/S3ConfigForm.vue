@@ -26,7 +26,7 @@
         <div class="guide-title">
           <Icon icon="mdi:lightbulb-outline" />
           <span>{{ i18n.configGuide }}</span>
-          <Button variant="ghost" size="xsmall" icon="close" @click="showGuide = false" />
+          <Button variant="ghost" size="xsmall" icon="close" title="关闭" @click="showGuide = false" />
         </div>
         <div class="guide-content">
           <div class="guide-item">

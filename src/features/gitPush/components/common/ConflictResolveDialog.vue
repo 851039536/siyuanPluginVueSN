@@ -7,6 +7,7 @@
       :close-on-escape="!busy"
       :dismissable-mask="!busy"
       :close-label="i18n.close"
+      :close-disabled="busy"
       @update:visible="emit('close')"
     >
       <template #header="{ headerId }">
@@ -20,19 +21,6 @@
         </DialogHeading>
       </template>
       <!-- 写操作进行中禁止关闭：在共享动作位内覆盖关闭按钮，保留忙碌态 -->
-      <template #closebutton>
-        <Button
-          variant="ghost"
-          size="xsmall"
-          dense
-          icon="close"
-          :title="i18n.close"
-          :aria-label="i18n.close"
-          :disabled="busy"
-          @click="emit('close')"
-        />
-      </template>
-
       <div
         v-if="loading"
         class="gp-loading cfr-loading"

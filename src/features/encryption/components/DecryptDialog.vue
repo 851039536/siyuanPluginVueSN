@@ -4,6 +4,7 @@
       class="decrypt-dialog"
       :visible="visible"
       :close-label="i18n.close"
+      :close-disabled="isDecrypting"
       :dismissable-mask="!isDecrypting"
       :close-on-escape="!isDecrypting"
       @update:visible="handleDialogVisible"
@@ -23,18 +24,6 @@
         </DialogHeading>
       </template>
       <!-- 解密中禁止关闭：在共享动作位内覆写关闭按钮并置为 disabled -->
-      <template #closebutton>
-        <Button
-          variant="ghost"
-          size="small"
-          icon="close"
-          :title="i18n.close"
-          :aria-label="i18n.close"
-          :disabled="isDecrypting"
-          @click="handleClose"
-        />
-      </template>
-
       <!-- 步骤1：密码输入 -->
       <template v-if="step === 'input'">
         <div class="dialog-section">
@@ -138,7 +127,6 @@ import {
   ref,
   watch,
 } from "vue"
-import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
 import DialogHeading from "@/components/DialogHeading.vue"
 import IconWrapper from "@/components/IconWrapper.vue"

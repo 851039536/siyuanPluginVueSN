@@ -7,6 +7,7 @@
       :close-on-escape="!busy"
       :dismissable-mask="!busy"
       :close-label="i18n.close"
+      :close-disabled="busy"
       @update:visible="emit('close')"
     >
       <template #header="{ headerId }">
@@ -15,20 +16,6 @@
           :title-id="headerId"
         />
       </template>
-      <!-- 执行中禁止关闭：在共享动作位内覆盖关闭按钮，保留忙碌态 -->
-      <template #closebutton>
-        <Button
-          variant="ghost"
-          size="xsmall"
-          dense
-          icon="close"
-          :title="i18n.close"
-          :aria-label="i18n.close"
-          :disabled="busy"
-          @click="emit('close')"
-        />
-      </template>
-
       <div class="gp-dialog-body">
         <div
           v-if="loading"
@@ -186,7 +173,6 @@
 import type { FileChange } from "../../types"
 import { Icon } from "@iconify/vue"
 import { computed, inject, onMounted, ref } from "vue"
-import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
 import DialogHeading from "@/components/DialogHeading.vue"
 import Loader from "@/components/Loader.vue"

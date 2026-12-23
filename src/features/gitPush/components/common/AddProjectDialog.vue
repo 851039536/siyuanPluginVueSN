@@ -3,6 +3,8 @@
   <Teleport to="body">
     <Dialog
       :visible="visible"
+      :close-label="i18n.close"
+      :close-disabled="busy"
       :close-on-escape="!busy"
       :dismissable-mask="!busy"
       @update:visible="onDialogVisible"
@@ -20,19 +22,6 @@
           </template>
         </DialogHeading>
       </template>
-      <!-- 提交中禁止关闭：在共享动作位内覆盖关闭按钮，保留忙碌态 -->
-      <template #closebutton>
-        <Button
-          variant="ghost"
-          size="xsmall"
-          dense
-          icon="close"
-          :title="i18n.close"
-          :disabled="busy"
-          @click="requestClose"
-        />
-      </template>
-
       <div class="gp-add-dialog">
         <div
           class="gp-add-tabs"
@@ -207,7 +196,6 @@ import type { CloneProjectDraft, ProjectAddPayload, ProjectClonePhase } from "..
 import type { CloneRunContext } from "../../composables/useRepoClone"
 import { Icon } from "@iconify/vue"
 import { computed, onBeforeUnmount, ref, watch } from "vue"
-import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
 import DialogHeading from "@/components/DialogHeading.vue"
 import Input from "@/components/Input.vue"

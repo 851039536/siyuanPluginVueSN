@@ -5,6 +5,7 @@
       class="skill-dialog"
       :visible="true"
       :close-label="t.cancel"
+      :close-disabled="aiGenerating"
       :dismissable-mask="!aiGenerating"
       :close-on-escape="!aiGenerating"
       @update:visible="handleDialogVisible"
@@ -17,18 +18,6 @@
         />
       </template>
       <!-- AI 生成期间禁止关闭：在共享动作位内覆写关闭按钮并置为 disabled -->
-      <template #closebutton>
-        <Button
-          variant="ghost"
-          size="small"
-          icon="close"
-          :title="t.cancel"
-          :aria-label="t.cancel"
-          :disabled="aiGenerating"
-          @click="handleClose"
-        />
-      </template>
-
       <div class="skill-dialog__body">
         <label class="skill-dialog__label">{{ t.title_ }}</label>
         <div class="skill-dialog__title-row">
@@ -167,7 +156,6 @@ import {
   reactive,
   ref,
 } from "vue"
-import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
 import DialogHeading from "@/components/DialogHeading.vue"
 import IconWrapper from "@/components/IconWrapper.vue"

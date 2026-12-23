@@ -61,6 +61,7 @@
                   :icon="$slots.closeicon ? undefined : 'close'"
                   :aria-label="closeLabel"
                   :title="closeLabel"
+                  :disabled="closeDisabled"
                   @click="handleClose"
                 >
                   <slot name="closeicon" />
@@ -158,6 +159,11 @@ interface Props {
   headerSize?: DialogSize
   /** 关闭按钮的无障碍名称（默认中文，可覆盖为调用方 i18n） */
   closeLabel?: string
+  /**
+   * 处理中禁用关闭按钮：按钮仍由弹层统一渲染，尺寸随标题栏档位；
+   * 是否同时禁用遮罩 / Esc 由调用方按场景联动。
+   */
+  closeDisabled?: boolean
   /** 无标题时的无障碍名称（有标题时自动关联标题） */
   ariaLabel?: string
 }
@@ -173,6 +179,7 @@ const props = withDefaults(defineProps<Props>(), {
   position: "center",
   size: "small",
   closeLabel: DEFAULT_CLOSE_LABEL,
+  closeDisabled: false,
   draggable: false,
 })
 

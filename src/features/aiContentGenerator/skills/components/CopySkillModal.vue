@@ -8,20 +8,19 @@
       @update:visible="$emit('cancel')"
     >
       <!-- 标题栏：列表图标 + 标题 -->
-      <template
-        #header="{
-          class: titleClass, headerId,
-        }"
-      >
-        <IconWrapper
-          class="sv-modal-icon"
-          name="list"
-          :size="16"
-        />
-        <span
-          :id="headerId"
-          :class="titleClass"
-        >{{ i18n.copySkillTitle }}</span>
+      <template #header="{ headerId }">
+        <DialogHeading
+          :title="i18n.copySkillTitle"
+          :title-id="headerId"
+        >
+          <template #icon>
+            <IconWrapper
+              class="sv-modal-icon"
+              name="list"
+              :size="16"
+            />
+          </template>
+        </DialogHeading>
       </template>
 
       <div class="sv-modal-body">
@@ -96,6 +95,7 @@ import {
 } from "vue"
 import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import IconWrapper from "@/components/IconWrapper.vue"
 import {
   AI_TOOLS,

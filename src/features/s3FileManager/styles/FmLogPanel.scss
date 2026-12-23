@@ -3,19 +3,6 @@
  */
 @use '@/variables.scss' as *;
 
-// 头部：标题占满剩余宽度，操作按钮右对齐（Dialog 的 __header 为 flex 容器）
-.fm-log-header {
-  flex: 1;
-  min-width: 0;
-}
-
-.fm-log-header-actions {
-  display: flex;
-  align-items: center;
-  gap: $s-1;
-  flex: none;
-}
-
 .fm-log-empty {
   display: flex;
   align-items: center;

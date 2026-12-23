@@ -9,25 +9,26 @@
       dismissable-mask
       @update:visible="closeDialog"
     >
-      <!-- 标题栏：图标 + 标题 + 数量徽标（沿用 Dialog 的标题类名与 id 保持无障碍关联） -->
-      <template
-        #header="{
-          class: titleClass, headerId,
-        }"
-      >
-        <IconWrapper
-          class="sv-header-icon"
-          name="sparkles"
-          :size="16"
-        />
-        <span
-          :id="headerId"
-          :class="titleClass"
-        >{{ i18n.title }}</span>
-        <span
-          v-if="skills.length > 0"
-          class="sv-header-badge"
-        >{{ skills.length }} Skills</span>
+      <!-- 标题栏：图标 + 标题 + 数量徽标 -->
+      <template #header="{ headerId }">
+        <DialogHeading
+          :title-id="headerId"
+        >
+          <template #icon>
+            <IconWrapper
+              class="sv-header-icon"
+              name="sparkles"
+              :size="16"
+            />
+          </template>
+          <template #title>
+            <span>{{ i18n.title }}</span>
+            <span
+              v-if="skills.length > 0"
+              class="sv-header-badge"
+            >{{ skills.length }} Skills</span>
+          </template>
+        </DialogHeading>
       </template>
 
       <div class="skills-viewer-body">
@@ -276,6 +277,7 @@
 <script setup lang="ts">
 import type { Plugin } from "siyuan"
 import Button from "@/components/Button.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import Checkbox from "@/components/Checkbox.vue"
 import Dialog from "@/components/Dialog.vue"
 import IconWrapper from "@/components/IconWrapper.vue"

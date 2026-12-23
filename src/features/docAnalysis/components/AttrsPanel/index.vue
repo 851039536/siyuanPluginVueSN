@@ -10,17 +10,12 @@
       @update:visible="handleVisibleChange"
     >
       <!-- 标题栏：标题 + 文档名 -->
-      <template #header="{ class: titleClass, headerId }">
-        <span
-          :id="headerId"
-          :class="[titleClass, 'attrs-title']"
-        >
-          {{ i18n.attrsTitle }}
-          <span
-            v-if="attrs"
-            class="attrs-doc-title"
-          >{{ attrs.title || docId }}</span>
-        </span>
+      <template #header="{ headerId }">
+        <DialogHeading
+          :title="i18n.attrsTitle"
+          :title-id="headerId"
+          :context="attrs ? (attrs.title || docId) : ''"
+        />
       </template>
 
       <div class="attrs-body">
@@ -131,6 +126,7 @@ import {
 } from "@/api"
 import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import Message from "@/components/Message.vue"
 import { copyToClipboard } from "@/utils/domUtils"
 import { PLATFORM_META } from "../../composables/platformMeta"

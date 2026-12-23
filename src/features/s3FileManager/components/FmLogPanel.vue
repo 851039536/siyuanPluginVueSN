@@ -9,22 +9,22 @@
       @update:visible="emit('close')"
     >
       <template #header="{ headerId }">
-        <span
-          :id="headerId"
-          class="fm-log-header"
-        >{{ i18n.logTitle }}</span>
-        <div class="fm-log-header-actions">
-          <!-- 按钮："清空" -->
-          <Button
-            v-if="logs.length > 0"
-            variant="ghost"
-            size="xsmall"
-            icon="eraser"
-            :icon-size="14"
-            :title="i18n.clearLogs"
-            @click="handleClear"
-          />
-        </div>
+        <DialogHeading
+          :title="i18n.logTitle"
+          :title-id="headerId"
+        />
+      </template>
+      <template #header-actions>
+        <!-- 按钮："清空" -->
+        <Button
+          v-if="logs.length > 0"
+          variant="ghost"
+          size="xsmall"
+          icon="eraser"
+          :icon-size="14"
+          :title="i18n.clearLogs"
+          @click="handleClear"
+        />
       </template>
 
       <!-- 空态："暂无操作记录" -->
@@ -111,6 +111,7 @@ import { formatRelativeTime } from "@/utils/format"
 import { openFolderInExplorer } from "@/utils/electronDialog"
 import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import Panel from "@/components/Panel.vue"
 import Tag from "@/components/Tag.vue"
 import type { FileOpLog, S3FileManagerI18n } from "../types"

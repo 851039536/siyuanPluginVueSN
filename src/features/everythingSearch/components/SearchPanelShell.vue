@@ -17,10 +17,18 @@
     >
       <!-- 标题内容：共享 DialogHeading（关闭按钮由共享 Dialog 在动作区最后渲染） -->
       <template #header="{ headerId }">
-        <DialogHeader
-          :i18n="i18n"
+        <DialogHeading
+          class="vp-title"
+          :title="i18n.title"
           :title-id="headerId"
-        />
+        >
+          <template #icon>
+            <span
+              class="vp-title__icon"
+              aria-hidden="true"
+            >⌘</span>
+          </template>
+        </DialogHeading>
       </template>
       <!-- 额外头部操作：在独立窗口打开（浮动窗口内隐藏） -->
       <template #header-actions>
@@ -82,6 +90,7 @@
 <script setup lang="ts">
 import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import DialogHeader from "./DialogHeader.vue"
 
 interface Props {

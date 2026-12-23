@@ -4,28 +4,6 @@
 // 属性对话框基座：外壳（遮罩/标题/页脚/滚动）由共享 Dialog 承担，此处只放内容与状态
 
 // 标题栏容器（Dialog 标题槽内容在父作用域编译，需自带弹性布局）
-.attrs-title {
-  display: flex;
-  align-items: center;
-  flex: 1;
-  min-width: 0;
-  font-weight: $fw-semibold;
-  overflow: hidden;
-}
-
-// 标题栏内的文档名（紧随「文档属性」之后）
-.attrs-doc-title {
-  margin-left: $s-2;
-  padding-left: $s-2;
-  border-left: 1px solid var(--b3-border-color);
-  font-size: $t-xs;
-  font-weight: $fw-normal;
-  color: var(--b3-theme-on-surface-light);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .attrs-body {
   min-width: 0;
 }

@@ -29,6 +29,7 @@ if (!FEATURE_ROOT) {
 const RULE_DESCRIPTIONS = {
   teleport: "必须在 <Teleport to=\"body\"> 内",
   headerClose: "不得在 #header 内自绘关闭按钮：由 Dialog / Drawer 内置关闭承担，禁用用 :close-disabled",
+  headerContent: "自定义 #header 左侧必须使用共享 DialogHeading（多页签标题栏须使用 role=\"tablist\"）",
   closebutton: "关闭按钮归共享弹层所有：禁用用 :close-disabled，不要覆写 #closebutton",
 }
 
@@ -108,6 +109,23 @@ function containsCloseButton(node) {
   return (node.branches ?? []).some((branch) => (branch.children ?? []).some(containsCloseButton))
 }
 
+function containsTag(node, tag) {
+  if (!node) return false
+  if (node.type === 1 && node.tag === tag) return true
+  return (node.children ?? []).some((child) => containsTag(child, tag))
+    || (node.branches ?? []).some((branch) => (branch.children ?? []).some((child) => containsTag(child, tag)))
+}
+
+function containsTablist(node) {
+  if (!node) return false
+  if (node.type === 1 && node.props?.some((prop) =>
+    prop.type === 6 && prop.name === "role" && prop.value?.content?.trim() === "tablist")) {
+    return true
+  }
+  return (node.children ?? []).some((child) => containsTablist(child))
+    || (node.branches ?? []).some((branch) => (branch.children ?? []).some((child) => containsTablist(child)))
+}
+
 function elementClasses(node) {
   const attr = staticAttr(node, "class")
   if (attr?.value?.type !== 2) return []
@@ -152,8 +170,12 @@ function collectViolations(root) {
     if (isElement && (node.tag === "Dialog" || node.tag === "Drawer")) {
       const missing = []
       if (!teleported) missing.push("teleport")
-      if (hasHeaderSlot(node) && containsCloseButton(headerSlotNode(node))) {
-        missing.push("headerClose")
+      if (hasHeaderSlot(node)) {
+        const header = headerSlotNode(node)
+        if (containsCloseButton(header)) missing.push("headerClose")
+        if (!containsTag(header, "DialogHeading") && !containsTablist(header)) {
+          missing.push("headerContent")
+        }
       }
       if (hasCloseButtonSlot(node)) missing.push("closebutton")
       if (missing.length) {

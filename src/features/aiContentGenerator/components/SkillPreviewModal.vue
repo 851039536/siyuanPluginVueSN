@@ -9,25 +9,13 @@
       dismissable-mask
       @update:visible="$emit('close')"
     >
-      <!-- 标题栏：技能名 + 描述两行（标题类名挂在外层，撑满标题栏让关闭按钮靠右） -->
-      <template
-        #header="{
-          class: titleClass, headerId,
-        }"
-      >
-        <div
-          class="skill-preview-heading"
-          :class="titleClass"
-        >
-          <span
-            :id="headerId"
-            class="skill-preview-title"
-          >{{ currentSkill?.name }}</span>
-          <span
-            v-if="currentSkill?.description"
-            class="skill-preview-desc"
-          >{{ currentSkill.description }}</span>
-        </div>
+      <!-- 标题栏：技能名 + 描述（上下文单行省略） -->
+      <template #header="{ headerId }">
+        <DialogHeading
+          :title="currentSkill?.name || ''"
+          :title-id="headerId"
+          :context="currentSkill?.description || ''"
+        />
       </template>
 
       <div
@@ -61,6 +49,7 @@ import type { SkillItem } from "@/types/ai"
 import { computed } from "vue"
 import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
 import { getAITool } from "@/config/aiTools"
 import { SKILL_SCOPE_LABEL_KEYS } from "../types"
 import { renderMarkdown } from "../utils"

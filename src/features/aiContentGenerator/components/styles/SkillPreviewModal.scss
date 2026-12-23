@@ -10,25 +10,6 @@
   --si-dialog-width: 480px;
 }
 
-.skill-preview-heading {
-  display: flex;
-  flex-direction: column;
-  gap: $s-px2;
-  min-width: 0;
-}
-
-.skill-preview-title {
-  font-weight: $fw-semibold;
-  color: var(--b3-theme-on-background);
-}
-
-.skill-preview-desc {
-  font-size: $t-xs;
-  color: var(--b3-theme-on-surface);
-  opacity: 0.6;
-  line-height: $lh-tight;
-}
-
 // 正文字号在组件 <style> 内与 mixin 同块覆盖（此处不重复声明，避免被后置的 mixin 规则压回 12px）
 
 // 页脚：来源元信息居左、关闭按钮居右（占满 Dialog 页脚宽度）

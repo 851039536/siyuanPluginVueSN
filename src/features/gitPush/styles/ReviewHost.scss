@@ -5,6 +5,7 @@
 // （窗体宽度与正文容器由各宿主按自身基线定义，这里只收敛页签与审阅面板布局）
 .gp-review-tabs {
   display: flex;
+  flex: 1;
   align-items: center;
   gap: $s-1;
   min-width: 0;

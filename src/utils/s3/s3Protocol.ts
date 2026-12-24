@@ -291,6 +291,22 @@ export function formatS3Error(response: NodeResponse, body: string, operation: s
 }
 
 /**
+ * 判定服务端是否“明确不支持某 S3 方法/参数”。
+ * 405/501 或 NotImplemented 等方法集错误才可触发降级；403/404/网络错误不得误判。
+ * 不同 API 的额外错误码（如 delimiter 的 InvalidArgument）由调用方通过 extraCodes 传入。
+ */
+export function isS3MethodUnsupported(status: number, xml: string, extraCodes: string[] = []): boolean {
+  if (status === 405 || status === 501) { return true }
+  const codes = [...new Set([
+    "NotImplemented",
+    "MethodNotAllowed",
+    "UnsupportedOperation",
+    ...extraCodes,
+  ])]
+  return new RegExp(`<Code>(?:${codes.join("|")})</Code>`).test(xml)
+}
+
+/**
  * 携带 HTTP 状态码的 S3 错误。
  *
  * 供传输重试器做「可重试判定」：5xx/429 与网络层错误可重试，明确 4xx（403 签名错、

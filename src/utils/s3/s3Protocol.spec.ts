@@ -11,6 +11,7 @@ import {
   buildDeleteObjectsBody,
   dateStamp,
   formatS3Error,
+  isS3MethodUnsupported,
   md5Base64,
   parseDeleteObjectsXml,
   parseListDirXml,
@@ -565,5 +566,23 @@ describe("DeleteObjects XML", () => {
   it("Content-MD5 为请求体的 base64 MD5", () => {
     const body = buildDeleteObjectsBody(["测试.txt"])
     expect(md5Base64(body)).toBe(createHash("md5").update(body).digest("base64"))
+  })
+})
+
+describe("isS3MethodUnsupported", () => {
+  it("405/501 直接判定不支持", () => {
+    expect(isS3MethodUnsupported(405, "")).toBe(true)
+    expect(isS3MethodUnsupported(501, "")).toBe(true)
+  })
+
+  it("默认方法集错误码与调用方额外错误码", () => {
+    expect(isS3MethodUnsupported(400, "<Error><Code>NotImplemented</Code></Error>")).toBe(true)
+    expect(isS3MethodUnsupported(400, "<Error><Code>InvalidArgument</Code></Error>", ["InvalidArgument"])).toBe(true)
+    expect(isS3MethodUnsupported(400, "<Error><Code>InvalidArgument</Code></Error>")).toBe(false)
+  })
+
+  it("403 与网络类错误不会被误判为不支持", () => {
+    expect(isS3MethodUnsupported(403, "<Error><Code>AccessDenied</Code></Error>")).toBe(false)
+    expect(isS3MethodUnsupported(500, "<Error><Code>InternalError</Code></Error>")).toBe(false)
   })
 })

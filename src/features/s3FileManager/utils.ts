@@ -72,6 +72,12 @@ export function isSafeRelativeKeyPath(relative: string): boolean {
   )
 }
 
+/** 上传重名预检：只比较当前目录顶层文件，返回去重后的冲突文件名 */
+export function findUploadConflictNames(entries: S3Entry[], names: string[]): string[] {
+  const existing = new Set(entries.filter((entry) => !entry.isFolder).map((entry) => entry.name))
+  return [...new Set(names)].filter((name) => existing.has(name))
+}
+
 // ========== 目录聚合（delimiter 降级用） ==========
 
 /**

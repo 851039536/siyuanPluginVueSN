@@ -11,6 +11,7 @@ import {
   buildEntries,
   buildFailDetail,
   compareEntries,
+  findUploadConflictNames,
   isPrefixWithin,
   isSafeRelativeKeyPath,
   isValidEntryName,
@@ -214,5 +215,16 @@ describe("isSafeRelativeKeyPath（下载路径越界防护）", () => {
     expect(isSafeRelativeKeyPath("a/./b.txt")).toBe(false)
     expect(isSafeRelativeKeyPath("a//b.txt")).toBe(false)
     expect(isSafeRelativeKeyPath("a\\..\\b.txt")).toBe(false)
+  })
+})
+
+describe("findUploadConflictNames（上传重名预检）", () => {
+  it("只比较顶层文件，忽略文件夹并去重", () => {
+    const entries = [
+      { name: "a.txt", key: "a.txt", isFolder: false, size: 1, lastModified: "" },
+      { name: "dir", key: "dir/", isFolder: true, size: 0, lastModified: "" },
+      { name: "b.txt", key: "b.txt", isFolder: false, size: 1, lastModified: "" },
+    ]
+    expect(findUploadConflictNames(entries, ["a.txt", "a.txt", "dir", "c.txt"])).toEqual(["a.txt"])
   })
 })

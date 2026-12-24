@@ -11,6 +11,7 @@ import {
   MAX_DELETE_OBJECTS_KEYS,
   buildDeleteObjectsBody,
   formatS3Error,
+  isS3MethodUnsupported,
   md5Base64,
   parseDeleteObjectsXml,
   S3HttpError,
@@ -27,11 +28,6 @@ export class DeleteObjectsUnsupportedError extends NonRetryableError {
 
 /** 不支持 DeleteObjects 的客户端缓存（WeakSet 避免长会话泄漏） */
 const batchUnsupportedClients = new WeakSet<S3Client>()
-
-function isBatchUnsupported(status: number, xml: string): boolean {
-  if (status === 405 || status === 501) { return true }
-  return /<Code>(NotImplemented|MethodNotAllowed|UnsupportedOperation|NotSupported)<\/Code>/.test(xml)
-}
 
 /** 该客户端是否已确认不支持 DeleteObjects */
 export function isDeleteObjectsUnsupported(client: S3Client): boolean {
@@ -75,7 +71,7 @@ export async function deleteObjectsBatch(
   const xml = await response.text()
   if (!response.ok) {
     const message = formatS3Error(response, xml, "S3 delete objects")
-    if (isBatchUnsupported(response.status, xml)) {
+    if (isS3MethodUnsupported(response.status, xml, ["NotSupported"])) {
       batchUnsupportedClients.add(client)
       throw new DeleteObjectsUnsupportedError(message)
     }

@@ -11,7 +11,14 @@ import { createAbortError } from "./s3Client"
 import { MSG_DESKTOP_ONLY, MULTIPART_MIN_SIZE, MULTIPART_PART_SIZE } from "./types"
 import { getNodeModules } from "@/utils/nodeModules"
 import type { MultipartPart } from "./s3Protocol"
-import { buildCompleteMultipartBody, formatS3Error, parseS3Error, parseSingleTag, S3HttpError } from "./s3Protocol"
+import {
+  buildCompleteMultipartBody,
+  formatS3Error,
+  isS3MethodUnsupported,
+  parseS3Error,
+  parseSingleTag,
+  S3HttpError,
+} from "./s3Protocol"
 import { isRetryableError, runWithRetries } from "./concurrency"
 
 /** Multipart 协议不被存储端支持的降级信号（initiate 阶段判定，交由调用方回退单 PUT） */
@@ -34,12 +41,6 @@ function requireFsRaw() {
   return node.fs
 }
 
-/** 判定是否「协议不支持」（HTTP 405/501 或 XML Code 为 NotImplemented 等方法集类错误） */
-function isMultipartUnsupported(status: number, xml: string): boolean {
-  if (status === 405 || status === 501) { return true }
-  return /<Code>(NotImplemented|MethodNotAllowed|UnsupportedOperation)<\/Code>/.test(xml)
-}
-
 /**
  * 初始化分片上传（POST ?uploads），返回 UploadId
  * 存储端不支持时抛 MultipartUnsupportedError（不抛普通错误，供 uploadFileSmart 判定降级）
@@ -50,7 +51,7 @@ export async function initiateMultipartUpload(client: S3Client, key: string, sig
   const xml = await response.text()
   if (!response.ok) {
     const message = formatS3Error(response, xml, "S3 multipart init")
-    if (isMultipartUnsupported(response.status, xml)) {
+    if (isS3MethodUnsupported(response.status, xml)) {
       throw new MultipartUnsupportedError(message)
     }
     throw new S3HttpError(message, response.status)

@@ -6,9 +6,8 @@
  */
 import type { S3Client } from "./s3Client"
 import { createAbortError, MAX_LIST_PAGES, S3ListingIncompleteError } from "./s3Client"
-import type { NodeResponse } from "./s3Protocol"
 import type { S3FileInfo } from "./types"
-import { parseListDirXml, formatS3Error, parseS3Error, S3HttpError } from "./s3Protocol"
+import { parseListDirXml, formatS3Error, isS3MethodUnsupported, parseS3Error, S3HttpError } from "./s3Protocol"
 
 // ========== 目录式列举 ==========
 
@@ -38,12 +37,6 @@ export class DelimiterUnsupportedError extends Error {
     super(message)
     this.name = "DelimiterUnsupportedError"
   }
-}
-
-/** 判定「delimiter 不被支持」：HTTP 405/501 或 XML Code 为 NotImplemented 等方法集类错误 */
-function isDelimiterUnsupported(response: NodeResponse, body: string): boolean {
-  if (response.status === 405 || response.status === 501) { return true }
-  return /<Code>(NotImplemented|MethodNotAllowed|UnsupportedOperation|InvalidArgument|NotSupported)<\/Code>/.test(body)
 }
 
 /**
@@ -78,7 +71,7 @@ export async function listDir(client: S3Client, prefix: string, options: S3ListD
       const body = await response.text()
       const message = formatS3Error(response, body, "S3 list directory")
       // 只有「明确不支持 delimiter」才升级为专用错误，供调用方降级；其余错误原样抛出
-      throw isDelimiterUnsupported(response, body)
+      throw isS3MethodUnsupported(response.status, body, ["InvalidArgument", "NotSupported"])
         ? new DelimiterUnsupportedError(message)
         : new S3HttpError(message, response.status)
     }
@@ -112,6 +105,45 @@ export async function listDir(client: S3Client, prefix: string, options: S3ListD
     seenMarkers.add(nextMarker)
     marker = nextMarker
   }
+}
+
+export interface S3ListDirAdaptiveOptions extends S3ListDirOptions {
+  /** 调用方已确认该端点不支持 delimiter，直接走全量列举 */
+  delimiterUnsupported?: boolean
+}
+
+export interface S3AdaptiveDirListing {
+  listing: S3DirListing
+  delimiterUnsupported: boolean
+}
+
+/**
+ * 目录式列举的统一入口：delimiter 正常时按层列举；服务端明确不支持时降级为
+ * 全量列举（由调用方 normalizeListing 聚合）。主列表与移动/复制目标选择弹窗共用，
+ * 避免两处各自维护一套降级逻辑（目标选择弹窗曾因此直接报错、无法选目录）。
+ */
+export async function listDirAdaptive(
+  client: S3Client,
+  prefix: string,
+  options: S3ListDirAdaptiveOptions = {},
+): Promise<S3AdaptiveDirListing> {
+  if (!options.delimiterUnsupported) {
+    try {
+      return { listing: await listDir(client, prefix, options), delimiterUnsupported: false }
+    } catch (err) {
+      if (!(err instanceof DelimiterUnsupportedError)) { throw err }
+      console.warn(
+        "[S3] 服务端不支持 delimiter，降级为全量聚合:",
+        err instanceof Error ? err.message : String(err),
+      )
+    }
+  }
+  const files = await client.list(prefix, {
+    failOnIncomplete: options.failOnIncomplete !== false,
+    maxPages: options.maxPages,
+    signal: options.signal,
+  })
+  return { listing: { files, folders: [] }, delimiterUnsupported: true }
 }
 
 // ========== 对象复制 ==========

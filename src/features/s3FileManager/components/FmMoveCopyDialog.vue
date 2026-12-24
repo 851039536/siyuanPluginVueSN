@@ -112,7 +112,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue"
 import type { S3Client } from "@/utils/s3/s3Client"
-import { listDir } from "@/utils/s3/s3ObjectOps"
+import { listDirAdaptive } from "@/utils/s3/s3ObjectOps"
 import { getErrorMessage } from "@/utils/stringUtils"
 import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
@@ -139,6 +139,8 @@ const loading = ref(false)
 const loadError = ref("")
 /** 列举请求序号：用于丢弃过期响应（快速切目录 / 组件卸载后） */
 let requestSeq = 0
+/** 该连接是否已确认不支持 delimiter：后续目录直接走全量聚合，避免每次重复探测 */
+let delimiterUnsupported = false
 
 /** 面包屑段：与主列表共用 relativeSegments（同一口径，此前为逐字重复的第二份实现） */
 const segments = computed(() => relativeSegments(currentPrefix.value, props.rootPrefix))
@@ -151,10 +153,11 @@ async function navigate(prefix: string): Promise<void> {
   loadError.value = ""
   currentPrefix.value = prefix
   try {
-    const listing = await listDir(props.requireClient(), prefix)
+    const adaptive = await listDirAdaptive(props.requireClient(), prefix, { delimiterUnsupported })
+    delimiterUnsupported = adaptive.delimiterUnsupported
     if (seq !== requestSeq) { return }
     // 与主列表 loadDir 共用 normalizeListing（服务端忽略 delimiter 时折叠出子目录，否则选不到目标文件夹）
-    folders.value = normalizeListing(listing, prefix).folders
+    folders.value = normalizeListing(adaptive.listing, prefix).folders
   } catch (err) {
     if (seq !== requestSeq) { return }
     // 列举失败显示错误态，与“无子目录”空态区分（失败原因已在此处落地为用户可见文案）

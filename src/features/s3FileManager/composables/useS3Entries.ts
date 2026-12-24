@@ -7,8 +7,7 @@
  */
 import { computed, onUnmounted, ref, shallowRef } from "vue"
 import type { S3Client } from "@/utils/s3/s3Client"
-import { DelimiterUnsupportedError, listDir } from "@/utils/s3/s3ObjectOps"
-import type { S3DirListing } from "@/utils/s3/s3ObjectOps"
+import { listDirAdaptive } from "@/utils/s3/s3ObjectOps"
 import { getErrorMessage } from "@/utils/stringUtils"
 import type { S3Entry, SortField } from "../types"
 import { MAX_CACHE_DIRS, RENDER_BATCH_SIZE } from "../types"
@@ -126,26 +125,12 @@ export function useS3Entries(deps: {
     loadError.value = ""
     try {
       const client = deps.requireClient()
-      let listing: S3DirListing | null = null
-
-      if (!delimiterUnsupported) {
-        try {
-          listing = await listDir(client, prefix)
-        } catch (err) {
-          // 仅当服务端明确拒绝 delimiter（405/501 等方法集错误）才降级；
-          // 403/超时/断网等普通错误必须冒泡到 loadError，否则会被误判成能力缺陷并永久钉住降级路径
-          if (!(err instanceof DelimiterUnsupportedError)) { throw err }
-          console.warn("[S3文件管理] 服务端不支持 delimiter，降级为全量聚合:", getErrorMessage(err))
-          delimiterUnsupported = true
-        }
-      }
+      const adaptive = await listDirAdaptive(client, prefix, { delimiterUnsupported })
+      delimiterUnsupported = adaptive.delimiterUnsupported
 
       // delimiter 被静默忽略时（OpenList 等代理返回扁平递归结果）listDir 本身就能成功返回，
       // normalizeListing 会把嵌套对象折回当前层 —— 无需切换到更重的 client.list 全量路径
-      const { files, folders } = normalizeListing(
-        listing ?? { files: await client.list(prefix, { failOnIncomplete: true }), folders: [] },
-        prefix,
-      )
+      const { files, folders } = normalizeListing(adaptive.listing, prefix)
 
       const built = buildEntries(files, folders)
       // 过期响应：已发起更新的请求，本次结果一律丢弃（不写缓存、不改状态，避免覆盖新目录）

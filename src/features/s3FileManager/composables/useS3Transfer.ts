@@ -28,7 +28,13 @@ import {
   FILE_OP_CONCURRENCY,
   TRANSFER_CONCURRENCY,
 } from "../types"
-import { buildFailDetail, isSafeRelativeKeyPath, isValidEntryName, nameFromKey } from "../utils"
+import {
+  buildFailDetail,
+  findUploadConflictNames,
+  isSafeRelativeKeyPath,
+  isValidEntryName,
+  nameFromKey,
+} from "../utils"
 import { runTransferBatch } from "./transferBatch"
 
 /** 传输进度状态 */
@@ -322,9 +328,7 @@ export function useS3Transfer(deps: {
     const { path } = node
 
     // 重名覆盖确认
-    const existingNames = new Set(deps.getEntries().filter((e) => !e.isFolder).map((e) => e.name))
-    // Set 去重：从不同目录选择同名文件时，确认清单不应重复
-    const conflicts = [...new Set(paths.map((p) => path.basename(p)))].filter((name) => existingNames.has(name))
+    const conflicts = findUploadConflictNames(deps.getEntries(), paths.map((p) => path.basename(p)))
     if (!await confirmOverwrite(conflicts, i18n.upload)) { return }
 
     const tasks: UploadTask[] = paths.map((p) => {
@@ -362,8 +366,7 @@ export function useS3Transfer(deps: {
     // 重名覆盖确认：只比对顶层"文件"与远端同名文件。
     // 同名文件夹是合并而非覆盖（不提示）；文件夹内部同名文件的覆盖需逐个 HEAD，
     // 代价与收益不成比例，属已知缺口（见 README「已知约束」）
-    const existingFileNames = new Set(deps.getEntries().filter((e) => !e.isFolder).map((e) => e.name))
-    const conflicts = [...new Set(plan.fileNames)].filter((name) => existingFileNames.has(name))
+    const conflicts = findUploadConflictNames(deps.getEntries(), plan.fileNames)
     if (!await confirmOverwrite(conflicts, i18n.upload)) { return }
 
     // 只拖入空文件夹时文件任务为 0，摘要退回顶层项数，避免日志出现"0 项"

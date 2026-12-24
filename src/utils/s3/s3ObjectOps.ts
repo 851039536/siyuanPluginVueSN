@@ -5,7 +5,7 @@
  * 与文件夹占位对象创建。独立模块承载以避免 s3Client.ts 突破单文件行数阈值。
  */
 import type { S3Client } from "./s3Client"
-import { createAbortError, MAX_LIST_PAGES, S3ListingIncompleteError } from "./s3Client"
+import { iterateS3ListPages, S3ListingIncompleteError } from "./s3Client"
 import type { S3FileInfo } from "./types"
 import { parseListDirXml, formatS3Error, isS3MethodUnsupported, parseS3Error, S3HttpError } from "./s3Protocol"
 
@@ -46,27 +46,15 @@ export class DelimiterUnsupportedError extends Error {
 export async function listDir(client: S3Client, prefix: string, options: S3ListDirOptions = {}): Promise<S3DirListing> {
   const files: S3FileInfo[] = []
   const folderSet = new Set<string>()
-  const maxPages = options.maxPages ?? MAX_LIST_PAGES
   const failOnIncomplete = options.failOnIncomplete !== false
-  const seenMarkers = new Set<string>()
-  let marker = ""
 
-  for (let page = 0; ; page++) {
-    if (options.signal?.aborted) { throw createAbortError() }
-    if (page >= maxPages) {
-      const message = `S3 list directory exceeded ${maxPages} pages`
-      if (!failOnIncomplete) {
-        console.warn(`[S3] ${message}，返回已收集的 ${files.length} 条（结果可能不完整）`)
-        return { files, folders: [...folderSet] }
-      }
-      throw new S3ListingIncompleteError(message)
-    }
+  const fetchPage = async (marker: string, signal?: AbortSignal) => {
     let query = `delimiter=${encodeURIComponent("/")}&max-keys=1000&prefix=${encodeURIComponent(prefix)}`
     if (marker) {
       query += `&marker=${encodeURIComponent(marker)}`
     }
 
-    const response = await client.sendRequest("GET", "", query, { signal: options.signal })
+    const response = await client.sendRequest("GET", "", query, { signal })
     if (!response.ok) {
       const body = await response.text()
       const message = formatS3Error(response, body, "S3 list directory")
@@ -76,10 +64,10 @@ export async function listDir(client: S3Client, prefix: string, options: S3ListD
         : new S3HttpError(message, response.status)
     }
 
-    const { files: pageFiles, folders, isTruncated, nextMarker } = parseListDirXml(await response.text())
+    const page = parseListDirXml(await response.text())
     // 过滤当前目录自身的占位对象（key 与 prefix 相同，通常为 0 字节文件夹标记）
-    files.push(...pageFiles.filter((f) => f.key !== prefix))
-    for (const folder of folders) {
+    const pageFiles = page.files.filter((f) => f.key !== prefix)
+    for (const folder of page.folders) {
       // 归一化为以 / 结尾：部分非标准后端返回的 CommonPrefix 缺尾斜杠，
       // 会导致目录 key/currentPrefix 无斜杠 → 上传 key 拼接错乱、列举误命中同名前缀文件
       const normalized = folder.endsWith("/") ? folder : `${folder}/`
@@ -87,24 +75,25 @@ export async function listDir(client: S3Client, prefix: string, options: S3ListD
       if (normalized === prefix || !normalized.startsWith(prefix)) { continue }
       folderSet.add(normalized)
     }
+    return { files: pageFiles, isTruncated: page.isTruncated, nextMarker: page.nextMarker }
+  }
 
-    if (!isTruncated) {
+  try {
+    for await (const page of iterateS3ListPages(fetchPage, {
+      maxPages: options.maxPages,
+      signal: options.signal,
+      label: "S3 list directory",
+    })) {
+      files.push(...page.files)
+    }
+  } catch (err) {
+    if (err instanceof S3ListingIncompleteError && !failOnIncomplete) {
+      console.warn(`[S3] ${err.message}，返回已收集的 ${files.length} 条（结果可能不完整）`)
       return { files, folders: [...folderSet] }
     }
-    if (!nextMarker) {
-      const message = "S3 list directory reported truncation without a continuation marker"
-      if (!failOnIncomplete) {
-        console.warn(`[S3] ${message}，返回已收集的 ${files.length} 条（结果可能不完整）`)
-        return { files, folders: [...folderSet] }
-      }
-      throw new S3ListingIncompleteError(message)
-    }
-    if (seenMarkers.has(nextMarker)) {
-      throw new S3ListingIncompleteError("S3 list directory returned a repeated continuation marker")
-    }
-    seenMarkers.add(nextMarker)
-    marker = nextMarker
+    throw err
   }
+  return { files, folders: [...folderSet] }
 }
 
 export interface S3ListDirAdaptiveOptions extends S3ListDirOptions {

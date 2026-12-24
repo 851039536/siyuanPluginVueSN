@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
+import { S3ListingIncompleteError } from "./s3Client"
 import type { S3Client } from "./s3Client"
-import { listDirAdaptive } from "./s3ObjectOps"
+import { listDir, listDirAdaptive } from "./s3ObjectOps"
 import type { S3FileInfo } from "./types"
 
 function file(key: string): S3FileInfo {
@@ -62,5 +63,51 @@ describe("listDirAdaptive", () => {
     const result = await listDirAdaptive(client, "p/", { delimiterUnsupported: true })
     expect(requests).toBe(0)
     expect(result.delimiterUnsupported).toBe(true)
+  })
+})
+
+describe("listDir 分页", () => {
+  it("按 marker 翻页聚合文件与去重后的文件夹", async () => {
+    const client = {
+      sendRequest: async (_method: string, _key: string, query: string) => {
+        const secondPage = query.includes("marker=")
+        return {
+          ok: true,
+          status: 200,
+          headers: {},
+          text: async () => secondPage
+            ? `<ListBucketResult>
+                <Contents><Key>p/b.txt</Key><Size>1</Size></Contents>
+                <CommonPrefixes><Prefix>p/sub/</Prefix></CommonPrefixes>
+                <IsTruncated>false</IsTruncated>
+              </ListBucketResult>`
+            : `<ListBucketResult>
+                <Contents><Key>p/a.txt</Key><Size>1</Size></Contents>
+                <CommonPrefixes><Prefix>p/sub/</Prefix></CommonPrefixes>
+                <IsTruncated>true</IsTruncated>
+                <NextMarker>p/b.txt</NextMarker>
+              </ListBucketResult>`,
+        }
+      },
+    } as unknown as S3Client
+    const result = await listDir(client, "p/")
+    expect(result.files.map((item) => item.key)).toEqual(["p/a.txt", "p/b.txt"])
+    expect(result.folders).toEqual(["p/sub/"])
+  })
+
+  it("页上限到达时抛不完整错误，不能把已收集部分当完整结果", async () => {
+    const client = {
+      sendRequest: async () => ({
+        ok: true,
+        status: 200,
+        headers: {},
+        text: async () => `<ListBucketResult>
+          <Contents><Key>p/a.txt</Key><Size>1</Size></Contents>
+          <IsTruncated>true</IsTruncated>
+          <NextMarker>p/a.txt</NextMarker>
+        </ListBucketResult>`,
+      }),
+    } as unknown as S3Client
+    await expect(listDir(client, "p/", { maxPages: 1 })).rejects.toBeInstanceOf(S3ListingIncompleteError)
   })
 })

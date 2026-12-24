@@ -58,6 +58,52 @@ export interface S3ListOptions {
   signal?: AbortSignal
 }
 
+/** 分页结果必须提供的最小边界信息（供通用翻页器判断是否继续） */
+export interface S3PageBoundary {
+  isTruncated: boolean
+  nextMarker: string
+}
+
+export interface S3PageIteratorOptions {
+  maxPages?: number
+  signal?: AbortSignal
+  /** 错误信息中的操作标签，如 "S3 list objects" */
+  label?: string
+}
+
+/**
+ * 通用 ListObjects 翻页器：页上限、续传令牌去重、缺失 marker、取消检查只实现一次。
+ * 不负责解析 XML 或聚合条目，由调用方提供 fetchPage(marker, signal)。
+ */
+export async function* iterateS3ListPages<T extends S3PageBoundary>(
+  fetchPage: (marker: string, signal?: AbortSignal) => Promise<T>,
+  options: S3PageIteratorOptions = {},
+): AsyncGenerator<T> {
+  const maxPages = options.maxPages ?? MAX_LIST_PAGES
+  const label = options.label ?? "S3 list"
+  const seenMarkers = new Set<string>()
+  let marker = ""
+  let pages = 0
+  while (true) {
+    throwIfAborted(options.signal)
+    if (pages >= maxPages) {
+      throw new S3ListingIncompleteError(`${label} exceeded ${maxPages} pages`)
+    }
+    const page = await fetchPage(marker, options.signal)
+    pages++
+    yield page
+    if (!page.isTruncated) { return }
+    if (!page.nextMarker) {
+      throw new S3ListingIncompleteError(`${label} reported truncation without a continuation marker`)
+    }
+    if (seenMarkers.has(page.nextMarker)) {
+      throw new S3ListingIncompleteError(`${label} returned a repeated continuation marker`)
+    }
+    seenMarkers.add(page.nextMarker)
+    marker = page.nextMarker
+  }
+}
+
 // ========== 工具函数 ==========
 
 /** 获取 fs/path 模块（fs 为 promises API，fsRaw 供 createWriteStream 流式写盘用） */
@@ -292,27 +338,14 @@ export class S3Client {
    * 调用方不得把已收集的部分结果用于删除/移动等破坏性操作。
    */
   async *listPages(prefix: string, options: S3ListOptions = {}): AsyncGenerator<S3ListPage> {
-    const maxPages = options.maxPages ?? MAX_LIST_PAGES
-    const seenMarkers = new Set<string>()
-    let marker = ""
-    let pages = 0
-    while (true) {
-      throwIfAborted(options.signal)
-      if (pages >= maxPages) {
-        throw new S3ListingIncompleteError(`S3 list objects exceeded ${maxPages} pages (${pages * 1000} objects max)`)
-      }
-      const page = await this.listPage(prefix, marker, options.signal)
-      pages++
+    const fetchPage = (marker: string, signal?: AbortSignal): Promise<S3ListPage> =>
+      this.listPage(prefix, marker, signal)
+    for await (const page of iterateS3ListPages(fetchPage, {
+      maxPages: options.maxPages,
+      signal: options.signal,
+      label: "S3 list objects",
+    })) {
       yield page
-      if (!page.isTruncated) { return }
-      if (!page.nextMarker) {
-        throw new S3ListingIncompleteError("S3 list objects reported truncation without a continuation marker")
-      }
-      if (seenMarkers.has(page.nextMarker)) {
-        throw new S3ListingIncompleteError("S3 list objects returned a repeated continuation marker")
-      }
-      seenMarkers.add(page.nextMarker)
-      marker = page.nextMarker
     }
   }
 

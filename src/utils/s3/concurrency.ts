@@ -106,3 +106,15 @@ export async function runWithRetries(
   }
   return { ok: false, error: lastError }
 }
+
+/** `runWithRetries` 的抛错版：重试耗尽后抛出最后一次错误，供只需要成功/失败的调用方复用 */
+export async function runWithRetriesOrThrow(
+  task: () => Promise<void>,
+  maxRetries?: number,
+  isRetryable?: (err: unknown) => boolean,
+): Promise<void> {
+  const result = await runWithRetries(task, maxRetries, isRetryable)
+  if (!result.ok) {
+    throw result.error ?? new Error("S3 operation failed after retries")
+  }
+}

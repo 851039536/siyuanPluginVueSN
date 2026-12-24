@@ -13,7 +13,7 @@ import {
   DeleteObjectsUnsupportedError,
   isDeleteObjectsUnsupported,
 } from "@/utils/s3/s3BatchOps"
-import { isRetryableError, runWithConcurrency, runWithRetries } from "@/utils/s3/concurrency"
+import { isRetryableError, runWithConcurrency, runWithRetries, runWithRetriesOrThrow } from "@/utils/s3/concurrency"
 import { MAX_DELETE_OBJECTS_KEYS } from "@/utils/s3/s3Protocol"
 import { summarizeS3ErrorText } from "@/utils/s3/errorText"
 import { getErrorMessage } from "@/utils/stringUtils"
@@ -142,12 +142,11 @@ export function useS3FileOps(deps: {
   async function runCopies(pairs: CopyPair[], label: string): Promise<string[]> {
     const client = deps.requireClient()
     return runBatch(pairs, label, async (pair) => {
-      const result = await runWithRetries(
+      await runWithRetriesOrThrow(
         () => copyObject(client, pair.src, pair.dest),
         undefined,
         isRetryableError,
       )
-      if (!result.ok) { throw result.error }
     })
   }
 
@@ -168,12 +167,11 @@ export function useS3FileOps(deps: {
     const deleteSingleChunk = async (chunk: string[]): Promise<void> => {
       await runWithConcurrency(chunk, FILE_OP_CONCURRENCY, async (key) => {
         try {
-          const result = await runWithRetries(
+          await runWithRetriesOrThrow(
             () => client.delete(key),
             undefined,
             isRetryableError,
           )
-          if (!result.ok) { throw result.error }
         } catch {
           failed.push(key)
         }

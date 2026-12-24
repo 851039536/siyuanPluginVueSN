@@ -13,7 +13,7 @@ import { ref } from "vue"
 import type { Ref } from "vue"
 import { showMessage } from "siyuan"
 import type { S3Client } from "@/utils/s3/s3Client"
-import { runWithConcurrency, runWithRetries } from "@/utils/s3/concurrency"
+import { runWithConcurrency, runWithRetriesOrThrow } from "@/utils/s3/concurrency"
 import { summarizeS3ErrorText } from "@/utils/s3/errorText"
 import { uploadFileSmart } from "@/utils/s3/s3Multipart"
 import { createFolder } from "@/utils/s3/s3ObjectOps"
@@ -183,10 +183,9 @@ export function useS3Transfer(deps: {
     statusTask.progress({ label, percent: indeterminate ? undefined : percent })
   }
 
-  /** 带重试执行单个传输任务（重试循环走共享层 runWithRetries，耗尽后抛最后一次异常） */
+  /** 带重试执行单个传输任务（重试循环走共享层，耗尽后抛最后一次异常） */
   async function withRetries(task: () => Promise<void>): Promise<void> {
-    const { ok, error } = await runWithRetries(task)
-    if (!ok) { throw error }
+    await runWithRetriesOrThrow(task)
   }
 
   /** 传输结束统一收尾：复位状态，仅在未卸载且确有成功项时刷新目录 */

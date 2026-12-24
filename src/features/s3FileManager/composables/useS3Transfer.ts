@@ -21,6 +21,8 @@ import { getNodeModules } from "@/utils/nodeModules"
 import { pickDirectory, pickFiles, getPathsFromFiles } from "@/utils/electronDialog"
 import { getErrorMessage } from "@/utils/stringUtils"
 import { useStatusBarTask } from "@/features/statusBar/composables/useStatusBarTask"
+import type { OperationLogFact, OperationLogSpec } from "@/utils/operationLog"
+import { reportOperation } from "@/utils/operationLog"
 import type { ConfirmRequest, FileOpLog, S3Entry, S3FileManagerI18n } from "../types"
 import {
   FILE_MANAGER_MULTIPART_THRESHOLD,
@@ -221,6 +223,16 @@ export function useS3Transfer(deps: {
     if (transferring.value || (tasks.length === 0 && folderPlaceholders.length === 0)) { return }
     const client = deps.requireClient()
 
+    const startedAt = Date.now()
+    const totalCount = tasks.length || folderPlaceholders.length
+    const logSpec: OperationLogSpec = {
+      module: "s3FileManager",
+      action: "fm.upload",
+      title: i18n.logUploadFiles,
+      target: tasks.length === 1 ? tasks[0].name : summaryName,
+    }
+    let logged = false
+
     transferring.value = true
     transferError.value = ""
     cancelRequested = false
@@ -229,6 +241,11 @@ export function useS3Transfer(deps: {
     let successCount = 0
     /** 本批次首个失败（批末统一记一条，避免逐文件 + 重试刷屏） */
     let firstFailure: { label: string, error: string } | undefined
+    const buildFacts = (): OperationLogFact[] => [
+      { label: i18n.logFileCount, value: String(totalCount) },
+      { label: i18n.logSuccessCount, value: String(successCount) },
+      { label: i18n.logFailureCount, value: String(failed.length) },
+    ]
 
     try {
       // 空文件夹没有文件任务，但需要占位对象才能在远端保真（拖入"只有空子文件夹的目录"）
@@ -284,6 +301,12 @@ export function useS3Transfer(deps: {
 
       // 软取消的批次不算"上传失败"：未开始的任务不计入 failed，成功照常记录
       if (cancelRequested) {
+        reportOperation(logSpec, {
+          outcome: "cancelled",
+          facts: buildFacts(),
+          durationMs: Math.max(0, Date.now() - startedAt),
+        })
+        logged = true
         statusTask.complete(i18n.uploadCancelled)
         showMessage(i18n.uploadCancelled, 2000, "info")
       } else {
@@ -297,6 +320,13 @@ export function useS3Transfer(deps: {
           message: success ? undefined : `${failed.length} ${i18n.logFailed}: ${failed.join(", ")}`,
           detail: buildFailDetail(failed),
         })
+        reportOperation(logSpec, {
+          outcome: success ? "success" : (successCount > 0 ? "partial" : "failed"),
+          facts: buildFacts(),
+          error: success ? undefined : i18n.uploadFailed,
+          durationMs: Math.max(0, Date.now() - startedAt),
+        })
+        logged = true
         if (success) {
           statusTask.complete(i18n.uploadSuccess)
           showMessage(i18n.uploadSuccess, 2000, "info")
@@ -305,6 +335,16 @@ export function useS3Transfer(deps: {
           showMessage(`${i18n.uploadFailed}: ${failed.join(", ")}`, 5000, "error")
         }
       }
+    } catch (err) {
+      if (!logged) {
+        reportOperation(logSpec, {
+          outcome: "failed",
+          facts: buildFacts(),
+          error: i18n.uploadFailed,
+          durationMs: Math.max(0, Date.now() - startedAt),
+        })
+      }
+      throw err
     } finally {
       await finishTransfer(successCount, destPrefix)
     }
@@ -459,6 +499,15 @@ export function useS3Transfer(deps: {
     const destDir = await pickDirectory(i18n.pickDownloadDir)
     if (!destDir) { return }
 
+    const startedAt = Date.now()
+    const logSpec: OperationLogSpec = {
+      module: "s3FileManager",
+      action: "fm.download",
+      title: i18n.logDownloadFiles,
+      target: entries.length === 1 ? entries[0].name : `${entries.length} ${i18n.itemsUnit}`,
+    }
+    let logged = false
+
     transferring.value = true
     transferError.value = ""
     cancelRequested = false
@@ -470,6 +519,11 @@ export function useS3Transfer(deps: {
     let firstFailure: { label: string, error: string } | undefined
     /** 单文件下载且字节数未知时，进度条切不定态（多任务仍可按完成数推进） */
     let byteTotalUnknown = false
+    const buildFacts = (): OperationLogFact[] => [
+      { label: i18n.logFileCount, value: String(taskCount) },
+      { label: i18n.logSuccessCount, value: String(successCount) },
+      { label: i18n.logFailureCount, value: String(failed.length) },
+    ]
 
     try {
       const collected = await collectDownloadTasks(entries, destDir, node.path, transferAbort?.signal)
@@ -552,6 +606,12 @@ export function useS3Transfer(deps: {
 
       // 取消的批次不算"下载失败"
       if (cancelRequested) {
+        reportOperation(logSpec, {
+          outcome: "cancelled",
+          facts: buildFacts(),
+          durationMs: Math.max(0, Date.now() - startedAt),
+        })
+        logged = true
         statusTask.complete(i18n.downloadCancelled)
         showMessage(i18n.downloadCancelled, 2000, "info")
       } else {
@@ -566,6 +626,13 @@ export function useS3Transfer(deps: {
           localPath: success ? destDir : undefined,
           detail: buildFailDetail(failed),
         })
+        reportOperation(logSpec, {
+          outcome: success ? "success" : (successCount > 0 ? "partial" : "failed"),
+          facts: buildFacts(),
+          error: success ? undefined : i18n.downloadFailed,
+          durationMs: Math.max(0, Date.now() - startedAt),
+        })
+        logged = true
         if (success) {
           statusTask.complete(i18n.downloadSuccess)
           showMessage(`${i18n.downloadSuccess}: ${destDir}`, 3000, "info")
@@ -576,6 +643,13 @@ export function useS3Transfer(deps: {
       }
     } catch (err) {
       if (cancelRequested) {
+        if (!logged) {
+          reportOperation(logSpec, {
+            outcome: "cancelled",
+            facts: buildFacts(),
+            durationMs: Math.max(0, Date.now() - startedAt),
+          })
+        }
         statusTask.complete(i18n.downloadCancelled)
         showMessage(i18n.downloadCancelled, 2000, "info")
         return
@@ -592,6 +666,14 @@ export function useS3Transfer(deps: {
         success: false,
         message: detail,
       })
+      if (!logged) {
+        reportOperation(logSpec, {
+          outcome: "failed",
+          facts: buildFacts(),
+          error: i18n.downloadFailed,
+          durationMs: Math.max(0, Date.now() - startedAt),
+        })
+      }
     } finally {
       // 下载不改变远端，无需刷新目录
       await finishTransfer(0)

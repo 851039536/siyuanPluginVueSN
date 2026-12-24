@@ -183,6 +183,13 @@ export interface ResourceManagerI18n {
   // ── 预览 ──
   previewUnsupported: string
   previewOpenFolder: string
+
+  // ── 操作日志（事实标签；动作标题复用已有动词文案）──
+  logFactTotal: string
+  logFactSuccess: string
+  logFactFailed: string
+  logFactUpdatedRefs: string
+  logCompressFailed: string
 }
 
 /** 资源大类：按扩展名归类的 6 个统计分组 */

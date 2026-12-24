@@ -110,6 +110,21 @@
     "countSuffixTenThousand": "万",
     "countSuffixThousand": "k",
     "uptimeHoursMinutes": "{hours}h{minutes}m",
-    "uptimeMinutes": "{minutes}m"
+    "uptimeMinutes": "{minutes}m",
+    "logToggleShortcut": "切换状态栏固定项",
+    "logToggleMonitor": "切换监控项显示",
+    "logToggleFeature": "切换功能开关",
+    "logFactPinnedCount": "固定项数",
+    "logFactMonitorCount": "监控项数",
+    "logFactFeatureState": "状态",
+    "logEnabled": "已启用",
+    "logDisabled": "已禁用",
+    "logCategoryAdd": "新建分类",
+    "logCategoryRename": "重命名分类",
+    "logCategoryRemove": "删除分类",
+    "logCategoryAssign": "分配功能分类",
+    "logActivityDelete": "清除活动记录",
+    "logFactEventCount": "记录数",
+    "logFactVersionCount": "正文版本"
   }
 }

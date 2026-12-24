@@ -57,5 +57,22 @@
   "scHotkey": "快捷键（可选）",
   "scHotkeyPlaceholder": "例如 Ctrl+K",
   "scHotkeyTip": "留空则与内容相同",
-  "scCopyContentLabel": "复制：{content}"
+  "scCopyContentLabel": "复制：{content}",
+  "scLogUse": "执行快捷键",
+  "scLogSave": "保存自定义快捷键",
+  "scLogDelete": "删除自定义快捷键",
+  "scLogImport": "导入自定义快捷键",
+  "scLogExport": "导出自定义快捷键",
+  "scLogReset": "重置自定义快捷键",
+  "scLogFailed": "操作失败",
+  "scLogFactMode": "方式",
+  "scLogFactKind": "类型",
+  "scLogFactCount": "数量",
+  "scLogFactAdded": "新增",
+  "scLogFactUpdated": "覆盖",
+  "scLogFactIgnored": "忽略",
+  "scLogModeAdd": "新增",
+  "scLogModeEdit": "修改",
+  "scLogKindKeys": "按键组合",
+  "scLogKindCode": "命令/文本"
 }

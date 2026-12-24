@@ -135,6 +135,24 @@
     "cacheStatsTotal": "Cleaned {count} times · {entries} items · {size} freed",
     "cacheHistoryTitle": "Clean history",
     "cacheHistoryEmpty": "No clean history yet",
-    "cacheHistoryItemFailed": "{failed} failed"
+    "cacheHistoryItemFailed": "{failed} failed",
+    "logFileSearch": "Search local files",
+    "logFactHits": "Matches",
+    "logFactMaxResults": "Result limit",
+    "logFactMode": "Search mode",
+    "logFactFilters": "Extra filters",
+    "logModeKeyword": "Keyword",
+    "logModeEmptyFolders": "Empty folders",
+    "logSearchFailed": "Search failed",
+    "logCacheClean": "Clean cache files",
+    "logCleanFailed": "Cache cleanup failed",
+    "logFactDeleted": "Deleted items",
+    "logFactFailed": "Failed items",
+    "logFactEntries": "Selected items",
+    "logFactCleanMode": "Cleanup mode",
+    "logModeRecycle": "Move to recycle bin",
+    "logModePermanent": "Delete permanently",
+    "logDeleteFile": "Move file to recycle bin",
+    "logDeleteFileFailed": "Failed to delete file"
   }
 }

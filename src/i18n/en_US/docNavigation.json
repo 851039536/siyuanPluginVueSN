@@ -31,5 +31,8 @@
   "docNavFilterKeywordsPlaceholder": "Keywords, comma separated",
   "docNavFilterKeywordsSave": "Save",
   "docNavFilterKeywordsCancel": "Cancel",
-  "docNavFilterKeywordsHint": "Separate keywords with commas"
+  "docNavFilterKeywordsHint": "Separate keywords with commas",
+  "docNavLogOpen": "Open document",
+  "docNavLogOpenFailed": "Failed to open document",
+  "docNavLogFactDocId": "Document ID"
 }

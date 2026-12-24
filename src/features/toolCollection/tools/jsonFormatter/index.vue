@@ -86,6 +86,8 @@ import type { Plugin } from "siyuan"
 import { ref } from "vue"
 import Select from "@/components/Select.vue"
 import { copyToClipboard } from "@/utils/domUtils"
+import { reportOperation } from "@/utils/operationLog"
+import { resolveToolLogI18n } from "../../logLabels"
 import {
   formatJson,
   minifyJson,
@@ -98,6 +100,7 @@ interface Props {
 }
 
 const props = defineProps<Props>()
+const logT = resolveToolLogI18n(props.i18n)
 
 const inputText = ref("")
 const output = ref("")
@@ -121,14 +124,38 @@ const INDENT_OPTIONS = [
 const statusText = ref("")
 const statusType = ref<"success" | "error" | "">("")
 
+/**
+ * 记录一次显式的 JSON 处理（格式化 / 压缩 / 校验）。
+ * 空输入属于校验未通过、动作未开始，不记；失败原因只记本模块安全文案，
+ * 不把解析器原文（可能夹带输入片段）写入日志。
+ */
+const reportJsonRun = (mode: string, result: { success: boolean }) => {
+  if (!inputText.value.trim()) return
+  reportOperation(
+    {
+      module: "toolCollection",
+      scope: "jsonFormatter",
+      action: "jsonFormatter.run",
+      title: logT.jsonFormatter.runTitle,
+      facts: [{ label: logT.common.mode, value: mode }],
+    },
+    {
+      outcome: result.success ? "success" : "failed",
+      error: result.success ? undefined : logT.jsonFormatter.invalid,
+    },
+  )
+}
+
 const handleFormat = () => {
   const result = formatJson(inputText.value, indent.value)
   applyResult(result)
+  reportJsonRun(logT.jsonFormatter.modeFormat, result)
 }
 
 const handleMinify = () => {
   const result = minifyJson(inputText.value)
   applyResult(result)
+  reportJsonRun(logT.jsonFormatter.modeMinify, result)
 }
 
 const handleValidate = () => {
@@ -142,6 +169,7 @@ const handleValidate = () => {
     statusType.value = "error"
     output.value = ""
   }
+  reportJsonRun(logT.jsonFormatter.modeValidate, result)
 }
 
 const handleCopy = () => {

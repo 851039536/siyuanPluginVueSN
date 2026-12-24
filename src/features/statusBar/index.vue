@@ -129,6 +129,7 @@ import CategoryAssignMenu from "./components/CategoryAssignMenu.vue"
 import FeatureDrawer from "./components/FeatureDrawer.vue"
 import MonitorItem from "./components/MonitorItem.vue"
 import TodayActivityPanel from "./components/TodayActivityPanel.vue"
+import { reportOperation } from "@/utils/operationLog"
 import { useDocActivity } from "./composables/useDocActivity"
 import { useFeatureCategories } from "./composables/useFeatureCategories"
 import { useStatusBar } from "./composables/useStatusBar"
@@ -144,6 +145,7 @@ const storage = new StatusBarStorage(props.plugin)
 
 /** statusBar 分片文案（供子组件消费；避免各组件自行从 plugin 取） */
 const i18n = ((props.plugin.i18n as unknown as Record<string, Record<string, string>>)?.statusBar ?? {})
+const logText = (key: string, fallback: string): string => i18n[key] || fallback
 
 // 单一功能注册表：抽屉展示 + 状态栏快捷 + 点击动作的统一数据源（详见 featureRegistry.ts）
 const {
@@ -153,7 +155,7 @@ const {
 } = createFeatureRegistry(props.plugin)
 
 // 自定义分类管理：分类 CRUD + 功能归属分配（详见 useFeatureCategories.ts）
-const categoryManager = useFeatureCategories(storage)
+const categoryManager = useFeatureCategories(storage, i18n)
 
 const {
   state,
@@ -260,7 +262,32 @@ const togglePinned = (id: string) => {
   pinnedIds.value = pinnedIds.value.includes(id)
     ? pinnedIds.value.filter((s) => s !== id)
     : [...pinnedIds.value, id]
-  void storage.shortcuts.save(pinnedIds.value)
+  const next = pinnedIds.value
+  const startedAt = Date.now()
+  const spec = {
+    module: "statusBar" as const,
+    action: "shortcut.toggle",
+    title: logText("logToggleShortcut", "切换状态栏固定项"),
+    target: id,
+    facts: [{
+      label: logText("logFactPinnedCount", "固定项数"),
+      value: String(next.length),
+    }],
+  }
+  // 显式固定/取消固定才记一条；等待落盘结果后如实记录成功/失败
+  void storage.shortcuts.save(next).then((saved) => {
+    reportOperation(spec, {
+      outcome: saved === false ? "failed" : "success",
+      error: saved === false ? logText("saveFailed", "保存失败") : undefined,
+      durationMs: Date.now() - startedAt,
+    })
+  }).catch(() => {
+    reportOperation(spec, {
+      outcome: "failed",
+      error: logText("saveFailed", "保存失败"),
+      durationMs: Date.now() - startedAt,
+    })
+  })
 }
 
 /** 切换功能在状态栏的显隐（监控项另存 monitors 槽，语义上区分「监控区」与「快捷区」） */
@@ -271,7 +298,31 @@ const handleToggleStatusBar = (id: string) => {
     } else {
       visibleMonitors.add(id)
     }
-    void storage.monitors.save([...visibleMonitors])
+    const next = [...visibleMonitors]
+    const startedAt = Date.now()
+    const spec = {
+      module: "statusBar" as const,
+      action: "monitor.toggle",
+      title: logText("logToggleMonitor", "切换监控项显示"),
+      target: id,
+      facts: [{
+        label: logText("logFactMonitorCount", "监控项数"),
+        value: String(next.length),
+      }],
+    }
+    void storage.monitors.save(next).then((saved) => {
+      reportOperation(spec, {
+        outcome: saved === false ? "failed" : "success",
+        error: saved === false ? logText("saveFailed", "保存失败") : undefined,
+        durationMs: Date.now() - startedAt,
+      })
+    }).catch(() => {
+      reportOperation(spec, {
+        outcome: "failed",
+        error: logText("saveFailed", "保存失败"),
+        durationMs: Date.now() - startedAt,
+      })
+    })
     return
   }
   togglePinned(id)
@@ -342,10 +393,39 @@ const handleToggleEnabled = async (id: string) => {
     updateSettings: (s: Record<string, unknown>) => Promise<unknown>
   }
   const current = pluginSample.settings?.[settingKey] !== false
-  await pluginSample.updateSettings({
-    ...pluginSample.settings,
-    [settingKey]: !current,
-  })
+  const nextEnabled = !current
+  const startedAt = Date.now()
+  const safeError = logText("saveFailed", "保存失败")
+  const spec = {
+    module: "statusBar" as const,
+    action: "feature.toggle",
+    title: logText("logToggleFeature", "切换功能开关"),
+    target: id,
+    facts: [{
+      label: logText("logFactFeatureState", "状态"),
+      value: nextEnabled
+        ? logText("logEnabled", "已启用")
+        : logText("logDisabled", "已禁用"),
+    }],
+  }
+  try {
+    const saved = await pluginSample.updateSettings({
+      ...pluginSample.settings,
+      [settingKey]: nextEnabled,
+    })
+    reportOperation(spec, {
+      outcome: saved === false ? "failed" : "success",
+      error: saved === false ? safeError : undefined,
+      durationMs: Date.now() - startedAt,
+    })
+  } catch (error) {
+    reportOperation(spec, {
+      outcome: "failed",
+      error: safeError,
+      durationMs: Date.now() - startedAt,
+    })
+    throw error
+  }
 }
 
 // 监听设置变更事件，同步功能开关快照（statusBar 为独立挂载 app，需自行清理监听）

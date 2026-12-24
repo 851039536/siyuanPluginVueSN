@@ -75,6 +75,15 @@
     "notPracticed": "Not Practiced",
     "intervalDays": "In {n} days",
     "intervalMonths": "In {n} months",
-    "defaultCategory": "Default"
+    "defaultCategory": "Default",
+    "logSaveCard": "Save skill card",
+    "logPracticeRecord": "Record flashcard practice",
+    "logReviewRate": "Submit review rating",
+    "logFactMode": "Mode",
+    "logFactAnswer": "Answer result",
+    "logFactRating": "Rating",
+    "logModeCreate": "Create",
+    "logModeEdit": "Edit",
+    "logFailed": "Operation failed"
   }
 }

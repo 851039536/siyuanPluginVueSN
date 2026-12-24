@@ -17,7 +17,8 @@ import { findSelectedS3Profile, toS3RuntimeConfig } from "@/utils/s3/connections
 import { summarizeS3ErrorText } from "@/utils/s3/errorText"
 import { joinS3KeyPath } from "@/utils/s3/keys"
 import { getErrorMessage } from "@/utils/stringUtils"
-import { requireStorage } from "./usePasswordVaultData"
+import { runLoggedOperation } from "@/utils/operationLog"
+import { entries, requireStorage } from "./usePasswordVaultData"
 import { useVaultI18n } from "./useVaultI18n"
 import {
   deleteCloudSnapshot,
@@ -164,7 +165,22 @@ export function useVaultBackup(plugin: Plugin) {
     vaultBackupError.value = ""
     vaultBackupNotice.value = ""
     try {
-      const outcome = await performVaultBackup(plugin, { force })
+      // 手动备份：只记条目数与生成的快照文件名；不记 S3 凭据、快照内容或密文
+      const outcome = await runLoggedOperation({
+        module: "passwordVault",
+        action: "backup.cloud",
+        title: t("logBackupCloud"),
+        facts: [{ label: t("logFactEntries"), value: String(entries.value.length) }],
+      }, () => performVaultBackup(plugin, { force }), {
+        classifyResult: result => ({
+          ...(result.skipped ? {} : { target: result.fileName }),
+          facts: [{
+            label: t("logFactResult"),
+            value: result.skipped ? t("backupSkippedUnchanged") : t("logResultUploaded"),
+          }],
+        }),
+        classifyError: () => ({ error: t("logBackupCloudFailed") }),
+      })
       if (outcome.skipped) {
         vaultBackupNotice.value = t("backupSkippedUnchanged")
       } else {
@@ -190,7 +206,15 @@ export function useVaultBackup(plugin: Plugin) {
   async function deleteSnapshot(key: string): Promise<void> {
     vaultBackupError.value = ""
     try {
-      await deleteCloudSnapshot(plugin, key)
+      // 只记快照文件名（不透明生成名），不记 S3 连接信息
+      await runLoggedOperation({
+        module: "passwordVault",
+        action: "backup.delete",
+        title: t("logBackupDelete"),
+        target: key.split("/").pop() || t("logTargetSnapshot"),
+      }, () => deleteCloudSnapshot(plugin, key), {
+        classifyError: () => ({ error: t("logBackupDeleteFailed") }),
+      })
       vaultBackupNotice.value = t("backupDeleted")
       await refreshSnapshots()
     } catch (err) {
@@ -213,7 +237,22 @@ export function useVaultBackup(plugin: Plugin) {
     vaultBackupError.value = ""
     vaultBackupNotice.value = ""
     try {
-      const outcome = await restoreVault(plugin, payload, password, fileName)
+      // 还原：只记快照条目/分类数量与固定目标描述；不记主密码、快照文件名（本地文件名可能含用户信息）或内容
+      const outcome = await runLoggedOperation({
+        module: "passwordVault",
+        action: "backup.restore",
+        title: t("logBackupRestore"),
+        target: t("logTargetSnapshot"),
+        facts: [{ label: t("logFactSnapshotEntries"), value: String(payload.vault.entries.length) }],
+      }, () => restoreVault(plugin, payload, password, fileName), {
+        classifyResult: result => ({
+          facts: [
+            { label: t("logFactSnapshotEntries"), value: String(result.preview.entryCount) },
+            { label: t("logFactCategories"), value: String(result.preview.categoryCount) },
+          ],
+        }),
+        classifyError: () => ({ error: t("logBackupRestoreFailed") }),
+      })
       vaultBackupNotice.value = t("restoreSucceeded", { count: outcome.preview.entryCount })
       await refreshLastUploaded()
       return outcome
@@ -227,7 +266,16 @@ export function useVaultBackup(plugin: Plugin) {
   async function exportToFile(): Promise<void> {
     vaultBackupError.value = ""
     try {
-      const fileName = await exportVaultSnapshotToFile()
+      // 导出加密快照：只记生成的文件名与条目数，不记快照内容/密钥
+      const fileName = await runLoggedOperation({
+        module: "passwordVault",
+        action: "backup.export",
+        title: t("logBackupExport"),
+        facts: [{ label: t("logFactEntries"), value: String(entries.value.length) }],
+      }, () => exportVaultSnapshotToFile(), {
+        classifyResult: name => ({ target: name }),
+        classifyError: () => ({ error: t("logBackupExportFailed") }),
+      })
       vaultBackupNotice.value = t("exportSucceeded", { name: fileName })
     } catch (err) {
       vaultBackupError.value = localizeVaultBackupError(err, t)

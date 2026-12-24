@@ -69,5 +69,10 @@
   "uncategorized": "未分类",
   "all": "全部",
   "unsupportedClipboard": "已复制（富文本剪贴板不可用，已复制HTML源码）",
-  "noContentPreview": "没有可复制的内容"
+  "noContentPreview": "没有可复制的内容",
+  "logSnippetCreate": "创建 HTML 片段",
+  "logSnippetUpdate": "更新 HTML 片段",
+  "logSnippetDelete": "删除 HTML 片段",
+  "logSaveSnippetFailed": "保存 HTML 片段失败",
+  "logDeleteSnippetFailed": "删除 HTML 片段失败"
 }

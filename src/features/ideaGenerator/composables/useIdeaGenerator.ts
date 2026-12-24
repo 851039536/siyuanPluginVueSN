@@ -11,6 +11,7 @@ import {
   callAI,
   getApiConfigFromPlugin,
 } from "@/utils/aiApi"
+import { reportOperation } from "@/utils/operationLog"
 import type {
   IdeaCategory,
   IdeaGeneratorI18n,
@@ -75,6 +76,10 @@ export function useIdeaGenerator(plugin: Plugin, i18n: IdeaGeneratorI18n) {
     generateAbort = new AbortController()
     status.value = "generating"
     errorMessage.value = ""
+    const startedAt = Date.now()
+    const logTarget = categoryLabel.value || undefined
+    let outcome: "success" | "failed" | "cancelled" = "failed"
+    let logError: string | undefined
 
     try {
       const config = getApiConfigFromPlugin(plugin)
@@ -91,16 +96,38 @@ export function useIdeaGenerator(plugin: Plugin, i18n: IdeaGeneratorI18n) {
       })
       ideas.value = parseIdeasResponse(result)
       status.value = ideas.value.length > 0 ? "done" : "error"
-      if (ideas.value.length === 0) {
+      if (ideas.value.length > 0) {
+        outcome = "success"
+      } else {
         errorMessage.value = i18n.generateError || ""
+        logError = i18n.generateError || ""
       }
     } catch (error: unknown) {
-      if ((error as Error)?.name === "AbortError") return
+      if ((error as Error)?.name === "AbortError") {
+        outcome = "cancelled"
+        return
+      }
       console.error("[IdeaGenerator] 生成灵感失败:", error)
       errorMessage.value = (error as Error)?.message || i18n.generateError || ""
       status.value = "error"
+      outcome = "failed"
+      // 原始异常可能带上游响应文本，日志只记本模块的安全说明
+      logError = i18n.generateError || ""
     } finally {
       generateAbort = null
+      reportOperation({
+        module: "ideaGenerator",
+        action: "ideaGenerator.generate",
+        title: i18n.generate || "",
+        target: logTarget,
+      }, {
+        outcome,
+        durationMs: Date.now() - startedAt,
+        ...(outcome === "success"
+          ? { facts: [{ label: i18n.logResultCount || "", value: String(ideas.value.length) }] }
+          : {}),
+        ...(logError ? { error: logError } : {}),
+      })
     }
   }
 

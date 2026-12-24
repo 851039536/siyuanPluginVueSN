@@ -135,6 +135,24 @@
     "cacheStatsTotal": "累计清理 {count} 次 · {entries} 个条目 · 释放 {size}",
     "cacheHistoryTitle": "清理历史",
     "cacheHistoryEmpty": "暂无清理记录",
-    "cacheHistoryItemFailed": "{failed} 项失败"
+    "cacheHistoryItemFailed": "{failed} 项失败",
+    "logFileSearch": "搜索本地文件",
+    "logFactHits": "命中结果",
+    "logFactMaxResults": "结果上限",
+    "logFactMode": "搜索模式",
+    "logFactFilters": "附加过滤",
+    "logModeKeyword": "关键词",
+    "logModeEmptyFolders": "空文件夹",
+    "logSearchFailed": "搜索失败",
+    "logCacheClean": "清理缓存文件",
+    "logCleanFailed": "清理缓存失败",
+    "logFactDeleted": "已清理条目",
+    "logFactFailed": "失败条目",
+    "logFactEntries": "选中条目",
+    "logFactCleanMode": "清理方式",
+    "logModeRecycle": "移入回收站",
+    "logModePermanent": "永久删除",
+    "logDeleteFile": "将文件移入回收站",
+    "logDeleteFileFailed": "删除文件失败"
   }
 }

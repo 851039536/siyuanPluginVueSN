@@ -141,12 +141,17 @@ import Dialog from "@/components/Dialog.vue"
 import DialogHeading from "@/components/DialogHeading.vue"
 import IconWrapper from "@/components/IconWrapper.vue"
 import { getElectronModules } from "@/utils/nodeModules"
+import {
+  reportOperation,
+  runLoggedOperation,
+} from "@/utils/operationLog"
 import FavoritesSidebar from "./components/FavoritesSidebar.vue"
 import SettingsDialog from "./components/SettingsDialog.vue"
 import Toolbar from "./components/Toolbar.vue"
 import {
   addFavorite,
   currentUrl,
+  entries,
   frameRef,
   hostnameOf,
   isFavorite,
@@ -156,6 +161,7 @@ import {
   removeFavorite,
   renameFavorite,
   resolveHomeUrl,
+  safeUrlLabel,
   sidebarResizing,
   useBrowserState,
 } from "./composables/useBrowserState"
@@ -204,7 +210,7 @@ onMounted(async () => {
 // ==================== 导航 ====================
 
 const handleNavigate = (url: string) => {
-  if (!navigate(url)) {
+  if (!navigate(url, msg("logNavigate"))) {
     showMessage(msg("invalidUrl"), 3000, "error")
   }
 }
@@ -226,11 +232,24 @@ const handleToggleFavorite = () => {
   if (!currentUrl.value) return
   const existing = isFavorite(currentUrl.value)
   if (existing) {
+    const startedAt = Date.now()
+    const spec = {
+      module: "minimalBrowser" as const,
+      action: "favorite.remove",
+      title: msg("logFavoriteRemove"),
+      target: existing.name,
+    }
     removeFavorite(existing.id).then((ok) => {
       if (ok) {
+        reportOperation(spec, { outcome: "success", durationMs: Date.now() - startedAt })
         showMessage(msg("favoriteRemoved"), 2000, "info")
       }
     }).catch(() => {
+      reportOperation(spec, {
+        outcome: "failed",
+        error: msg("saveFailed"),
+        durationMs: Date.now() - startedAt,
+      })
       showMessage(msg("saveFailed"), 3000, "error")
     })
     return
@@ -259,11 +278,28 @@ const onFavoriteDialogVisible = (visible: boolean) => {
 
 const handleSaveFavorite = async () => {
   const editing = editingEntryId.value
+  const startedAt = Date.now()
+  const targetName = favoriteNameInput.value.trim()
+  const editingEntry = editing ? entries.value.find((e) => e.id === editing) : undefined
+  const spec = editing
+    ? {
+      module: "minimalBrowser" as const,
+      action: "favorite.rename",
+      title: msg("logFavoriteRename"),
+      target: editingEntry?.name || targetName,
+    }
+    : {
+      module: "minimalBrowser" as const,
+      action: "favorite.add",
+      title: msg("logFavoriteAdd"),
+      target: targetName || hostnameOf(currentUrl.value),
+    }
   try {
     if (editing) {
       // 改名模式
       const ok = await renameFavorite(editing, favoriteNameInput.value)
       if (ok) {
+        reportOperation(spec, { outcome: "success", durationMs: Date.now() - startedAt })
         closeFavoriteDialog()
         showMessage(msg("saveSuccess"), 2000, "info")
       }
@@ -272,9 +308,15 @@ const handleSaveFavorite = async () => {
     const url = currentUrl.value
     if (!url) return
     await addFavorite(favoriteNameInput.value, url)
+    reportOperation(spec, { outcome: "success", durationMs: Date.now() - startedAt })
     closeFavoriteDialog()
     showMessage(msg("favoriteAdded"), 2000, "info")
   } catch {
+    reportOperation(spec, {
+      outcome: "failed",
+      error: msg("saveFailed"),
+      durationMs: Date.now() - startedAt,
+    })
     showMessage(msg("saveFailed"), 3000, "error")
   }
 }
@@ -282,26 +324,51 @@ const handleSaveFavorite = async () => {
 const handleDeleteEntry = (id: string) => {
   // eslint-disable-next-line no-alert
   if (!window.confirm(msg("confirmDelete"))) return
+  const startedAt = Date.now()
+  const spec = {
+    module: "minimalBrowser" as const,
+    action: "favorite.remove",
+    title: msg("logFavoriteRemove"),
+    target: entries.value.find((e) => e.id === id)?.name ?? "",
+  }
   removeFavorite(id).then((ok) => {
     if (!ok) {
       showMessage(msg("saveFailed"), 3000, "error")
+      return
     }
+    reportOperation(spec, { outcome: "success", durationMs: Date.now() - startedAt })
   }).catch(() => {
+    reportOperation(spec, {
+      outcome: "failed",
+      error: msg("saveFailed"),
+      durationMs: Date.now() - startedAt,
+    })
     showMessage(msg("saveFailed"), 3000, "error")
   })
 }
 
 // ==================== 外部打开 ====================
 
-const handleOpenExternal = () => {
+const handleOpenExternal = async () => {
   const url = currentUrl.value
   if (!url) return
   const electron = getElectronModules()
-  if (electron) {
-    void electron.shell.openExternal(url)
-  } else {
-    window.open(url, "_blank", "noopener,noreferrer")
-  }
+  await runLoggedOperation({
+    module: "minimalBrowser",
+    action: "browser.openExternal",
+    title: msg("logOpenExternal"),
+    target: safeUrlLabel(url),
+  }, async () => {
+    if (electron) {
+      await electron.shell.openExternal(url)
+    } else {
+      window.open(url, "_blank", "noopener,noreferrer")
+    }
+  }, {
+    classifyError: () => ({ error: msg("logOpenExternalFailed") }),
+  }).catch(() => {
+    showMessage(msg("logOpenExternalFailed"), 3000, "error")
+  })
 }
 
 // ==================== 承载形态切换（主窗口 tab ⇄ 独立窗口） ====================

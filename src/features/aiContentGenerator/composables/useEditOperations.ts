@@ -8,6 +8,10 @@ import type { TargetDoc } from "@/types/ai"
 import * as api from "@/api"
 import { copyToClipboard } from "@/utils/domUtils"
 import {
+  reportOperation,
+  type OperationLogOutcome,
+} from "@/utils/operationLog"
+import {
   processContentByType,
   splitMarkdownBlocks,
   convertToSiyuanMarkdown,
@@ -147,6 +151,15 @@ export function useEditOperations(deps: UseEditOperationsDeps) {
     const targetDoc = editTargetDoc.value
     if (!targetDoc) return
 
+    const startedAt = Date.now()
+    /** 日志事实：只记目标类型与计数，不携带生成正文 */
+    const logFacts = [{
+      label: localize(i18n, "aiLogTargetKind"),
+      value: targetDoc.isBlock ? localize(i18n, "blockTag") : localize(i18n, "aiLogDocument"),
+    }]
+    let outcome: OperationLogOutcome = "failed"
+    let logError: string | undefined
+
     isApplying.value = true
     const insertedBlockIds: string[] = []
     /** 首个块是否已更新成功（决定回滚时是否需要恢复原内容） */
@@ -217,6 +230,7 @@ export function useEditOperations(deps: UseEditOperationsDeps) {
 
       originalContent.value = generatedContent.value
       targetDoc.content = generatedContent.value
+      outcome = "success"
     } catch (error) {
       console.error("应用编辑失败:", error)
 
@@ -235,15 +249,36 @@ export function useEditOperations(deps: UseEditOperationsDeps) {
         // 回滚不完整（含无法确认是否落库的追加）：保留历史快照，让用户仍可"撤回"恢复原文
         pushHistory(targetDoc, insertedBlockIds)
         showMessage(localize(i18n, "applyEditPartialRollback"), 5000, "error")
+        outcome = "partial"
+        logError = localize(i18n, "aiLogApplyRollbackIncomplete")
       } else {
         showMessage(
           localize(i18n, "applyEditFailed", { error: (error as Error).message }),
           3000,
           "error",
         )
+        outcome = "failed"
+        logError = localize(i18n, "aiLogApplyFailed")
       }
     } finally {
       isApplying.value = false
+      reportOperation({
+        module: "aiContentGenerator",
+        action: "aiContentGenerator.apply",
+        title: localize(i18n, "aiLogApply"),
+        target: targetDoc.title || undefined,
+      }, {
+        outcome,
+        durationMs: Date.now() - startedAt,
+        ...(logError ? { error: logError } : {}),
+        facts: [
+          ...logFacts,
+          // 回滚成功后追加块已删除，不把尝试数当作结果事实
+          ...(targetDoc.isBlock && outcome !== "failed"
+            ? [{ label: localize(i18n, "aiLogInsertedBlocks"), value: String(insertedBlockIds.length) }]
+            : []),
+        ],
+      })
     }
   }
 
@@ -251,16 +286,33 @@ export function useEditOperations(deps: UseEditOperationsDeps) {
   const undoEdit = async () => {
     if (editHistoryStack.value.length === 0) return
 
+    const startedAt = Date.now()
+    let outcome: OperationLogOutcome = "failed"
+    let logError: string | undefined
+    let historyDocTitle: string | undefined
+    let hadAppendedBlocks = false
+    /** 本次成功删除的追加块数 */
+    let deletedBlocks = 0
+    /** 追加块删除失败数（正文已恢复但残留旧追加块时记为部分完成） */
+    let cleanupFailed = 0
+
     isUndoing.value = true
     try {
       const lastHistory = editHistoryStack.value.pop()!
       const historyDocId = lastHistory.docId
+      historyDocTitle = lastHistory.docTitle
+      hadAppendedBlocks = !!(lastHistory.isBlock && lastHistory.insertedBlockIds?.length)
 
       // 块模式下先删除追加的块
-      if (lastHistory.isBlock && lastHistory.insertedBlockIds?.length) {
-        for (const blockId of lastHistory.insertedBlockIds) {
-          try { await api.deleteBlock(blockId) }
-          catch (e) { console.warn("删除追加块失败，可能已被手动删除:", blockId, e) }
+      if (hadAppendedBlocks) {
+        for (const blockId of lastHistory.insertedBlockIds!) {
+          try {
+            await api.deleteBlock(blockId)
+            deletedBlocks += 1
+          } catch (e) {
+            cleanupFailed += 1
+            console.warn("删除追加块失败，可能已被手动删除:", blockId, e)
+          }
         }
       }
 
@@ -283,10 +335,30 @@ export function useEditOperations(deps: UseEditOperationsDeps) {
         originalContent.value = lastHistory.originalContent
         editTargetDoc.value.content = lastHistory.originalContent
       }
+      outcome = cleanupFailed > 0 ? "partial" : "success"
+      if (cleanupFailed > 0) logError = localize(i18n, "aiLogUndoIncomplete")
     } catch (error) {
       console.error("撤回编辑失败:", error)
+      // 已删除的追加块无法自动恢复，此时整体只能是部分完成
+      outcome = deletedBlocks > 0 ? "partial" : "failed"
+      logError = localize(i18n, "aiLogUndoFailed")
     } finally {
       isUndoing.value = false
+      if (historyDocTitle !== undefined) {
+        reportOperation({
+          module: "aiContentGenerator",
+          action: "aiContentGenerator.undoEdit",
+          title: localize(i18n, "aiLogUndoEdit"),
+          target: historyDocTitle || undefined,
+        }, {
+          outcome,
+          durationMs: Date.now() - startedAt,
+          ...(logError ? { error: logError } : {}),
+          facts: hadAppendedBlocks
+            ? [{ label: localize(i18n, "aiLogRemovedBlocks"), value: String(deletedBlocks) }]
+            : [],
+        })
+      }
     }
   }
 

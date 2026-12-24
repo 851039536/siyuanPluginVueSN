@@ -5,6 +5,7 @@ import type {
   ResourceManagerI18n,
 } from "../types"
 import { ref } from "vue"
+import { reportOperation } from "@/utils/operationLog"
 import { exportAssetsZip } from "../services/assetExport"
 import { fillTemplate } from "../utils"
 
@@ -35,15 +36,47 @@ export function useAssetExport(deps: UseAssetExportDeps) {
     if (exporting.value) return
 
     exporting.value = true
+    const startedAt = Date.now()
+    const archiveName = buildArchiveName()
+    // 审计描述：target 用实际下载的压缩包文件名；批量只记一条
+    const logSpec = {
+      module: "resourceManager" as const,
+      action: "resource.export",
+      title: i18n.exportSelected,
+      target: `${archiveName}.zip`,
+      facts: [{ label: i18n.logFactTotal, value: String(items.length) }],
+    }
     try {
-      const result = await exportAssetsZip(items, buildArchiveName())
+      const result = await exportAssetsZip(items, archiveName)
       showMsg(fillTemplate(i18n.exportSuccess, { count: result.exported }))
       if (result.failed > 0) showMsg(`${i18n.exportFailed} (${result.failed})`)
+      const outcome = result.failed === 0 ? "success" : result.exported > 0 ? "partial" : "failed"
+      reportOperation(logSpec, {
+        outcome,
+        facts: [
+          { label: i18n.logFactSuccess, value: String(result.exported) },
+          { label: i18n.logFactFailed, value: String(result.failed) },
+        ],
+        ...(outcome === "failed" ? { error: i18n.exportFailed } : {}),
+        durationMs: Date.now() - startedAt,
+      })
     }
     catch (e: unknown) {
       console.error("[resourceManager] 导出资源失败:", e)
       const message = e instanceof Error ? e.message : String(e)
       showMsg(message === "too-large" ? i18n.exportTooLarge : i18n.exportFailed)
+      // 体积超限属于动作开始前的校验失败，不记；其余导出异常按失败记一条
+      if (message !== "too-large") {
+        reportOperation(logSpec, {
+          outcome: "failed",
+          facts: [
+            { label: i18n.logFactSuccess, value: "0" },
+            { label: i18n.logFactFailed, value: String(items.length) },
+          ],
+          error: i18n.exportFailed,
+          durationMs: Date.now() - startedAt,
+        })
+      }
     }
     finally {
       exporting.value = false

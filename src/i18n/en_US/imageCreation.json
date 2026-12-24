@@ -149,6 +149,11 @@
     "textStyleNewspaper": "Vintage Newspaper",
     "textStyleGradient": "Gradient Text",
     "themeLight": "Light",
-    "themeDark": "Dark"
+    "themeDark": "Dark",
+    "logFactFormat": "Format",
+    "logFactKeywords": "Keywords",
+    "logFactCandidates": "Candidates",
+    "logUploadLogo": "Upload logo",
+    "logUploadBgImage": "Upload background image"
   }
 }

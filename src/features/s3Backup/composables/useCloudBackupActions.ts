@@ -19,6 +19,7 @@ import { showMessage } from "siyuan"
 import { ref } from "vue"
 import { getNodeModules } from "@/utils/nodeModules"
 import { getErrorMessage } from "@/utils/stringUtils"
+import { reportOperation } from "@/utils/operationLog"
 import { MSG_DESKTOP_ONLY } from "../types"
 import {
   localizeBackupError,
@@ -129,6 +130,16 @@ export function useCloudBackupActions(deps: CloudBackupActionsDeps) {
 
     downloadingKey.value = backup.key
     lastDownloadResult.value = null
+    const startedAt = Date.now()
+    const logSpec = {
+      module: "s3Backup" as const,
+      action: "backup.download",
+      title: i18n.logDownloadBackup || i18n.download || "",
+      target: backup.name,
+      facts: [
+        { label: i18n.logLocation || "", value: i18n.logLocationCloud || i18n.s3Backups || "" },
+      ],
+    }
     // 起始为「未知」而非 0：真实百分比要等首个数据块带回 Content-Length 才有，
     // 先写 0 会让进度条在整段下载里僵在 0%（服务端不给长度时更是永远 0%）
     downloadPercent.value = null
@@ -151,8 +162,14 @@ export function useCloudBackupActions(deps: CloudBackupActionsDeps) {
       }
       statusTask.complete(i18n.downloadSuccess, localPath)
       showMessage(i18n.downloadSuccess, 2000, "info")
+      reportOperation(logSpec, { outcome: "success", durationMs: Math.max(0, Date.now() - startedAt) })
     } catch (err: unknown) {
       const reason = localizeBackupError(err, i18n)
+      reportOperation(logSpec, {
+        outcome: "failed",
+        error: i18n.downloadFailed || "",
+        durationMs: Math.max(0, Date.now() - startedAt),
+      })
       deps.onConnectionError?.(reason)
       addLog({
         type: "s3Download",
@@ -180,6 +197,16 @@ export function useCloudBackupActions(deps: CloudBackupActionsDeps) {
       return
     }
 
+    const startedAt = Date.now()
+    const logSpec = {
+      module: "s3Backup" as const,
+      action: "backup.delete",
+      title: i18n.logDeleteBackup || i18n.deleteBackup || "",
+      target: backup.name,
+      facts: [
+        { label: i18n.logLocation || "", value: i18n.logLocationCloud || i18n.s3Backups || "" },
+      ],
+    }
     try {
       // syncList: 删除成功后同步从云端列表移除
       await deps.deleteObject(backup.key, true)
@@ -190,8 +217,14 @@ export function useCloudBackupActions(deps: CloudBackupActionsDeps) {
         success: true,
       })
       showMessage(i18n.deleteSuccessBackup, 2000, "info")
+      reportOperation(logSpec, { outcome: "success", durationMs: Math.max(0, Date.now() - startedAt) })
     } catch (err: unknown) {
       const reason = localizeBackupError(err, i18n)
+      reportOperation(logSpec, {
+        outcome: "failed",
+        error: i18n.deleteFailed || "",
+        durationMs: Math.max(0, Date.now() - startedAt),
+      })
       deps.onConnectionError?.(reason)
       addLog({
         type: "s3Delete",

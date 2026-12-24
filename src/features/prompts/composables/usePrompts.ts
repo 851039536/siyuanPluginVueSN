@@ -10,11 +10,16 @@ import type { ShallowRef } from "vue"
 import type { PromptsStorage } from "../types/storage"
 import { MAX_PROMPTS } from "../types"
 import { ref } from "vue"
-import { PROMPTS_LIMIT_ERROR } from "../utils"
+import { runLoggedOperation } from "@/utils/operationLog"
+import { PROMPTS_LIMIT_ERROR, resolvePromptsI18n } from "../utils"
 
-export function usePrompts(storageRef: ShallowRef<PromptsStorage | null>): PromptsManager {
+export function usePrompts(
+  storageRef: ShallowRef<PromptsStorage | null>,
+  i18n?: Record<string, string>,
+): PromptsManager {
   const prompts = ref<Prompt[]>([])
   const loading = ref(true)
+  const t = resolvePromptsI18n(i18n)
 
   async function load(): Promise<void> {
     const s = storageRef.value
@@ -48,7 +53,14 @@ export function usePrompts(storageRef: ShallowRef<PromptsStorage | null>): Promp
       prompts.value.push(prompt)
       try {
         // P1-1：必须检查写入结果，失败抛错使下方回滚不再是不可达死代码
-        await s.persistOrThrow(s.prompts, prompts.value)
+        await runLoggedOperation({
+          module: "prompts",
+          action: "prompts.add",
+          title: t.logAddPrompt,
+          target: prompt.title || undefined,
+        }, () => s.persistOrThrow(s.prompts, prompts.value), {
+          classifyError: () => ({ error: t.saveFailed }),
+        })
       } catch (error) {
         prompts.value = prompts.value.filter((p) => p.id !== prompt.id)
         console.error("保存提示词失败:", error)
@@ -68,7 +80,14 @@ export function usePrompts(storageRef: ShallowRef<PromptsStorage | null>): Promp
       const previous = prompts.value[idx]
       prompts.value[idx] = updated
       try {
-        await s.persistOrThrow(s.prompts, prompts.value)
+        await runLoggedOperation({
+          module: "prompts",
+          action: "prompts.update",
+          title: t.logUpdatePrompt,
+          target: updated.title || undefined,
+        }, () => s.persistOrThrow(s.prompts, prompts.value), {
+          classifyError: () => ({ error: t.saveFailed }),
+        })
       } catch (error) {
         prompts.value[idx] = previous
         console.error("更新提示词失败:", error)
@@ -83,9 +102,17 @@ export function usePrompts(storageRef: ShallowRef<PromptsStorage | null>): Promp
 
     await s.runExclusive(async () => {
       const previous = prompts.value
+      const target = prompts.value.find((p) => p.id === id)
       prompts.value = prompts.value.filter((p) => p.id !== id)
       try {
-        await s.persistOrThrow(s.prompts, prompts.value)
+        await runLoggedOperation({
+          module: "prompts",
+          action: "prompts.delete",
+          title: t.logDeletePrompt,
+          target: target?.title || undefined,
+        }, () => s.persistOrThrow(s.prompts, prompts.value), {
+          classifyError: () => ({ error: t.logDeleteFailed }),
+        })
       } catch (error) {
         prompts.value = previous
         console.error("删除提示词失败:", error)

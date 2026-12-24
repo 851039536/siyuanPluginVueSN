@@ -251,6 +251,15 @@
     "logDownloading": "正在下载: {path}",
     "logWorkspaceExported": "已导出整个工作空间",
     "workspaceSuccess": "成功导出整个工作空间",
-    "workspaceFailed": "导出工作空间失败"
-  }
+    "workspaceFailed": "导出工作空间失败",
+    "logFactSelected": "选中笔记本",
+    "logFactExported": "成功导出",
+    "logFactFailed": "失败",
+    "logFactTotal": "笔记本总数",
+    "logFactExportFailed": "导出失败"
+  },
+  "logSaveGeneralSettings": "保存通用设置",
+  "logResetGeneralSettings": "重置通用设置",
+  "logGeneralSettingsChangedKeys": "变更项",
+  "logGeneralSettingsSaveFailed": "保存通用设置失败"
 }

@@ -1,6 +1,7 @@
 import type { Plugin } from "siyuan"
 import { removeStyle } from "@/utils/domUtils"
 import { emitCustomEvent } from "@/utils/eventBus"
+import { type OperationLogFact, runLoggedOperation } from "@/utils/operationLog"
 import { createVueDockApp } from "@/utils/vueAppHelper"
 import GeneralSettingsPanel from "./index.vue"
 import { DocCountManager } from "./modules/DocCountManager"
@@ -39,6 +40,26 @@ import type {
 } from "./types/storage"
 import { clearGeneralSettingsCss, setGeneralSettingsCss } from "./utils/ownedStyle"
 
+/** 统计两份设置对象之间发生变化的顶层键数（只输出计数，不输出设置值） */
+function countChangedKeys(previous: unknown, next: unknown): number {
+  const before = previous && typeof previous === "object"
+    ? previous as Record<string, unknown>
+    : {}
+  const after = next && typeof next === "object"
+    ? next as Record<string, unknown>
+    : {}
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)])
+  let changed = 0
+  for (const key of keys) {
+    try {
+      if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) changed += 1
+    } catch {
+      changed += 1
+    }
+  }
+  return changed
+}
+
 /**
  * 通用设置的唯一所有者：读取、归一化、应用与保存都从这里经过。
  * 面板只提交草稿，不再各自创建存储或决定何时落盘。
@@ -51,6 +72,8 @@ export class GeneralSettings {
   private readonly applyTimers = new Map<GeneralSettingModuleId, ReturnType<typeof setTimeout>>()
   private readonly saveTimers = new Map<GeneralSettingModuleId, ReturnType<typeof setTimeout>>()
   private readonly saveChains = new Map<GeneralSettingModuleId, Promise<void>>()
+  /** 最近一次成功落盘的设置快照：用于计算本次保存的变更键数，并识别「恢复默认」 */
+  private readonly savedValues = new Map<GeneralSettingModuleId, unknown>()
   private docCountManager: DocCountManager | null = null
   private highlightManager: HighlightManager | null = null
   private codeBlockCollapse: CodeBlockCollapseController | null = null
@@ -71,6 +94,7 @@ export class GeneralSettings {
     }
     for (const id of GENERAL_SETTING_MODULE_IDS) {
       const settings = await this.getModule(id)
+      this.savedValues.set(id, structuredClone(settings))
       await this.applyModule(id, settings)
     }
   }
@@ -328,14 +352,57 @@ export class GeneralSettings {
     }, 300))
   }
 
+  /** 模块 id → 面板已使用的模块标题（作为日志 target，随界面语言切换） */
+  private moduleLabel(id: GeneralSettingModuleId): string {
+    const i18n = this.plugin.i18n as unknown as Record<string, string>
+    const keyMap: Record<GeneralSettingModuleId, string> = {
+      documentFont: "documentFontSettings",
+      codeblock: "codeBlockSettings",
+      heading: "headingSettings",
+      listStyle: "listStyleSettings",
+      tableStyle: "tableStyleSettings",
+      tabPin: "tabPinSettings",
+      docCount: "docCountSettings",
+      highlight: "highlightStyleSettings",
+    }
+    return i18n[keyMap[id]] || id
+  }
+
   private enqueueSave(id: GeneralSettingModuleId): void {
     const value = structuredClone(this.values.get(id))
     const previous = this.saveChains.get(id) ?? Promise.resolve()
     const next = previous
       .catch(() => undefined)
       .then(async () => {
-        const saved = await this.saveModule(id, value)
-        if (saved === false) throw new Error("save returned false")
+        // 每次防抖后的实际保存请求记一条：连续拖动/逐键输入已在 300ms 防抖内合并
+        const i18n = this.plugin.i18n as unknown as Record<string, string>
+        const savedBefore = this.savedValues.get(id)
+        const defaultValue = normalizeGeneralSetting(id, undefined)
+        const changedKeys = countChangedKeys(savedBefore, value)
+        const isReset = savedBefore !== undefined
+          && changedKeys > 0
+          && countChangedKeys(value, defaultValue) === 0
+        const facts: OperationLogFact[] = [{
+          label: i18n.logGeneralSettingsChangedKeys || "变更项",
+          value: String(changedKeys),
+        }]
+        const spec = {
+          module: "generalSettings" as const,
+          action: isReset ? "settings.reset" : "settings.save",
+          title: isReset
+            ? (i18n.logResetGeneralSettings || "重置通用设置")
+            : (i18n.logSaveGeneralSettings || "保存通用设置"),
+          target: this.moduleLabel(id),
+          facts,
+        }
+        await runLoggedOperation(spec, async () => {
+          const saved = await this.saveModule(id, value)
+          if (saved === false) throw new Error("save returned false")
+          this.savedValues.set(id, structuredClone(value))
+        }, {
+          // 设置值不入日志，失败原因也只用模块已翻译的安全文案
+          classifyError: () => ({ error: i18n.logGeneralSettingsSaveFailed || "保存通用设置失败" }),
+        })
       })
       .catch((error) => {
         console.error(`保存通用设置失败 (${id}):`, error)

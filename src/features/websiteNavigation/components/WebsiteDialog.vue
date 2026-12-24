@@ -107,6 +107,9 @@ import DialogHeading from "@/components/DialogHeading.vue"
 import Input from "@/components/Input.vue"
 import Select from "@/components/Select.vue"
 import {
+  reportOperation,
+} from "@/utils/operationLog"
+import {
   categories,
   createEntry,
   entries,
@@ -160,6 +163,13 @@ const handleSave = async () => {
   if (!form.name.trim() || !form.url.trim() || saving.value) return
 
   saving.value = true
+  const startedAt = Date.now()
+  const spec = {
+    module: "websiteNavigation" as const,
+    action: props.entryId ? "website.update" : "website.create",
+    title: (props.entryId ? props.i18n.editWebsite : props.i18n.addWebsite) ?? "",
+    target: form.name.trim(),
+  }
   try {
     if (props.entryId) {
       const ok = await updateEntry(props.entryId, form)
@@ -167,13 +177,20 @@ const handleSave = async () => {
         showMessage(props.i18n.saveFailed ?? "", 3000, "error")
         return
       }
+      reportOperation(spec, { outcome: "success", durationMs: Date.now() - startedAt })
       showMessage(props.i18n.updateSuccess ?? "", 2000, "info")
     } else {
       await createEntry(form)
+      reportOperation(spec, { outcome: "success", durationMs: Date.now() - startedAt })
       showMessage(props.i18n.createSuccess ?? "", 2000, "info")
     }
     emit("saved")
   } catch {
+    reportOperation(spec, {
+      outcome: "failed",
+      error: props.i18n.saveFailed ?? "",
+      durationMs: Date.now() - startedAt,
+    })
     showMessage(props.i18n.saveFailed ?? "", 3000, "error")
   } finally {
     saving.value = false

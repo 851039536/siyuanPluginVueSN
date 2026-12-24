@@ -20,6 +20,9 @@
     "wechat": "WeChat",
     "bilibili": "Bilibili",
     "scrollX": "Horizontal Scroll",
-    "wrap": "Wrap"
+    "wrap": "Wrap",
+    "logConvertTitle": "Convert Markdown formatting",
+    "logConvertFailed": "Failed to convert formatting",
+    "logCopyFailed": "Failed to copy HTML"
   }
 }

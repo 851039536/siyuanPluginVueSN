@@ -17,7 +17,14 @@
     "lightTheme": "浅色",
     "darkTheme": "深色",
     "selectFile": "选择文件",
-    "dropFile": "释放文件以导入"
+    "dropFile": "释放文件以导入",
+    "logCompare": "比较文本差异",
+    "logFactOriginalChars": "原文字符数",
+    "logFactModifiedChars": "修改后字符数",
+    "logImportFile": "导入文本文件",
+    "logImportFailed": "读取文件失败",
+    "logFactPanel": "输入面板",
+    "logFactChars": "字符数"
   },
   "enableTextDiff": "启用文本对比功能",
   "enableTextDiffDesc": "提供文本差异对比功能，支持字符、词语、行和补丁模式对比"

@@ -15,6 +15,7 @@ import {
   ref,
   shallowRef,
 } from "vue"
+import { reportOperation } from "@/utils/operationLog"
 import {
   batchCompressImages,
   batchReplaceImages,
@@ -106,6 +107,7 @@ export function useImageCompress(deps: {
 
     compressing.value = true
     compressResults.value = []
+    const startedAt = Date.now()
     try {
       const results = await batchCompressImages(
         targets.map((path) => ({ path })),
@@ -122,6 +124,29 @@ export function useImageCompress(deps: {
         failed: next.failed,
         ratio: next.averageRatio,
       }))
+      // 审计边界：整批压缩结果统计后记一条（含成功/失败数与平均压缩率），不逐张记。
+      // 压缩只产出内存结果，真正写盘在 replaceOriginals 单独记录。
+      const outcome = next.failed === 0 ? "success" : next.success > 0 ? "partial" : "failed"
+      reportOperation(
+        {
+          module: "resourceManager",
+          action: "resource.compress",
+          title: i18n.compress,
+          facts: [
+            { label: i18n.logFactTotal, value: String(next.total) },
+          ],
+        },
+        {
+          outcome,
+          facts: [
+            { label: i18n.logFactSuccess, value: String(next.success) },
+            { label: i18n.logFactFailed, value: String(next.failed) },
+            { label: i18n.compressRatio, value: `${next.averageRatio}%` },
+          ],
+          ...(outcome === "failed" ? { error: i18n.logCompressFailed } : {}),
+          durationMs: Date.now() - startedAt,
+        },
+      )
     }
     catch (e: unknown) {
       // 服务层已逐张兜底，此处捕获的是批次级意外异常（如回调抛错）；
@@ -130,6 +155,23 @@ export function useImageCompress(deps: {
       showMsg(fillTemplate(i18n.compressBatchFailed, {
         error: e instanceof Error ? e.message : String(e),
       }))
+      reportOperation(
+        {
+          module: "resourceManager",
+          action: "resource.compress",
+          title: i18n.compress,
+          facts: [{ label: i18n.logFactTotal, value: String(targets.length) }],
+        },
+        {
+          outcome: "failed",
+          facts: [
+            { label: i18n.logFactSuccess, value: "0" },
+            { label: i18n.logFactFailed, value: String(targets.length) },
+          ],
+          error: i18n.logCompressFailed,
+          durationMs: Date.now() - startedAt,
+        },
+      )
     }
     finally {
       compressing.value = false
@@ -147,6 +189,8 @@ export function useImageCompress(deps: {
     if (compressResults.value.length === 0) return
 
     replacing.value = true
+    const startedAt = Date.now()
+    const total = compressResults.value.length
     try {
       const {
         success,
@@ -174,11 +218,47 @@ export function useImageCompress(deps: {
         success,
         failed,
       }))
+      // 审计边界：整批写回原图结束后记一条（含成功/失败数），不逐张记。
+      const outcome = failed === 0 ? "success" : success > 0 ? "partial" : "failed"
+      reportOperation(
+        {
+          module: "resourceManager",
+          action: "resource.compressReplace",
+          title: i18n.replaceOriginals,
+          facts: [{ label: i18n.logFactTotal, value: String(total) }],
+        },
+        {
+          outcome,
+          facts: [
+            { label: i18n.logFactSuccess, value: String(success) },
+            { label: i18n.logFactFailed, value: String(failed) },
+          ],
+          ...(outcome === "failed" ? { error: i18n.replaceFailed } : {}),
+          durationMs: Date.now() - startedAt,
+        },
+      )
     }
     catch (e: unknown) {
       // 保留 compressResults 不清空：写回中途失败时用户可修复后重试
       console.error("写回原图失败:", e)
       showMsg(i18n.replaceFailed)
+      reportOperation(
+        {
+          module: "resourceManager",
+          action: "resource.compressReplace",
+          title: i18n.replaceOriginals,
+          facts: [{ label: i18n.logFactTotal, value: String(total) }],
+        },
+        {
+          outcome: "failed",
+          facts: [
+            { label: i18n.logFactSuccess, value: "0" },
+            { label: i18n.logFactFailed, value: String(total) },
+          ],
+          error: i18n.replaceFailed,
+          durationMs: Date.now() - startedAt,
+        },
+      )
     }
     finally {
       replacing.value = false

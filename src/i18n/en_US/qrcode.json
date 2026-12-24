@@ -33,5 +33,6 @@
   "barcodeGenerateFailed": "Failed to generate barcode",
   "barcodeInvalidEan13": "EAN-13 requires 12 or 13 digits (check digit must be valid for 13)",
   "barcodeInvalidItf14": "ITF-14 requires 13 or 14 digits",
-  "barcodeInvalidChars": "Content contains characters unsupported by this format"
+  "barcodeInvalidChars": "Content contains characters unsupported by this format",
+  "qrcodeLogFactChars": "Characters"
 }

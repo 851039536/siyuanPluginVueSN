@@ -15,6 +15,10 @@ import type {
 } from "@/types/ai"
 import { PROVIDER_MODELS, DEEPSEEK_V4_MODEL_PREFIX } from "@/config/aiModels"
 import { resolveAiModelName } from "@/utils/aiConfigSource"
+import {
+  reportOperation,
+  type OperationLogOutcome,
+} from "@/utils/operationLog"
 import { AGENT_APPROVAL_TIMEOUT_MS } from "../agent/approval"
 import type { AgentPhase, AgentToolStep } from "../types"
 import { localize } from "../utils"
@@ -43,6 +47,8 @@ interface UseGenerationOptions {
   onGenerate: (options: GenerateOptions) => Promise<string>
   /** 供应商切换时通知面板/模块重置 Agent 能力判定 */
   onAgentCapabilityReset?: () => void
+  /** 当前编辑目标文档标题（仅用于操作日志的安全目标展示） */
+  getTargetTitle?: () => string
 }
 
 // ============ Composable ============
@@ -503,38 +509,70 @@ export function useGeneration(opts: UseGenerationOptions) {
     // 防重入：生成进行中忽略新的生成请求（Ctrl+Enter/连点快捷操作可绕过按钮禁用）
     if (isGenerating.value) return
 
+    const startedAt = Date.now()
+    const logTarget = opts.getTargetTitle?.() || undefined
+    let outcome: OperationLogOutcome = "failed"
+    let logError: string | undefined
     let failed = false
     /** 本次运行是否走 Agent 分支（用于完成后的状态条） */
     let wasAgent = false
+    /** 本轮 Agent 实际写入次数（只统计本轮，不取会话累计值） */
+    let runWrites = 0
     const runId = startGeneration()
     const isActiveRun = () => runId === activeRunId
     try {
       const options = buildOptions()
       wasAgent = !!options.agent?.enabled
+      if (options.onAgentWrite) {
+        const forwardAgentWrite = options.onAgentWrite
+        options.onAgentWrite = (event) => {
+          runWrites += 1
+          forwardAgentWrite(event)
+        }
+      }
       const result = await opts.onGenerate(options)
       // 已被"停止"或新一轮生成取代：旧请求不得再写入任何共享状态
-      if (!isActiveRun()) return
+      if (!isActiveRun()) {
+        outcome = "cancelled"
+        return
+      }
       // 用户主动停止（signal 中止）时流可能已返回部分内容：
       // 视为失败，不触发成功回调
       if (options.signal?.aborted) {
+        outcome = "cancelled"
         failed = true
         return
       }
       // 空结果视为失败：不触发成功回调（输入不清空）
       if (!result.trim()) {
+        outcome = "failed"
         failed = true
+        logError = localize(opts.i18n, "aiLogEmptyResult")
         return
       }
+      outcome = "success"
       onSuccess?.()
     } catch (error) {
       // 中止/失败均标记 failed
       failed = true
       // 旧请求的异常不得污染新一轮生成的状态
-      if (!isActiveRun()) return
-      if (handleGenerationError(error as Error, context)) return
+      if (!isActiveRun()) {
+        outcome = "cancelled"
+        return
+      }
+      if (handleGenerationError(error as Error, context)) {
+        outcome = "cancelled"
+        return
+      }
+      outcome = "failed"
+      // 上游异常原文可能含响应内容/请求信息：日志只留本模块已翻译的安全说明
+      logError = localize(opts.i18n, "generationFailedLabel", { context })
     } finally {
+      const activeAtReport = isActiveRun()
+      /** 回退到单次生成时模块会给出原因，此时日志不应把本次记成实际 Agent 执行 */
+      const usedAgent = wasAgent && !agentFallbackReason.value
       // 仅当前有效批次可重置共享状态：停止后旧请求的 finally 不得清掉新请求状态
-      if (isActiveRun()) {
+      if (activeAtReport) {
         activeRunId = null
         // 未决确认按拒绝收尾（停止/异常时不再等待用户）
         settleApproval({ approved: false, remember: false })
@@ -549,6 +587,29 @@ export function useGeneration(opts: UseGenerationOptions) {
         resetAllGenerationStates()
         recordGenerationElapsed()
       }
+      reportOperation({
+        module: "aiContentGenerator",
+        action: "aiContentGenerator.generate",
+        title: localize(opts.i18n, "aiLogGenerate"),
+        target: logTarget,
+      }, {
+        outcome,
+        durationMs: Date.now() - startedAt,
+        ...(logError ? { error: logError } : {}),
+        facts: [
+          {
+            label: localize(opts.i18n, "aiLogMode"),
+            value: localize(opts.i18n, usedAgent ? "aiLogModeAgent" : "aiLogModeStandard"),
+          },
+          // 旧批次已被新一轮取代时 agentSteps 属于新批次，不能拿来当本轮事实
+          ...(usedAgent && activeAtReport
+            ? [{ label: localize(opts.i18n, "aiLogToolCalls"), value: String(agentSteps.value.length) }]
+            : []),
+          ...(wasAgent && runWrites > 0
+            ? [{ label: localize(opts.i18n, "aiLogWriteCount"), value: String(runWrites) }]
+            : []),
+        ],
+      })
     }
   }
 

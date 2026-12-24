@@ -186,7 +186,7 @@ const {
   openDoc,
   stripHtml,
   setFilterKeywords,
-} = useDocNavigation()
+} = useDocNavigation(i18n)
 
 /** 持久化存储实例，启动时创建，后续保存关键词时复用 */
 let settingsStorage: DocNavSettingsStorage

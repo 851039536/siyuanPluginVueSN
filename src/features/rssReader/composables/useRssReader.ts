@@ -30,11 +30,26 @@ import { useAutoRefresh } from "./useAutoRefresh"
 import { useSettingsOps } from "./useSettingsOps"
 import { useOpmlTransfer } from "./useOpmlTransfer"
 import { getErrorMessage } from "@/utils/stringUtils"
+import {
+  reportOperation,
+  runLoggedOperation,
+} from "@/utils/operationLog"
 
 export function useRssReader(plugin: Plugin) {
   // ========== 存储 ==========
   const storage = new RssStorage(plugin)
   const rssI18n = (plugin.i18n as any)?.rssReader || {}
+
+  /** 日志目标：优先订阅源标题；标题缺失（回退成 URL）时只留主机名，绝不带查询串/路径 */
+  function safeFeedTarget(title: string | undefined, feedUrl: string): string {
+    const candidate = (title || "").trim()
+    if (candidate && candidate !== feedUrl) return candidate
+    try {
+      return new URL(feedUrl).host
+    } catch {
+      return ""
+    }
+  }
 
   /** 刷新全部时的并发上限（fetchRss 每源最坏 75s，串行会放大数倍） */
   const REFRESH_CONCURRENCY = 3
@@ -204,7 +219,7 @@ export function useRssReader(plugin: Plugin) {
   // ========== 自动刷新 ==========
   const autoRefresh = useAutoRefresh({
     settings,
-    refreshAll: refreshAllFeeds,
+    refreshAll: () => refreshAllFeeds({ trigger: "background" }),
   })
 
   function startAutoRefresh() {
@@ -240,6 +255,9 @@ export function useRssReader(plugin: Plugin) {
       return false
     }
 
+    // OPML 批量导入逐条调用本函数但由导入入口统一记账；仅用户单独添加时记录
+    const shouldLog = !options?.silent && !options?.deferPersist
+    const logTitle = rssI18n.logFeedAdd || rssI18n.addFeed || ""
     try {
       const response = await fetchRss(url)
 
@@ -277,11 +295,27 @@ export function useRssReader(plugin: Plugin) {
       trimItemsPerFeed(items, settings.value.maxItemsPerFeed)
 
       if (!options?.deferPersist) {
-        await saveData()
+        const saved = await saveData()
+        if (shouldLog) {
+          reportOperation({
+            module: "rssReader",
+            action: "feed.add",
+            title: logTitle,
+            target: safeFeedTarget(newFeed.title, url),
+            facts: [{ label: rssI18n.logNewArticles || "", value: String(newItems.length) }],
+          }, saved ? { outcome: "success" } : { outcome: "failed", error: rssI18n.logSaveFailed || "" })
+        }
       }
       if (!options?.silent) showMessage(`${rssI18n.feedAddedDetail}: ${newFeed.title}`, 3000, "info")
       return true
     } catch (err: unknown) {
+      if (shouldLog) {
+        reportOperation({
+          module: "rssReader",
+          action: "feed.add",
+          title: logTitle,
+        }, { outcome: "failed", error: rssI18n.feedAddFailed || "" })
+      }
       if (!options?.silent) showMessage(getErrorMessage(err) || rssI18n.feedAddFailed, 5000, "error")
       return false
     }
@@ -291,6 +325,8 @@ export function useRssReader(plugin: Plugin) {
    * 删除订阅源
    */
   async function removeFeed(feedId: string) {
+    const feed = feeds.value.find((f) => f.id === feedId)
+    const removedCount = Array.isArray(items.value) ? items.value.filter((i) => i.feedId === feedId).length : 0
     feeds.value = Array.isArray(feeds.value) ? feeds.value.filter((f) => f.id !== feedId) : []
     items.value = Array.isArray(items.value) ? items.value.filter((i) => i.feedId !== feedId) : []
 
@@ -304,7 +340,14 @@ export function useRssReader(plugin: Plugin) {
       currentGroupFilter.value = "all"
     }
 
-    await saveData()
+    const saved = await saveData()
+    reportOperation({
+      module: "rssReader",
+      action: "feed.remove",
+      title: rssI18n.logFeedRemove || rssI18n.delete || "",
+      target: feed ? safeFeedTarget(feed.title, feed.url) : "",
+      facts: [{ label: rssI18n.logRemovedArticles || "", value: String(removedCount) }],
+    }, saved ? { outcome: "success" } : { outcome: "failed", error: rssI18n.logSaveFailed || "" })
     showMessage(rssI18n.feedDeleted, 2000, "info")
   }
 
@@ -312,10 +355,10 @@ export function useRssReader(plugin: Plugin) {
    * 刷新单个订阅源
    * @param options.deferPersist 跳过本次落盘，由调用方批量保存（refreshAllFeeds 用，避免并发写盘乱序 + N 次全量写盘）
    */
-  async function refreshFeed(feedId: string, options?: { deferPersist?: boolean }) {
-    if (refreshingFeedIds.value.has(feedId)) return
+  async function refreshFeed(feedId: string, options?: { deferPersist?: boolean }): Promise<number> {
+    if (refreshingFeedIds.value.has(feedId)) return 0
     const feed = feeds.value.find((f) => f.id === feedId)
-    if (!feed) return
+    if (!feed) return 0
 
     refreshingFeedIds.value.add(feedId)
 
@@ -344,10 +387,11 @@ export function useRssReader(plugin: Plugin) {
       )
 
       // fetch 期间该源可能已被删除，重新校验
-      if (!feeds.value.some((f) => f.id === feedId)) return
+      if (!feeds.value.some((f) => f.id === feedId)) return 0
 
       const newItems: RssItem[] = normalizeParsedItems(parsedItems, feedId, feed.title, rssI18n.untitled)
         .filter((item) => !existingLinks.has(item.link))
+      const addedCount = newItems.length
 
       if (newItems.length > 0) {
         items.value = items.value.concat(newItems)
@@ -360,22 +404,49 @@ export function useRssReader(plugin: Plugin) {
       trimItemsPerFeed(items, settings.value.maxItemsPerFeed)
 
       if (!options?.deferPersist) {
-        await saveData()
+        await saveNewArticles(addedCount)
       }
+      return addedCount
     } catch (err: unknown) {
       showMessage(`${rssI18n.refreshDetailFailed}: ${getErrorMessage(err)}`, 5000, "error")
+      return 0
     } finally {
       refreshingFeedIds.value.delete(feedId)
     }
   }
 
   /**
+   * 单源刷新后落盘；只有实际新增了文章才记一条操作日志（单纯拉取/无新文章不记）。
+   * 保存失败时保留原有异常路径（由 refreshFeed 的 catch 统一提示）。
+   */
+  async function saveNewArticles(addedCount: number): Promise<void> {
+    if (addedCount <= 0) {
+      await saveData()
+      return
+    }
+    await runLoggedOperation({
+      module: "rssReader",
+      action: "feed.refresh",
+      title: rssI18n.logRefreshFeed || rssI18n.refreshAll || "",
+      facts: [{ label: rssI18n.logNewArticles || "", value: String(addedCount) }],
+    }, async () => {
+      const saved = await saveData()
+      if (!saved) throw new Error(rssI18n.logSaveFailed || "save failed")
+      return saved
+    }, {
+      classifyError: () => ({ error: rssI18n.logSaveFailed || "" }),
+    })
+  }
+
+  /**
    * 刷新所有订阅源（受控并发，避免串行放大整体耗时）
    */
-  async function refreshAllFeeds() {
+  async function refreshAllFeeds(options?: { trigger?: "user" | "background" }) {
     if (refreshingAll.value) return
     refreshingAll.value = true
     loadingStatus.value = "loading"
+    let addedTotal = 0
+    let refreshedCount = 0
     try {
       const queue = [...feeds.value]
       const workers = Array.from(
@@ -383,13 +454,29 @@ export function useRssReader(plugin: Plugin) {
         async () => {
           while (queue.length > 0) {
             const feed = queue.shift()
-            if (feed) await refreshFeed(feed.id, { deferPersist: true })
+            if (feed) {
+              addedTotal += await refreshFeed(feed.id, { deferPersist: true })
+              refreshedCount += 1
+            }
           }
         },
       )
       await Promise.all(workers)
       // 并发刷新期间多个源各自变更，统一落盘一次（单次全量快照，天然无写盘乱序）
-      await saveData()
+      const saved = await saveData()
+      // 只有确实新增并保存了文章才记一条（后台定时刷新同样只在有结果时记）；单纯拉取不记
+      if (addedTotal > 0) {
+        reportOperation({
+          module: "rssReader",
+          action: "feed.refresh",
+          title: rssI18n.logRefreshFeed || rssI18n.refreshAll || "",
+          trigger: options?.trigger === "background" ? "background" : "user",
+          facts: [
+            { label: rssI18n.logNewArticles || "", value: String(addedTotal) },
+            { label: rssI18n.logRefreshedFeeds || "", value: String(refreshedCount) },
+          ],
+        }, saved ? { outcome: "success" } : { outcome: "failed", error: rssI18n.logSaveFailed || "" })
+      }
     } finally {
       loadingStatus.value = "idle"
       refreshingAll.value = false
@@ -423,15 +510,18 @@ export function useRssReader(plugin: Plugin) {
    * 并发场景下（刷新/导入/编辑交错）各调用方快照时序不定，
    * 串行化后每次写盘都读取"轮到自己时"的最新状态，杜绝 I/O 乱序用旧快照覆盖新快照。
    */
-  let saveChain: Promise<void> = Promise.resolve()
-  async function saveData() {
-    const run = saveChain.then(() => Promise.all([
-      storage.feeds.save(feeds.value),
-      storage.items.save(items.value),
-    ]))
+  let saveChain: Promise<unknown> = Promise.resolve()
+  async function saveData(): Promise<boolean> {
+    const run = saveChain.then(async () => {
+      const [feedsSaved, itemsSaved] = await Promise.all([
+        storage.feeds.save(feeds.value),
+        storage.items.save(items.value),
+      ])
+      return feedsSaved && itemsSaved
+    })
     // 吞掉失败防止断链（TypedStorage.save 内部已 catch 落日志，此处为兜底）
-    saveChain = run.then(() => undefined, () => undefined)
-    await run
+    saveChain = run.catch(() => undefined)
+    return run
   }
 
   // ========== 设置/分组操作（独立 composable） ==========
@@ -452,6 +542,7 @@ export function useRssReader(plugin: Plugin) {
     selectedItem,
     showItemDetail,
     persist: saveData,
+    i18n: rssI18n,
   })
 
   // ========== OPML 导入导出（独立 composable） ==========

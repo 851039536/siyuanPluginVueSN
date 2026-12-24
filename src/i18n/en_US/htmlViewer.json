@@ -69,5 +69,10 @@
   "uncategorized": "Uncategorized",
   "all": "All",
   "unsupportedClipboard": "Copied (rich clipboard unavailable, copied HTML source)",
-  "noContentPreview": "No content to copy"
+  "noContentPreview": "No content to copy",
+  "logSnippetCreate": "Create HTML snippet",
+  "logSnippetUpdate": "Update HTML snippet",
+  "logSnippetDelete": "Delete HTML snippet",
+  "logSaveSnippetFailed": "Failed to save HTML snippet",
+  "logDeleteSnippetFailed": "Failed to delete HTML snippet"
 }

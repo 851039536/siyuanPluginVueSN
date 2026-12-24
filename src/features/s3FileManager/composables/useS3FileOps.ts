@@ -17,6 +17,12 @@ import { isRetryableError, runWithConcurrency, runWithRetries, runWithRetriesOrT
 import { MAX_DELETE_OBJECTS_KEYS } from "@/utils/s3/s3Protocol"
 import { summarizeS3ErrorText } from "@/utils/s3/errorText"
 import { getErrorMessage } from "@/utils/stringUtils"
+import type {
+  OperationLogFact,
+  OperationLogOutcome,
+  OperationLogSpec,
+} from "@/utils/operationLog"
+import { reportOperation } from "@/utils/operationLog"
 import type { FileOpLog, FileOpType, S3Entry, S3FileManagerI18n } from "../types"
 import { FILE_OP_CONCURRENCY } from "../types"
 import { buildFailDetail, joinPrefix, parentPrefix } from "../utils"
@@ -25,6 +31,14 @@ import { buildFailDetail, joinPrefix, parentPrefix } from "../utils"
 interface CopyPair {
   src: string
   dest: string
+}
+
+/** 操作日志收尾数据：由各操作在业务结束时写入，未写入时按成功/抛出异常兜底 */
+interface OpLogHint {
+  outcome: OperationLogOutcome
+  facts?: OperationLogFact[]
+  target?: string
+  error?: string
 }
 
 export function useS3FileOps(deps: {
@@ -88,27 +102,60 @@ export function useS3FileOps(deps: {
   }
 
   /**
-   * 操作骨架：busy 状态、统一错误提示、日志与刷新。
+   * 操作骨架：busy 状态、统一错误提示、操作日志与刷新。
    * fn 内已自行写日志的失败经 LoggedError 标记，避免 catch 中重复记录。
+   * 业务收尾经 setLogHint 提供最终结果（批量计数 / 部分成功 / 安全失败说明）；
+   * 未提供时按成功或抛出异常兜底记一条。
    */
-  async function runOp(fn: (markChanged: (...prefixes: string[]) => void) => Promise<void>): Promise<void> {
+  async function runOp(
+    spec: OperationLogSpec,
+    fn: (
+      markChanged: (...prefixes: string[]) => void,
+      setLogHint: (hint: OpLogHint) => void,
+    ) => Promise<void>,
+  ): Promise<void> {
     if (opBusy.value || deps.isTransferring()) { return }
     opError.value = ""
     opBusy.value = true
+    const startedAt = Date.now()
     const changedPrefixes = new Set<string>()
+    const logState: { hint: OpLogHint | null, failed: boolean, failure: unknown } = {
+      hint: null,
+      failed: false,
+      failure: null,
+    }
     try {
       await fn((...prefixes) => {
         for (const prefix of prefixes) { changedPrefixes.add(prefix) }
+      }, (hint) => {
+        logState.hint = hint
       })
     } catch (err) {
+      logState.failed = true
+      logState.failure = err
       const detail = summarizeS3ErrorText(getErrorMessage(err)) || "unknown"
       opError.value = detail
       showMessage(detail, 5000, "error")
     } finally {
       opBusy.value = false
       opProgress.value = null
-      // 只有真正改变了远端前缀才失效缓存/刷新；预检失败不产生额外列举请求
-      if (changedPrefixes.size > 0) { await deps.afterMutation([...changedPrefixes]) }
+      try {
+        // 只有真正改变了远端前缀才失效缓存/刷新；预检失败不产生额外列举请求
+        if (changedPrefixes.size > 0) { await deps.afterMutation([...changedPrefixes]) }
+      } finally {
+        const durationMs = Math.max(0, Date.now() - startedAt)
+        if (logState.hint) {
+          reportOperation(spec, { ...logState.hint, durationMs })
+        } else if (logState.failed) {
+          reportOperation(spec, {
+            outcome: "failed",
+            error: i18n.logUnknownError,
+            durationMs,
+          })
+        } else {
+          reportOperation(spec, { outcome: "success", durationMs })
+        }
+      }
     }
   }
 
@@ -241,15 +288,22 @@ export function useS3FileOps(deps: {
 
   /** 新建文件夹（名称合法性由调用方 FmNameDialog 校验） */
   async function createNewFolder(parentDirPrefix: string, name: string): Promise<void> {
-    await runOp(async (markChanged) => {
+    const trimmed = name.trim()
+    await runOp({
+      module: "s3FileManager",
+      action: "fm.createFolder",
+      title: i18n.logCreateFolder,
+      target: trimmed,
+    }, async (markChanged, setLogHint) => {
       const client = deps.requireClient()
       try {
-        await createFolder(client, joinPrefix(parentDirPrefix, name.trim(), true))
+        await createFolder(client, joinPrefix(parentDirPrefix, trimmed, true))
         markChanged(parentDirPrefix)
-        deps.addLog({ type: "createFolder", action: i18n.actionCreateFolder, fileName: name.trim(), success: true })
+        deps.addLog({ type: "createFolder", action: i18n.actionCreateFolder, fileName: trimmed, success: true })
         showMessage(i18n.createFolderSuccess, 2000, "info")
+        setLogHint({ outcome: "success", target: trimmed })
       } catch (err) {
-        deps.addLog({ type: "createFolder", action: i18n.actionCreateFolder, fileName: name.trim(), success: false, message: getErrorMessage(err) })
+        deps.addLog({ type: "createFolder", action: i18n.actionCreateFolder, fileName: trimmed, success: false, message: getErrorMessage(err) })
         throw err
       }
     })
@@ -257,9 +311,15 @@ export function useS3FileOps(deps: {
 
   /** 重命名（复制到新名 → 全部成功后删除源） */
   async function renameEntry(entry: S3Entry, newName: string): Promise<void> {
-    await runOp(async (markChanged) => {
+    const trimmed = newName.trim()
+    const target = `${entry.name} → ${trimmed}`
+    await runOp({
+      module: "s3FileManager",
+      action: "fm.rename",
+      title: i18n.logRenameItem,
+      target,
+    }, async (markChanged, setLogHint) => {
       const parent = parentPrefix(entry.key)
-      const trimmed = newName.trim()
       try {
         // 借用 buildCopyPairs：key 仍为旧路径（源），name 换新名（目标拼接用）
         const pairs = await buildCopyPairs({ ...entry, name: trimmed }, parent)
@@ -267,6 +327,15 @@ export function useS3FileOps(deps: {
         if (pairs.length > copyFailed.length) { markChanged(parent) }
         if (copyFailed.length > 0) {
           logFailure("rename", i18n.actionRename, entry.name, i18n.renameFailed, copyFailed)
+          setLogHint({
+            outcome: copyFailed.length < pairs.length ? "partial" : "failed",
+            target,
+            facts: [
+              { label: i18n.logItemCount, value: String(pairs.length) },
+              { label: i18n.logFailureCount, value: String(copyFailed.length) },
+            ],
+            error: i18n.renameFailed,
+          })
           throw new LoggedError(i18n.renameFailed)
         }
         const deleteFailed = await runDeletes(pairs.map((p) => p.src), i18n.statusDeleting)
@@ -278,6 +347,15 @@ export function useS3FileOps(deps: {
           detail: buildFailDetail(deleteFailed),
         })
         showMessage(deleteFailed.length === 0 ? i18n.renameSuccess : i18n.moveDeleteFailed, 3000, deleteFailed.length === 0 ? "info" : "error")
+        setLogHint({
+          outcome: deleteFailed.length === 0 ? "success" : "partial",
+          target,
+          facts: [
+            { label: i18n.logItemCount, value: String(pairs.length) },
+            { label: i18n.logFailureCount, value: String(deleteFailed.length) },
+          ],
+          error: deleteFailed.length === 0 ? undefined : i18n.moveDeleteFailed,
+        })
       } catch (err) {
         // 其余异常（buildCopyPairs 守卫 / 列举失败）在此补记失败日志；已记账的经 LoggedError 跳过
         if (!(err instanceof LoggedError)) {
@@ -292,7 +370,13 @@ export function useS3FileOps(deps: {
   async function copyEntries(entries: S3Entry[], destPrefix: string): Promise<void> {
     const movable = filterMovableEntries(entries, destPrefix)
     if (!movable) { return }
-    await runOp(async (markChanged) => {
+    const target = summarizeNames(movable)
+    await runOp({
+      module: "s3FileManager",
+      action: "fm.copy",
+      title: i18n.logCopyItems,
+      target,
+    }, async (markChanged, setLogHint) => {
       const pairs = await buildPairs(movable, destPrefix)
       const failed = await runCopies(pairs, i18n.statusCopying)
       if (pairs.length > failed.length) { markChanged(destPrefix) }
@@ -303,6 +387,15 @@ export function useS3FileOps(deps: {
         message: failed.length > 0 ? `${failed.length} ${i18n.logFailed}` : undefined,
         detail: buildFailDetail(failed),
       })
+      setLogHint({
+        outcome: failed.length === 0 ? "success" : (failed.length < pairs.length ? "partial" : "failed"),
+        target,
+        facts: [
+          { label: i18n.logItemCount, value: String(pairs.length) },
+          { label: i18n.logFailureCount, value: String(failed.length) },
+        ],
+        error: failed.length === 0 ? undefined : i18n.copyFailed,
+      })
       if (failed.length > 0) { throw new LoggedError(i18n.copyFailed) }
       showMessage(i18n.copySuccess, 2000, "info")
     })
@@ -312,12 +405,27 @@ export function useS3FileOps(deps: {
   async function moveEntries(entries: S3Entry[], destPrefix: string): Promise<void> {
     const movable = filterMovableEntries(entries, destPrefix)
     if (!movable) { return }
-    await runOp(async (markChanged) => {
+    const target = summarizeNames(movable)
+    await runOp({
+      module: "s3FileManager",
+      action: "fm.move",
+      title: i18n.logMoveItems,
+      target,
+    }, async (markChanged, setLogHint) => {
       const pairs = await buildPairs(movable, destPrefix)
       const copyFailed = await runCopies(pairs, i18n.statusCopying)
       if (pairs.length > copyFailed.length) { markChanged(destPrefix) }
       if (copyFailed.length > 0) {
         logFailure("move", i18n.actionMove, summarizeNames(movable), i18n.moveFailed, copyFailed, pairs.length)
+        setLogHint({
+          outcome: copyFailed.length < pairs.length ? "partial" : "failed",
+          target,
+          facts: [
+            { label: i18n.logItemCount, value: String(pairs.length) },
+            { label: i18n.logFailureCount, value: String(copyFailed.length) },
+          ],
+          error: i18n.moveFailed,
+        })
         throw new LoggedError(i18n.moveFailed)
       }
       const deleteFailed = await runDeletes(pairs.map((p) => p.src), i18n.statusDeleting)
@@ -332,12 +440,27 @@ export function useS3FileOps(deps: {
         detail: buildFailDetail(deleteFailed),
       })
       showMessage(deleteFailed.length === 0 ? i18n.moveSuccess : i18n.moveDeleteFailed, 3000, deleteFailed.length === 0 ? "info" : "error")
+      setLogHint({
+        outcome: deleteFailed.length === 0 ? "success" : "partial",
+        target,
+        facts: [
+          { label: i18n.logItemCount, value: String(pairs.length) },
+          { label: i18n.logFailureCount, value: String(deleteFailed.length) },
+        ],
+        error: deleteFailed.length === 0 ? undefined : i18n.moveDeleteFailed,
+      })
     })
   }
 
   /** 删除条目（文件夹递归；确认弹窗由调用方处理） */
   async function deleteEntries(entries: S3Entry[]): Promise<void> {
-    await runOp(async (markChanged) => {
+    const target = summarizeNames(entries)
+    await runOp({
+      module: "s3FileManager",
+      action: "fm.delete",
+      title: i18n.logDeleteItems,
+      target,
+    }, async (markChanged, setLogHint) => {
       const keySet = new Set<string>()
       for (const entry of entries) {
         for (const key of await collectKeys(entry)) { keySet.add(key) }
@@ -352,6 +475,15 @@ export function useS3FileOps(deps: {
         success: failed.length === 0,
         message: failed.length > 0 ? `${failed.length} ${i18n.logFailed}` : undefined,
         detail: buildFailDetail(failed),
+      })
+      setLogHint({
+        outcome: failed.length === 0 ? "success" : (failed.length < keySet.size ? "partial" : "failed"),
+        target,
+        facts: [
+          { label: i18n.logItemCount, value: String(keySet.size) },
+          { label: i18n.logFailureCount, value: String(failed.length) },
+        ],
+        error: failed.length === 0 ? undefined : i18n.deleteFailed,
       })
       if (failed.length > 0) { throw new LoggedError(i18n.deleteFailed) }
       showMessage(i18n.deleteSuccess, 2000, "info")

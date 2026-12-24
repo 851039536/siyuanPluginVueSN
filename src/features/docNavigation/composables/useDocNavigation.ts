@@ -21,6 +21,7 @@ import {
 } from "../types"
 import * as api from "@/api"
 import { openBlock } from "@/utils/domUtils"
+import { reportOperation } from "@/utils/operationLog"
 import {
   DocNavigationCache,
   fetchBacklinks,
@@ -63,7 +64,7 @@ const emptySiblings: SiblingDocs = {
   currentIndex: -1,
 }
 
-export function useDocNavigation(): UseDocNavigationReturn {
+export function useDocNavigation(i18n: Record<string, string> = {}): UseDocNavigationReturn {
   const parentDoc = ref<Block | null>(null)
   const childDocs = ref<Block[]>([])
   const breadcrumbs = ref<BreadcrumbItem[]>([])
@@ -173,7 +174,32 @@ export function useDocNavigation(): UseDocNavigationReturn {
   }
 
   function openDoc(docId: string): void {
-    openBlock(docId)
+    if (!docId) return
+    // 只记显式跳转：目标优先用当前已加载结构里的文档标题（去 HTML），未知时退回文档 ID
+    const candidates: Array<{ id: string, content: string }> = [
+      ...breadcrumbs.value,
+      ...siblingDocs.value.siblings,
+      ...backlinks.value,
+      ...childDocs.value,
+      ...(parentDoc.value ? [parentDoc.value] : []),
+    ]
+    const matched = candidates.find(item => item.id === docId)
+    const title = matched?.content ? cache.stripHtml(matched.content).trim() : ""
+    const facts = title ? [{ label: i18n.docNavLogFactDocId, value: docId }] : []
+    const spec = {
+      module: "docNavigation" as const,
+      action: "doc.open",
+      title: i18n.docNavLogOpen,
+      target: title || docId,
+      facts,
+    }
+    try {
+      openBlock(docId)
+      reportOperation(spec, { outcome: "success" })
+    } catch (error) {
+      reportOperation(spec, { outcome: "failed", error: i18n.docNavLogOpenFailed })
+      throw error
+    }
   }
 
   function stripHtml(html: string): string {

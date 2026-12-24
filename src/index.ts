@@ -42,6 +42,7 @@ import {
   registerIdeaGenerator,
   registerImageCreation,
   registerMinimalBrowser,
+  registerOperationLog,
   registerPageLock,
   registerPasswordVault,
   registerQuickNote,
@@ -84,6 +85,7 @@ import { setupIconifyOffline } from "@/utils/iconifySetup"
 import { clearRendererCache } from "@/utils/mdRenderer"
 import { isMobileFrontend } from "@/utils/platform"
 import { resolvePluginDataDir, resolvePluginDataDirSync } from "@/utils/pluginDataDir"
+import { initOperationLog } from "@/utils/operationLog"
 // ========== 全局样式导入 ==========
 // 使用普通 import 而非 @use，确保 CSS 在插件加载时就注入
 // Vite 会将此 CSS 编译到 index.css 并在入口点立即注入
@@ -137,6 +139,8 @@ export default class PluginSample extends Plugin {
     "__statusBar", // 状态栏（Vue app + 状态栏 DOM）
     "__gitPush", // Git 推送（Dock/Tab Vue app + 探测链 + fs.watch + 行数统计内存缓存）
     "__storageManager", // 数据管理（Dock Vue app + 用量缓存）
+    "__operationLogFeature", // 操作日志页面（Dock Vue app，不负责共享记录服务生命周期）
+    "__operationLog", // 操作日志共享服务（记录队列 + 监听器；应在页面销毁之后收尾）
     "__elevationAssistant", // 提权助手（persistent Modal Vue app + PowerShell 子进程）
     "__aiContentGenerator", // AI信息生成（Dock Vue app，register 内部自挂载）
     "__passwordVault", // 密码箱（自动备份调度 + 空闲锁定定时器 + 会话密钥）
@@ -157,6 +161,11 @@ export default class PluginSample extends Plugin {
       ...DEFAULT_SETTINGS,
       ...savedFlags,
     }
+    // 操作日志服务先于各功能注册启动，供所有模块的动作记录使用；功能关闭或移动端不记录。
+    ;(this as any).__operationLog = initOperationLog(
+      this,
+      this.settings.enableOperationLog && !isMobileFrontend(),
+    )
     this.registerFeatures()
 
     // 统一执行各 Dock 功能的启动预载（registerDockPreload 已完成注册，异步不阻塞启动）
@@ -314,6 +323,7 @@ export default class PluginSample extends Plugin {
     if (s.enableQuickNote) registerQuickNote(this)
     if (s.enableIdeaGenerator) registerIdeaGenerator(this)
     if (canRegister("storageManager", s.enableStorageManager)) registerStorageManager(this)
+    if (canRegister("operationLog", s.enableOperationLog)) registerOperationLog(this)
   }
 
   /**

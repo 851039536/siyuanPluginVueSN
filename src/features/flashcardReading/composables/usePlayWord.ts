@@ -7,6 +7,7 @@ import type {
 import type { FlashcardStorage } from "../types/storage"
 import { showMessage } from "siyuan"
 import { onUnmounted } from "vue"
+import { runLoggedOperation } from "@/utils/operationLog"
 import { syncIncrementPractice } from "../utils"
 
 export function usePlayWord(
@@ -47,7 +48,15 @@ export function usePlayWord(
       utterance.onend = async () => {
         if (!alive) return
         try {
-          await syncIncrementPractice(storage, cards, card.id)
+          await runLoggedOperation(
+            {
+              module: "flashcardReading",
+              action: "practice.record",
+              title: t.value.logPracticeRecord,
+              facts: [{ label: t.value.logFactSource, value: t.value.logSourcePlayback }],
+            },
+            () => syncIncrementPractice(storage, cards, card.id),
+          )
         } catch (error) {
           console.error("Failed to increment practice count:", error)
         }

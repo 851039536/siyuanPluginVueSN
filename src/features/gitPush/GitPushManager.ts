@@ -65,6 +65,8 @@ import { getApiConfigFromPlugin } from "@/utils/aiApi"
 import { getNodeFsPathOs } from "@/utils/nodeModules"
 import { getWorkspaceDir } from "@/api"
 import { createVueDockApp } from "@/utils/vueAppHelper"
+import { reportOperation, runLoggedOperation } from "@/utils/operationLog"
+import type { OperationLogFact, OperationLogRunHooks, OperationLogSpec } from "@/utils/operationLog"
 import { clearMarkdownScanCacheFor } from "./composables/useMarkdownFiles"
 import GitPushPanel from "./index.vue"
 import { BfgOps } from "./managers/BfgOps"
@@ -132,6 +134,13 @@ import {
 import type { ProjectTransferPayload } from "./utils/projectTransferExport"
 import { saveStrict } from "./utils/strictSave"
 import { normalizeScanDirs, resolveSavedScanDirs } from "./utils/scanImport"
+import { isCanceledError } from "./utils/errors"
+import {
+  summarizeAllRemoteResult,
+  summarizeBfgCleanResult,
+  summarizeSingleRemoteResult,
+} from "./utils/operationLogSummary"
+import type { RemoteWriteLogSummary } from "./utils/operationLogSummary"
 
 /** 索引状态查询的并发上限（旧 meta 回填需数一遍 NDJSON 行数；限流压住设置面板打开时的 IO 峰值） */
 const INDEX_STATUS_LOAD_CONCURRENCY = 4
@@ -697,6 +706,131 @@ export class GitPushManager {
     return pluginI18n.gitPush || pluginI18n
   }
 
+  // ── 操作日志（仅高层写动作入口；底层 git 命令/状态探测/刷新不记）──
+  //
+  // 共享约定（docs/参考/operation-log.md）：
+  // - 每个门面写方法只记一条最终结果，保留原返回值/异常与控制流；
+  // - target 只放项目名（解析不到才退回安全路径），不记远程 URL；
+  // - 提交说明、文件内容、冲突文本、补丁原文、原始 stderr 均不进入日志；
+  // - 远程/清理失败一律使用本模块安全 i18n 文案，不把原始错误透传进记录。
+
+  /** 日志用 i18n 文案（缺键时回退到中文兜底，避免把 undefined 写入记录）。 */
+  private logText(key: string, fallback: string): string {
+    try {
+      const value = this.getPanelI18n()[key]
+      return typeof value === "string" && value ? value : fallback
+    } catch {
+      return fallback
+    }
+  }
+
+  /** 日志 target：优先项目名；解析失败退回路径，且绝不影响业务操作。 */
+  private async logTargetForPath(projectPath: string): Promise<string> {
+    try {
+      const project = await this.store.findProjectByPath(projectPath)
+      const name = project?.name?.trim()
+      if (name) return name
+    } catch { /* 项目名解析失败时退回路径 */ }
+    return projectPath
+  }
+
+  /** 日志 target：按项目 id 取项目名（其次路径）；项目不存在时省略 target。 */
+  private async logTargetById(id: string): Promise<string | undefined> {
+    try {
+      const project = await this.store.getProjectById(id)
+      return project?.name?.trim() || project?.path || undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  /** 包装一次本地写动作：runLoggedOperation 原样返回/抛出，记录失败不阻断业务。 */
+  private runWriteLog<R>(
+    spec: Omit<OperationLogSpec, "module" | "trigger">,
+    work: () => Promise<R>,
+    hooks?: OperationLogRunHooks<R>,
+  ): Promise<R> {
+    return runLoggedOperation({ module: "gitPush", trigger: "user", ...spec }, work, hooks)
+  }
+
+  /** 把远程结果计数转为安全事实（只放数量，不放远程名/URL/输出）。 */
+  private remoteSummaryFacts(summary: RemoteWriteLogSummary): OperationLogFact[] {
+    const facts: OperationLogFact[] = [
+      { label: this.logText("logFactRemotes", "远程数"), value: String(summary.executed) },
+      { label: this.logText("logFactSucceeded", "成功"), value: String(summary.succeeded) },
+    ]
+    if (summary.failed > 0) {
+      facts.push({ label: this.logText("logFactFailed", "失败"), value: String(summary.failed) })
+    }
+    if (summary.canceled > 0) {
+      facts.push({ label: this.logText("logFactCanceled", "已取消"), value: String(summary.canceled) })
+    }
+    return facts
+  }
+
+  /**
+   * 包装一次远程写动作（push/pull）。
+   * 这类接口以结果对象（而非抛出）表示失败/取消/部分成功，因此用 reportOperation 精确分类：
+   * - 没有真实执行任何远程（全跳过/前置拒绝）→ 不记录；
+   * - 失败/部分失败只写安全 i18n 文案，不把含远程 URL 的 stderr 带入日志。
+   */
+  private async runRemoteWriteLog<R extends RemoteOpResult | AllPlatformResult>(
+    spec: { action: string, title: string, target?: string, facts?: OperationLogFact[] },
+    work: () => Promise<R>,
+    summarize: (result: R) => RemoteWriteLogSummary | null,
+    failMessage: string,
+    partialMessage: string,
+  ): Promise<R> {
+    const startedAt = Date.now()
+    const entrySpec: OperationLogSpec = {
+      module: "gitPush",
+      trigger: "user",
+      action: spec.action,
+      title: spec.title,
+      target: spec.target,
+      facts: spec.facts,
+    }
+    try {
+      const result = await work()
+      try {
+        const summary = summarize(result)
+        if (summary) {
+          reportOperation(entrySpec, {
+            outcome: summary.outcome,
+            facts: this.remoteSummaryFacts(summary),
+            durationMs: Math.max(0, Date.now() - startedAt),
+            error: summary.outcome === "failed"
+              ? failMessage
+              : summary.outcome === "partial" ? partialMessage : undefined,
+          })
+        }
+      } catch (logError) {
+        console.error("[operationLog] 记录远程写操作结果失败（已忽略）:", logError)
+      }
+      return result
+    } catch (error) {
+      try {
+        const canceled = isCanceledError(error)
+        reportOperation(entrySpec, {
+          outcome: canceled ? "cancelled" : "failed",
+          ...(canceled ? {} : { error: failMessage }),
+          durationMs: Math.max(0, Date.now() - startedAt),
+        })
+      } catch (logError) {
+        console.error("[operationLog] 记录远程写操作异常失败（已忽略）:", logError)
+      }
+      throw error
+    }
+  }
+
+  /** 撤销日志里的写操作类型 → 安全显示文案（不写原始记录/提交说明）。 */
+  private undoOpLabel(op: string): string {
+    if (op === "commit") return this.logText("logUndoOpCommit", "提交")
+    if (op === "reset") return this.logText("logUndoOpReset", "重置")
+    if (op === "merge") return this.logText("logUndoOpMerge", "合并")
+    return this.logText("logUndoOpOther", "其他操作")
+  }
+
   // ── 执行器（并发上限 / 网络超时 / 取消）──
 
   getGitConcurrency(): number { return this.executor.getGitConcurrency() }
@@ -1067,7 +1201,14 @@ export class GitPushManager {
   async setPushBranchMode(mode: "all" | "head"): Promise<void> { return this.remoteOps.setPushBranchMode(mode) }
 
   async pushToAll(id: string, opts?: RemoteOpOptions): Promise<AllPlatformResult> {
-    return this.remoteOps.pushToAll(id, opts)
+    const target = await this.logTargetById(id)
+    return this.runRemoteWriteLog(
+      { action: "push", title: this.logText("logPushTitle", "推送远程"), target },
+      () => this.remoteOps.pushToAll(id, opts),
+      summarizeAllRemoteResult,
+      this.logText("logPushFailed", "推送失败，请查看推送输出"),
+      this.logText("logPushPartial", "部分远程推送失败，请查看推送输出"),
+    )
   }
 
   /** 推送被拒后的只读分类（只探测被拒远程；失败/超时保留原推送错误） */
@@ -1079,20 +1220,55 @@ export class GitPushManager {
   }
 
   async forcePushToAll(id: string, opts?: RemoteOpOptions): Promise<AllPlatformResult> {
-    return this.remoteOps.forcePushToAll(id, opts)
+    const target = await this.logTargetById(id)
+    return this.runRemoteWriteLog(
+      { action: "push", title: this.logText("logForcePushTitle", "强制推送远程"), target },
+      () => this.remoteOps.forcePushToAll(id, opts),
+      summarizeAllRemoteResult,
+      this.logText("logPushFailed", "推送失败，请查看推送输出"),
+      this.logText("logPushPartial", "部分远程推送失败，请查看推送输出"),
+    )
   }
 
   /** 强制推送指定本地分支到全部远程（BFG 清理后同步其余被重写分支） */
   async forcePushBranchesToAll(id: string, branches: string[], opts?: RemoteOpOptions): Promise<AllPlatformResult> {
-    return this.remoteOps.forcePushBranchesToAll(id, branches, opts)
+    const target = await this.logTargetById(id)
+    return this.runRemoteWriteLog(
+      {
+        action: "push",
+        title: this.logText("logForcePushTitle", "强制推送远程"),
+        target,
+        facts: branches.length > 0
+          ? [{ label: this.logText("logFactBranches", "分支数"), value: String(branches.length) }]
+          : undefined,
+      },
+      () => this.remoteOps.forcePushBranchesToAll(id, branches, opts),
+      summarizeAllRemoteResult,
+      this.logText("logPushFailed", "推送失败，请查看推送输出"),
+      this.logText("logPushPartial", "部分远程推送失败，请查看推送输出"),
+    )
   }
 
   async pushSingle(id: string, target: PlatformKey, opts?: RemoteOpOptions): Promise<RemoteOpResult> {
-    return this.remoteOps.pushSingle(id, target, opts)
+    const logTarget = await this.logTargetById(id)
+    return this.runRemoteWriteLog(
+      { action: "push", title: this.logText("logPushTitle", "推送远程"), target: logTarget },
+      () => this.remoteOps.pushSingle(id, target, opts),
+      summarizeSingleRemoteResult,
+      this.logText("logPushFailed", "推送失败，请查看推送输出"),
+      this.logText("logPushPartial", "部分远程推送失败，请查看推送输出"),
+    )
   }
 
   async pullSingle(id: string, target: PlatformKey, opts?: RemoteOpOptions): Promise<RemoteOpResult> {
-    return this.remoteOps.pullSingle(id, target, opts)
+    const logTarget = await this.logTargetById(id)
+    return this.runRemoteWriteLog(
+      { action: "pull", title: this.logText("logPullTitle", "拉取远程更新"), target: logTarget },
+      () => this.remoteOps.pullSingle(id, target, opts),
+      summarizeSingleRemoteResult,
+      this.logText("logPullFailed", "拉取失败，请查看拉取输出"),
+      this.logText("logPullPartial", "部分远程拉取失败，请查看拉取输出"),
+    )
   }
 
   /**
@@ -1125,7 +1301,14 @@ export class GitPushManager {
     target: PlatformKey,
     opts?: RemoteOpOptions,
   ): Promise<RemoteOpResult> {
-    return this.smartPullOps.smartPullSingle(id, target, opts)
+    const logTarget = await this.logTargetById(id)
+    return this.runRemoteWriteLog(
+      { action: "pull", title: this.logText("logSmartPullTitle", "判断拉取远程更新"), target: logTarget },
+      () => this.smartPullOps.smartPullSingle(id, target, opts),
+      summarizeSingleRemoteResult,
+      this.logText("logPullFailed", "拉取失败，请查看拉取输出"),
+      this.logText("logPullPartial", "部分远程拉取失败，请查看拉取输出"),
+    )
   }
 
   /** 多个已确认落后的远程：并行取分支、串行快进工作区 */
@@ -1134,7 +1317,14 @@ export class GitPushManager {
     keys: PlatformKey[],
     opts?: RemoteOpOptions,
   ): Promise<AllPlatformResult> {
-    return this.smartPullOps.pullBehindTargets(id, keys, opts)
+    const logTarget = await this.logTargetById(id)
+    return this.runRemoteWriteLog(
+      { action: "pull", title: this.logText("logPullTitle", "拉取远程更新"), target: logTarget },
+      () => this.smartPullOps.pullBehindTargets(id, keys, opts),
+      summarizeAllRemoteResult,
+      this.logText("logPullFailed", "拉取失败，请查看拉取输出"),
+      this.logText("logPullPartial", "部分远程拉取失败，请查看拉取输出"),
+    )
   }
 
   /** fetch 项目远程（可限定远程名：只刷新指定平台的入口）；failures 为失败的远程数，updated 为本轮是否真有 ref 变动 */
@@ -1245,7 +1435,22 @@ export class GitPushManager {
   }
 
   async discardFile(projectPath: string, file: string, staged: boolean, status: string): Promise<void> {
-    return this.writeLock.runExclusive(projectPath, () => this.worktreeOps.discardFile(projectPath, file, staged, status))
+    const target = await this.logTargetForPath(projectPath)
+    return this.runWriteLog(
+      {
+        action: "discard",
+        title: this.logText("logDiscardTitle", "丢弃本地更改"),
+        target,
+        facts: [{ label: this.logText("logFactFile", "文件"), value: file }],
+      },
+      () => this.writeLock.runExclusive(projectPath, () => this.worktreeOps.discardFile(projectPath, file, staged, status)),
+      {
+        classifyError: () => ({
+          outcome: "failed" as const,
+          error: this.logText("logDiscardFailed", "丢弃更改未完成，请查看 Git 面板中的错误提示"),
+        }),
+      },
+    )
   }
 
   /**
@@ -1253,7 +1458,27 @@ export class GitPushManager {
    * 与 `discardFile` 同语义，只是把「每文件 1~2 个进程」摊平成「整批 3 个进程」。
    */
   async discardFiles(projectPath: string, files: DiscardTarget[]): Promise<void> {
-    return this.writeLock.runExclusive(projectPath, () => this.worktreeOps.discardFiles(projectPath, files))
+    const run = () => this.writeLock.runExclusive(projectPath, () => this.worktreeOps.discardFiles(projectPath, files))
+    // 空批次不产生任何实际写入，按「无事可做不记」保持原语义直接返回
+    if (files.length === 0) return run()
+    // 含未解决冲突时 worktreeOps 在任何写命令之前整批拒绝（校验失败不记），直接透传原异常
+    if (files.some((f) => f.status === "unmerged")) return run()
+    const target = await this.logTargetForPath(projectPath)
+    return this.runWriteLog(
+      {
+        action: "discard",
+        title: this.logText("logDiscardTitle", "丢弃本地更改"),
+        target,
+        facts: [{ label: this.logText("logFactFiles", "文件数"), value: String(files.length) }],
+      },
+      run,
+      {
+        classifyError: () => ({
+          outcome: "failed" as const,
+          error: this.logText("logDiscardFailed", "丢弃更改未完成，请查看 Git 面板中的错误提示"),
+        }),
+      },
+    )
   }
 
   /** 按代码块暂存（hunk/行级补丁由渲染层用 buildHunkPatch 重建后传入） */
@@ -1268,7 +1493,17 @@ export class GitPushManager {
 
   /** 按代码块丢弃未暂存改动（只动工作区，不动 index） */
   async discardHunk(projectPath: string, patch: string): Promise<void> {
-    return this.writeLock.runExclusive(projectPath, () => this.worktreeOps.discardHunk(projectPath, patch))
+    const target = await this.logTargetForPath(projectPath)
+    return this.runWriteLog(
+      { action: "discard", title: this.logText("logDiscardTitle", "丢弃本地更改"), target },
+      () => this.writeLock.runExclusive(projectPath, () => this.worktreeOps.discardHunk(projectPath, patch)),
+      {
+        classifyError: () => ({
+          outcome: "failed" as const,
+          error: this.logText("logDiscardFailed", "丢弃更改未完成，请查看 Git 面板中的错误提示"),
+        }),
+      },
+    )
   }
 
   /** 可用于对比的本地 / 远程跟踪 ref（只读；排除 origin/HEAD 等符号引用） */
@@ -1324,7 +1559,17 @@ export class GitPushManager {
 
   /** 冲突解决后完成合并提交 */
   async continueMerge(projectPath: string, message?: string): Promise<string> {
-    return this.writeLock.runExclusive(projectPath, () => this.mergeOps.continueMerge(projectPath, message))
+    const target = await this.logTargetForPath(projectPath)
+    return this.runWriteLog(
+      { action: "conflict.continue", title: this.logText("continueMerge", "继续合并"), target },
+      () => this.writeLock.runExclusive(projectPath, () => this.mergeOps.continueMerge(projectPath, message)),
+      {
+        classifyError: () => ({
+          outcome: "failed" as const,
+          error: this.logText("logConflictContinueFailed", "继续冲突操作未完成，请查看 Git 面板中的错误提示"),
+        }),
+      },
+    )
   }
 
   /** 把暂存内容并入最近一次提交（message 为空则保留原提交信息） */
@@ -1340,24 +1585,36 @@ export class GitPushManager {
    * 日志不可用（目录解析失败）时整条旁路跳过，不为一条线索白付两次 git 进程。
    */
   async commit(projectPath: string, message: string): Promise<string> {
-    const journal = await this.getWriteJournal()
-    if (!journal) {
-      return this.writeLock.runExclusive(projectPath, () => this.worktreeOps.commit(projectPath, message))
-    }
-    const { hash, before } = await this.writeLock.runExclusive(projectPath, async () => {
-      const before = await this.capturePreWriteState(projectPath)
-      const hash = await this.worktreeOps.commit(projectPath, message)
-      return { hash, before }
-    })
-    // 空仓库首个提交没有 headBefore，撤销语义不成立，不入账
-    if (before.headBefore) {
-      await journal.record(await this.journalKeyFor(projectPath), {
-        op: "commit",
-        ...before,
-        label: journalLabel(message),
-      })
-    }
-    return hash
+    const target = await this.logTargetForPath(projectPath)
+    return this.runWriteLog(
+      { action: "commit", title: this.logText("logCommitTitle", "提交更改"), target },
+      async () => {
+        const journal = await this.getWriteJournal()
+        if (!journal) {
+          return this.writeLock.runExclusive(projectPath, () => this.worktreeOps.commit(projectPath, message))
+        }
+        const { hash, before } = await this.writeLock.runExclusive(projectPath, async () => {
+          const before = await this.capturePreWriteState(projectPath)
+          const hash = await this.worktreeOps.commit(projectPath, message)
+          return { hash, before }
+        })
+        // 空仓库首个提交没有 headBefore，撤销语义不成立，不入账
+        if (before.headBefore) {
+          await journal.record(await this.journalKeyFor(projectPath), {
+            op: "commit",
+            ...before,
+            label: journalLabel(message),
+          })
+        }
+        return hash
+      },
+      {
+        classifyError: () => ({
+          outcome: "failed" as const,
+          error: this.logText("logCommitFailed", "提交未完成，请查看 Git 面板中的错误提示"),
+        }),
+      },
+    )
   }
 
   /** 读取 reflog（最新在前，供 Reflog 浏览器恢复丢失提交） */
@@ -1394,21 +1651,39 @@ export class GitPushManager {
   /**
    * 撤销写操作日志中的最后一条操作。
    * 取日志与 git 写入都在写锁内：锁外先读会拿到「已被后续写操作取代」的旧记录。
-   * 不记录「撤销」本身 —— 否则撤销会变成可再撤销的操作，用户连点两下就回到原点。
+   * 不写入撤销日志（WriteJournal）本身 —— 否则撤销会变成可再撤销的操作，用户连点两下就回到原点；
+   * 操作审计日志（operationLog）仍会在门面入口记一条撤销动作。
    */
   async undoLastOp(projectPath: string): Promise<UndoOutcome> {
-    const journal = await this.getWriteJournal()
-    if (!journal) throw new Error("写操作日志不可用，无法撤销")
-    const key = await this.journalKeyFor(projectPath)
-    const { outcome, op } = await this.writeLock.runExclusive(projectPath, async () => {
-      const [entry] = await journal.list(key, 1)
-      const outcome = await this.undoOps.undo(projectPath, entry)
-      return { outcome, op: entry?.op ?? null }
-    })
-    this.remoteOps.invalidatePushStatusCache(key)
-    // 撤销会重写历史（reset/commit 回滚）：索引随之作废
-    await this.invalidateCommitIndexAfterRewrite(projectPath)
-    return { op, ...outcome }
+    const target = await this.logTargetForPath(projectPath)
+    return this.runWriteLog(
+      { action: "undo", title: this.logText("logUndoTitle", "撤销上次写操作"), target },
+      async () => {
+        const journal = await this.getWriteJournal()
+        if (!journal) throw new Error("写操作日志不可用，无法撤销")
+        const key = await this.journalKeyFor(projectPath)
+        const { outcome, op } = await this.writeLock.runExclusive(projectPath, async () => {
+          const [entry] = await journal.list(key, 1)
+          const outcome = await this.undoOps.undo(projectPath, entry)
+          return { outcome, op: entry?.op ?? null }
+        })
+        this.remoteOps.invalidatePushStatusCache(key)
+        // 撤销会重写历史（reset/commit 回滚）：索引随之作废
+        await this.invalidateCommitIndexAfterRewrite(projectPath)
+        return { op, ...outcome }
+      },
+      {
+        classifyResult: (outcome) => ({
+          facts: outcome.op
+            ? [{ label: this.logText("logFactUndoneOp", "已撤销操作"), value: this.undoOpLabel(outcome.op) }]
+            : [],
+        }),
+        classifyError: () => ({
+          outcome: "failed" as const,
+          error: this.logText("logUndoFailed", "撤销未完成，请查看 Git 面板中的错误提示"),
+        }),
+      },
+    )
   }
 
   async switchBranch(projectPath: string, branch: string): Promise<string> {
@@ -1417,12 +1692,43 @@ export class GitPushManager {
 
   /** 删除本地分支（force=true 时强制删除未合并分支；写锁与切换/提交等写操作互斥） */
   async deleteBranch(projectPath: string, branch: string, force = false): Promise<string> {
-    return this.writeLock.runExclusive(projectPath, () => this.worktreeOps.deleteBranch(projectPath, branch, force))
+    const target = await this.logTargetForPath(projectPath)
+    return this.runWriteLog(
+      {
+        action: "branch.delete",
+        title: this.logText("logBranchDeleteTitle", "删除分支"),
+        target,
+        facts: [{ label: this.logText("logFactBranch", "分支"), value: branch }],
+      },
+      () => this.writeLock.runExclusive(projectPath, () => this.worktreeOps.deleteBranch(projectPath, branch, force)),
+      {
+        classifyError: () => ({
+          outcome: "failed" as const,
+          error: this.logText("logBranchDeleteFailed", "删除分支未完成，请查看 Git 面板中的错误提示"),
+        }),
+      },
+    )
   }
 
   /** 新建分支（可选起始点 / 创建后切换；校验与脏工作区守卫在 BranchOps） */
   async createBranch(projectPath: string, name: string, opts?: CreateBranchOptions): Promise<string> {
-    return this.writeLock.runExclusive(projectPath, () => this.branchOps.createBranch(projectPath, name, opts))
+    const target = await this.logTargetForPath(projectPath)
+    const branch = name.trim()
+    return this.runWriteLog(
+      {
+        action: "branch.create",
+        title: this.logText("logBranchCreateTitle", "新建分支"),
+        target,
+        facts: branch ? [{ label: this.logText("logFactBranch", "分支"), value: branch }] : [],
+      },
+      () => this.writeLock.runExclusive(projectPath, () => this.branchOps.createBranch(projectPath, name, opts)),
+      {
+        classifyError: () => ({
+          outcome: "failed" as const,
+          error: this.logText("logBranchCreateFailed", "新建分支未完成，请查看 Git 面板中的错误提示"),
+        }),
+      },
+    )
   }
 
   /** 重命名分支（detached HEAD 与重名在此拒绝） */
@@ -1687,11 +1993,36 @@ export class GitPushManager {
   async getConflictFiles(projectPath: string): Promise<ConflictFile[]> { return this.repoOps.getConflictFiles(projectPath) }
 
   async abortMerge(projectPath: string): Promise<void> {
-    return this.writeLock.runExclusive(projectPath, () => this.repoOps.abortMerge(projectPath))
+    const target = await this.logTargetForPath(projectPath)
+    return this.runWriteLog(
+      { action: "conflict.abort", title: this.logText("abortMerge", "中止合并"), target },
+      () => this.writeLock.runExclusive(projectPath, () => this.repoOps.abortMerge(projectPath)),
+      {
+        classifyError: () => ({
+          outcome: "failed" as const,
+          error: this.logText("logConflictAbortFailed", "终止冲突操作未完成，请查看 Git 面板中的错误提示"),
+        }),
+      },
+    )
   }
 
   async resolveConflictFile(projectPath: string, file: string, strategy: "theirs" | "ours"): Promise<void> {
-    return this.writeLock.runExclusive(projectPath, () => this.repoOps.resolveConflictFile(projectPath, file, strategy))
+    const target = await this.logTargetForPath(projectPath)
+    return this.runWriteLog(
+      {
+        action: "conflict.resolve",
+        title: this.logText("logConflictResolveTitle", "解决冲突文件"),
+        target,
+        facts: [{ label: this.logText("logFactFile", "文件"), value: file }],
+      },
+      () => this.writeLock.runExclusive(projectPath, () => this.repoOps.resolveConflictFile(projectPath, file, strategy)),
+      {
+        classifyError: () => ({
+          outcome: "failed" as const,
+          error: this.logText("logConflictResolveFailed", "解决冲突未完成，请查看冲突解决面板中的错误提示"),
+        }),
+      },
+    )
   }
 
   /** 冲突详情：进行中的操作类型 + 全部冲突文件（弹窗数据源；只读） */
@@ -1709,22 +2040,72 @@ export class GitPushManager {
 
   /** 写回按块解决后的内容并 `git add`（写锁内执行，路径越界会被拒绝） */
   async resolveConflictWithContent(projectPath: string, file: string, content: string): Promise<void> {
-    return this.writeLock.runExclusive(projectPath, () => this.repoOps.writeConflictResolution(projectPath, file, content))
+    const target = await this.logTargetForPath(projectPath)
+    return this.runWriteLog(
+      {
+        action: "conflict.resolve",
+        title: this.logText("logConflictResolveTitle", "解决冲突文件"),
+        target,
+        facts: [{ label: this.logText("logFactFile", "文件"), value: file }],
+      },
+      () => this.writeLock.runExclusive(projectPath, () => this.repoOps.writeConflictResolution(projectPath, file, content)),
+      {
+        classifyError: () => ({
+          outcome: "failed" as const,
+          error: this.logText("logConflictResolveFailed", "解决冲突未完成，请查看冲突解决面板中的错误提示"),
+        }),
+      },
+    )
   }
 
   /** 删除型冲突（DU/UD/DD）按删除处理：`git rm -f` 后即视为已解决 */
   async removeConflictFile(projectPath: string, file: string): Promise<void> {
-    return this.writeLock.runExclusive(projectPath, () => this.repoOps.removeConflictFile(projectPath, file))
+    const target = await this.logTargetForPath(projectPath)
+    return this.runWriteLog(
+      {
+        action: "conflict.remove",
+        title: this.logText("logConflictRemoveTitle", "接受删除冲突文件"),
+        target,
+        facts: [{ label: this.logText("logFactFile", "文件"), value: file }],
+      },
+      () => this.writeLock.runExclusive(projectPath, () => this.repoOps.removeConflictFile(projectPath, file)),
+      {
+        classifyError: () => ({
+          outcome: "failed" as const,
+          error: this.logText("logConflictResolveFailed", "解决冲突未完成，请查看冲突解决面板中的错误提示"),
+        }),
+      },
+    )
   }
 
   /** 终止进行中的冲突操作（merge / rebase / cherry-pick / revert），返回被终止的类型 */
   async abortConflictOperation(projectPath: string): Promise<ConflictOpType> {
-    return this.writeLock.runExclusive(projectPath, () => this.repoOps.abortConflictOperation(projectPath))
+    const target = await this.logTargetForPath(projectPath)
+    return this.runWriteLog(
+      { action: "conflict.abort", title: this.logText("logConflictAbortTitle", "终止冲突操作"), target },
+      () => this.writeLock.runExclusive(projectPath, () => this.repoOps.abortConflictOperation(projectPath)),
+      {
+        classifyError: () => ({
+          outcome: "failed" as const,
+          error: this.logText("logConflictAbortFailed", "终止冲突操作未完成，请查看 Git 面板中的错误提示"),
+        }),
+      },
+    )
   }
 
   /** 冲突全部解决后继续当前操作（merge / rebase / cherry-pick / revert） */
   async continueConflictOperation(projectPath: string, message?: string): Promise<string> {
-    return this.writeLock.runExclusive(projectPath, () => this.repoOps.continueConflictOperation(projectPath, message))
+    const target = await this.logTargetForPath(projectPath)
+    return this.runWriteLog(
+      { action: "conflict.continue", title: this.logText("logConflictContinueTitle", "继续冲突操作"), target },
+      () => this.writeLock.runExclusive(projectPath, () => this.repoOps.continueConflictOperation(projectPath, message)),
+      {
+        classifyError: () => ({
+          outcome: "failed" as const,
+          error: this.logText("logConflictContinueFailed", "继续冲突操作未完成，请查看 Git 面板中的错误提示"),
+        }),
+      },
+    )
   }
 
   /** 拣选提交到当前分支（写锁内；冲突时返回冲突文件列表） */
@@ -2072,13 +2453,71 @@ export class GitPushManager {
     signal?: AbortSignal,
     options?: BfgCleanOptions,
   ): Promise<BfgCleanResult> {
-    const result = await this.writeLock.runExclusive(projectPath, () =>
-      this.repoCleanOps.cleanRepo(projectPath, plan, callbacks, signal, options))
-    // 历史重写后失效推送状态缓存（D6：与 rewriteCommitMessage 语义一致）
-    void this.invalidatePushStatusCacheByPath(projectPath)
-    // BFG 会重写整个历史：旧提交全部作废，索引必须重建
-    await this.invalidateCommitIndexAfterRewrite(projectPath)
-    return result
+    const startedAt = Date.now()
+    const target = await this.logTargetForPath(projectPath)
+    const entrySpec: OperationLogSpec = {
+      module: "gitPush",
+      trigger: "user",
+      action: "clean",
+      title: this.logText("logCleanTitle", "清理仓库历史"),
+      target,
+    }
+    // cleanRepo 的前置检查（工作区脏 / rebase 中断 / detached / shallow / Java / jar / 空计划）
+    // 全部在第一个 onStep 之前抛出：未收到任何步骤说明尚未进入实际清理，按「校验失败不记」处理。
+    let started = false
+    const trackedCallbacks = {
+      ...callbacks,
+      onStep: (step: RepoCleanStep) => {
+        started = true
+        callbacks.onStep?.(step)
+      },
+    }
+    try {
+      const result = await this.writeLock.runExclusive(projectPath, () =>
+        this.repoCleanOps.cleanRepo(projectPath, plan, trackedCallbacks, signal, options))
+      // 历史重写后失效推送状态缓存（D6：与 rewriteCommitMessage 语义一致）
+      void this.invalidatePushStatusCacheByPath(projectPath)
+      // BFG 会重写整个历史：旧提交全部作废，索引必须重建
+      await this.invalidateCommitIndexAfterRewrite(projectPath)
+      try {
+        const summary = summarizeBfgCleanResult(result)
+        const facts: OperationLogFact[] = [
+          {
+            label: this.logText("logFactResult", "结果"),
+            value: summary.noop
+              ? this.logText("logResultNoop", "未命中清理项")
+              : this.logText("logResultRewritten", "历史已重写"),
+          },
+        ]
+        if (summary.warningCount > 0) {
+          facts.push({ label: this.logText("logFactWarnings", "警告数"), value: String(summary.warningCount) })
+        }
+        reportOperation(entrySpec, {
+          outcome: summary.outcome,
+          facts,
+          durationMs: Math.max(0, Date.now() - startedAt),
+          error: summary.outcome === "partial"
+            ? this.logText("logCleanPartial", "清理已完成但存在警告，请查看清理结果页")
+            : undefined,
+        })
+      } catch (logError) {
+        console.error("[operationLog] 记录清理结果失败（已忽略）:", logError)
+      }
+      return result
+    } catch (error) {
+      if (!started) throw error
+      try {
+        const canceled = isCanceledError(error, signal)
+        reportOperation(entrySpec, {
+          outcome: canceled ? "cancelled" : "failed",
+          ...(canceled ? {} : { error: this.logText("logCleanFailed", "清理失败，请查看清理日志") }),
+          durationMs: Math.max(0, Date.now() - startedAt),
+        })
+      } catch (logError) {
+        console.error("[operationLog] 记录清理失败结果失败（已忽略）:", logError)
+      }
+      throw error
+    }
   }
 
   /**

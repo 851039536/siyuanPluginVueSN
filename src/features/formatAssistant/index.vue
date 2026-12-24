@@ -110,7 +110,7 @@
       <div class="toolbar-right">
         <button
           class="action-btn primary"
-          @click="convertAndPreview"
+          @click="convertAndPreview(true)"
         >
           <svg
             viewBox="0 0 24 24"
@@ -218,6 +218,10 @@ import {
   watch,
 } from "vue"
 import Select from "@/components/Select.vue"
+import {
+  reportOperation,
+  runLoggedOperation,
+} from "@/utils/operationLog"
 import { FormatAssistantStorage } from "./types/storage"
 import {
   convertMdToBilibili,
@@ -301,30 +305,61 @@ const onInputChange = () => {
   }, 500)
 }
 
-// 转换并预览
-const convertAndPreview = async () => {
+// 执行一次实际转换（仅写入预览状态，不记录日志）
+const runConvert = async () => {
+  if (target.value === "wechat") {
+    outputHtml.value = await convertMdToWechat(inputMd.value, {
+      theme: wechatTheme.value,
+      fontSize: fontSize.value,
+      lineHeight: lineHeight.value,
+      codeHighlight: codeHighlight.value,
+      codeWrap: codeWrap.value,
+    })
+  } else if (target.value === "bilibili") {
+    outputHtml.value = await convertMdToBilibili(inputMd.value, {
+      theme: bilibiliTheme.value,
+      fontSize: fontSize.value,
+      lineHeight: lineHeight.value,
+      codeHighlight: codeHighlight.value,
+      codeWrap: codeWrap.value,
+    })
+  }
+}
+
+// 转换并预览（explicit=true 表示用户显式点击「转换」；输入/设置变更触发的自动预览不记录）
+const convertAndPreview = async (explicit = false) => {
   if (!inputMd.value.trim()) {
     outputHtml.value = ""
     return
   }
 
   try {
-    if (target.value === "wechat") {
-      outputHtml.value = await convertMdToWechat(inputMd.value, {
-        theme: wechatTheme.value,
-        fontSize: fontSize.value,
-        lineHeight: lineHeight.value,
-        codeHighlight: codeHighlight.value,
-        codeWrap: codeWrap.value,
+    if (explicit) {
+      await runLoggedOperation({
+        module: "formatAssistant",
+        action: "formatAssistant.convert",
+        title: $t("logConvertTitle"),
+        facts: [
+          {
+            label: $t("target"),
+            value: target.value === "wechat" ? $t("wechat") : $t("bilibili"),
+          },
+        ],
+      }, runConvert, {
+        classifyResult: () => ({
+          facts: [
+            {
+              label: $t("htmlChars"),
+              value: String(outputHtml.value.length),
+            },
+          ],
+        }),
+        classifyError: () => ({
+          error: $t("logConvertFailed"),
+        }),
       })
-    } else if (target.value === "bilibili") {
-      outputHtml.value = await convertMdToBilibili(inputMd.value, {
-        theme: bilibiliTheme.value,
-        fontSize: fontSize.value,
-        lineHeight: lineHeight.value,
-        codeHighlight: codeHighlight.value,
-        codeWrap: codeWrap.value,
-      })
+    } else {
+      await runConvert()
     }
   } catch (error) {
     console.error("转换失败:", error)
@@ -335,6 +370,8 @@ const convertAndPreview = async () => {
 const copyHtml = async () => {
   if (!outputHtml.value) return
 
+  const startedAt = Date.now()
+  let copied = false
   try {
     // 使用 ClipboardItem 写入富文本和纯文本
     const blob = new Blob([outputHtml.value], { type: "text/html" })
@@ -345,21 +382,48 @@ const copyHtml = async () => {
         "text/plain": textBlob,
       }),
     ])
-    copyBtnText.value = "已复制!"
-    setTimeout(() => {
-      copyBtnText.value = "复制HTML"
-    }, 2000)
+    copied = true
   } catch {
     // 降级方案：仅复制纯文本
     try {
       await navigator.clipboard.writeText(outputHtml.value)
-      copyBtnText.value = "已复制!"
-      setTimeout(() => {
-        copyBtnText.value = "复制HTML"
-      }, 2000)
+      copied = true
     } catch (fallbackError) {
       console.error("复制失败:", fallbackError)
     }
+  }
+
+  const spec = {
+    module: "formatAssistant" as const,
+    action: "formatAssistant.copyHtml",
+    title: $t("copyHtml"),
+    facts: [
+      {
+        label: $t("target"),
+        value: target.value === "wechat" ? $t("wechat") : $t("bilibili"),
+      },
+      {
+        label: $t("htmlChars"),
+        value: String(outputHtml.value.length),
+      },
+    ],
+  }
+
+  if (copied) {
+    copyBtnText.value = "已复制!"
+    setTimeout(() => {
+      copyBtnText.value = "复制HTML"
+    }, 2000)
+    reportOperation(spec, {
+      outcome: "success",
+      durationMs: Date.now() - startedAt,
+    })
+  } else {
+    reportOperation(spec, {
+      outcome: "failed",
+      error: $t("logCopyFailed"),
+      durationMs: Date.now() - startedAt,
+    })
   }
 }
 
@@ -422,6 +486,9 @@ const $t = (key: string): string => {
     chars: "字符",
     htmlChars: "HTML字符",
     preview: "预览",
+    logConvertTitle: "转换 Markdown 排版",
+    logConvertFailed: "转换排版失败",
+    logCopyFailed: "复制 HTML 失败",
     inputPlaceholder: "在此输入 Markdown 内容...\n\n支持标题、段落、加粗、斜体、引用、代码块、列表、表格等语法",
     previewPlaceholder: "转换结果将在这里预览",
   }

@@ -7,6 +7,7 @@ import { showMessage } from "siyuan"
 import { setBlockAttrs } from "@/api"
 import { emitCustomEvent } from "@/utils/eventBus"
 import { createIconElement } from "@/utils/iconHelper"
+import { reportOperation } from "@/utils/operationLog"
 import { createModalVueApp } from "@/utils/vueAppHelper"
 import LockDialog from "./components/LockDialog.vue"
 import { PageLockStorage as PageLockStorageClass } from "./types/storage"
@@ -121,22 +122,48 @@ export async function lockPageWithGlobalPassword(
   }
 
   const success = await storage.lockPage(docId, password)
+  // 日志只记页面标识与结果，绝不记密码、哈希或盐值
+  const logSpec = {
+    module: "pageLock" as const,
+    action: "page.lock",
+    title: plugin.i18n.logPageLockLock || "锁定页面",
+    target: docId,
+  }
   if (success) {
-    await setBlockAttrs(docId, {
-      "custom-page-locked": "true",
-      "custom-lock-icon": "",
-    })
+    const startedAt = Date.now()
+    try {
+      await setBlockAttrs(docId, {
+        "custom-page-locked": "true",
+        "custom-lock-icon": "",
+      })
 
-    showMessage(plugin.i18n.lockSuccess, 3000, "info")
-    currentUnlockedDocs.delete(docId)
-    setCachedLockState(docId, true)
+      showMessage(plugin.i18n.lockSuccess, 3000, "info")
+      currentUnlockedDocs.delete(docId)
+      setCachedLockState(docId, true)
 
-    const currentProtyle = getCurrentOrCachedProtyle(docId, protyle)
-    if (currentProtyle) {
-      interceptLockedPage(plugin, currentProtyle, docId)
-      await updatePageLockButton(plugin, currentProtyle)
+      const currentProtyle = getCurrentOrCachedProtyle(docId, protyle)
+      if (currentProtyle) {
+        interceptLockedPage(plugin, currentProtyle, docId)
+        await updatePageLockButton(plugin, currentProtyle)
+      }
+    } catch (error) {
+      // 锁记录已落盘但页面属性/遮罩未更新完成：记为 partial 后原样抛出
+      reportOperation(logSpec, {
+        outcome: "partial",
+        error: plugin.i18n.logPageLockStateUpdateFailed || "页面状态更新失败",
+        durationMs: Date.now() - startedAt,
+      })
+      throw error
     }
+    reportOperation(logSpec, {
+      outcome: "success",
+      durationMs: Date.now() - startedAt,
+    })
   } else {
+    reportOperation(logSpec, {
+      outcome: "failed",
+      error: plugin.i18n.lockFailed || "锁定失败",
+    })
     showMessage(plugin.i18n.lockFailed, 3000, "error")
   }
 }
@@ -178,7 +205,33 @@ export function showGlobalPasswordDialog(plugin: Plugin) {
           }
         }
 
-        await storage.saveGlobalPassword(password)
+        // 密码/哈希/盐值一律不入日志：仅按「设置/更新」记动作与落盘结果
+        const logSpec = {
+          module: "pageLock" as const,
+          action: hasPassword ? "password.update" : "password.set",
+          title: hasPassword
+            ? (plugin.i18n.logPageLockUpdatePassword || "更新密码")
+            : (plugin.i18n.logPageLockSetPassword || "设置密码"),
+        }
+        const safeError = plugin.i18n.logPageLockPasswordSaveFailed || "保存密码失败"
+        const startedAt = Date.now()
+        let saved = false
+        try {
+          saved = await storage.saveGlobalPassword(password)
+        } catch (error) {
+          reportOperation(logSpec, {
+            outcome: "failed",
+            error: safeError,
+            durationMs: Date.now() - startedAt,
+          })
+          throw error
+        }
+        // 保持原有控制流（无论布尔结果如何都继续提示并关闭），仅日志如实反映落盘失败
+        reportOperation(logSpec, {
+          outcome: saved === false ? "failed" : "success",
+          error: saved === false ? safeError : undefined,
+          durationMs: Date.now() - startedAt,
+        })
         const successMsg = hasPassword
           ? plugin.i18n.passwordUpdateSuccess
           : plugin.i18n.passwordSetSuccess
@@ -211,31 +264,52 @@ export async function unlockPageDirectly(
   // 仅以页面自身哈希校验并解锁；密码变更后锁记录已迁移，页面哈希始终等价于全局密码
   const success = await storage.unlockPage(docId, password)
   if (!success) {
+    // 密码校验未通过/锁记录不存在：动作尚未开始，不记录日志
     showMessage(plugin.i18n.passwordError, 3000, "error")
     return false
   }
 
-  // 解锁密码即全局密码，缓存明文供后续锁页使用
-  await storage.verifyGlobalPassword(password)
-
-  await setBlockAttrs(docId, {
-    "custom-page-locked": "",
-    "custom-lock-icon": "",
-  })
-
-  showMessage(plugin.i18n.unlockSuccess, 3000, "info")
-  currentUnlockedDocs.add(docId)
-  setCachedLockState(docId, false)
-
-  const currentProtyle = getCurrentOrCachedProtyle(docId, protyle)
-  currentProtyle.element?.querySelector(".page-lock-mask")?.remove()
-
-  const wysiwyg = currentProtyle.wysiwyg?.element
-  if (wysiwyg) {
-    wysiwyg.style.display = ""
+  const logSpec = {
+    module: "pageLock" as const,
+    action: "page.unlock",
+    title: plugin.i18n.logPageLockUnlock || "解锁页面",
+    target: docId,
   }
-  await updatePageLockButton(plugin, currentProtyle)
+  const startedAt = Date.now()
+  try {
+    // 解锁密码即全局密码，缓存明文供后续锁页使用
+    await storage.verifyGlobalPassword(password)
 
+    await setBlockAttrs(docId, {
+      "custom-page-locked": "",
+      "custom-lock-icon": "",
+    })
+
+    showMessage(plugin.i18n.unlockSuccess, 3000, "info")
+    currentUnlockedDocs.add(docId)
+    setCachedLockState(docId, false)
+
+    const currentProtyle = getCurrentOrCachedProtyle(docId, protyle)
+    currentProtyle.element?.querySelector(".page-lock-mask")?.remove()
+
+    const wysiwyg = currentProtyle.wysiwyg?.element
+    if (wysiwyg) {
+      wysiwyg.style.display = ""
+    }
+    await updatePageLockButton(plugin, currentProtyle)
+  } catch (error) {
+    // 锁记录已删除但页面属性/遮罩尚未恢复：记为 partial 后原样抛出
+    reportOperation(logSpec, {
+      outcome: "partial",
+      error: plugin.i18n.logPageLockStateUpdateFailed || "页面状态更新失败",
+      durationMs: Date.now() - startedAt,
+    })
+    throw error
+  }
+  reportOperation(logSpec, {
+    outcome: "success",
+    durationMs: Date.now() - startedAt,
+  })
   return true
 }
 

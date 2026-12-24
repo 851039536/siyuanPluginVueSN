@@ -17,6 +17,7 @@ import {
   computed,
   ref,
 } from "vue"
+import { runLoggedOperation } from "@/utils/operationLog"
 import {
   diffInDays,
   isOverdueAgainst,
@@ -57,6 +58,16 @@ export function useTodoList(storage: QuickNoteStorage, i18n: QuickNoteI18n) {
     ...data,
     todos: todos.value,
   }))
+
+  /** 记录一次待办写盘结果：成功/失败都经原 runPersist 守卫提示，不改动既有错误处理 */
+  const persistLogged = (action: "quickNote.todo.add" | "quickNote.todo.update", title: string) =>
+    runLoggedOperation({
+      module: "quickNote",
+      action,
+      title,
+    }, persist, {
+      classifyError: () => ({ error: i18n.saveFailed }),
+    })
 
   /**
    * 执行当日自动顺延并落盘：锁内读最新数据，回填内存 ref。
@@ -136,7 +147,7 @@ export function useTodoList(storage: QuickNoteStorage, i18n: QuickNoteI18n) {
       updatedAt: ts,
     }
     todos.value = [item, ...todos.value]
-    runPersist(persist)
+    runPersist(() => persistLogged("quickNote.todo.add", i18n.logTodoAdd))
   }
 
   /** 更新待办内容/优先级/截止日期/关联项目（content 与新增模式一致做 trim） */
@@ -150,7 +161,7 @@ export function useTodoList(storage: QuickNoteStorage, i18n: QuickNoteI18n) {
         }
       : patch
     Object.assign(todo, normalized, { updatedAt: Date.now() })
-    runPersist(persist)
+    runPersist(() => persistLogged("quickNote.todo.update", i18n.logTodoUpdate))
   }
 
   /** 勾选/取消勾选完成状态（首次完成记录 doneAt 供复盘统计） */

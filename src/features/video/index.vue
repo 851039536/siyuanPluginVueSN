@@ -271,6 +271,7 @@ import {
 } from "./utils/videoApi"
 import { isPlainVideoFileName } from "./utils/videoPaths"
 import { videoT } from "./utils/videoI18n"
+import { reportVideoAction } from "./utils/videoOperationLog"
 
 const props = defineProps<{
   visible: boolean
@@ -514,6 +515,11 @@ function handleCategoryChange(category: string) {
   selectedCategory.value = category
 }
 
+/** 取路径最后一段作为日志目标（只留文件名，不记整段绝对路径） */
+function baseName(path: string): string {
+  return path.split(/[\\/]/).pop() || path
+}
+
 // ==================== 播放 ====================
 function releasePlaybackUrl() {
   if (currentVideoUrl.value.startsWith("blob:")) {
@@ -576,6 +582,7 @@ function closePasswordDialog() {
 }
 
 async function decryptOne(video: VideoData, password?: string): Promise<boolean> {
+  const startedAt = Date.now()
   try {
     const operation = await decryptVideoFile(video.path, password)
     await loadLibrary()
@@ -586,8 +593,21 @@ async function decryptOne(video: VideoData, password?: string): Promise<boolean>
       operation.warning ? 5000 : 3000,
       "info",
     )
+    // 审计边界：单文件解密已写盘并刷新列表后记一条（只记源文件名与输出文件名）
+    reportVideoAction(t, startedAt, { success: 1, failed: 0 }, {
+      action: "video.decryptSingle",
+      title: t("decrypt"),
+      target: video.name,
+      facts: [{ label: t("logFactOutput"), value: operation.fileName }],
+    })
     return true
   } catch (error) {
+    reportVideoAction(t, startedAt, { success: 0, failed: 1 }, {
+      action: "video.decryptSingle",
+      title: t("decrypt"),
+      target: video.name,
+      failureMessage: t("logDecryptFailed"),
+    })
     showMessage(t("decryptFailed", { msg: getErrorMessage(error) }), 5000, "error")
     return false
   }
@@ -659,8 +679,9 @@ async function handleBatchEncrypt() {
   encryptCurrentIndex.value = 0
   encryptTotalCount.value = unencryptedCount.value
   encryptCurrentFile.value = ""
+  const startedAt = Date.now()
   try {
-    encryptResult.value = await encryptAllVideos(
+    const result = await encryptAllVideos(
       plugin,
       encryptPassword.value,
       (current, total, fileName) => {
@@ -669,6 +690,16 @@ async function handleBatchEncrypt() {
         encryptCurrentFile.value = fileName
       },
     )
+    encryptResult.value = result
+    // 审计边界：整批加密结束后记一条（成功/失败数与警告数），不记密码、不逐文件记
+    reportVideoAction(t, startedAt, { success: result.success, failed: result.failed }, {
+      action: "video.encrypt",
+      title: t("batchEncrypt"),
+      facts: result.warnings.length
+        ? [{ label: t("logFactWarnings"), value: String(result.warnings.length) }]
+        : [],
+      failureMessage: t("logEncryptFailed"),
+    })
   } catch (error) {
     encryptResult.value = {
       success: 0,
@@ -676,6 +707,11 @@ async function handleBatchEncrypt() {
       errors: [getErrorMessage(error)],
       warnings: [],
     }
+    reportVideoAction(t, startedAt, { success: 0, failed: encryptTotalCount.value }, {
+      action: "video.encrypt",
+      title: t("batchEncrypt"),
+      failureMessage: t("logEncryptFailed"),
+    })
   } finally {
     encryptProgress.value = false
   }
@@ -708,8 +744,9 @@ async function handleBatchDecrypt() {
   decryptCurrentIndex.value = 0
   decryptTotalCount.value = encryptedCount.value
   decryptCurrentFile.value = ""
+  const startedAt = Date.now()
   try {
-    decryptResult.value = await decryptAllVideos(
+    const result = await decryptAllVideos(
       plugin,
       decryptPassword.value,
       (current, total, fileName) => {
@@ -718,6 +755,16 @@ async function handleBatchDecrypt() {
         decryptCurrentFile.value = fileName
       },
     )
+    decryptResult.value = result
+    // 审计边界：整批解密/解包结束后记一条（成功/失败数与警告数），不记密码、不逐文件记
+    reportVideoAction(t, startedAt, { success: result.success, failed: result.failed }, {
+      action: "video.decrypt",
+      title: t("batchDecrypt"),
+      facts: result.warnings.length
+        ? [{ label: t("logFactWarnings"), value: String(result.warnings.length) }]
+        : [],
+      failureMessage: t("logDecryptFailed"),
+    })
   } catch (error) {
     decryptResult.value = {
       success: 0,
@@ -725,6 +772,11 @@ async function handleBatchDecrypt() {
       errors: [getErrorMessage(error)],
       warnings: [],
     }
+    reportVideoAction(t, startedAt, { success: 0, failed: decryptTotalCount.value }, {
+      action: "video.decrypt",
+      title: t("batchDecrypt"),
+      failureMessage: t("logDecryptFailed"),
+    })
   } finally {
     decryptProgress.value = false
   }
@@ -778,9 +830,14 @@ async function handleMergeVideos() {
   mergeResult.value = null
   const controller = new AbortController()
   operationAbort = controller
+  const inputCount = mergeSelectedVideos.value.length
+  const outputLabel = mergeOutputName.value
+  // buildVideoPath 通过后才开始计时：文件名非法属于动作开始前的校验失败，不记
+  let startedAt = 0
   try {
     const videoPaths = mergeSelectedVideos.value.map((video) => video.path)
     const outputPath = await buildVideoPath(mergeOutputName.value)
+    startedAt = Date.now()
     const result = await mergeVideos({
       videoPaths,
       outputPath,
@@ -789,19 +846,50 @@ async function handleMergeVideos() {
         mergeProgressPercent.value = progress
       },
     })
+    const mergeFacts = [{ label: t("logFactInputs"), value: String(inputCount) }]
     if (result.success) {
       mergeResult.value = { success: true, outputPath: result.outputPath }
       showMessage(t("mergeSuccessMsg"), 3000, "info")
       await loadLibrary()
+      // 审计边界：合并产物已提交并落盘后记一条（输入数 + 输出文件名）
+      reportVideoAction(t, startedAt, { success: 1, failed: 0 }, {
+        action: "video.merge",
+        title: t("mergeVideos"),
+        target: baseName(result.outputPath || outputPath),
+        facts: mergeFacts,
+      })
+    } else if (result.aborted) {
+      // 已开始后被中断（如面板卸载触发取消）：记 cancelled，不算失败
+      reportVideoAction(t, startedAt, { success: 0, failed: 0 }, {
+        action: "video.merge",
+        title: t("mergeVideos"),
+        outcome: "cancelled",
+      })
     } else {
       const message = getErrorMessage(result.error)
       mergeResult.value = { success: false, error: message }
       showMessage(t("mergeFailedMsg", { msg: message }), 5000, "error")
+      reportVideoAction(t, startedAt, { success: 0, failed: 1 }, {
+        action: "video.merge",
+        title: t("mergeVideos"),
+        target: outputLabel,
+        facts: mergeFacts,
+        failureMessage: t("logMergeFailed"),
+      })
     }
   } catch (error) {
     const message = getErrorMessage(error)
     mergeResult.value = { success: false, error: message }
     showMessage(t("mergeFailedMsg", { msg: message }), 5000, "error")
+    if (startedAt > 0) {
+      reportVideoAction(t, startedAt, { success: 0, failed: 1 }, {
+        action: "video.merge",
+        title: t("mergeVideos"),
+        target: outputLabel,
+        facts: [{ label: t("logFactInputs"), value: String(inputCount) }],
+        failureMessage: t("logMergeFailed"),
+      })
+    }
   } finally {
     mergeProgress.value = false
     operationAbort = null
@@ -841,8 +929,12 @@ async function handleMergeVideoAudio() {
   mergeAudioResult.value = null
   const controller = new AbortController()
   operationAbort = controller
+  const outputLabel = mergeAudioOutputName.value
+  // buildVideoPath 通过后才开始计时：文件名非法属于动作开始前的校验失败，不记
+  let startedAt = 0
   try {
     const outputPath = await buildVideoPath(mergeAudioOutputName.value)
+    startedAt = Date.now()
     const result = await mergeVideoAudio({
       videoPath: selectedVideoForMerge.value,
       audioPath: selectedAudioForMerge.value,
@@ -852,19 +944,51 @@ async function handleMergeVideoAudio() {
         mergeAudioProgressPercent.value = progress
       },
     })
+    // 输入固定为 1 个视频 + 1 个音频
+    const audioMergeFacts = [{ label: t("logFactInputs"), value: "2" }]
     if (result.success) {
       mergeAudioResult.value = { success: true, outputPath: result.outputPath }
       showMessage(t("audioMergeSuccessMsg"), 3000, "info")
       await loadLibrary()
+      // 审计边界：音视频合并产物已提交并落盘后记一条（输入数 + 输出文件名）
+      reportVideoAction(t, startedAt, { success: 1, failed: 0 }, {
+        action: "video.mergeAudio",
+        title: t("mergeVideoAudio"),
+        target: baseName(result.outputPath || outputPath),
+        facts: audioMergeFacts,
+      })
+    } else if (result.aborted) {
+      // 已开始后被中断（如面板卸载触发取消）：记 cancelled，不算失败
+      reportVideoAction(t, startedAt, { success: 0, failed: 0 }, {
+        action: "video.mergeAudio",
+        title: t("mergeVideoAudio"),
+        outcome: "cancelled",
+      })
     } else {
       const message = getErrorMessage(result.error)
       mergeAudioResult.value = { success: false, error: message }
       showMessage(t("audioMergeFailedMsg", { msg: message }), 5000, "error")
+      reportVideoAction(t, startedAt, { success: 0, failed: 1 }, {
+        action: "video.mergeAudio",
+        title: t("mergeVideoAudio"),
+        target: outputLabel,
+        facts: audioMergeFacts,
+        failureMessage: t("logMergeFailed"),
+      })
     }
   } catch (error) {
     const message = getErrorMessage(error)
     mergeAudioResult.value = { success: false, error: message }
     showMessage(t("audioMergeFailedMsg", { msg: message }), 5000, "error")
+    if (startedAt > 0) {
+      reportVideoAction(t, startedAt, { success: 0, failed: 1 }, {
+        action: "video.mergeAudio",
+        title: t("mergeVideoAudio"),
+        target: outputLabel,
+        facts: [{ label: t("logFactInputs"), value: "2" }],
+        failureMessage: t("logMergeFailed"),
+      })
+    }
   } finally {
     mergeAudioProgress.value = false
     operationAbort = null
@@ -914,8 +1038,17 @@ async function handleCompressVideo() {
   compressNewSize.value = 0
   const controller = new AbortController()
   operationAbort = controller
+  const outputLabel = compressOutputName.value
+  // 只记压缩模式与参数；不记视频内容
+  const modeFacts = [{
+    label: t("compressMode"),
+    value: compressMode.value === "crf" ? `CRF ${compressCRF.value}` : compressBitrate.value,
+  }]
+  // buildVideoPath 通过后才开始计时：文件名非法属于动作开始前的校验失败，不记
+  let startedAt = 0
   try {
     const outputPath = await buildVideoPath(compressOutputName.value)
+    startedAt = Date.now()
     const result = await compressVideo({
       inputPath: selectedVideoForCompress.value,
       outputPath,
@@ -933,15 +1066,45 @@ async function handleCompressVideo() {
       compressNewSize.value = produced?.size || 0
       compressResult.value = { success: true, outputPath: producedPath }
       showMessage(t("compressSuccessMsg"), 3000, "info")
+      // 审计边界：压缩产物已提交并落盘后记一条（模式 + 输出文件名）
+      reportVideoAction(t, startedAt, { success: 1, failed: 0 }, {
+        action: "video.compress",
+        title: t("compressVideo"),
+        target: baseName(producedPath),
+        facts: modeFacts,
+      })
+    } else if (result.aborted) {
+      // 已开始后被中断（如面板卸载触发取消）：记 cancelled，不算失败
+      reportVideoAction(t, startedAt, { success: 0, failed: 0 }, {
+        action: "video.compress",
+        title: t("compressVideo"),
+        outcome: "cancelled",
+      })
     } else {
       const message = getErrorMessage(result.error)
       compressResult.value = { success: false, error: message }
       showMessage(t("compressFailedMsg", { msg: message }), 5000, "error")
+      reportVideoAction(t, startedAt, { success: 0, failed: 1 }, {
+        action: "video.compress",
+        title: t("compressVideo"),
+        target: outputLabel,
+        facts: modeFacts,
+        failureMessage: t("logCompressFailed"),
+      })
     }
   } catch (error) {
     const message = getErrorMessage(error)
     compressResult.value = { success: false, error: message }
     showMessage(t("compressFailedMsg", { msg: message }), 5000, "error")
+    if (startedAt > 0) {
+      reportVideoAction(t, startedAt, { success: 0, failed: 1 }, {
+        action: "video.compress",
+        title: t("compressVideo"),
+        target: outputLabel,
+        facts: modeFacts,
+        failureMessage: t("logCompressFailed"),
+      })
+    }
   } finally {
     compressProgress.value = false
     operationAbort = null

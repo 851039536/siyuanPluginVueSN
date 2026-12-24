@@ -130,6 +130,7 @@ import {
 import Dialog from "@/components/Dialog.vue"
 import DialogHeading from "@/components/DialogHeading.vue"
 import IconWrapper from "@/components/IconWrapper.vue"
+import { runLoggedOperation } from "@/utils/operationLog"
 import {
   decryptText,
   deriveKey,
@@ -197,8 +198,28 @@ const handleDecrypt = async () => {
     isDecrypting.value = true
     errorMsg.value = ""
 
-    const key = await deriveKey(pwd)
-    const result = await decryptText(props.encryptedText, key)
+    const result = await runLoggedOperation({
+      module: "encryption",
+      action: "encryption.decrypt",
+      title: props.i18n.encryptionLogDecryptTitle || "解密选中文本",
+      facts: [
+        {
+          label: props.i18n.encryptionLogFactAlgorithm || "算法",
+          value: "AES-256-GCM",
+        },
+        {
+          label: props.i18n.encryptionLogFactChars || "字符数",
+          value: String(props.encryptedText.length),
+        },
+      ],
+    }, async () => {
+      const key = await deriveKey(pwd)
+      return await decryptText(props.encryptedText, key)
+    }, {
+      classifyError: () => ({
+        error: props.i18n.encryptionLogDecryptFailed || "解密失败",
+      }),
+    })
 
     decryptedText.value = result
     step.value = "result"

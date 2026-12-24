@@ -19,6 +19,7 @@ import {
 import { copyToClipboard } from "@/utils/domUtils"
 import { openPathInShell } from "@/utils/electronDialog"
 import { getElectronModules } from "@/utils/nodeModules"
+import { runLoggedOperation } from "@/utils/operationLog"
 import {
   formatDate,
   listDrives,
@@ -140,7 +141,18 @@ export function useDiskBrowser(deps: UseDiskBrowserDeps): {
     // 串行执行：排队等待前一次保存结束后，再落盘「当前最新」的收藏列表
     const task = saveQueue.then(async () => {
       try {
-        await storage.saveFavorites([...favoriteFolders.value])
+        // 审计边界：收藏夹是磁盘浏览器唯一持久化的数据写入；落盘成功/失败各记一条
+        // （失败时由下方回滚，回滚补写不算新的用户动作）。浏览/刷新/打开目录不记。
+        await runLoggedOperation(
+          {
+            module: "diskBrowser",
+            action: adding ? "favorite.add" : "favorite.remove",
+            title: adding ? (i18n.addFavorite ?? "") : (i18n.removeFavorite ?? ""),
+            target: folderPath,
+          },
+          () => storage.saveFavorites([...favoriteFolders.value]),
+          { classifyError: () => ({ error: i18n.favoriteSaveFailed ?? "" }) },
+        )
         showMessage(
           adding ? i18n.favoriteAdded ?? "" : i18n.favoriteRemoved ?? "",
           2000,

@@ -30,5 +30,11 @@
   "updatePasswordHint": "Please enter old password first, then set new password",
   "setPasswordHint": "Set password to lock documents and protect private content",
   "passwordNotSetYet": "Password not set yet",
-  "enterPasswordToDecrypt": "Enter password to decrypt content"
+  "enterPasswordToDecrypt": "Enter password to decrypt content",
+  "logPageLockLock": "Lock page",
+  "logPageLockUnlock": "Unlock page",
+  "logPageLockSetPassword": "Set password",
+  "logPageLockUpdatePassword": "Update password",
+  "logPageLockStateUpdateFailed": "Failed to update page state",
+  "logPageLockPasswordSaveFailed": "Failed to save password"
 }

@@ -167,6 +167,8 @@ import {
   copyImageToClipboard,
   triggerBlobDownload,
 } from "@/utils/domUtils"
+import { reportOperation } from "@/utils/operationLog"
+import type { OperationLogFact } from "@/utils/operationLog"
 
 interface Props {
   visible: boolean
@@ -241,6 +243,19 @@ async function buildExportBlob(): Promise<Blob | null> {
   const fmt = settings.value.exportFormat
   const quality = fmt === "jpeg" ? settings.value.jpegQuality : undefined
   return canvasToBlob(canvas, MIME_MAP[fmt], quality)
+}
+
+/** 封面导出动作的审计描述：只含格式与尺寸，不记封面正文/图片数据 */
+function coverExportSpec(action: "cover.copy" | "cover.download", title: string) {
+  return {
+    module: "imageCreation" as const,
+    action,
+    title,
+    target: `cover-${props.width}x${props.height}.${exportExtension()}`,
+    facts: [
+      { label: t.logFactFormat, value: settings.value.exportFormat.toUpperCase() },
+    ] as OperationLogFact[],
+  }
 }
 
 // iframe 缩放样式：让封面按实际尺寸渲染，CSS 缩放适配预览区
@@ -358,6 +373,7 @@ async function captureCoverCanvas(): Promise<HTMLCanvasElement | null> {
 
 // 复制为图片
 async function copyCoverAsImage() {
+  const startedAt = Date.now()
   try {
     const blob = await buildExportBlob()
     if (!blob) {
@@ -374,14 +390,25 @@ async function copyCoverAsImage() {
       triggerBlobDownload(blob, `cover-${props.width}x${props.height}-${Date.now()}.${exportExtension()}`)
       showMessage(t.msgCopiedFallback, 2000, "info")
     }
+    // 审计边界：封面已复制到剪贴板（或降级下载）后记一条
+    reportOperation(coverExportSpec("cover.copy", t.copyImage), {
+      outcome: "success",
+      durationMs: Date.now() - startedAt,
+    })
   } catch (error) {
     console.error("复制封面为图片失败:", error)
     showMessage(t.msgCopyFailed, 2000, "error")
+    reportOperation(coverExportSpec("cover.copy", t.copyImage), {
+      outcome: "failed",
+      error: t.msgCopyFailed,
+      durationMs: Date.now() - startedAt,
+    })
   }
 }
 
 // 下载为图片
 async function downloadCoverAsImage() {
+  const startedAt = Date.now()
   try {
     const blob = await buildExportBlob()
     if (!blob) {
@@ -391,9 +418,19 @@ async function downloadCoverAsImage() {
 
     triggerBlobDownload(blob, `cover-${props.width}x${props.height}-${Date.now()}.${exportExtension()}`)
     showMessage(t.msgCoverDownloaded, 2000, "info")
+    // 审计边界：封面图片已触发下载后记一条（文件名 + 格式）
+    reportOperation(coverExportSpec("cover.download", t.downloadImage), {
+      outcome: "success",
+      durationMs: Date.now() - startedAt,
+    })
   } catch (error) {
     console.error("下载封面失败:", error)
     showMessage(t.msgDownloadFailed, 2000, "error")
+    reportOperation(coverExportSpec("cover.download", t.downloadImage), {
+      outcome: "failed",
+      error: t.msgDownloadFailed,
+      durationMs: Date.now() - startedAt,
+    })
   }
 }
 

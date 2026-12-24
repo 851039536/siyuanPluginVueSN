@@ -1,4 +1,8 @@
+import type { Plugin } from "siyuan"
+import type { OperationLogTrigger } from "@/utils/operationLog"
+import { reportOperation } from "@/utils/operationLog"
 import { WordPracticeCache } from "./wordCache"
+import { getI18nText } from "./utils"
 
 const HEATMAP_STYLE_ID = "heatmap-marker-styles"
 const HEATMAP_WORD_CLASS = "heatmap-word"
@@ -16,6 +20,7 @@ function getHeatLevel(practiceCount: number): number {
 
 export class HeatmapMarker {
   private wordCache: WordPracticeCache
+  private plugin?: Plugin
   private active = false
   private isScanning = false
   private styleAdded = false
@@ -23,8 +28,14 @@ export class HeatmapMarker {
   private scanTimer: ReturnType<typeof setTimeout> | null = null
   private readonly SCAN_DEBOUNCE_MS = 2000
 
-  constructor(wordCache: WordPracticeCache) {
+  constructor(wordCache: WordPracticeCache, plugin?: Plugin) {
     this.wordCache = wordCache
+    this.plugin = plugin
+  }
+
+  /** 读取 heatmapMarker 分片中的日志文案（缺失时回退中文常量） */
+  private logText(key: string, fallback: string): string {
+    return getI18nText(this.plugin, `heatmapMarker.${key}`, fallback)
   }
 
   async enable() {
@@ -46,7 +57,7 @@ export class HeatmapMarker {
     }, INITIAL_SCAN_DELAY_MS)
   }
 
-  disable() {
+  disable(trigger: OperationLogTrigger = "user") {
     if (!this.active) return
     this.active = false
 
@@ -60,8 +71,26 @@ export class HeatmapMarker {
       this.bodyObserver = null
     }
 
+    const clearedCount = document.querySelectorAll(`.${HEATMAP_WORD_CLASS}`).length
     this.clearAllMarks()
     this.removeStyles()
+
+    if (clearedCount > 0) {
+      reportOperation({
+        module: "heatmapMarker",
+        action: "heatmapMarker.clear",
+        title: this.logText("logClearTitle", "清除热力图标记"),
+        trigger,
+      }, {
+        outcome: "success",
+        facts: [
+          {
+            label: this.logText("logFactCleared", "清除标记数"),
+            value: String(clearedCount),
+          },
+        ],
+      })
+    }
   }
 
   isActive(): boolean {
@@ -181,17 +210,42 @@ export class HeatmapMarker {
 
       if (visibleDocs.length === 0) return
 
+      const startedAt = Date.now()
+      let markedWords = 0
       for (const doc of visibleDocs) {
-        this.scanDocument(doc)
+        markedWords += this.scanDocument(doc)
+      }
+
+      // 只有真正写入标记的批次才记一条（自动扫描属后台动作，无结果不记）
+      if (markedWords > 0) {
+        reportOperation({
+          module: "heatmapMarker",
+          action: "heatmapMarker.mark",
+          title: this.logText("logMarkTitle", "标记热力图词汇"),
+          trigger: "background",
+        }, {
+          outcome: "success",
+          facts: [
+            {
+              label: this.logText("logFactDocs", "扫描文档数"),
+              value: String(visibleDocs.length),
+            },
+            {
+              label: this.logText("logFactWords", "标记词汇数"),
+              value: String(markedWords),
+            },
+          ],
+          durationMs: Date.now() - startedAt,
+        })
       }
     } finally {
       this.isScanning = false
     }
   }
 
-  private scanDocument(protyle: Element) {
+  private scanDocument(protyle: Element): number {
     const wysiwyg = protyle.querySelector(".protyle-wysiwyg")
-    if (!wysiwyg) return
+    if (!wysiwyg) return 0
 
     this.clearDocumentMarks(wysiwyg as HTMLElement)
 
@@ -227,16 +281,18 @@ export class HeatmapMarker {
       textNodes.push(node as Text)
     }
 
+    let markedWords = 0
     for (let i = textNodes.length - 1; i >= 0; i--) {
-      this.markWordsInTextNode(textNodes[i])
+      markedWords += this.markWordsInTextNode(textNodes[i])
     }
 
     wysiwyg.setAttribute(HEATMAP_SCANNED_ATTR, "true")
+    return markedWords
   }
 
-  private markWordsInTextNode(textNode: Text) {
+  private markWordsInTextNode(textNode: Text): number {
     const text = textNode.textContent
-    if (!text) return
+    if (!text) return 0
 
     const matches: { start: number, end: number, heat: number, word: string }[] = []
     let match: RegExpExecArray | null
@@ -255,10 +311,10 @@ export class HeatmapMarker {
       }
     }
 
-    if (matches.length === 0) return
+    if (matches.length === 0) return 0
 
     const parent = textNode.parentNode
-    if (!parent) return
+    if (!parent) return 0
 
     const fragment = document.createDocumentFragment()
     let lastEnd = 0
@@ -284,6 +340,7 @@ export class HeatmapMarker {
     }
 
     parent.replaceChild(fragment, textNode)
+    return matches.length
   }
 
   /**
@@ -318,6 +375,6 @@ export class HeatmapMarker {
   }
 
   destroy() {
-    this.disable()
+    this.disable("system")
   }
 }

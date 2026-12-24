@@ -8,14 +8,15 @@ import type {
   RssSettings,
 } from "../types"
 import { clampNumber } from "../utils/settings"
+import { reportOperation } from "@/utils/operationLog"
 
 export interface SettingsOpsDeps {
   settings: Ref<RssSettings>
   feeds: Ref<RssFeed[]>
   collapsedGroups: Ref<Set<string>>
   currentGroupFilter: Ref<string>
-  saveData: () => Promise<void>
-  saveSettings: (settings: RssSettings) => Promise<unknown>
+  saveData: () => Promise<boolean>
+  saveSettings: (settings: RssSettings) => Promise<boolean>
   startAutoRefresh: () => void
   i18n: Record<string, string>
 }
@@ -51,7 +52,13 @@ export function useSettingsOps(deps: SettingsOpsDeps) {
     const feed = feeds.value.find((f) => f.id === feedId)
     if (feed) {
       feed.group = group
-      await saveData()
+      const saved = await saveData()
+      reportOperation({
+        module: "rssReader",
+        action: "feed.group",
+        title: i18n.logFeedGroup || "",
+        target: feed.title,
+      }, saved ? { outcome: "success" } : { outcome: "failed", error: i18n.logSaveFailed || "" })
     }
   }
 
@@ -74,7 +81,22 @@ export function useSettingsOps(deps: SettingsOpsDeps) {
     if (typeof newSettings.refreshInterval === "number") {
       startAutoRefresh()
     }
-    await saveSettings(settings.value)
+    const saved = await saveSettings(settings.value)
+    reportOperation({
+      module: "rssReader",
+      action: "settings.save",
+      title: i18n.logSettingsSave || "",
+      facts: [
+        { label: i18n.logSettingAutoRefresh || "", value: String(settings.value.refreshInterval) },
+        { label: i18n.logSettingMaxItems || "", value: String(settings.value.maxItemsPerFeed) },
+        {
+          label: i18n.logSettingSort || "",
+          value: settings.value.sortOrder === "newest"
+            ? (i18n.newestFirst || "")
+            : (i18n.oldestFirst || ""),
+        },
+      ],
+    }, saved ? { outcome: "success" } : { outcome: "failed", error: i18n.logSaveFailed || "" })
   }
 
   /**
@@ -83,9 +105,11 @@ export function useSettingsOps(deps: SettingsOpsDeps) {
   async function renameGroup(oldName: string, newName: string) {
     if (!oldName || !newName.trim() || oldName === newName.trim()) return
     const trimmed = newName.trim()
+    let affected = 0
     for (const feed of feeds.value) {
       if (feed.group === oldName) {
         feed.group = trimmed
+        affected += 1
       }
     }
     if (collapsedGroups.value.has(oldName)) {
@@ -95,7 +119,14 @@ export function useSettingsOps(deps: SettingsOpsDeps) {
     if (currentGroupFilter.value === oldName) {
       currentGroupFilter.value = trimmed
     }
-    await saveData()
+    const saved = await saveData()
+    reportOperation({
+      module: "rssReader",
+      action: "group.rename",
+      title: i18n.logGroupRename || "",
+      target: `${oldName} → ${trimmed}`,
+      facts: [{ label: i18n.logAffectedFeeds || "", value: String(affected) }],
+    }, saved ? { outcome: "success" } : { outcome: "failed", error: i18n.logSaveFailed || "" })
     showMessage(`${i18n.groupRenamedTo}: ${trimmed}`, 2000, "info")
   }
 

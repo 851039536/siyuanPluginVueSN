@@ -11,6 +11,7 @@ import {
   callAI,
   getApiConfigFromPlugin,
 } from "@/utils/aiApi"
+import { reportOperation } from "@/utils/operationLog"
 import type {
   GuideDirection,
   GuideStage,
@@ -85,6 +86,9 @@ export function useGuideDiverge(plugin: Plugin, i18n: IdeaGeneratorI18n) {
     stage.value = "guiding"
     isBusy.value = true
     errorMessage.value = ""
+    const startedAt = Date.now()
+    let outcome: "success" | "failed" | "cancelled" = "failed"
+    let logError: string | undefined
 
     try {
       const config = getApiConfigFromPlugin(plugin)
@@ -99,13 +103,31 @@ export function useGuideDiverge(plugin: Plugin, i18n: IdeaGeneratorI18n) {
         },
       )
       directions.value = parseDirectionsResponse(result)
+      outcome = "success"
     } catch (error: unknown) {
-      if ((error as Error)?.name === "AbortError") return
+      if ((error as Error)?.name === "AbortError") {
+        outcome = "cancelled"
+        return
+      }
       console.error("[IdeaGenerator] 生成方向失败:", error)
       errorMessage.value = (error as Error)?.message || i18n.generateError || ""
+      outcome = "failed"
+      logError = i18n.generateError || ""
     } finally {
       abort = null
       isBusy.value = false
+      reportOperation({
+        module: "ideaGenerator",
+        action: "ideaGenerator.directions",
+        title: i18n.logDirections || "",
+      }, {
+        outcome,
+        durationMs: Date.now() - startedAt,
+        ...(outcome === "success"
+          ? { facts: [{ label: i18n.logResultCount || "", value: String(directions.value.length) }] }
+          : {}),
+        ...(logError ? { error: logError } : {}),
+      })
     }
   }
 
@@ -142,6 +164,9 @@ export function useGuideDiverge(plugin: Plugin, i18n: IdeaGeneratorI18n) {
     isBusy.value = true
     errorMessage.value = ""
     detail.resetDetail()
+    const startedAt = Date.now()
+    let outcome: "success" | "failed" | "cancelled" = "failed"
+    let logError: string | undefined
 
     try {
       const config = getApiConfigFromPlugin(plugin)
@@ -156,13 +181,35 @@ export function useGuideDiverge(plugin: Plugin, i18n: IdeaGeneratorI18n) {
         },
       )
       ideas.value = parseIdeasResponse(result)
+      if (ideas.value.length > 0) {
+        outcome = "success"
+      } else {
+        logError = i18n.generateError || ""
+      }
     } catch (error: unknown) {
-      if ((error as Error)?.name === "AbortError") return
+      if ((error as Error)?.name === "AbortError") {
+        outcome = "cancelled"
+        return
+      }
       console.error("[IdeaGenerator] 发散灵感失败:", error)
       errorMessage.value = (error as Error)?.message || i18n.generateError || ""
+      outcome = "failed"
+      logError = i18n.generateError || ""
     } finally {
       abort = null
       isBusy.value = false
+      reportOperation({
+        module: "ideaGenerator",
+        action: "ideaGenerator.diverge",
+        title: i18n.guideDiverge || "",
+      }, {
+        outcome,
+        durationMs: Date.now() - startedAt,
+        ...(outcome === "success"
+          ? { facts: [{ label: i18n.logResultCount || "", value: String(ideas.value.length) }] }
+          : {}),
+        ...(logError ? { error: logError } : {}),
+      })
     }
   }
 

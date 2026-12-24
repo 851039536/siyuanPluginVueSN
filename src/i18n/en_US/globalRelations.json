@@ -28,6 +28,15 @@
     "expandDetails": "Expand details",
     "collapseDetails": "Collapse details",
     "anchorTextTruncated": "Showing only the first {max} anchor texts",
-    "backlinkTruncated": "Showing only the first {max} backlink/mention documents"
+    "backlinkTruncated": "Showing only the first {max} backlink/mention documents",
+    "logQuery": "Query global relations",
+    "logQueryDetail": "Query relation details",
+    "logOpenDoc": "Open document",
+    "logOpenDocFailed": "Failed to open document",
+    "logTargetAll": "All document relations",
+    "logFactDirections": "Reference directions",
+    "logFactAnchors": "Anchor texts",
+    "logFactBacklinks": "Backlink/mention documents",
+    "logFactDocId": "Document ID"
   }
 }

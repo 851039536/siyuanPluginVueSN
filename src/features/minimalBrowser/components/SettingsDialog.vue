@@ -82,6 +82,7 @@ import {
 import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
 import DialogHeading from "@/components/DialogHeading.vue"
+import { reportOperation } from "@/utils/operationLog"
 import type { I18n } from "../types"
 import {
   browserSettings,
@@ -121,15 +122,34 @@ onMounted(() => {
 
 const handleSave = async () => {
   saving.value = true
+  const startedAt = Date.now()
+  const spec = {
+    module: "minimalBrowser" as const,
+    action: "settings.save",
+    title: props.i18n.logSaveSettings ?? "",
+  }
   try {
     // 只传 homeUrl，保存函数内部与当前设置合并
     const ok = await saveBrowserSettings({ homeUrl: homeUrl.value.trim() })
     // 分支调用：三元表达式会让实参退化成 "saved" | "saveFailed" 联合，无法匹配任一重载
     if (ok) {
+      reportOperation(spec, { outcome: "success", durationMs: Date.now() - startedAt })
       emit("saved")
     } else {
+      reportOperation(spec, {
+        outcome: "failed",
+        error: props.i18n.saveFailed ?? "",
+        durationMs: Date.now() - startedAt,
+      })
       emit("saveFailed")
     }
+  } catch (error) {
+    reportOperation(spec, {
+      outcome: "failed",
+      error: props.i18n.saveFailed ?? "",
+      durationMs: Date.now() - startedAt,
+    })
+    throw error
   } finally {
     saving.value = false
   }

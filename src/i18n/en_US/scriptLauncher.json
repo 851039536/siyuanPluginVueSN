@@ -93,7 +93,17 @@
     "selectCategory": "Category",
     "neverRun": "Never run",
     "close": "Close",
-    "customCategory": "Custom category"
+    "customCategory": "Custom category",
+    "logRunScript": "Run script",
+    "logSaveScript": "Save script",
+    "logDeleteScript": "Delete script",
+    "logRunMode": "Run mode",
+    "logRunModeMonitor": "Built-in monitor",
+    "logRunModeExternal": "System default app",
+    "logOperation": "Operation",
+    "logCreate": "Create",
+    "logUpdate": "Update",
+    "logImportScript": "Import script"
   },
   "enableScriptLauncher": "Enable Script Launcher",
   "enableScriptLauncherDesc": "Manage and run custom scripts, supports Python, Bash, PowerShell, Node.js, Batch"

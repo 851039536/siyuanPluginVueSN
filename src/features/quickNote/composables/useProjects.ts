@@ -17,6 +17,7 @@ import {
   computed,
   ref,
 } from "vue"
+import { runLoggedOperation } from "@/utils/operationLog"
 import {
   createPersistGuard,
   generateId,
@@ -50,6 +51,19 @@ export function useProjects(
     return payload
   })
 
+  /** 记录一次项目写盘结果：失败仍由原 runPersist 守卫提示 */
+  const persistLogged = (
+    action: "quickNote.project.add" | "quickNote.project.update",
+    title: string,
+  ) =>
+    runLoggedOperation({
+      module: "quickNote",
+      action,
+      title,
+    }, () => persist(), {
+      classifyError: () => ({ error: i18n.saveFailed }),
+    })
+
   /**
    * 加载项目列表
    * @param snapshot 面板挂载时统一读取的数据快照；缺省时自行读取（兼容独立调用）
@@ -75,7 +89,7 @@ export function useProjects(
       updatedAt: ts,
     }
     projects.value = [item, ...projects.value]
-    runPersist(persist)
+    runPersist(() => persistLogged("quickNote.project.add", i18n.logProjectAdd))
   }
 
   /** 更新项目（文本字段与新增模式一致做 trim） */
@@ -97,7 +111,7 @@ export function useProjects(
       ...(blockers !== undefined ? { blockers: blockers.trim() } : {}),
     }
     Object.assign(project, normalized, { updatedAt: Date.now() })
-    runPersist(() => persist())
+    runPersist(() => persistLogged("quickNote.project.update", i18n.logProjectUpdate))
   }
 
   /** 删除项目（同时解除该项目下待办的 projectId 关联，避免悬空引用） */

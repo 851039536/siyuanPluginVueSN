@@ -370,18 +370,21 @@ import {
   triggerDownload,
 } from "@/utils/domUtils"
 import { formatFileSize } from "@/utils/format"
+import { reportOperation } from "@/utils/operationLog"
 import CopyDropdown from "./components/CopyDropdown.vue"
 import FilterSettings from "./components/FilterSettings.vue"
 import QrcodeGenerator from "./components/QrcodeGenerator.vue"
 import StatsSection from "./components/StatsSection.vue"
 import UploadArea from "./components/UploadArea.vue"
 import WatermarkSettings from "./components/WatermarkSettings.vue"
+import { resolveToolLogI18n } from "../../logLabels"
 
 interface Props {
   i18n: Record<string, string>
 }
 
 const props = defineProps<Props>()
+const logT = resolveToolLogI18n(props.i18n)
 
 // computed 包装保持 i18n 响应式（父组件 i18n 变化时模板与派生数组同步更新）
 const i18n = computed(() => props.i18n)
@@ -577,6 +580,35 @@ const switchMode = (mode: Mode) => {
   clearAll()
 }
 
+/**
+ * 图片 → Base64 日志：只在用户显式选入图片（选择文件 / 拖拽 / 粘贴）触发的那次编码完成时记一条；
+ * 拖动压缩、滤镜、水印滑块产生的重算属于同一编辑过程的内部步骤，不重复记录。
+ * 只记输出格式、输出大小与成败，不记图片内容、文件名或 Base64 文本。
+ */
+let logPendingEncode = false
+
+const reportEncodeResult = (ok: boolean) => {
+  if (!logPendingEncode) return
+  logPendingEncode = false
+  reportOperation(
+    {
+      module: "toolCollection",
+      scope: "base64Image",
+      action: "base64Image.encode",
+      title: logT.base64Image.encodeTitle,
+      facts: [
+        { label: logT.common.mode, value: logT.base64Image.encodeMode },
+        { label: logT.base64Image.outputFormat, value: outputFormat.value.replace("image/", "").toUpperCase() },
+      ],
+    },
+    {
+      outcome: ok ? "success" : "failed",
+      facts: ok ? [{ label: logT.base64Image.outputSize, value: formatFileSize(base64OutputBytes.value) }] : [],
+      error: ok ? undefined : logT.base64Image.encodeFailed,
+    },
+  )
+}
+
 // 处理文件
 const handleFile = (file: File) => {
   if (!file.type.startsWith("image/")) {
@@ -587,6 +619,7 @@ const handleFile = (file: File) => {
   originalSize.value = file.size
   releasePreviewUrl()
   imagePreviewUrl.value = URL.createObjectURL(file)
+  logPendingEncode = true
   processImage()
 }
 
@@ -601,6 +634,7 @@ const processImage = () => {
   const ctx = canvas.getContext("2d")
   if (!ctx) {
     showMessage(props.i18n.base64Image_decodeFailed, 3000, "error")
+    reportEncodeResult(false)
     return
   }
   const img = new Image()
@@ -668,11 +702,13 @@ const processImage = () => {
 
     const quality = compressionQuality.value / 100
     base64Output.value = canvas.toDataURL(outputFormat.value, quality)
+    reportEncodeResult(true)
   }
 
   img.onerror = () => {
     if (requestId !== processRequestId) return
     showMessage(props.i18n.base64Image_decodeFailed, 3000, "error")
+    reportEncodeResult(false)
   }
 
   img.src = imagePreviewUrl.value
@@ -841,6 +877,7 @@ const downloadQrcode = () => triggerDownload(qrcodeOutput.value, "qrcode.png")
 
 // 清空所有
 const clearAll = () => {
+  logPendingEncode = false
   releasePreviewUrl()
   selectedFile.value = null
   base64Output.value = ""

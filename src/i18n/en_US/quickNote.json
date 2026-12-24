@@ -94,6 +94,12 @@
     "effortChartTitle": "Effort by project",
     "blockSummaryTitle": "Blockers",
     "blockEmpty": "No blockers this week",
-    "noData": "No data"
+    "noData": "No data",
+    "logTodoAdd": "Add todo",
+    "logTodoUpdate": "Update todo",
+    "logInspirationAdd": "Add idea",
+    "logInspirationUpdate": "Update idea",
+    "logProjectAdd": "Add project",
+    "logProjectUpdate": "Update project"
   }
 }

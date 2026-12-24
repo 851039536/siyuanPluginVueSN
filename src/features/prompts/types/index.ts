@@ -152,6 +152,11 @@ export interface PromptsI18n {
   categoryNav: string
   /** 达到条数上限的提示（新增被拒绝，非静默丢弃） */
   limitReached: string
+  logAddPrompt: string
+  logUpdatePrompt: string
+  logDeletePrompt: string
+  logCopyPrompt: string
+  logDeleteFailed: string
 }
 
 /**
@@ -209,4 +214,9 @@ export const DEFAULT_PROMPTS_I18N: PromptsI18n = {
   categoryColor: "分类颜色",
   categoryNav: "分类导航",
   limitReached: "已达数量上限，请先删除部分条目",
+  logAddPrompt: "新增提示词",
+  logUpdatePrompt: "更新提示词",
+  logDeletePrompt: "删除提示词",
+  logCopyPrompt: "复制提示词内容",
+  logDeleteFailed: "删除提示词失败",
 }

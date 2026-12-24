@@ -1,0 +1,200 @@
+@use "@/variables.scss" as *;
+
+// ===== 操作日志 Dock 面板：外壳、筛选、提示、空态、分页 =====
+// 背景层级：根/内嵌详情回落 background，筛选卡与列表卡使用 surface。
+
+.operation-log {
+  display: flex;
+  flex-direction: column;
+  gap: $s-2;
+  height: 100%;
+  min-height: 0;
+  padding: $s-2 $s-3 $s-3 $s-3;
+  box-sizing: border-box;
+  overflow: hidden;
+  background: var(--b3-theme-background);
+  color: var(--b3-theme-on-background);
+  font-family: $ff-zh;
+  font-size: $t-xs;
+  line-height: $lh-normal;
+}
+
+// ===== 头部 =====
+
+.ol-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: $s-1 $s-2;
+  flex-shrink: 0;
+
+  &__title {
+    display: flex;
+    align-items: center;
+    gap: $s-1;
+    min-width: 0;
+  }
+
+  &__heading {
+    margin: 0;
+    font-size: $t-xs;
+    font-weight: $fw-semibold;
+    line-height: $lh-tight;
+    white-space: nowrap;
+  }
+
+  &__actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: $s-1;
+    margin-left: auto;
+    min-width: 0;
+  }
+
+  &__summary {
+    padding-right: $s-1;
+    color: var(--b3-theme-on-surface);
+    font-size: $t-2xs;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+}
+
+// ===== 筛选区 =====
+
+.ol-filters {
+  display: flex;
+  flex-direction: column;
+  gap: $s-2;
+  flex-shrink: 0;
+  padding: $s-2 $s-3 $s-3 $s-3;
+  background: var(--b3-theme-surface);
+  border: 1px solid var(--b3-border-color);
+  border-radius: $r-base;
+
+  &__grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: $s-2 $s-3;
+    align-items: start;
+  }
+}
+
+@media (max-width: 420px) {
+  .ol-filters__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+// ===== 提示区 =====
+
+.ol-notices {
+  display: flex;
+  flex-direction: column;
+  gap: $s-1;
+  flex-shrink: 0;
+}
+
+// ===== 滚动内容区 =====
+
+.ol-scroll {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: $s-2;
+  min-height: 0;
+  overflow-y: auto;
+  // Dock 面板：在根容器右内边距之外再留出滚动条呼吸空间
+  padding-right: $s-1;
+}
+
+.ol-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--b3-theme-surface);
+  border: 1px solid var(--b3-border-color);
+  border-radius: $r-base;
+  overflow: hidden;
+}
+
+// ===== 空态 / 不可用 =====
+
+.ol-empty,
+.ol-unavailable {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: $s-2;
+  padding: $s-8 $s-4;
+  text-align: center;
+  background: var(--b3-theme-surface);
+  border: 1px solid var(--b3-border-color);
+  border-radius: $r-base;
+}
+
+.ol-empty {
+  flex: 1 1 auto;
+  border-style: dashed;
+
+  &__icon {
+    color: var(--b3-theme-on-surface);
+    opacity: 0.45;
+  }
+
+  &__title {
+    margin: 0;
+    color: var(--b3-theme-on-background);
+    font-size: $t-xs;
+    font-weight: $fw-medium;
+    overflow-wrap: anywhere;
+  }
+
+  &__desc {
+    margin: 0;
+    max-width: 34em;
+    color: var(--b3-theme-on-surface);
+    font-size: $t-2xs;
+    line-height: $lh-normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+.ol-unavailable {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+
+  &__icon {
+    color: var(--b3-theme-error, #{$c-danger});
+  }
+
+  &__title {
+    margin: 0;
+    color: var(--b3-theme-on-background);
+    font-size: $t-xs;
+    font-weight: $fw-semibold;
+  }
+
+  &__text {
+    margin: 0;
+    max-width: 34em;
+    color: var(--b3-theme-on-surface);
+    font-size: $t-2xs;
+    line-height: $lh-normal;
+    overflow-wrap: anywhere;
+  }
+}
+
+// ===== 分页 =====
+
+.ol-footer {
+  display: flex;
+  justify-content: center;
+  flex-shrink: 0;
+  padding-top: $s-1;
+}

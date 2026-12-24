@@ -17,6 +17,7 @@
         :is="currentComponent"
         :key="activeTab"
         v-bind="currentProps"
+        @commit="onCommit"
       />
     </div>
   </div>
@@ -42,15 +43,47 @@ import {
   TIME_UNITS,
   VOLUME_UNITS,
 } from "./utils/units"
+import { reportOperation } from "@/utils/operationLog"
+import { resolveToolLogI18n } from "../../logLabels"
 
 interface Props {
   plugin: Plugin
   i18n: Record<string, string>
 }
 
-defineProps<Props>()
+const props = defineProps<Props>()
+const logT = resolveToolLogI18n(props.i18n)
 
 const activeTab = ref("length")
+
+/**
+ * 单位换算结果实时计算；仅在用户显式提交（输入框失焦/回车、切换单位、互换单位或应用示例）后
+ * 记一条结果，不逐键记录输入过程。payload.count 为本次产出的结果条数。
+ */
+const onCommit = (payload: { ok: boolean, count: number }) => {
+  const tab = activeTab.value
+  const mode = tab === "base"
+    ? logT.unitConverter.modeBase
+    : tab === "ascii"
+      ? logT.unitConverter.modeAscii
+      : logT.unitConverter.modeUnit
+  reportOperation(
+    {
+      module: "toolCollection",
+      scope: "unitConverter",
+      action: "unitConverter.convert",
+      title: logT.unitConverter.convertTitle,
+      facts: [
+        { label: logT.common.mode, value: mode },
+        { label: logT.common.count, value: String(payload.count) },
+      ],
+    },
+    {
+      outcome: payload.ok ? "success" : "failed",
+      error: payload.ok ? undefined : logT.unitConverter.invalid,
+    },
+  )
+}
 
 // 配置驱动的标签定义，合并单位数据与组件映射
 const tabs = [

@@ -32,5 +32,8 @@
   "msgRulesUpdated": "Marker rules updated",
   "msgIntervalUpdated": "Update interval changed",
   "previewLabel": "Preview:",
-  "unnamed": "Unnamed"
+  "unnamed": "Unnamed",
+  "logBookmarkSaveSettings": "Save bookmark marker settings",
+  "logBookmarkRuleCount": "Rules",
+  "logBookmarkSaveFailed": "Failed to save bookmark marker settings"
 }

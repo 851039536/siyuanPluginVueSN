@@ -7,13 +7,16 @@ import type {
 import type {
   RssItem,
 } from "../types"
+import { reportOperation } from "@/utils/operationLog"
 
 export interface ArticleOpsDeps {
   items: Ref<RssItem[]>
   selectedItem: Ref<RssItem | null>
   showItemDetail: Ref<boolean>
-  /** 持久化 items 变更 */
-  persist: () => Promise<void>
+  /** 持久化 items 变更；返回 false 表示写盘失败（未返回结果时按成功处理） */
+  persist: () => Promise<unknown>
+  /** 本功能文案（操作日志标题/安全失败说明） */
+  i18n?: Record<string, string>
 }
 
 export function useArticleOps(deps: ArticleOpsDeps) {
@@ -22,7 +25,14 @@ export function useArticleOps(deps: ArticleOpsDeps) {
     selectedItem,
     showItemDetail,
     persist,
+    i18n = {},
   } = deps
+
+  /** 持久化失败时的安全说明（不把底层异常原文带进日志） */
+  const saveFailed = (): { outcome: "failed", error: string } => ({
+    outcome: "failed",
+    error: i18n.logSaveFailed || "",
+  })
 
   /**
    * 标记所有文章为已读
@@ -30,10 +40,19 @@ export function useArticleOps(deps: ArticleOpsDeps) {
   async function markAllAsRead(itemsToMark?: RssItem[]) {
     const target = itemsToMark ?? items.value
     if (!Array.isArray(target)) return
+    const unreadCount = target.filter((i) => !i.read).length
     target.forEach((i) => {
       i.read = true
     })
-    await persist()
+    const saved = await persist()
+    // 没有未读项时是无事可做的空操作，不记日志
+    if (unreadCount === 0) return
+    reportOperation({
+      module: "rssReader",
+      action: "article.markRead",
+      title: i18n.logMarkRead || "",
+      facts: [{ label: i18n.logMarkedCount || "", value: String(unreadCount) }],
+    }, saved !== false ? { outcome: "success" } : saveFailed())
   }
 
   /**
@@ -44,7 +63,17 @@ export function useArticleOps(deps: ArticleOpsDeps) {
     const item = items.value.find((i) => i.feedId === feedId && i.link === itemLink)
     if (item) {
       item.starred = !item.starred
-      await persist()
+      const saved = await persist()
+      reportOperation({
+        module: "rssReader",
+        action: "article.star",
+        title: i18n.logToggleStar || "",
+        target: item.title,
+        facts: [{
+          label: i18n.logStarState || "",
+          value: item.starred ? (i18n.logStarred || "") : (i18n.logUnstarred || ""),
+        }],
+      }, saved !== false ? { outcome: "success" } : saveFailed())
     }
   }
 
@@ -55,7 +84,18 @@ export function useArticleOps(deps: ArticleOpsDeps) {
     // 标记为已读
     if (!item.read) {
       item.read = true
-      void persist().catch(() => {})
+      const spec = {
+        module: "rssReader" as const,
+        action: "article.markRead",
+        title: i18n.logMarkRead || "",
+        target: item.title,
+        facts: [{ label: i18n.logMarkedCount || "", value: "1" }],
+      }
+      void persist().then((saved) => {
+        reportOperation(spec, saved !== false ? { outcome: "success" } : saveFailed())
+      }).catch(() => {
+        reportOperation(spec, saveFailed())
+      })
     }
     selectedItem.value = item
     showItemDetail.value = true

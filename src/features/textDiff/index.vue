@@ -143,10 +143,13 @@ import type { Plugin } from "siyuan"
 import type { TextDiffSettings } from "./types/storage"
 import { Icon } from "@iconify/vue"
 import {
+  onBeforeUnmount,
   onMounted,
   ref,
+  watch,
 } from "vue"
 import { Diff } from "vue-diff"
+import { reportOperation } from "@/utils/operationLog"
 import InputPanel from "./components/InputPanel.vue"
 import { TextDiffStorage } from "./types/storage"
 import { textDiffI18n } from "./utils"
@@ -223,6 +226,53 @@ const themeOptions = [
     label: $t("darkTheme"),
   },
 ]
+
+// ==================== 比较动作日志 ====================
+// 差异是实时计算的：仅当两侧都有内容且输入停稳后记录一次显式比较，
+// 并以最小间隔限制频率（不记录每次输入、清空、交换或模式切换）。
+const COMPARE_LOG_SETTLE_MS = 1200
+const COMPARE_LOG_MIN_INTERVAL_MS = 15000
+let compareLogTimer: ReturnType<typeof setTimeout> | null = null
+let lastCompareLoggedAt = 0
+
+const clearCompareLogTimer = () => {
+  if (compareLogTimer !== null) {
+    clearTimeout(compareLogTimer)
+    compareLogTimer = null
+  }
+}
+
+const hasComparableText = () =>
+  Boolean(originalText.value.trim() && modifiedText.value.trim())
+
+watch([originalText, modifiedText], () => {
+  clearCompareLogTimer()
+  if (!hasComparableText()) return
+  compareLogTimer = setTimeout(() => {
+    compareLogTimer = null
+    if (!hasComparableText()) return
+    const now = Date.now()
+    if (now - lastCompareLoggedAt < COMPARE_LOG_MIN_INTERVAL_MS) return
+    lastCompareLoggedAt = now
+    reportOperation({
+      module: "textDiff",
+      action: "textDiff.compare",
+      title: $t("logCompare"),
+      facts: [
+        {
+          label: $t("logFactOriginalChars"),
+          value: String(originalText.value.length),
+        },
+        {
+          label: $t("logFactModifiedChars"),
+          value: String(modifiedText.value.length),
+        },
+      ],
+    }, { outcome: "success" })
+  }, COMPARE_LOG_SETTLE_MS)
+})
+
+onBeforeUnmount(clearCompareLogTimer)
 
 // 加载设置
 const loadSettings = async () => {

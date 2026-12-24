@@ -187,7 +187,18 @@
     "scanSourceStartMenu": "开始菜单",
     "scanSourceDesktop": "桌面",
     "scanSourceAppPaths": "App Paths",
-    "scanSourceProcess": "运行中进程"
+    "scanSourceProcess": "运行中进程",
+    "logToolCreate": "创建工具",
+    "logToolUpdate": "更新工具",
+    "logShortcutLocation": "快捷方式位置",
+    "logAdminFlag": "管理员标记",
+    "logOverwrite": "覆盖已有快捷方式",
+    "logShortcutResult": "快捷方式",
+    "logShortcutCreated": "已创建",
+    "logShortcutNotCreated": "未创建",
+    "logShortcutNotRequested": "未请求",
+    "logShortcutCount": "快捷方式数",
+    "logFailedCount": "失败项"
   },
   "enableElevationAssistant": "启用提权助手",
   "enableElevationAssistantDesc": "为常用工具创建管理员快捷方式，并诊断目标程序的权限需求"

@@ -30,5 +30,13 @@
   "saveToArchive": "保存到AI问答封存",
   "savingToArchive": "正在保存到AI问答封存...",
   "saveToArchiveSuccess": "已保存到AI问答封存",
-  "saveToArchiveFailed": "保存到AI问答封存失败"
+  "saveToArchiveFailed": "保存到AI问答封存失败",
+  "encryptionLogEncryptTitle": "加密选中文本",
+  "encryptionLogDecryptTitle": "解密选中文本",
+  "encryptionLogReplaceTitle": "替换为解密文本",
+  "encryptionLogFactAlgorithm": "算法",
+  "encryptionLogFactChars": "字符数",
+  "encryptionLogEncryptFailed": "加密选中文本失败",
+  "encryptionLogDecryptFailed": "解密失败",
+  "encryptionLogReplaceFailed": "替换为解密文本失败"
 }

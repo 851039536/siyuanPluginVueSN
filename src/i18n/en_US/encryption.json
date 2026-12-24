@@ -30,5 +30,13 @@
   "saveToArchive": "Save to AI Archive",
   "savingToArchive": "Saving to AI Archive...",
   "saveToArchiveSuccess": "Saved to AI Archive",
-  "saveToArchiveFailed": "Failed to save to AI Archive"
+  "saveToArchiveFailed": "Failed to save to AI Archive",
+  "encryptionLogEncryptTitle": "Encrypt selected text",
+  "encryptionLogDecryptTitle": "Decrypt selected text",
+  "encryptionLogReplaceTitle": "Replace with decrypted text",
+  "encryptionLogFactAlgorithm": "Algorithm",
+  "encryptionLogFactChars": "Characters",
+  "encryptionLogEncryptFailed": "Failed to encrypt selected text",
+  "encryptionLogDecryptFailed": "Failed to decrypt selected text",
+  "encryptionLogReplaceFailed": "Failed to replace with decrypted text"
 }

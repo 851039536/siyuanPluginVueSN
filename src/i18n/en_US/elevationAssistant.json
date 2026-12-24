@@ -187,7 +187,18 @@
     "scanSourceStartMenu": "Start menu",
     "scanSourceDesktop": "Desktop",
     "scanSourceAppPaths": "App Paths",
-    "scanSourceProcess": "Running process"
+    "scanSourceProcess": "Running process",
+    "logToolCreate": "Create tool",
+    "logToolUpdate": "Update tool",
+    "logShortcutLocation": "Shortcut location",
+    "logAdminFlag": "Admin flag",
+    "logOverwrite": "Overwrote existing shortcut",
+    "logShortcutResult": "Shortcut",
+    "logShortcutCreated": "Created",
+    "logShortcutNotCreated": "Not created",
+    "logShortcutNotRequested": "Not requested",
+    "logShortcutCount": "Shortcuts",
+    "logFailedCount": "Failed"
   },
   "enableElevationAssistant": "Enable Elevation Assistant",
   "enableElevationAssistantDesc": "Create administrator shortcuts for common tools and diagnose their permission requirements"

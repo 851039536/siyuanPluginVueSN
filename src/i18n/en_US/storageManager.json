@@ -88,6 +88,26 @@
       "empty": "No warnings",
       "growthLarge": "\"{0}\" occupies {1}; consider clearing or exporting then resetting"
     },
+    "log": {
+      "backupCreate": "Create full backup",
+      "exportModule": "Export module data",
+      "importModule": "Import module data",
+      "restore": "Restore from backup",
+      "resetSlot": "Clear storage slot",
+      "deleteBackup": "Delete full backup",
+      "actionFailed": "Action could not be completed",
+      "factModules": "Modules",
+      "factSlots": "Slots",
+      "factSize": "Size",
+      "factSensitive": "Includes sensitive items",
+      "factFiles": "Files",
+      "factApplied": "Applied",
+      "factFailed": "Failed",
+      "factSkipped": "Skipped",
+      "factReload": "Reload needed",
+      "yes": "Yes",
+      "no": "No"
+    },
     "errors": {
       "dataDirUnavailable": "Cannot resolve the plugin data directory (workspace not ready or not Electron)",
       "destroyed": "Data manager has been destroyed",

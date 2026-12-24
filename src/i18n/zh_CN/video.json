@@ -229,6 +229,18 @@
     "decryptAndPlay": "解密并播放",
     "processing": "处理中...",
     "cancelDownload": "取消下载",
-    "cancellingDownload": "正在取消..."
+    "cancellingDownload": "正在取消...",
+    "logFactTotal": "数量",
+    "logFactSuccess": "成功",
+    "logFactFailed": "失败",
+    "logFactInputs": "输入文件",
+    "logFactOutput": "输出文件",
+    "logFactFormat": "格式",
+    "logFactWarnings": "警告",
+    "logEncryptFailed": "视频加密未完成",
+    "logDecryptFailed": "视频解密未完成",
+    "logMergeFailed": "视频合并未完成",
+    "logCompressFailed": "视频压缩未完成",
+    "logDownloadFailed": "视频下载未完成"
   }
 }

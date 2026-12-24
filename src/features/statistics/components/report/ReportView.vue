@@ -208,6 +208,7 @@ import {
 } from "vue"
 import IconWrapper from "@/components/IconWrapper.vue"
 import Select from "@/components/Select.vue"
+import { runLoggedOperation } from "@/utils/operationLog"
 import {
   formatNumber,
   formatReportPeriod,
@@ -296,13 +297,28 @@ function removeReport(idx: number) {
 }
 
 async function generate() {
-  if (!props.onGetReportData) return
+  const onGetReportData = props.onGetReportData
+  if (!onGetReportData) return
   loading.value = true
   try {
-    const data = await props.onGetReportData(
+    // 显式分析：只记时间范围与聚合数量，不记任何笔记内容
+    const data = await runLoggedOperation({
+      module: "statistics",
+      action: "report.generate",
+      title: i18n.value.logReport,
+    }, () => onGetReportData(
       reportYear.value,
       reportMonth.value || undefined,
-    )
+    ), {
+      classifyResult: report => ({
+        target: formatReportPeriod(report.period, i18n.value),
+        facts: [
+          { label: i18n.value.notesCreated, value: String(report.totalNotesCreated) },
+          { label: i18n.value.activeDaysLabel, value: String(report.activeDays) },
+        ],
+      }),
+      classifyError: () => ({ error: i18n.value.logReportFailed || i18n.value.loadError }),
+    })
     reports.value.unshift(data)
     if (reports.value.length > 3) {
       reports.value.splice(3)

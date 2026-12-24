@@ -118,6 +118,7 @@ import Button from "@/components/Button.vue"
 import ConfirmDialog from "@/components/ConfirmDialog.vue"
 import Switch from "@/components/Switch.vue"
 import { getNodeProcessModules } from "@/utils/nodeModules"
+import { reportOperation } from "@/utils/operationLog"
 import { getErrorMessage } from "@/utils/stringUtils"
 import RunningMonitor from "./components/RunningMonitor.vue"
 import ScriptEditor from "./components/ScriptEditor.vue"
@@ -270,19 +271,48 @@ const handleRun = async (script: Script) => {
     showMessage(props.i18n.scriptPathNotFound || "", 3000, "error")
     return
   }
-  const result = await launchScript(script, filePath)
-  if (result.ok) {
-    // 内置监听模式下监控条目出现即为反馈；系统默认程序打开时给出轻提示
-    if (script.language === "other" || !settings.value.builtinMonitor) {
-      showMessage(props.i18n.openedExternally || "", 2000, "info")
+  const startedAt = Date.now()
+  const external = script.language === "other" || !settings.value.builtinMonitor
+  const spec = {
+    module: "scriptLauncher" as const,
+    action: "script.run",
+    title: props.i18n.logRunScript || props.i18n.runScript || "",
+    target: script.name,
+    facts: [{
+      label: props.i18n.logRunMode || "",
+      value: external
+        ? (props.i18n.logRunModeExternal || "")
+        : (props.i18n.logRunModeMonitor || ""),
+    }],
+  }
+  try {
+    const result = await launchScript(script, filePath)
+    if (result.ok) {
+      reportOperation(spec, { outcome: "success", durationMs: Date.now() - startedAt })
+      // 内置监听模式下监控条目出现即为反馈；系统默认程序打开时给出轻提示
+      if (external) {
+        showMessage(props.i18n.openedExternally || "", 2000, "info")
+      }
+      await storage.updateLastRun(script.id)
+      await loadScripts()
+    } else {
+      const msg = result.reason === "env"
+        ? props.i18n.launchFailedEnvNotSupported
+        : props.i18n.launchFailed
+      reportOperation(spec, {
+        outcome: "failed",
+        error: msg || props.i18n.launchFailed || "",
+        durationMs: Date.now() - startedAt,
+      })
+      showMessage(msg || "", 3000, "error")
     }
-    await storage.updateLastRun(script.id)
-    await loadScripts()
-  } else {
-    const msg = result.reason === "env"
-      ? props.i18n.launchFailedEnvNotSupported
-      : props.i18n.launchFailed
-    showMessage(msg || "", 3000, "error")
+  } catch (error: unknown) {
+    reportOperation(spec, {
+      outcome: "failed",
+      error: props.i18n.launchFailed || "",
+      durationMs: Date.now() - startedAt,
+    })
+    throw error
   }
 }
 
@@ -293,16 +323,37 @@ const handleEdit = async (script: Script) => {
 }
 
 const handleSave = async (data: CreateScriptDTO) => {
+  const editing = selectedScript.value
+  const startedAt = Date.now()
+  const spec = {
+    module: "scriptLauncher" as const,
+    action: "script.save",
+    title: props.i18n.logSaveScript || props.i18n.save || "",
+    target: data.name,
+    facts: [{
+      label: props.i18n.logOperation || "",
+      value: editing ? (props.i18n.logUpdate || "") : (props.i18n.logCreate || ""),
+    }],
+  }
   try {
-    if (selectedScript.value) {
-      await updateScript(selectedScript.value.id, data)
+    if (editing) {
+      const ok = await updateScript(editing.id, data)
+      reportOperation(spec, ok
+        ? { outcome: "success", durationMs: Date.now() - startedAt }
+        : { outcome: "failed", error: props.i18n.saveFailed || "", durationMs: Date.now() - startedAt })
       showMessage(props.i18n.updateSuccess || "", 2000, "info")
     } else {
       await addScript(data)
+      reportOperation(spec, { outcome: "success", durationMs: Date.now() - startedAt })
       showMessage(props.i18n.createSuccess || "", 2000, "info")
     }
     closeEditor()
   } catch (error: unknown) {
+    reportOperation(spec, {
+      outcome: "failed",
+      error: props.i18n.saveFailed || "",
+      durationMs: Date.now() - startedAt,
+    })
     showMessage(
       getErrorMessage(error) || props.i18n.saveFailed || "",
       3000,
@@ -326,11 +377,26 @@ const confirmDelete = async () => {
   const script = deletePendingScript.value
   if (!script || deleting.value) return
   deleting.value = true
+  const startedAt = Date.now()
+  const spec = {
+    module: "scriptLauncher" as const,
+    action: "script.delete",
+    title: props.i18n.logDeleteScript || props.i18n.deleteScript || "",
+    target: script.name,
+  }
   try {
-    await deleteScript(script.id)
+    const ok = await deleteScript(script.id)
+    reportOperation(spec, ok
+      ? { outcome: "success", durationMs: Date.now() - startedAt }
+      : { outcome: "failed", error: props.i18n.deleteFailed || "", durationMs: Date.now() - startedAt })
     showMessage(props.i18n.deleteSuccess || "", 2000, "info")
     deleteConfirmVisible.value = false
   } catch (error: unknown) {
+    reportOperation(spec, {
+      outcome: "failed",
+      error: props.i18n.deleteFailed || "",
+      durationMs: Date.now() - startedAt,
+    })
     showMessage(
       getErrorMessage(error) || props.i18n.deleteFailed || "",
       3000,
@@ -349,12 +415,25 @@ const handleImportFile = async (event: Event) => {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   if (!file) return
+  const startedAt = Date.now()
+  const spec = {
+    module: "scriptLauncher" as const,
+    action: "script.import",
+    title: props.i18n.logImportScript || props.i18n.importScript || "",
+    target: file.name,
+  }
   try {
     const content = await file.text()
     await storage.importFileContent(file.name, content)
     await loadScripts()
+    reportOperation(spec, { outcome: "success", durationMs: Math.max(0, Date.now() - startedAt) })
     showMessage(props.i18n.importSuccess || "", 2000, "info")
   } catch (error: unknown) {
+    reportOperation(spec, {
+      outcome: "failed",
+      error: props.i18n.importFailed || "",
+      durationMs: Math.max(0, Date.now() - startedAt),
+    })
     showMessage(getErrorMessage(error) || props.i18n.importFailed || "", 3000, "error")
   } finally {
     input.value = ""

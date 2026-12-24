@@ -46,6 +46,24 @@ export interface GlobalRelationsI18n {
   anchorTextTruncated: string
   /** 反链/提及超限提示（含 {max} 占位符） */
   backlinkTruncated: string
+  /** 操作日志文案：查询全局关系 */
+  logQuery: string
+  /** 操作日志文案：查询某条关系详情 */
+  logQueryDetail: string
+  /** 操作日志文案：打开文档 */
+  logOpenDoc: string
+  /** 操作日志文案：打开文档失败 */
+  logOpenDocFailed: string
+  /** 操作日志目标：全库文档关系 */
+  logTargetAll: string
+  /** 操作日志事实标签：引用方向数 */
+  logFactDirections: string
+  /** 操作日志事实标签：锚文本数 */
+  logFactAnchors: string
+  /** 操作日志事实标签：反链/提及文档数 */
+  logFactBacklinks: string
+  /** 操作日志事实标签：文档 ID */
+  logFactDocId: string
 }
 
 /** 关系中的一方文档（文档级，来自 blocks 表的 content / hpath） */

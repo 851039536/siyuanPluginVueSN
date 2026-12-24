@@ -122,6 +122,7 @@ import {
   formatNumber,
   formatReportPeriod,
 } from "../../utils"
+import { runLoggedOperation } from "@/utils/operationLog"
 import CompareLineChart from "./CompareLineChart.vue"
 import PeriodPicker from "./PeriodPicker.vue"
 
@@ -256,16 +257,28 @@ const mergedBreakdown = computed(() => {
 let reqSeq = 0
 
 async function compare() {
-  if (!props.onGetComparisonData) return
+  const onGetComparisonData = props.onGetComparisonData
+  if (!onGetComparisonData) return
   const seq = ++reqSeq
   loading.value = true
   try {
-    const result = await props.onGetComparisonData(
+    // 显式对比分析：目标只记两个报告期标签，事实只记指标数量
+    const result = await runLoggedOperation({
+      module: "statistics",
+      action: "report.compare",
+      title: i18n.value.logCompare,
+      facts: [{ label: i18n.value.logFactMetrics, value: String(metrics.value.length) }],
+    }, () => onGetComparisonData(
       yearA.value,
       monthA.value || undefined,
       yearB.value,
       monthB.value || undefined,
-    )
+    ), {
+      classifyResult: comparison => ({
+        target: `${formatReportPeriod(comparison.periodA, i18n.value)} vs ${formatReportPeriod(comparison.periodB, i18n.value)}`,
+      }),
+      classifyError: () => ({ error: i18n.value.logCompareFailed || i18n.value.loadError }),
+    })
     // 时序控制：若已有更新的请求发出，丢弃本次过期响应（loading 交由最新请求复位）
     if (seq !== reqSeq) return
     data.value = result

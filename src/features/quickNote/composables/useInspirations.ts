@@ -14,6 +14,7 @@ import {
   computed,
   ref,
 } from "vue"
+import { runLoggedOperation } from "@/utils/operationLog"
 import { splitTags } from "../pureUtils"
 import {
   createPersistGuard,
@@ -37,6 +38,19 @@ export function useInspirations(storage: QuickNoteStorage, i18n: QuickNoteI18n) 
     inspirations: inspirations.value,
   }))
 
+  /** 记录一次灵感写盘结果：失败仍由原 runPersist 守卫提示 */
+  const persistLogged = (
+    action: "quickNote.inspiration.add" | "quickNote.inspiration.update",
+    title: string,
+  ) =>
+    runLoggedOperation({
+      module: "quickNote",
+      action,
+      title,
+    }, persist, {
+      classifyError: () => ({ error: i18n.saveFailed }),
+    })
+
   /**
    * 加载灵感列表
    * @param snapshot 面板挂载时统一读取的数据快照；缺省时自行读取（兼容独立调用）
@@ -59,7 +73,7 @@ export function useInspirations(storage: QuickNoteStorage, i18n: QuickNoteI18n) 
       updatedAt: ts,
     }
     inspirations.value = [item, ...inspirations.value]
-    runPersist(persist)
+    runPersist(() => persistLogged("quickNote.inspiration.add", i18n.logInspirationAdd))
   }
 
   /** 更新灵感内容与标签（patch.tags 为原始字符串，自动拆分） */
@@ -69,7 +83,7 @@ export function useInspirations(storage: QuickNoteStorage, i18n: QuickNoteI18n) 
     item.content = patch.content.trim()
     item.tags = splitTags(patch.tags)
     item.updatedAt = Date.now()
-    runPersist(persist)
+    runPersist(() => persistLogged("quickNote.inspiration.update", i18n.logInspirationUpdate))
   }
 
   /** 删除灵感 */

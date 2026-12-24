@@ -164,4 +164,22 @@ export interface SkillI18n {
   intervalMonths?: string
   /** 未填写分类时的默认分类名 */
   defaultCategory?: string
+  /** 操作日志：保存卡片动词短语 */
+  logSaveCard?: string
+  /** 操作日志：记录闪卡练习动词短语 */
+  logPracticeRecord?: string
+  /** 操作日志：提交复习评分动词短语 */
+  logReviewRate?: string
+  /** 操作日志：事实标签（方式） */
+  logFactMode?: string
+  /** 操作日志：事实标签（答题结果） */
+  logFactAnswer?: string
+  /** 操作日志：事实标签（评分） */
+  logFactRating?: string
+  /** 操作日志：方式值（新建） */
+  logModeCreate?: string
+  /** 操作日志：方式值（编辑） */
+  logModeEdit?: string
+  /** 操作日志：安全失败原因 */
+  logFailed?: string
 }

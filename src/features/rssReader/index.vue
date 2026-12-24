@@ -46,7 +46,7 @@
         <button
           class="rss-toolbar-btn"
           :title="i18n.refreshAll"
-          @click="refreshAllFeeds"
+          @click="refreshAllFeeds()"
         >
           <Icon
             :icon="loadingStatus === 'loading' ? 'mdi:loading' : 'mdi:refresh'"
@@ -222,6 +222,7 @@ import FeedList from "./components/feed/FeedList.vue"
 import SettingsPanel from "./components/settings/SettingsPanel.vue"
 import { useRssReader } from "./composables/useRssReader"
 import { triggerBlobDownload } from "@/utils/domUtils"
+import { runLoggedOperation } from "@/utils/operationLog"
 import { getErrorMessage } from "@/utils/stringUtils"
 
 interface Props {
@@ -334,13 +335,22 @@ function handleGlobalClick() {
 }
 
 // ===== OPML 导入导出 =====
-function handleExportOpml() {
+async function handleExportOpml() {
   const xml = exportOpml()
   if (!xml) {
     showMessage(props.i18n.noFeedsToExport, 2000, "info")
     return
   }
-  triggerBlobDownload(new Blob([xml], { type: "application/xml" }), `rss-subscriptions-${new Date().toISOString().slice(0, 10)}.opml`)
+  const fileName = `rss-subscriptions-${new Date().toISOString().slice(0, 10)}.opml`
+  await runLoggedOperation({
+    module: "rssReader",
+    action: "feed.export",
+    title: props.i18n.logFeedExport || "",
+    target: fileName,
+    facts: [{ label: props.i18n.logFeedCount || "", value: String(feeds.value.length) }],
+  }, () => {
+    triggerBlobDownload(new Blob([xml], { type: "application/xml" }), fileName)
+  })
 }
 
 async function handleImportOpml(xml: string) {

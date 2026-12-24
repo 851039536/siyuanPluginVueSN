@@ -18,6 +18,7 @@ import {
   TimerRegistry,
   type TimerHandle,
 } from "@/utils/timerRegistry"
+import { runLoggedOperation } from "@/utils/operationLog"
 import {
   checkEverythingService,
   searchFiles,
@@ -79,8 +80,9 @@ export function useFileSearch(deps: UseFileSearchDeps) {
   /**
    * 执行搜索。
    * @param forceEmpty 空文件夹模式（追加 `empty:` 语法并跳过大小过滤）
+   * @param explicit 是否为用户显式发起（按钮/回车/空文件夹）；输入防抖与选项重搜不写操作日志
    */
-  const run = async (forceEmpty = false) => {
+  const run = async (forceEmpty = false, explicit = false) => {
     const keyword = query.value.trim()
     if (!keyword && !forceEmpty && !pathFilterActive.value) return
 
@@ -94,7 +96,7 @@ export function useFileSearch(deps: UseFileSearchDeps) {
     state.errorMessage = ""
 
     try {
-      const results = await searchFiles({
+      const searchOptions = {
         // 选项字段与 API 参数同构（SearchOptions 派生自 EverythingSearchOptions），
         // 仅 query 需由纯函数组装；展开避免了逐字段搬运
         ...options,
@@ -111,7 +113,46 @@ export function useFileSearch(deps: UseFileSearchDeps) {
           excludePaths: options.excludePaths,
         }),
         emptyFolders: forceEmpty,
-      }, config)
+      }
+      const search = () => searchFiles(searchOptions, config)
+      // 目标只记服务主机:端口；若 host 被误填为带 userinfo/路径的串，先剥离凭据与查询/片段
+      const serviceLabel = `${config.host}:${config.port}`
+        .replace(/^[a-z][a-z\d+.-]*:\/\//i, "")
+        .replace(/^[^/]*@/, "")
+        .replace(/[/?#][\s\S]*$/, "")
+      // 范围只记生效的过滤条件数量，不记关键词、路径或大小阈值本身
+      const activeFilterCount = [
+        options.matchCase,
+        options.matchWholeWord,
+        options.matchPath,
+        options.regex,
+        options.includePathsEnabled && options.includePaths.length > 0,
+        options.excludePathsEnabled && options.excludePaths.length > 0,
+        options.minSize > 0,
+        options.maxSize > 0,
+      ].filter(Boolean).length
+      // 操作日志只记录显式搜索，且只记范围/命中数：搜索词、路径与结果条目一律不进入日志
+      const results = explicit
+        ? await runLoggedOperation({
+          module: "everythingSearch",
+          action: "fileSearch.query",
+          title: i18n.value.logFileSearch,
+          target: serviceLabel,
+          facts: [
+            {
+              label: i18n.value.logFactMode,
+              value: forceEmpty ? i18n.value.logModeEmptyFolders : i18n.value.logModeKeyword,
+            },
+            { label: i18n.value.logFactMaxResults, value: String(options.maxResults) },
+            { label: i18n.value.logFactFilters, value: String(activeFilterCount) },
+          ],
+        }, search, {
+          classifyResult: found => ({
+            facts: [{ label: i18n.value.logFactHits, value: String(found.length) }],
+          }),
+          classifyError: () => ({ error: i18n.value.logSearchFailed || i18n.value.searchFailed }),
+        })
+        : await search()
 
       if (seq !== searchSeq) return
       // 空文件夹查询模式下排除系统关键路径下的结果，防止误删导致系统异常

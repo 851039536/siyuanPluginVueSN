@@ -63,6 +63,7 @@
  */
 import { computed, ref } from "vue"
 import { Icon } from "@iconify/vue"
+import { reportOperation } from "@/utils/operationLog"
 import { textDiffI18n } from "../utils"
 
 const props = defineProps<{
@@ -138,12 +139,49 @@ const handleDrop = (event: DragEvent) => {
 // 读取文件内容并回传文本与文件名
 const readFile = (file: File) => {
   const reader = new FileReader()
+  const startedAt = Date.now()
   reader.onload = () => {
+    const text = typeof reader.result === "string" ? reader.result : ""
     emit("update:modelValue", reader.result as string)
     emit("update:fileName", file.name)
+    reportOperation({
+      module: "textDiff",
+      action: "textDiff.importFile",
+      title: i18n("logImportFile"),
+      target: file.name,
+      facts: [
+        {
+          label: i18n("logFactPanel"),
+          value: i18n(props.titleKey),
+        },
+        {
+          label: i18n("logFactChars"),
+          value: String(text.length),
+        },
+      ],
+    }, {
+      outcome: "success",
+      durationMs: Date.now() - startedAt,
+    })
   }
   reader.onerror = () => {
     console.error("读取文件失败:", file.name)
+    reportOperation({
+      module: "textDiff",
+      action: "textDiff.importFile",
+      title: i18n("logImportFile"),
+      target: file.name,
+      facts: [
+        {
+          label: i18n("logFactPanel"),
+          value: i18n(props.titleKey),
+        },
+      ],
+    }, {
+      outcome: "failed",
+      error: i18n("logImportFailed"),
+      durationMs: Date.now() - startedAt,
+    })
   }
   reader.readAsText(file)
 }

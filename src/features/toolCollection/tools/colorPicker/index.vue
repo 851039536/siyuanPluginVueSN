@@ -27,7 +27,7 @@
         >
         <button
           class="cp-copy-btn"
-          @click="copy(hexValue)"
+          @click="copy(hexValue, 'HEX')"
         >
           {{ i18n.colorPicker?.copy }}
         </button>
@@ -42,7 +42,7 @@
         >
         <button
           class="cp-copy-btn"
-          @click="copy(rgbString)"
+          @click="copy(rgbString, 'RGB')"
         >
           {{ i18n.colorPicker?.copy }}
         </button>
@@ -57,7 +57,7 @@
         >
         <button
           class="cp-copy-btn"
-          @click="copy(hslString)"
+          @click="copy(hslString, 'HSL')"
         >
           {{ i18n.colorPicker?.copy }}
         </button>
@@ -89,6 +89,8 @@
 import type { Plugin } from "siyuan"
 import { computed, ref } from "vue"
 import { copyToClipboard } from "@/utils/domUtils"
+import { reportOperation } from "@/utils/operationLog"
+import { resolveToolLogI18n } from "../../logLabels"
 import {
   formatHsl,
   formatRgb,
@@ -102,6 +104,7 @@ interface Props {
 }
 
 const props = defineProps<Props>()
+const logT = resolveToolLogI18n(props.i18n)
 
 const hexValue = ref("#e67e22")
 
@@ -126,8 +129,22 @@ const onHexInput = (e: Event) => {
   if (hexToRgb(val)) hexValue.value = val.startsWith("#") ? val : `#${val}`
 }
 
-const copy = (text: string) => {
-  copyToClipboard(text)
+/** 复制某一种颜色格式，结果只记格式名称与成功与否，不记颜色值/剪贴板内容 */
+const copy = async (text: string, format: "HEX" | "RGB" | "HSL") => {
+  const ok = await copyToClipboard(text)
+  reportOperation(
+    {
+      module: "toolCollection",
+      scope: "colorPicker",
+      action: "colorPicker.copy",
+      title: logT.colorPicker.copyTitle,
+      facts: [{ label: logT.common.mode, value: format }],
+    },
+    {
+      outcome: ok ? "success" : "failed",
+      error: ok ? undefined : logT.colorPicker.copyFailed,
+    },
+  )
 }
 </script>
 

@@ -8,6 +8,7 @@ import {
 } from "siyuan"
 import { emitCustomEvent } from "@/utils/eventBus"
 import { getIconHTML } from "@/utils/iconHelper"
+import { runLoggedOperation } from "@/utils/operationLog"
 import {
   CONSTANTS,
   deriveKey,
@@ -118,17 +119,37 @@ export class Encryption {
     }
 
     try {
-      const key = await this.getOrDeriveKey(this.password)
-      const encrypted = await encryptText(validation.text, key)
-      const replacedText = CONSTANTS.ENCRYPTED_WRAPPER(encrypted)
+      await runLoggedOperation({
+        module: "encryption",
+        action: "encryption.encrypt",
+        title: this.plugin.i18n.encryptionLogEncryptTitle || "加密选中文本",
+        facts: [
+          {
+            label: this.plugin.i18n.encryptionLogFactAlgorithm || "算法",
+            value: "AES-256-GCM",
+          },
+          {
+            label: this.plugin.i18n.encryptionLogFactChars || "字符数",
+            value: String(validation.text.length),
+          },
+        ],
+      }, async () => {
+        const key = await this.getOrDeriveKey(this.password)
+        const encrypted = await encryptText(validation.text, key)
+        const replacedText = CONSTANTS.ENCRYPTED_WRAPPER(encrypted)
 
-      const currentSelection = window.getSelection()
-      if (currentSelection) {
-        currentSelection.removeAllRanges()
-        currentSelection.addRange(validation.range)
-      }
+        const currentSelection = window.getSelection()
+        if (currentSelection) {
+          currentSelection.removeAllRanges()
+          currentSelection.addRange(validation.range)
+        }
 
-      await this.replaceSelectedText(replacedText)
+        await this.replaceSelectedText(replacedText)
+      }, {
+        classifyError: () => ({
+          error: this.plugin.i18n.encryptionLogEncryptFailed || "加密选中文本失败",
+        }),
+      })
       showMessage(this.plugin.i18n.encryptSuccess, 2000, "info")
     } catch (_error) {
       await this.showError(this.plugin.i18n.encryptFailed)
@@ -227,14 +248,35 @@ export class Encryption {
    */
   public async replaceCurrentText(decryptedText: string) {
     if (!this.pendingRange) return
+    const pendingRange = this.pendingRange
 
     try {
-      const currentSelection = window.getSelection()
-      if (currentSelection) {
-        currentSelection.removeAllRanges()
-        currentSelection.addRange(this.pendingRange)
-      }
-      await this.replaceSelectedText(decryptedText)
+      await runLoggedOperation({
+        module: "encryption",
+        action: "encryption.replace",
+        title: this.plugin.i18n.encryptionLogReplaceTitle || "替换为解密文本",
+        facts: [
+          {
+            label: this.plugin.i18n.encryptionLogFactAlgorithm || "算法",
+            value: "AES-256-GCM",
+          },
+          {
+            label: this.plugin.i18n.encryptionLogFactChars || "字符数",
+            value: String(decryptedText.length),
+          },
+        ],
+      }, async () => {
+        const currentSelection = window.getSelection()
+        if (currentSelection) {
+          currentSelection.removeAllRanges()
+          currentSelection.addRange(pendingRange)
+        }
+        await this.replaceSelectedText(decryptedText)
+      }, {
+        classifyError: () => ({
+          error: this.plugin.i18n.encryptionLogReplaceFailed || "替换为解密文本失败",
+        }),
+      })
       showMessage(
         this.plugin.i18n.replaceSuccess,
         2000,

@@ -8,6 +8,10 @@ import type {
   HexColor,
   ThemeColorScheme,
 } from "./types"
+import enUS from "@/i18n/en_US/themeColor.json"
+import zhCN from "@/i18n/zh_CN/themeColor.json"
+import { reportOperation } from "@/utils/operationLog"
+import { TimerRegistry, type TimerHandle } from "@/utils/timerRegistry"
 
 export type {
   HexColor,
@@ -24,6 +28,89 @@ const THEME_CSS_VARIABLES = [
 ] as const
 
 type ThemeCssVariable = typeof THEME_CSS_VARIABLES[number]
+
+/** 最近一次设置保存事件的时间：区分用户改色与启动/外部刷新带来的被动重应用 */
+let lastSettingsSavedAt = 0
+if (typeof window !== "undefined") {
+  window.addEventListener("settingsUpdated", () => {
+    lastSettingsSavedAt = Date.now()
+  })
+}
+
+/** 用户持续改色时，同一窗口内的多次实际应用合并为一条操作日志 */
+const THEME_APPLY_LOG_COALESCE_MS = 400
+const applyLogTimers = new TimerRegistry()
+let applyLogTimer: TimerHandle | null = null
+let pendingThemeLog:
+  | { kind: "apply", schemeId: string, primary: string, modeDark: boolean }
+  | { kind: "remove" }
+  | null = null
+
+/** 当前界面语言下的主题色文案（主题色模块不持有 plugin 实例，按思源 <html lang> 选择中/英文） */
+function getThemeColorI18n(): Record<string, string> {
+  if (typeof document === "undefined") return zhCN.themeColor
+  const html = document.documentElement
+  const rawLang = html.getAttribute("lang")
+    || html.getAttribute("data-lang")
+    || (typeof navigator !== "undefined" ? navigator.language : "")
+  return rawLang.toLowerCase().startsWith("zh") ? zhCN.themeColor : enUS.themeColor
+}
+
+function isUserThemeChange(): boolean {
+  return Date.now() - lastSettingsSavedAt <= 1000
+}
+
+/** 重排合并计时器：窗口内最后一次实际应用/恢复的结果才落一条日志 */
+function scheduleThemeLogEntry(entry: NonNullable<typeof pendingThemeLog>): void {
+  pendingThemeLog = entry
+  if (applyLogTimer !== null) applyLogTimers.clear(applyLogTimer)
+  applyLogTimer = applyLogTimers.setTimeout(() => {
+    applyLogTimer = null
+    const pending = pendingThemeLog
+    pendingThemeLog = null
+    if (!pending) return
+    const i18n = getThemeColorI18n()
+    if (pending.kind === "remove") {
+      reportOperation({
+        module: "themeColor",
+        action: "theme.remove",
+        title: i18n.logRemove || "恢复默认主题色",
+      }, { outcome: "success" })
+      return
+    }
+    const customLabel = i18n.custom || "自定义"
+    const target = pending.schemeId === "custom"
+      ? `${customLabel} ${pending.primary}`
+      : i18n[pending.schemeId] || pending.primary
+    reportOperation({
+      module: "themeColor",
+      action: "theme.apply",
+      title: i18n.logApply || "应用主题色",
+      target,
+      facts: [{
+        label: i18n.logFactMode || "模式",
+        value: pending.modeDark ? (i18n.logModeDark || "深色") : (i18n.logModeLight || "浅色"),
+      }],
+    }, { outcome: "success" })
+  }, THEME_APPLY_LOG_COALESCE_MS)
+}
+
+/** 实际应用主题色后记录结果；启动加载等被动应用不记录，短时间连续改色只记最终一次 */
+function scheduleThemeApplyLog(schemeId: string | undefined, primary: string): void {
+  if (!isUserThemeChange()) return
+  scheduleThemeLogEntry({
+    kind: "apply",
+    schemeId: typeof schemeId === "string" ? schemeId : "",
+    primary,
+    modeDark: isDarkMode(),
+  })
+}
+
+/** 用户关闭/切换主题色时旧实例恢复默认变量；若紧接着注册了新方案，会被上面的 apply 覆盖 */
+function scheduleThemeRemoveLog(): void {
+  if (!isUserThemeChange()) return
+  scheduleThemeLogEntry({ kind: "remove" })
+}
 
 /** 将 #RRGGBB 格式转为 "R, G, B" 格式的 RGB 字符串 */
 function hexToRgb(hex: string): string {
@@ -187,6 +274,7 @@ export function registerThemeColor(schemeId?: ThemeColorSchemeId | string, custo
   const scheme = resolveThemeScheme(schemeId, customColor)
   const previous = getPreviousThemeValues()
   applyTheme(scheme)
+  scheduleThemeApplyLog(schemeId, resolvePrimaryColor(scheme))
 
   // 监听思源亮/暗模式切换，自动重应用当前主题色
   const observer = new MutationObserver(() => {
@@ -201,6 +289,7 @@ export function registerThemeColor(schemeId?: ThemeColorSchemeId | string, custo
     destroy: () => {
       observer.disconnect()
       restoreThemeValues(previous)
+      scheduleThemeRemoveLog()
     },
   }
 }

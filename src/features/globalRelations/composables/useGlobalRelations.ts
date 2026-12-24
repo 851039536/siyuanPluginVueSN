@@ -19,6 +19,7 @@ import {
   type IRefFile,
 } from "@/api"
 import { openBlock } from "@/utils/domUtils"
+import { reportOperation, runLoggedOperation } from "@/utils/operationLog"
 import { escapeSql } from "@/utils/sqlHelpers"
 import { getErrorMessage } from "@/utils/stringUtils"
 import {
@@ -267,20 +268,46 @@ export function useGlobalRelations(
 
   /**
    * 刷新全局关系列表与统计（两条聚合 SQL 并行）
+   * @param explicit 是否为用户显式查询（刷新按钮）；面板打开时的自动加载不写操作日志
    */
-  async function refresh(): Promise<void> {
+  async function refresh(explicit = false): Promise<void> {
     const seq = ++requestSeq
     loading.value = true
     error.value = ""
-    try {
+    const runQuery = async (): Promise<GlobalRelationStats | null> => {
       const [pairs, nextStats] = await Promise.all([
         queryRelationPairs(),
         queryRelationStats(),
       ])
-      if (seq !== requestSeq) return
+      if (seq !== requestSeq) return null
       rows.value = pairs.rows
       truncated.value = pairs.truncated
       stats.value = nextStats
+      return nextStats
+    }
+    try {
+      if (explicit) {
+        await runLoggedOperation({
+          module: "globalRelations",
+          action: "relations.query",
+          title: i18n.logQuery,
+          target: i18n.logTargetAll,
+        }, runQuery, {
+          classifyResult: result => result
+            ? {
+              facts: [
+                { label: i18n.totalRelations, value: String(result.total) },
+                { label: i18n.involvedDocs, value: String(result.docs) },
+                { label: i18n.bidirectionalCount, value: String(result.bidirectional) },
+                { label: i18n.unidirectionalCount, value: String(result.unidirectional) },
+              ],
+            }
+            : undefined,
+          classifyError: () => ({ error: i18n.loadFailed }),
+        })
+      } else {
+        await runQuery()
+      }
     } catch (e: unknown) {
       if (seq !== requestSeq) return
       error.value = getErrorMessage(e) || i18n.loadFailed
@@ -304,8 +331,15 @@ export function useGlobalRelations(
     if (row.detailsLoading || row.directions) return
     row.detailsLoading = true
     row.detailsFailed = false
+    // 显式查询某条关系的详情：目标用双方文档标题（无标题时用不透明 ID），事实只记明细数量
+    const relationTarget = `${row.docA.name || row.docA.id} ↔ ${row.docB.name || row.docB.id}`
     try {
-      const loaded = await Promise.all(
+      const loaded = await runLoggedOperation({
+        module: "globalRelations",
+        action: "relations.detail",
+        title: i18n.logQueryDetail,
+        target: relationTarget,
+      }, () => Promise.all(
         buildDirectionSeeds(row).map(async (seed) => {
           const [anchors, backlinks] = await Promise.all([
             queryDirectionAnchorTexts(seed.from.id, seed.to.id),
@@ -313,7 +347,22 @@ export function useGlobalRelations(
           ])
           return { ...seed, ...anchors, ...backlinks }
         }),
-      )
+      ), {
+        classifyResult: directions => ({
+          facts: [
+            { label: i18n.logFactDirections, value: String(directions.length) },
+            {
+              label: i18n.logFactAnchors,
+              value: String(directions.reduce((sum, item) => sum + item.anchorTexts.length, 0)),
+            },
+            {
+              label: i18n.logFactBacklinks,
+              value: String(directions.reduce((sum, item) => sum + item.backlinkDocs.length, 0)),
+            },
+          ],
+        }),
+        classifyError: () => ({ error: i18n.loadDetailFailed }),
+      })
       row.directions = loaded
       // 注意：空结果不是失败 —— 「无锚文本」「无反链」由模板的专门空态文案承载，
       // 只有请求真的抛错才置 detailsFailed。
@@ -325,11 +374,41 @@ export function useGlobalRelations(
     }
   }
 
-  /**
-   * 跳转打开文档（复用统一入口 @/utils/domUtils 的 openBlock）
-   */
+  /** 从已加载的关系行/方向明细里反查文档标题（找不到返回空串，由调用方回退到 ID） */
+  function resolveDocTitle(docId: string): string {
+    if (!docId) return ""
+    for (const row of rows.value) {
+      if (row.docA.id === docId) return row.docA.name
+      if (row.docB.id === docId) return row.docB.name
+      for (const direction of row.directions ?? []) {
+        if (direction.from.id === docId) return direction.from.name
+        if (direction.to.id === docId) return direction.to.name
+        for (const doc of direction.backlinkDocs) {
+          if (doc.id === docId) return doc.name
+        }
+      }
+    }
+    return ""
+  }
+
+  /** 跳转打开文档（复用统一入口 @/utils/domUtils 的 openBlock），只记文档标题/ID */
   function openDoc(docId: string): void {
-    openBlock(docId)
+    if (!docId) return
+    const title = resolveDocTitle(docId)
+    const spec = {
+      module: "globalRelations" as const,
+      action: "relations.openDoc",
+      title: i18n.logOpenDoc,
+      target: title || docId,
+      facts: [{ label: i18n.logFactDocId, value: docId }],
+    }
+    try {
+      openBlock(docId)
+      reportOperation(spec, { outcome: "success" })
+    } catch (error) {
+      reportOperation(spec, { outcome: "failed", error: i18n.logOpenDocFailed })
+      throw error
+    }
   }
 
   return {

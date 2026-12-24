@@ -12,6 +12,64 @@
     "keyhint": "↑↓←→ switch · Ctrl+N jump",
     "openFloatingWindow": "Open in floating window"
   },
+  "toolCollectionLog": {
+    "common": {
+      "mode": "Mode",
+      "count": "Count",
+      "failed": "Operation failed"
+    },
+    "deepSeekCost": {
+      "queryTitle": "Query DeepSeek balance",
+      "balanceCount": "Balance currencies",
+      "modelCount": "Models",
+      "partial": "Some data failed to load"
+    },
+    "wordQuery": {
+      "queryTitle": "Look up word",
+      "modeManual": "Manual",
+      "modeAuto": "Auto",
+      "cancelled": "Query cancelled"
+    },
+    "jsonFormatter": {
+      "runTitle": "Process JSON text",
+      "modeFormat": "Format",
+      "modeMinify": "Minify",
+      "modeValidate": "Validate",
+      "invalid": "Invalid JSON"
+    },
+    "regexTester": {
+      "matchTitle": "Run regex match",
+      "matchCount": "Matches",
+      "flags": "Flags",
+      "noFlags": "None",
+      "invalid": "Invalid regular expression"
+    },
+    "colorPicker": {
+      "copyTitle": "Copy color value",
+      "copyFailed": "Copy failed"
+    },
+    "base64Image": {
+      "encodeTitle": "Encode image to Base64",
+      "encodeMode": "Image → Base64",
+      "outputFormat": "Output format",
+      "outputSize": "Output size",
+      "encodeFailed": "Image conversion failed"
+    },
+    "unitConverter": {
+      "convertTitle": "Convert units",
+      "modeUnit": "Physical units",
+      "modeBase": "Radix",
+      "modeAscii": "ASCII",
+      "invalid": "Conversion failed: invalid or empty input"
+    },
+    "timeConverter": {
+      "convertTitle": "Convert time",
+      "inputType": "Input type"
+    },
+    "pdfViewer": {
+      "openTitle": "Open PDF preview"
+    }
+  },
   "pdfViewer": {
     "title": "PDF Viewer",
     "dropHint": "Drop PDF file here",

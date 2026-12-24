@@ -19,6 +19,7 @@ import {
 import { isThemeColorSchemeId } from "@/features/themeColor"
 import { emitCustomEvent } from "@/utils/eventBus"
 import { replaceTopBarIcon } from "@/utils/iconHelper"
+import { type OperationLogFact, runLoggedOperation } from "@/utils/operationLog"
 import { createModalVueApp } from "@/utils/vueAppHelper"
 import AiSettingsPanel from "../components/AiSettingsPanel.vue"
 import SuperPanelPanel from "../index.vue"
@@ -94,6 +95,24 @@ const ACTION_EVENT_MAP: Record<
   openIdeaGenerator: { event: "openIdeaGenerator" },
   // 监听方：App.vue（转调 __aiContentGenerator.open()）
   openAIContentGenerator: { event: "openAIContentGenerator" },
+}
+
+/** 统计本次保存提交的字段中实际相对当前配置发生变化的键数（不记录任何配置值） */
+function countChangedSettingKeys(
+  previous: Record<string, unknown> | undefined,
+  fields: Partial<PluginSettings>,
+): number {
+  const source = previous || {}
+  return Object.keys(fields).filter((key) => {
+    const before = source[key]
+    const next = (fields as Record<string, unknown>)[key]
+    if (Object.is(before, next)) return false
+    try {
+      return JSON.stringify(before) !== JSON.stringify(next)
+    } catch {
+      return true
+    }
+  }).length
 }
 
 /**
@@ -235,6 +254,12 @@ export class SuperPanelManager {
   private _updatePluginSettings(
     fields: Partial<PluginSettings>,
     successMsg?: string,
+    log?: {
+      action: string
+      title: string
+      target?: string
+      facts?: OperationLogFact[]
+    },
   ): Promise<boolean> {
     // 合并必须发生在排到队首之后：否则并发调用都会基于同一份旧设置计算，先完成的写入被后完成的覆盖
     return this.runExclusive(async () => {
@@ -243,7 +268,46 @@ export class SuperPanelManager {
         ...pluginSample.settings,
         ...fields,
       }
-      const success = await pluginSample.updateSettings(newSettings)
+      // 一次保存请求只记一条结果：只记变更键数/项目数，不落任何配置值（密钥、端点等均不外泄）
+      const i18n = this.logI18n()
+      const safeSaveFailed = (this.plugin.i18n as any).saveFailed || "保存失败"
+      const facts: OperationLogFact[] = [
+        {
+          label: i18n.logFactChangedKeys || "变更项",
+          value: String(countChangedSettingKeys(pluginSample.settings, fields)),
+        },
+        ...(log?.facts || []),
+      ]
+      // AI 配置档案以整组列表保存，额外记录档案数量（不展开档案内容）
+      if (Array.isArray(fields.aiProfiles)) {
+        facts.push({
+          label: i18n.logFactProfileCount || "配置档案",
+          value: String(fields.aiProfiles.length),
+        })
+      }
+      const spec = {
+        module: "superPanel" as const,
+        action: log?.action || "settings.save",
+        title: log?.title || i18n.logSaveSettings || "保存超级面板设置",
+        target: log?.target,
+        facts,
+      }
+      // updateSettings 以布尔值表达失败；转成内部异常交给 runLoggedOperation 归类为 failed 后再还原
+      const saveFailedMarker = {}
+      let success = false
+      try {
+        success = await runLoggedOperation(spec, async () => {
+          const saved = await pluginSample.updateSettings(newSettings)
+          if (!saved) throw saveFailedMarker
+          return true
+        }, {
+          // 配置可能含密钥；失败原因只使用模块已翻译的安全文案
+          classifyError: () => ({ error: safeSaveFailed }),
+        })
+      } catch (error) {
+        if (error !== saveFailedMarker) throw error
+        success = false
+      }
       if (success) {
         if (this.reactiveSettings) {
           Object.assign(this.reactiveSettings, fields)
@@ -253,13 +317,18 @@ export class SuperPanelManager {
         }
       } else {
         showMessage(
-          (this.plugin.i18n as any).saveFailed || "保存失败",
+          safeSaveFailed,
           3000,
           "error",
         )
       }
       return success
     })
+  }
+
+  /** superPanel 命名空间文案（日志标题/事实标签与界面共用同一 i18n 分片） */
+  private logI18n(): Record<string, string> {
+    return ((this.plugin.i18n as any).superPanel ?? {}) as Record<string, string>
   }
 
   private handleFeatureAction(action: string) {
@@ -289,6 +358,11 @@ export class SuperPanelManager {
         aiProfiles: profiles,
       },
       message,
+      {
+        action: "aiProfiles.save",
+        title: this.logI18n().logSaveAiProfiles || "保存 AI 配置档案",
+        target: this.logI18n().aiProfileTitle || "配置档案",
+      },
     )
   }
 
@@ -311,30 +385,66 @@ export class SuperPanelManager {
         aiEnableThinking: aiSettings.enableThinking,
       },
       (this.plugin.i18n as any).superPanel?.aiSettingsSavedMsg || "AI配置已保存",
+      {
+        action: "aiSettings.save",
+        title: this.logI18n().logSaveAiSettings || "保存 AI 配置",
+        target: this.logI18n().aiSettings || "AI大模型配置",
+      },
     )
   }
 
   private async handleToggleFeature(featureId: string, enabled: boolean) {
     const settingKey = featureIdToSettingKey(featureId)
-    await this._updatePluginSettings({
-      [settingKey]: enabled,
-    } as Partial<PluginSettings>)
+    const i18n = this.logI18n()
+    await this._updatePluginSettings(
+      {
+        [settingKey]: enabled,
+      } as Partial<PluginSettings>,
+      undefined,
+      {
+        action: "feature.toggle",
+        title: i18n.logToggleFeature || "切换功能开关",
+        target: featureId,
+        facts: [{
+          label: i18n.logFactFeatureState || "状态",
+          value: enabled
+            ? (i18n.logEnabled || "已启用")
+            : (i18n.logDisabled || "已禁用"),
+        }],
+      },
+    )
   }
 
   private async handleSelectFeature(featureId: string, value: string) {
     if (featureId === "themeColor" && isThemeColorSchemeId(value)) {
-      await this._updatePluginSettings({
-        themeColorScheme: value,
-      })
+      await this._updatePluginSettings(
+        {
+          themeColorScheme: value,
+        },
+        undefined,
+        {
+          action: "settings.save",
+          title: this.logI18n().logSaveSettings || "保存超级面板设置",
+          target: featureId,
+        },
+      )
     }
   }
 
   private async handleColorChange(featureId: string, value: string) {
     if (featureId === "themeColor" && /^#[\da-f]{6}$/i.test(value)) {
-      await this._updatePluginSettings({
-        themeColorScheme: "custom",
-        customThemeColor: value.toLowerCase(),
-      })
+      await this._updatePluginSettings(
+        {
+          themeColorScheme: "custom",
+          customThemeColor: value.toLowerCase(),
+        },
+        undefined,
+        {
+          action: "settings.save",
+          title: this.logI18n().logSaveSettings || "保存超级面板设置",
+          target: featureId,
+        },
+      )
     }
   }
 

@@ -24,6 +24,14 @@
     "queryFlashcard": "Query Flashcard",
     "noFlashcards": "No flashcard data",
     "cardNotFound": "Card not found",
-    "queryFailed": "Query failed"
+    "queryFailed": "Query failed",
+    "logTranslateTitle": "Translate and replace selected text",
+    "logFactDirection": "Direction",
+    "logTranslateDirection": "English to Chinese",
+    "logFactSourceChars": "Source characters",
+    "logFactResultChars": "Translated characters",
+    "logCopyTitle": "Copy selected text",
+    "logCopyFailed": "Failed to copy selected text",
+    "logFactChars": "Characters"
   }
 }

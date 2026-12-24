@@ -229,6 +229,18 @@
     "decryptAndPlay": "Decrypt and play",
     "processing": "Processing...",
     "cancelDownload": "Cancel download",
-    "cancellingDownload": "Cancelling..."
+    "cancellingDownload": "Cancelling...",
+    "logFactTotal": "Count",
+    "logFactSuccess": "Succeeded",
+    "logFactFailed": "Failed",
+    "logFactInputs": "Input files",
+    "logFactOutput": "Output file",
+    "logFactFormat": "Format",
+    "logFactWarnings": "Warnings",
+    "logEncryptFailed": "Video encryption did not complete",
+    "logDecryptFailed": "Video decryption did not complete",
+    "logMergeFailed": "Video merge did not complete",
+    "logCompressFailed": "Video compression did not complete",
+    "logDownloadFailed": "Video download did not complete"
   }
 }

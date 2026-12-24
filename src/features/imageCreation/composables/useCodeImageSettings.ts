@@ -12,6 +12,7 @@ import {
 } from "vue"
 import { showMessage } from "siyuan"
 import { getFile, putFile } from "@/api"
+import { runLoggedOperation } from "@/utils/operationLog"
 import { fileToDataUrl } from "../utils/coverHtml"
 import {
   BG_IMAGE_ALLOWED_EXTENSIONS,
@@ -109,12 +110,26 @@ export function useCodeImageSettings(plugin: Plugin, i18n: ImageCreationI18n): C
       return
     }
     try {
-      const path = `data/storage/petal/${plugin.name}/codeimage/bg-${Date.now()}.${ext}`
-      await putFile(path, false, file)
-      settings.value.bgImagePath = path
-      bgImageDataUrl.value = await fileToDataUrl(file)
-      // 背景图关键操作立即落盘（不等防抖）
-      void storage.codeImage.save(settings.value)
+      // 审计边界：类型校验通过后，包住背景图写入与设置更新一次。
+      // 只记原始文件名与格式，不记图片内容 / dataURL。
+      await runLoggedOperation(
+        {
+          module: "imageCreation",
+          action: "codeImage.uploadBg",
+          title: i18n.logUploadBgImage || i18n.bgImageUpload,
+          target: file.name,
+          facts: [{ label: i18n.logFactFormat, value: ext.toUpperCase() }],
+        },
+        async () => {
+          const path = `data/storage/petal/${plugin.name}/codeimage/bg-${Date.now()}.${ext}`
+          await putFile(path, false, file)
+          settings.value.bgImagePath = path
+          bgImageDataUrl.value = await fileToDataUrl(file)
+          // 背景图关键操作立即落盘（不等防抖）
+          void storage.codeImage.save(settings.value)
+        },
+        { classifyError: () => ({ error: i18n.msgBgImageUploadFailed }) },
+      )
     } catch (error) {
       console.error("背景图上传失败:", error)
       showMessage(i18n.msgBgImageUploadFailed, 3000, "error")

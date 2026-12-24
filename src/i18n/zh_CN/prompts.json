@@ -55,7 +55,12 @@
       "clickCopyAria": "点击复制",
       "categoryColor": "分类颜色",
       "categoryNav": "分类导航",
-      "limitReached": "已达数量上限，请先删除部分条目"
+      "limitReached": "已达数量上限，请先删除部分条目",
+      "logAddPrompt": "新增提示词",
+      "logUpdatePrompt": "更新提示词",
+      "logDeletePrompt": "删除提示词",
+      "logCopyPrompt": "复制提示词内容",
+      "logDeleteFailed": "删除提示词失败"
     }
   }
 }

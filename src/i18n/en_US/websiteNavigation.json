@@ -33,7 +33,9 @@
     "urlCopied": "URL copied",
     "copyFailed": "Copy failed",
     "defaultBadge": "Default",
-    "uncategorized": "Uncategorized"
+    "uncategorized": "Uncategorized",
+    "logAddCategory": "Add category",
+    "logRemoveCategory": "Delete category"
   },
   "enableWebsiteNavigation": "Enable Website Navigation",
   "enableWebsiteNavigationDesc": "Manage frequently-used website links with categories and quick access"

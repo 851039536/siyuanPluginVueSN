@@ -284,6 +284,10 @@
     "refUnit": "{count}引用",
     "unpublishedPlatforms": "未发布平台",
     "allPublished": "全部已发布",
-    "viewAttrs": "查看属性"
+    "viewAttrs": "查看属性",
+    "logAnalyze": "分析文档统计",
+    "logQueryDocs": "查询文档列表",
+    "logFactDocs": "文档总数",
+    "logFactHits": "命中文档"
   }
 }

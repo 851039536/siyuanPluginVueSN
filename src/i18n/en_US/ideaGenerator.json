@@ -33,6 +33,8 @@
     "guideRestart": "Restart",
     "guideEmptyTopic": "Please enter a topic",
     "guideDirectionsLoading": "Generating directions...",
+    "logDirections": "Generate idea directions",
+    "logResultCount": "Results",
     "category": {
       "desktopTool": "Desktop Tools",
       "cliScript": "CLI Scripts",

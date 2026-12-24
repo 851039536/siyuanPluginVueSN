@@ -9,6 +9,14 @@ export const FILE_SLOTS = [
   fileSlot("core.featureFlags", ["core"], "feature-flags.json", "功能开关快照", {
     notes: "由 plugin-settings 派生；旧实现因 dataDir 为空从未落盘，已修复为启动时解析真实目录",
   }),
+  fileSlot("operationLog.history", ["operationLog"], "operation-log", "操作日志", {
+    growth: true,
+    sensitive: true,
+    exportable: false,
+    resettable: false,
+    restorable: false,
+    notes: "NDJSON 按段追加，保留最多 30 天／8 段／8 MiB；含操作目标名称与路径，不清空、不还原，清空只经操作日志页面",
+  }),
   fileSlot("gitPush.index", ["gitPush"], "git-push-index", "提交索引目录", {
     growth: true,
     restorable: true,

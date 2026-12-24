@@ -89,6 +89,8 @@ export interface IdeaGeneratorI18n {
   guideRestart?: string
   guideEmptyTopic?: string
   guideDirectionsLoading?: string
+  logDirections?: string
+  logResultCount?: string
 }
 
 export const TAB_TYPE = "idea-generator-tab"

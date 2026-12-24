@@ -79,6 +79,15 @@ export const DEFAULT_I18N: Required<SkillI18n> = {
   intervalDays: "{n}天后",
   intervalMonths: "{n}个月后",
   defaultCategory: "默认",
+  logSaveCard: "保存技能卡片",
+  logPracticeRecord: "记录闪卡练习",
+  logReviewRate: "提交复习评分",
+  logFactMode: "方式",
+  logFactAnswer: "答题结果",
+  logFactRating: "评分",
+  logModeCreate: "新建",
+  logModeEdit: "编辑",
+  logFailed: "操作失败",
 }
 
 export function useI18n(i18n: SkillI18n | undefined) {

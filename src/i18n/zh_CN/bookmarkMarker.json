@@ -32,5 +32,8 @@
   "msgRulesUpdated": "标记规则已更新",
   "msgIntervalUpdated": "更新间隔已修改",
   "previewLabel": "预览：",
-  "unnamed": "未命名"
+  "unnamed": "未命名",
+  "logBookmarkSaveSettings": "保存书签标记设置",
+  "logBookmarkRuleCount": "规则数",
+  "logBookmarkSaveFailed": "保存书签标记设置失败"
 }

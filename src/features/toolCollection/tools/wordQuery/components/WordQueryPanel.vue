@@ -8,7 +8,7 @@
           v-model="searchWord"
           class="search-input"
           :placeholder="i18n.enterWordPlaceholder || '输入单词或词语，2秒后自动查询...'"
-          @keydown.enter="handleQuery"
+          @keydown.enter="handleQuery('manual')"
         />
         <Button
           class="query-btn"
@@ -16,7 +16,7 @@
           size="small"
           :disabled="isLoading"
           :loading="isLoading"
-          @click="handleQuery"
+          @click="handleQuery('manual')"
         >
           <IconWrapper
             name="search"

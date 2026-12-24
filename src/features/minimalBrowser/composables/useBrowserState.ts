@@ -3,6 +3,7 @@
  * 维护地址栏/历史栈/收藏数据/主页设置，供 Toolbar/FavoritesSidebar/SettingsDialog 共享
  */
 import type { Plugin } from "siyuan"
+import { reportOperation } from "@/utils/operationLog"
 import { getSharedWebsiteStorage } from "@/utils/sharedStorage/websiteStorage"
 import type {
   WebsiteCategory,
@@ -174,6 +175,18 @@ export function resolveBrowsableUrl(input: string): string | null {
   }
 }
 
+/** 日志安全目标：只保留协议、主机与路径（不含 userinfo、查询串、片段） */
+export function safeUrlLabel(input: string): string {
+  const resolved = resolveBrowsableUrl(input)
+  if (!resolved) return ""
+  try {
+    const parsed = new URL(resolved)
+    return `${parsed.protocol}//${parsed.host}${parsed.pathname}`
+  } catch {
+    return ""
+  }
+}
+
 /** 提取 hostname 作为标题兜底 */
 export function hostnameOf(url: string): string {
   try {
@@ -194,14 +207,26 @@ function loadFrame(url: string) {
   return true
 }
 
-/** 导航到指定地址（更新地址栏 + 触发 iframe 加载） */
-export function navigate(url: string) {
+/**
+ * 导航到指定地址（更新地址栏 + 触发 iframe 加载）。
+ * 传入 logTitle 表示用户显式导航，加载成功后写一条操作日志；启动时自动加载主页不传，不记。
+ */
+export function navigate(url: string, logTitle?: string) {
   const resolved = resolveBrowsableUrl(url)
   if (!resolved) return false
   // 截断前进分支后追加新地址
   historyStack.value = [...historyStack.value.slice(0, historyIndex.value + 1), resolved]
   historyIndex.value = historyStack.value.length - 1
-  return loadFrame(resolved)
+  const loaded = loadFrame(resolved)
+  if (loaded && logTitle) {
+    reportOperation({
+      module: "minimalBrowser",
+      action: "browser.navigate",
+      title: logTitle,
+      target: safeUrlLabel(resolved),
+    }, { outcome: "success" })
+  }
+  return loaded
 }
 
 /** 后退 */

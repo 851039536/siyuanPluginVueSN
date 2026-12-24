@@ -9,6 +9,7 @@
         label="INPUT"
         placeholder="请输入要转换的文本"
         :rows="3"
+        @change="commitText"
       />
       <div
         v-if="asciiResult"
@@ -30,6 +31,7 @@
         label="INPUT"
         placeholder="请输入ASCII码，用空格或逗号分隔"
         :rows="3"
+        @change="commitAscii"
       />
       <div
         v-if="textResult"
@@ -100,6 +102,11 @@ import {
   ref,
 } from "vue"
 import Input from "@/components/Input.vue"
+
+const emit = defineEmits<{
+  /** 用户显式提交换算后上报（不逐键上报）；count 为本次转换得到的字符/编码个数 */
+  commit: [payload: { ok: boolean, count: number }]
+}>()
 
 const ASCII_MAX = 127
 const textInput = ref("")
@@ -188,6 +195,31 @@ function getCharForDisplay(code: number): string {
   if (code < 32) return CONTROL_CHARS[code] || ""
   if (code === ASCII_MAX) return "DEL"
   return String.fromCharCode(code)
+}
+
+/** 文本 → ASCII：提交后有编码输出才算成功，count 为字符数 */
+function commitText() {
+  const ok = asciiResult.value !== ""
+  emit("commit", {
+    ok,
+    count: ok ? Array.from(textInput.value).length : 0,
+  })
+}
+
+/** ASCII → 文本：提交后有文本输出才算成功，count 为有效编码个数 */
+function commitAscii() {
+  const ok = textResult.value !== ""
+  const validCount = asciiInput.value
+    .split(/[\s,]+/)
+    .filter((code) => {
+      const n = Number.parseInt(code.trim(), 10)
+      return !Number.isNaN(n) && n >= 0 && n <= ASCII_MAX
+    })
+    .length
+  emit("commit", {
+    ok,
+    count: ok ? validCount : 0,
+  })
 }
 </script>
 

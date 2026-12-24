@@ -284,6 +284,10 @@
     "refUnit": "{count} refs",
     "unpublishedPlatforms": "Not published to",
     "allPublished": "All published",
-    "viewAttrs": "View attributes"
+    "viewAttrs": "View attributes",
+    "logAnalyze": "Analyze document statistics",
+    "logQueryDocs": "Query document list",
+    "logFactDocs": "Total documents",
+    "logFactHits": "Matched documents"
   }
 }

@@ -93,7 +93,17 @@
     "selectCategory": "分类",
     "neverRun": "未运行",
     "close": "关闭",
-    "customCategory": "自定义分类"
+    "customCategory": "自定义分类",
+    "logRunScript": "运行脚本",
+    "logSaveScript": "保存脚本",
+    "logDeleteScript": "删除脚本",
+    "logRunMode": "运行方式",
+    "logRunModeMonitor": "内置监听",
+    "logRunModeExternal": "系统默认程序",
+    "logOperation": "操作",
+    "logCreate": "新建",
+    "logUpdate": "更新",
+    "logImportScript": "导入脚本"
   },
   "enableScriptLauncher": "启用脚本启动器",
   "enableScriptLauncherDesc": "管理并运行自定义脚本，支持 Python、Bash、PowerShell、Node.js、Batch"

@@ -5,6 +5,7 @@ import type { Plugin } from "siyuan"
 import { showMessage } from "siyuan"
 import { computed, onScopeDispose, reactive, ref } from "vue"
 import { sql } from "@/api"
+import { reportOperation } from "@/utils/operationLog"
 import type {
   DepthStats,
   DocStats,
@@ -38,6 +39,8 @@ export interface UseDocStatsDeps {
   filterOptions: FilterOptions
   queryState: QueryState
   buildNotebookCondition: () => string
+  /** 笔记本 id → 名称（操作日志范围目标用） */
+  buildNotebookMap: () => Map<string, string>
   runDocQuery: (config: DocQueryConfig) => Promise<void>
   setEmptyState: () => void
   resetQueryState: () => void
@@ -97,6 +100,17 @@ export function useDocStats(plugin: Plugin, storage: DocAnalysisStorage, deps: U
 
   async function analyzeDocStats() {
     const token = ++analyzeToken
+    const startedAt = Date.now()
+    const notebookId = deps.filterOptions.notebookId
+    const scopeTarget = notebookId
+      ? (deps.buildNotebookMap().get(notebookId) || notebookId)
+      : t("allNotebooks")
+    const logSpec = {
+      module: "docAnalysis" as const,
+      action: "analyze.run",
+      title: t("logAnalyze"),
+      target: scopeTarget,
+    }
     statsLoading.value = true
     statsPartial.value = false
     try {
@@ -184,7 +198,20 @@ export function useDocStats(plugin: Plugin, storage: DocAnalysisStorage, deps: U
       analyzedNotebookId.value = deps.filterOptions.notebookId
       // 任一子维度失败汇总为一次提示，不打断其余维度的结果
       if (partialFailed) showMessage(t("analyzePartialFailed"), 3000, "error")
+      // 业务边界记录一次分析结果：范围用笔记本名（或“全部笔记本”），事实只记文档总数
+      reportOperation(logSpec, {
+        outcome: partialFailed ? "partial" : "success",
+        facts: [{ label: t("logFactDocs"), value: String(docStats.totalDocs) }],
+        durationMs: Date.now() - startedAt,
+      })
     } catch (e) {
+      if (token === analyzeToken) {
+        reportOperation(logSpec, {
+          outcome: "failed",
+          error: t("analyzeFailed"),
+          durationMs: Date.now() - startedAt,
+        })
+      }
       console.error("[文档分析] 分析文档统计失败:", e)
       showMessage(t("analyzeFailed"), 3000, "error")
     }

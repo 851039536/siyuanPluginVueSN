@@ -251,6 +251,15 @@
     "logDownloading": "Downloading: {path}",
     "logWorkspaceExported": "Workspace exported",
     "workspaceSuccess": "Workspace exported successfully",
-    "workspaceFailed": "Failed to export workspace"
-  }
+    "workspaceFailed": "Failed to export workspace",
+    "logFactSelected": "Selected notebooks",
+    "logFactExported": "Exported",
+    "logFactFailed": "Failed",
+    "logFactTotal": "Total notebooks",
+    "logFactExportFailed": "Export failed"
+  },
+  "logSaveGeneralSettings": "Save general settings",
+  "logResetGeneralSettings": "Reset general settings",
+  "logGeneralSettingsChangedKeys": "Changed settings",
+  "logGeneralSettingsSaveFailed": "Failed to save general settings"
 }

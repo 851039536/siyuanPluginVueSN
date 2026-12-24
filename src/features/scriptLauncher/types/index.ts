@@ -185,6 +185,17 @@ export interface I18n {
   nameInvalidChars?: string
   importSuccess?: string
   importFailed?: string
+  /** 操作日志：动作标题与事实标签 */
+  logRunScript?: string
+  logSaveScript?: string
+  logDeleteScript?: string
+  logRunMode?: string
+  logRunModeMonitor?: string
+  logRunModeExternal?: string
+  logOperation?: string
+  logCreate?: string
+  logUpdate?: string
+  logImportScript?: string
 }
 
 export class ScriptLauncher {

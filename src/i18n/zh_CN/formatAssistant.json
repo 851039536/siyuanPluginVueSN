@@ -20,6 +20,9 @@
     "wechat": "微信公众号",
     "bilibili": "哔哩哔哩",
     "scrollX": "横向滚动",
-    "wrap": "自动换行"
+    "wrap": "自动换行",
+    "logConvertTitle": "转换 Markdown 排版",
+    "logConvertFailed": "转换排版失败",
+    "logCopyFailed": "复制 HTML 失败"
   }
 }

@@ -11,6 +11,7 @@ import {
   renameAsset,
   renameFile,
 } from "@/api"
+import { runLoggedOperation } from "@/utils/operationLog"
 import { invalidateAssetCatalog } from "../services/assetCatalog"
 import { relinkAssetReferences } from "../services/assetReferences"
 import { safeDecodeURI } from "../utils"
@@ -84,35 +85,66 @@ export function useAssetRename(deps: UseAssetRenameDeps) {
     if (check.extChanged && !window.confirm(i18n.renameExtChange)) return false
 
     try {
-      let usedKernel = true
-      let updatedCount = 0
-      try {
-        await renameAsset(item.path, newPath)
-      }
-      catch (e: unknown) {
-        usedKernel = false
-        console.warn("[resourceManager] 内核 renameAsset 失败，回退文件重命名:", e)
-        await renameFile(`/data/${item.diskPath}`, `/data/${safeDecodeURI(newPath)}`)
-        const count = await relinkAssetReferences(item.path, newPath)
-        if (count === null) {
-          // 文件已改名但引用未同步：必须明确告警，不能当成成功
-          showMsg(i18n.refUpdateFailed)
-        }
-        else {
-          updatedCount = count
-        }
-      }
+      // 审计边界：校验与扩展名确认通过后，包住真正改名的整段流程一次。
+      await runLoggedOperation(
+        {
+          module: "resourceManager",
+          action: "resource.rename",
+          title: i18n.rename,
+          target: item.path,
+          facts: [{ label: i18n.newPath, value: newPath }],
+        },
+        async () => {
+          let usedKernel = true
+          let updatedCount = 0
+          let refsFailed = false
+          try {
+            await renameAsset(item.path, newPath)
+          }
+          catch (e: unknown) {
+            usedKernel = false
+            console.warn("[resourceManager] 内核 renameAsset 失败，回退文件重命名:", e)
+            await renameFile(`/data/${item.diskPath}`, `/data/${safeDecodeURI(newPath)}`)
+            const count = await relinkAssetReferences(item.path, newPath)
+            if (count === null) {
+              // 文件已改名但引用未同步：必须明确告警，不能当成成功
+              refsFailed = true
+              showMsg(i18n.refUpdateFailed)
+            }
+            else {
+              updatedCount = count
+            }
+          }
 
-      invalidateAssetCatalog()
-      if (!isMounted.value) return true
+          invalidateAssetCatalog()
+          if (!isMounted.value) return { updatedCount, refsFailed }
 
-      if (!usedKernel && updatedCount > 0) {
-        for (const editor of getAllEditor()) editor.reload(false)
-      }
+          if (!usedKernel && updatedCount > 0) {
+            for (const editor of getAllEditor()) editor.reload(false)
+          }
 
-      showMsg(i18n.renameSuccess)
-      onRenamed(item.path, newPath)
-      cancelRename()
+          showMsg(i18n.renameSuccess)
+          onRenamed(item.path, newPath)
+          cancelRename()
+          return { updatedCount, refsFailed }
+        },
+        {
+          classifyResult: (result) => {
+            // 文件已改名但引用未同步：记部分成功，并在事实里带上安全说明
+            if (result.refsFailed) {
+              return {
+                outcome: "partial",
+                facts: [{ label: i18n.logFactUpdatedRefs, value: i18n.refUpdateFailed }],
+              }
+            }
+            if (result.updatedCount > 0) {
+              return { facts: [{ label: i18n.logFactUpdatedRefs, value: String(result.updatedCount) }] }
+            }
+            return undefined
+          },
+          classifyError: () => ({ error: i18n.renameFailed }),
+        },
+      )
       return true
     }
     catch (e: unknown) {

@@ -135,6 +135,18 @@ const I18N_KEYS = [
   "newProfile",
   "profileSharedHint",
   "profileConflict",
+  "logCreateFolder",
+  "logRenameItem",
+  "logCopyItems",
+  "logMoveItems",
+  "logDeleteItems",
+  "logUploadFiles",
+  "logDownloadFiles",
+  "logItemCount",
+  "logFileCount",
+  "logSuccessCount",
+  "logFailureCount",
+  "logUnknownError",
 ] as const
 
 /** i18n 键字面量类型 */

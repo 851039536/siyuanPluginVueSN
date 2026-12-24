@@ -13,6 +13,7 @@ import type {
   S3FileInfo,
 } from "../types"
 import { ref } from "vue"
+import { reportOperation } from "@/utils/operationLog"
 import {
   compareLatestWithWorkspace,
   localizeBackupError,
@@ -79,6 +80,7 @@ export function useLatestCompare(deps: LatestCompareDeps) {
 
     isComparing.value = true
     latestCompareResult.value = null
+    const startedAt = Date.now()
     try {
       // 两侧并行读取：本地仅 stat，云端仅 ListObjects
       const [workspace, cloudFiles] = await Promise.all([
@@ -86,14 +88,28 @@ export function useLatestCompare(deps: LatestCompareDeps) {
         deps.listBackupsStrict(),
       ])
       const cloud = pickLatestCloudBackup(cloudFiles)
+      const status = compareLatestWithWorkspace({
+        workspaceMtime: workspace.latest?.mtime ?? null,
+        cloudTimestamp: cloud?.timestamp ?? null,
+      })
       latestCompareResult.value = {
-        status: compareLatestWithWorkspace({
-          workspaceMtime: workspace.latest?.mtime ?? null,
-          cloudTimestamp: cloud?.timestamp ?? null,
-        }),
+        status,
         workspace,
         cloud,
       }
+      // 显式只读对比：记一条结论，只含状态，不含文件清单或内容
+      const statusLabels: Record<LatestCompareStatus, string> = {
+        noCloudBackup: deps.i18n.compareNoCloud || "",
+        emptyWorkspace: deps.i18n.compareEmptyWorkspace || "",
+        workspaceNewer: deps.i18n.compareWorkspaceNewer || "",
+        cloudUpToDate: deps.i18n.compareCloudUpToDate || "",
+      }
+      reportOperation({
+        module: "s3Backup",
+        action: "backup.compare",
+        title: deps.i18n.logCompareLatest || deps.i18n.compareLatest || "",
+        facts: [{ label: deps.i18n.logCompareResult || "", value: statusLabels[status] }],
+      }, { outcome: "success", durationMs: Math.max(0, Date.now() - startedAt) })
     } catch (err: unknown) {
       latestCompareResult.value = {
         status: "failed",
@@ -101,6 +117,15 @@ export function useLatestCompare(deps: LatestCompareDeps) {
         cloud: null,
         error: localizeBackupError(err, deps.i18n),
       }
+      reportOperation({
+        module: "s3Backup",
+        action: "backup.compare",
+        title: deps.i18n.logCompareLatest || deps.i18n.compareLatest || "",
+      }, {
+        outcome: "failed",
+        error: deps.i18n.compareFailed || "",
+        durationMs: Math.max(0, Date.now() - startedAt),
+      })
     } finally {
       isComparing.value = false
     }

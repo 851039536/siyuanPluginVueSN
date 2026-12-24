@@ -152,6 +152,7 @@ import IconWrapper from "@/components/IconWrapper.vue"
 import { usePlugin } from "@/main"
 import { copyToClipboard } from "@/utils/domUtils"
 import { normalizeWidths } from "@/utils/htmlNormalizer"
+import { reportOperation } from "@/utils/operationLog"
 import CategoryManager from "./components/CategoryManager.vue"
 import HtmlPreviewPanel from "./components/HtmlPreviewPanel.vue"
 import HtmlSourcePanel from "./components/HtmlSourcePanel.vue"
@@ -308,17 +309,38 @@ function editSnippet(snippet: HtmlSnippet) {
 }
 
 async function handleSaveEdit(payload: { id?: string; name: string; category: string; content?: string }) {
+  const isUpdate = !!payload.id
+  const spec = {
+    module: "htmlViewer" as const,
+    action: isUpdate ? "htmlViewer.snippet.update" : "htmlViewer.snippet.create",
+    title: isUpdate ? t.value.logSnippetUpdate : t.value.logSnippetCreate,
+    target: payload.name || undefined,
+  }
+  const startedAt = Date.now()
+  let reported = false
+  const report = (outcome: "success" | "failed", error?: string): void => {
+    if (reported) return
+    reported = true
+    reportOperation(spec, {
+      outcome,
+      durationMs: Date.now() - startedAt,
+      ...(error ? { error } : {}),
+    })
+  }
   try {
     if (payload.id) {
-      await storage.updateSnippet(payload.id, { name: payload.name, category: payload.category, content: payload.content })
+      const persisted = await storage.updateSnippet(payload.id, { name: payload.name, category: payload.category, content: payload.content })
+      report(persisted ? "success" : "failed", persisted ? undefined : t.value.logSaveSnippetFailed)
       showMessage("片段已更新", 2000, "info")
     } else {
       await storage.addSnippet({ name: payload.name, category: payload.category, content: payload.content ?? htmlContent.value })
+      report("success")
       showMessage("片段已创建", 2000, "info")
     }
     await loadSnippets()
   } catch (error) {
     console.error("保存片段失败:", error)
+    report("failed", t.value.logSaveSnippetFailed)
     showMessage("保存失败", 2000, "error")
   }
 }
@@ -327,12 +349,31 @@ async function deleteSnippet(id: string) {
   const snippet = snippets.value.find((s) => s.id === id)
   if (!snippet) return
   if (!window.confirm(`确定要删除片段「${snippet.name}」吗？此操作不可恢复。`)) return
+  const spec = {
+    module: "htmlViewer" as const,
+    action: "htmlViewer.snippet.delete",
+    title: t.value.logSnippetDelete,
+    target: snippet.name || undefined,
+  }
+  const startedAt = Date.now()
+  let reported = false
+  const report = (outcome: "success" | "failed", error?: string): void => {
+    if (reported) return
+    reported = true
+    reportOperation(spec, {
+      outcome,
+      durationMs: Date.now() - startedAt,
+      ...(error ? { error } : {}),
+    })
+  }
   try {
-    await storage.deleteSnippet(id)
+    const persisted = await storage.deleteSnippet(id)
     await loadSnippets()
+    report(persisted ? "success" : "failed", persisted ? undefined : t.value.logDeleteSnippetFailed)
     showMessage("片段已删除", 2000, "info")
   } catch (error) {
     console.error("删除片段失败:", error)
+    report("failed", t.value.logDeleteSnippetFailed)
     showMessage("删除失败", 2000, "error")
   }
 }

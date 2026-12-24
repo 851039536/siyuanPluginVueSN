@@ -166,6 +166,11 @@
     "previewUnsupported": "该类型暂不支持预览",
     "previewOpenFolder": "打开所在目录",
     "deepScan": "深度扫描",
-    "deepScanHint": "深度扫描会读取全库 .sy 文件与属性视图，大库可能较慢"
+    "deepScanHint": "深度扫描会读取全库 .sy 文件与属性视图，大库可能较慢",
+    "logFactTotal": "数量",
+    "logFactSuccess": "成功",
+    "logFactFailed": "失败",
+    "logFactUpdatedRefs": "更新引用",
+    "logCompressFailed": "压缩未完成"
   }
 }

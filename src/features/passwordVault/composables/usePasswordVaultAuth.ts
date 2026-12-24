@@ -5,6 +5,7 @@
 // 中断态由 openVaultSession 的「持有密钥」兜底自愈。
 import {
   createVaultSession,
+  entries,
   isFirstTime,
   loadVaultMeta,
   notifyVaultChanged,
@@ -16,8 +17,10 @@ import {
   savedHash,
   undecryptableCount,
   vaultIterations,
+  vaultLogText,
   writeIterations,
 } from "./usePasswordVaultData"
+import { reportOperation } from "@/utils/operationLog"
 import { hashMasterPassword } from "../utils/crypto"
 import {
   normalizeKdfIterations,
@@ -32,9 +35,35 @@ async function login(inputPassword: string, hint?: string): Promise<string> {
   if (!inputPassword.trim()) {
     return ""
   }
-  return isFirstTime.value
-    ? createVaultSession(inputPassword, hint)
-    : openVaultSession(inputPassword)
+  const creating = isFirstTime.value
+  const startedAt = Date.now()
+  // 日志只记行为与条目数：主密码、密码提示与其哈希一律不进入记录
+  const spec = {
+    module: "passwordVault" as const,
+    action: creating ? "vault.create" : "vault.unlock",
+    title: vaultLogText(creating ? "logVaultCreate" : "logVaultUnlock"),
+  }
+  try {
+    const result = await (creating
+      ? createVaultSession(inputPassword, hint)
+      : openVaultSession(inputPassword))
+    reportOperation(spec, {
+      outcome: result ? "failed" : "success",
+      // 失败文本均来自本模块既有安全文案（如“密码错误，请重试”），不含输入内容
+      ...(result
+        ? { error: result }
+        : { facts: [{ label: vaultLogText("logFactEntries"), value: String(entries.value.length) }] }),
+      durationMs: Date.now() - startedAt,
+    })
+    return result
+  } catch (error) {
+    reportOperation(spec, {
+      outcome: "failed",
+      error: vaultLogText(creating ? "logVaultCreateFailed" : "logVaultUnlockFailed"),
+      durationMs: Date.now() - startedAt,
+    })
+    throw error
+  }
 }
 
 /** 校验主密码是否正确（用于导出等二次确认） */
@@ -125,13 +154,36 @@ async function changePassword(oldPassword: string, newPassword: string): Promise
   if (!oldPassword || !newPassword) {
     return "请填写所有字段"
   }
+  const startedAt = Date.now()
+  const spec = {
+    module: "passwordVault" as const,
+    action: "vault.changePassword",
+    title: vaultLogText("logChangePassword"),
+  }
   // 改密本身就要全量重加密，顺手把强度提升到目标值（不额外增加开销）
-  const result = await rotateCredentials(
-    oldPassword,
-    newPassword,
-    TARGET_PBKDF2_ITERATIONS,
-  )
-  return result
+  try {
+    const result = await rotateCredentials(
+      oldPassword,
+      newPassword,
+      TARGET_PBKDF2_ITERATIONS,
+    )
+    reportOperation(spec, {
+      outcome: result ? "failed" : "success",
+      // 失败文本来自 rotateCredentials 的固定安全文案，不携带新旧主密码
+      ...(result
+        ? { error: result }
+        : { facts: [{ label: vaultLogText("logFactEntries"), value: String(entries.value.length) }] }),
+      durationMs: Date.now() - startedAt,
+    })
+    return result
+  } catch (error) {
+    reportOperation(spec, {
+      outcome: "failed",
+      error: vaultLogText("logChangePasswordFailed"),
+      durationMs: Date.now() - startedAt,
+    })
+    throw error
+  }
 }
 
 /**
@@ -142,7 +194,30 @@ async function upgradeEncryption(password: string): Promise<string> {
   if (vaultIterations.value >= TARGET_PBKDF2_ITERATIONS) {
     return ""
   }
-  return rotateCredentials(password, password, TARGET_PBKDF2_ITERATIONS)
+  const startedAt = Date.now()
+  const spec = {
+    module: "passwordVault" as const,
+    action: "vault.upgradeEncryption",
+    title: vaultLogText("logUpgradeEncryption"),
+  }
+  try {
+    const result = await rotateCredentials(password, password, TARGET_PBKDF2_ITERATIONS)
+    reportOperation(spec, {
+      outcome: result ? "failed" : "success",
+      ...(result
+        ? { error: result }
+        : { facts: [{ label: vaultLogText("logFactEntries"), value: String(entries.value.length) }] }),
+      durationMs: Date.now() - startedAt,
+    })
+    return result
+  } catch (error) {
+    reportOperation(spec, {
+      outcome: "failed",
+      error: vaultLogText("logUpgradeFailed"),
+      durationMs: Date.now() - startedAt,
+    })
+    throw error
+  }
 }
 
 /**

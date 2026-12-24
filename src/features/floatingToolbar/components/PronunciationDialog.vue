@@ -249,6 +249,8 @@ import {
 } from "@/utils/aiApi"
 import { copyToClipboard, simpleHtmlEscape } from "@/utils/domUtils"
 import { emitCustomEvent } from "@/utils/eventBus"
+import type { OperationLogSpec } from "@/utils/operationLog"
+import { reportOperation } from "@/utils/operationLog"
 import { getErrorMessage } from "@/utils/stringUtils"
 import { showMessage } from "@/features/floatingToolbar/core/utils"
 
@@ -311,6 +313,12 @@ const emit = defineEmits<Emits>()
 /** 安全获取 i18n 文本 */
 function t(key: string, fallback: string): string {
   return (props.i18n as PronunciationI18n)?.[key] || fallback
+}
+
+/** 读取 flashcardReading 分片的日志文案（与卡片保存共用安全文案，缺失时回退中文常量） */
+function flashcardLogText(key: string, fallback: string): string {
+  const text = (props.i18n as any)?.flashcardReading?.[key]
+  return typeof text === "string" && text ? text : fallback
 }
 
 // 状态
@@ -573,12 +581,36 @@ async function addToFlashcard() {
     return
   }
 
+  const logSpec: OperationLogSpec = {
+    module: "flashcardReading",
+    action: "card.save",
+    title: flashcardLogText("logSaveCard", "保存单词卡片"),
+    facts: [
+      {
+        label: flashcardLogText("logFactMode", "方式"),
+        value: flashcardLogText("logModeCreate", "新建"),
+      },
+    ],
+  }
+
   try {
-    await flashcardStorage.createCard({
-      title: inputWord.value,
-      content: result.value.text,
-      category: categoryToUse,
-    })
+    try {
+      await flashcardStorage.createCard({
+        title: inputWord.value,
+        content: result.value.text,
+        category: categoryToUse,
+      })
+      reportOperation(logSpec, { outcome: "success" })
+    } catch (error) {
+      const msg = getErrorMessage(error)
+      reportOperation(logSpec, {
+        outcome: "failed",
+        error: msg === ERR_TITLE_EXISTS
+          ? t("msgTitleExists", "该单词已存在于单词本中")
+          : flashcardLogText("saveFailed", "保存失败"),
+      })
+      throw error
+    }
 
     result.value = { ...result.value, source: "local" }
     showAddToCardDialog.value = false

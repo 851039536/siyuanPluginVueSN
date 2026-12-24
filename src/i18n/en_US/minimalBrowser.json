@@ -33,7 +33,14 @@
     "saveFailed": "Save failed",
     "favoriteAdded": "Added to favorites",
     "favoriteRemoved": "Removed from favorites",
-    "noHomeConfigured": "Enter a URL to start browsing"
+    "noHomeConfigured": "Enter a URL to start browsing",
+    "logFavoriteAdd": "Add favorite",
+    "logFavoriteRename": "Rename favorite",
+    "logFavoriteRemove": "Remove favorite",
+    "logNavigate": "Visit page",
+    "logOpenExternal": "Open in external browser",
+    "logOpenExternalFailed": "Failed to open externally",
+    "logSaveSettings": "Save browser settings"
   },
   "openMinimalBrowser": "Open Minimal Browser",
   "enableMinimalBrowser": "Enable Minimal Browser",

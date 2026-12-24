@@ -215,6 +215,11 @@ import Slider from "@/components/Slider.vue"
 import Switch from "@/components/Switch.vue"
 import Textarea from "@/components/Textarea.vue"
 import { triggerBlobDownload } from "@/utils/domUtils"
+import type {
+  OperationLogFact,
+  OperationLogSpec,
+} from "@/utils/operationLog"
+import { reportOperation } from "@/utils/operationLog"
 import {
   BARCODE_FORMATS,
   BARCODE_HEIGHT_RANGE,
@@ -372,6 +377,40 @@ const barcodeFormatOptions = computed<SelectOption[]>(() =>
   })),
 )
 
+/** 码图相关操作的安全事实：只含码类型、输入长度与参数，不含输入内容 */
+function buildCodeFacts(type: CodeType): OperationLogFact[] {
+  const facts: OperationLogFact[] = [
+    {
+      label: t("qrcodeCodeType", "码类型"),
+      value: type === "qrcode"
+        ? t("qrcodeTabQrcode", "二维码")
+        : t("qrcodeTabBarcode", "条形码"),
+    },
+    {
+      label: t("qrcodeLogFactChars", "字符数"),
+      value: String(inputContent.value.length),
+    },
+  ]
+  if (type === "qrcode") {
+    facts.push(
+      {
+        label: t("qrcodeSize", "大小"),
+        value: `${qrcodeSize.value}px`,
+      },
+      {
+        label: t("qrcodeErrorCorrection", "纠错级别"),
+        value: errorCorrection.value,
+      },
+    )
+  } else {
+    facts.push({
+      label: t("barcodeFormat", "格式"),
+      value: barcodeFormat.value,
+    })
+  }
+  return facts
+}
+
 // 监听 props 变化
 watch(
   () => [props.content, props.visible] as const,
@@ -383,7 +422,7 @@ watch(
         inputContent.value = newContent
       }
       nextTick(() => {
-        regenerateCode()
+        regenerateCode(true)
       })
       return
     }
@@ -391,7 +430,7 @@ watch(
     if (newContent && newContent !== oldContent) {
       inputContent.value = newContent
       nextTick(() => {
-        regenerateCode()
+        regenerateCode(true)
       })
     }
   },
@@ -417,12 +456,34 @@ function switchCodeType(type: CodeType) {
 
 /**
  * 生成码图（按当前类型分派到二维码或条形码渲染）
+ * @param logAction 是否作为一次显式生成动作记录（仅「显式打开 / 推送新内容」时为 true；
+ *   输入、切换类型、调整参数触发的自动刷新不记，避免每次输入/切换都写日志）
  */
-async function regenerateCode() {
+async function regenerateCode(logAction = false) {
   if (!inputContent.value || !qrcodeContainer.value) return
 
+  const startedAt = Date.now()
   const seq = ++generateSeq
   const type = codeType.value
+  const logFacts = logAction ? buildCodeFacts(type) : []
+  const reportGenerated = (
+    outcome: "success" | "failed" | "cancelled",
+    error?: string,
+  ) => {
+    if (!logAction) return
+    reportOperation({
+      module: "qrCode",
+      action: "qrCode.generate",
+      title: type === "qrcode"
+        ? t("qrcodeGenerate", "生成二维码")
+        : t("barcodeGenerate", "生成条形码"),
+    }, {
+      outcome,
+      facts: logFacts,
+      error,
+      durationMs: Date.now() - startedAt,
+    })
+  }
 
   // 先建独立 canvas 再提交：两条渲染分支共用同一段「清空 + 追加」逻辑，
   // 也避免渲染中途弹窗卸载导致 half-built 节点留在容器里
@@ -478,29 +539,41 @@ async function regenerateCode() {
           qrcodeContainer.value.innerHTML = ""
         }
         showMessage(t("barcodeGenerateFailed", "生成条形码失败"), { timeout: 3000, type: "error" })
+        reportGenerated("failed", t("barcodeGenerateFailed", "生成条形码失败"))
         return
       }
     }
 
     // 竞态保护：只保留最新一次结果；容器可能已随弹窗关闭卸载
-    if (seq !== generateSeq || !qrcodeContainer.value) return
+    if (seq !== generateSeq || !qrcodeContainer.value) {
+      reportGenerated("cancelled")
+      return
+    }
 
     // 清空容器并追加
     qrcodeContainer.value.innerHTML = ""
     qrcodeContainer.value.appendChild(canvas)
+    reportGenerated("success")
   } catch {
-    if (seq !== generateSeq) return
+    if (seq !== generateSeq) {
+      reportGenerated("cancelled")
+      return
+    }
+    const failedMessage = type === "qrcode"
+      ? t("qrcodeGenerateFailed", "生成二维码失败")
+      : t("barcodeGenerateFailed", "生成条形码失败")
     showMessage(
-      type === "qrcode"
-        ? t("qrcodeGenerateFailed", "生成二维码失败")
-        : t("barcodeGenerateFailed", "生成条形码失败"),
+      failedMessage,
       { timeout: 3000, type: "error" },
     )
+    reportGenerated("failed", failedMessage)
   }
 }
 
-// 防抖版本（300ms）
-const debouncedRegenerate = debounce(regenerateCode, 300)
+// 防抖版本（300ms）：输入、切换类型、调整参数的自动刷新不记日志
+const debouncedRegenerate = debounce(() => {
+  void regenerateCode()
+}, 300)
 
 /**
  * 从预览容器提取码图画布的 PNG Blob（无画布时提示并返回 null）
@@ -524,6 +597,15 @@ async function copyCode() {
   const blob = await getCanvasBlob()
   if (!blob) return
 
+  const startedAt = Date.now()
+  const type = codeType.value
+  const spec: OperationLogSpec = {
+    module: "qrCode",
+    action: "qrCode.copy",
+    title: t("qrcodeCopy", "复制图片"),
+    facts: buildCodeFacts(type),
+  }
+
   try {
     const item = new ClipboardItem({ "image/png": blob })
     await navigator.clipboard.write([item])
@@ -533,8 +615,17 @@ async function copyCode() {
         : t("barcodeCopied", "条形码已复制到剪贴板"),
       { timeout: 3000, type: "info" },
     )
+    reportOperation(spec, {
+      outcome: "success",
+      durationMs: Date.now() - startedAt,
+    })
   } catch {
     showMessage(t("qrcodeCopyFailed", "复制失败"), { timeout: 3000, type: "error" })
+    reportOperation(spec, {
+      outcome: "failed",
+      error: t("qrcodeCopyFailed", "复制失败"),
+      durationMs: Date.now() - startedAt,
+    })
   }
 }
 
@@ -543,7 +634,15 @@ async function downloadCode() {
   const blob = await getCanvasBlob()
   if (!blob) return
 
+  const startedAt = Date.now()
+  const type = codeType.value
   const prefix = codeType.value === "qrcode" ? "qrcode" : "barcode"
+  const spec: OperationLogSpec = {
+    module: "qrCode",
+    action: "qrCode.download",
+    title: t("qrcodeDownload", "下载"),
+    facts: buildCodeFacts(type),
+  }
 
   try {
     triggerBlobDownload(blob, `${prefix}-${Date.now()}.png`)
@@ -553,8 +652,17 @@ async function downloadCode() {
         : t("barcodeDownloaded", "条形码已下载"),
       { timeout: 3000, type: "info" },
     )
+    reportOperation(spec, {
+      outcome: "success",
+      durationMs: Date.now() - startedAt,
+    })
   } catch {
     showMessage(t("qrcodeDownloadFailed", "下载失败"), { timeout: 3000, type: "error" })
+    reportOperation(spec, {
+      outcome: "failed",
+      error: t("qrcodeDownloadFailed", "下载失败"),
+      durationMs: Date.now() - startedAt,
+    })
   }
 }
 

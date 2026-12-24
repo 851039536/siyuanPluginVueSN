@@ -28,6 +28,15 @@
     "expandDetails": "展开详情",
     "collapseDetails": "收起详情",
     "anchorTextTruncated": "仅显示前 {max} 条锚文本",
-    "backlinkTruncated": "仅显示前 {max} 个反链/提及文档"
+    "backlinkTruncated": "仅显示前 {max} 个反链/提及文档",
+    "logQuery": "查询全局关系",
+    "logQueryDetail": "查询关系详情",
+    "logOpenDoc": "打开文档",
+    "logOpenDocFailed": "打开文档失败",
+    "logTargetAll": "全库文档关系",
+    "logFactDirections": "引用方向",
+    "logFactAnchors": "锚文本",
+    "logFactBacklinks": "反链/提及文档",
+    "logFactDocId": "文档ID"
   }
 }

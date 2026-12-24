@@ -9,6 +9,8 @@ import type {
 } from "./types"
 import { showMessage } from "siyuan"
 import * as api from "@/api"
+import type { OperationLogSpec } from "@/utils/operationLog"
+import { reportOperation } from "@/utils/operationLog"
 import {
   escapeSqlString,
   findExistingIndexBlockIds,
@@ -69,8 +71,27 @@ export class TableOfContentsManager {
     currentBlockId: string,
     subDocCount: number,
   ) {
+    const startedAt = Date.now()
+    const title = indexType === "index"
+      ? this.plugin.i18n.insertIndex
+      : indexType === "subdocs-ref"
+        ? this.plugin.i18n.insertSubDocsRef
+        : this.plugin.i18n.insertSubDocsWithOutline
+    const spec: OperationLogSpec = {
+      module: "tableOfContents",
+      action: "tableOfContents.insert",
+      title,
+      target: docId,
+    }
+    const subDocsFact = {
+      label: this.plugin.i18n.tocLogFactSubDocs || "子文档数",
+      value: String(subDocCount),
+    }
+    const safeFailedMessage = this.plugin.i18n.tocLogInsertFailed || "插入目录索引失败"
+    let oldIds: string[] = []
+
     try {
-      const oldIds = await findExistingIndexBlockIds(docId, indexType)
+      oldIds = await findExistingIndexBlockIds(docId, indexType)
 
       if (oldIds.length > 0) {
         // outline 含可变标题数不精确 —— 但用 custom-toc-ids 指纹 + 块数量辅助判断
@@ -100,9 +121,10 @@ export class TableOfContentsManager {
         currentBlockId,
         undefined,
       )
+      let newIds: string[] = []
 
       if (result?.length) {
-        const newIds = result.flatMap((r) =>
+        newIds = result.flatMap((r) =>
           (r.doOperations || [])
             .map((op: any) => op.id)
             .filter(Boolean),
@@ -123,9 +145,48 @@ export class TableOfContentsManager {
       }
 
       showMessage(this.plugin.i18n.insertSuccess, 2000, "info")
+
+      const inserted = Boolean(result?.length)
+      const resultFacts = [
+        subDocsFact,
+        {
+          label: this.plugin.i18n.tocLogFactOldBlocks || "旧索引块数",
+          value: String(oldIds.length),
+        },
+        {
+          label: this.plugin.i18n.tocLogFactNewBlocks || "写入块数",
+          value: String(newIds.length),
+        },
+      ]
+      if (inserted) {
+        reportOperation(spec, {
+          outcome: "success",
+          facts: resultFacts,
+          durationMs: Date.now() - startedAt,
+        })
+      } else {
+        reportOperation(spec, {
+          outcome: "failed",
+          facts: resultFacts,
+          error: safeFailedMessage,
+          durationMs: Date.now() - startedAt,
+        })
+      }
     } catch (error) {
       console.error("插入内容失败:", error)
       showMessage(`${this.plugin.i18n.insertFailed}${getErrorMessage(error)}`, 3000, "error")
+      reportOperation(spec, {
+        outcome: "failed",
+        facts: [
+          subDocsFact,
+          {
+            label: this.plugin.i18n.tocLogFactOldBlocks || "旧索引块数",
+            value: String(oldIds.length),
+          },
+        ],
+        error: safeFailedMessage,
+        durationMs: Date.now() - startedAt,
+      })
     }
   }
 

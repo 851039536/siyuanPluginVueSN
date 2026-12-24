@@ -12,7 +12,9 @@ import {
   copyToClipboard,
   triggerBlobDownload,
 } from "@/utils/domUtils"
+import { reportOperation } from "@/utils/operationLog"
 import { buildQueryPrompt, callWordQueryAPI } from "../utils/api"
+import { resolveToolLogI18n } from "../../../logLabels"
 
 const AUTO_OPERATION_DELAY = 2000
 const WORD_PATTERN =
@@ -99,6 +101,7 @@ export function useWordQuery(
   const errorMessage = ref("")
   const showCopyOptions = ref(false)
   const autoQueryTimer = ref<NodeJS.Timeout | null>(null)
+  const logT = resolveToolLogI18n(plugin?.i18n as Record<string, any>)
 
   /** 进行中的请求：连续输入时取消上一次，避免旧结果覆盖新结果 */
   let abortController: AbortController | null = null
@@ -160,7 +163,7 @@ export function useWordQuery(
     }
   }
 
-  const handleQuery = async () => {
+  const handleQuery = async (source: "manual" | "auto" = "manual") => {
     // 手动查询时清掉待触发的防抖查询，避免同一次输入发出两轮请求
     clearTimer()
 
@@ -175,6 +178,19 @@ export function useWordQuery(
     abortController?.abort()
     abortController = new AbortController()
     const currentSeq = ++requestSeq
+    // 外部 AI 请求只记模式与成败，不记查询词、提示词或 AI 回复正文
+    const logSpec = {
+      module: "toolCollection" as const,
+      scope: "wordQuery",
+      action: "wordQuery.query",
+      title: logT.wordQuery.queryTitle,
+      facts: [
+        {
+          label: logT.common.mode,
+          value: source === "auto" ? logT.wordQuery.modeAuto : logT.wordQuery.modeManual,
+        },
+      ],
+    }
 
     isLoading.value = true
     errorMessage.value = ""
@@ -183,6 +199,10 @@ export function useWordQuery(
       const config = getApiConfigFromPlugin(plugin)
       const result = await callWordQueryAPI(buildQueryPrompt(word), config, {
         signal: abortController.signal,
+      })
+      reportOperation(logSpec, {
+        outcome: result ? "success" : "failed",
+        error: result ? undefined : (i18n?.queryFailed || logT.common.failed),
       })
       // 仅最新一次请求可以写入结果
       if (currentSeq !== requestSeq) return
@@ -197,10 +217,18 @@ export function useWordQuery(
       }
     } catch (error) {
       // 主动取消不算错误
-      if ((error as Error).name === "AbortError") return
+      if ((error as Error).name === "AbortError") {
+        reportOperation(logSpec, { outcome: "cancelled", error: logT.wordQuery.cancelled })
+        return
+      }
       console.error("Query error:", error)
       errorMessage.value
         = (error as Error).message || i18n?.unknownError || "未知错误"
+      // 失败原因只记本模块安全文案，不把异常原文（可能含请求细节）写入日志
+      reportOperation(logSpec, {
+        outcome: "failed",
+        error: i18n?.queryFailed || logT.common.failed,
+      })
     } finally {
       if (currentSeq === requestSeq) {
         isLoading.value = false
@@ -287,7 +315,7 @@ export function useWordQuery(
     const word = searchWord.value.trim()
     if (word && WORD_PATTERN.test(word)) {
       autoQueryTimer.value = setTimeout(() => {
-        handleQuery()
+        handleQuery("auto")
       }, AUTO_OPERATION_DELAY)
     }
   }

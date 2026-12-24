@@ -12,6 +12,64 @@
     "keyhint": "↑↓←→ 切换 · Ctrl+数字跳转",
     "openFloatingWindow": "在独立窗口打开"
   },
+  "toolCollectionLog": {
+    "common": {
+      "mode": "方式",
+      "count": "数量",
+      "failed": "操作失败"
+    },
+    "deepSeekCost": {
+      "queryTitle": "查询 DeepSeek 余额",
+      "balanceCount": "余额币种数",
+      "modelCount": "模型数",
+      "partial": "部分数据获取失败"
+    },
+    "wordQuery": {
+      "queryTitle": "查询单词",
+      "modeManual": "手动查询",
+      "modeAuto": "自动查询",
+      "cancelled": "查询已取消"
+    },
+    "jsonFormatter": {
+      "runTitle": "处理 JSON 文本",
+      "modeFormat": "格式化",
+      "modeMinify": "压缩",
+      "modeValidate": "校验",
+      "invalid": "JSON 格式无效"
+    },
+    "regexTester": {
+      "matchTitle": "执行正则匹配",
+      "matchCount": "匹配数",
+      "flags": "标志",
+      "noFlags": "无",
+      "invalid": "正则表达式无效"
+    },
+    "colorPicker": {
+      "copyTitle": "复制颜色值",
+      "copyFailed": "复制失败"
+    },
+    "base64Image": {
+      "encodeTitle": "图片转 Base64",
+      "encodeMode": "图片 → Base64",
+      "outputFormat": "输出格式",
+      "outputSize": "输出大小",
+      "encodeFailed": "图片转换失败"
+    },
+    "unitConverter": {
+      "convertTitle": "执行单位换算",
+      "modeUnit": "物理单位",
+      "modeBase": "进制",
+      "modeAscii": "ASCII",
+      "invalid": "转换失败，输入无效或为空"
+    },
+    "timeConverter": {
+      "convertTitle": "转换时间",
+      "inputType": "输入类型"
+    },
+    "pdfViewer": {
+      "openTitle": "打开 PDF 预览"
+    }
+  },
   "pdfViewer": {
     "title": "PDF 预览",
     "dropHint": "将 PDF 文件拖拽到此处",

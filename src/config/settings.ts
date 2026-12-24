@@ -66,6 +66,7 @@ export interface PluginSettings {
   enableIdeaGenerator: boolean // 是否启用灵感生成器功能
   enableComponentPreview: boolean // 是否启用组件预览功能
   enableStorageManager: boolean // 是否启用数据管理功能
+  enableOperationLog: boolean // 是否启用操作日志功能
   themeColorScheme: ThemeColorSchemeId // 主题色方案 ID（内置主题 + "custom"）
   customThemeColor: string // 自定义主题色（schemeId 为 "custom" 时使用）
   videoCategories?: string[] // 视频分类列表
@@ -134,6 +135,7 @@ export const DEFAULT_SETTINGS: PluginSettings = {
   enableIdeaGenerator: true,
   enableComponentPreview: true,
   enableStorageManager: true,
+  enableOperationLog: true,
   themeColorScheme: "orange",
   customThemeColor: "#d97757",
   videoCategories: ["默认分类", "教程", "演示", "其他"],

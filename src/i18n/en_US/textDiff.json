@@ -17,7 +17,14 @@
     "lightTheme": "Light",
     "darkTheme": "Dark",
     "selectFile": "Select File",
-    "dropFile": "Drop File to Import"
+    "dropFile": "Drop File to Import",
+    "logCompare": "Compare text differences",
+    "logFactOriginalChars": "Original characters",
+    "logFactModifiedChars": "Modified characters",
+    "logImportFile": "Import text file",
+    "logImportFailed": "Failed to read file",
+    "logFactPanel": "Input panel",
+    "logFactChars": "Characters"
   },
   "enableTextDiff": "Enable Text Diff Feature",
   "enableTextDiffDesc": "Provide text difference comparison functionality, supporting character, word, line, and patch modes"

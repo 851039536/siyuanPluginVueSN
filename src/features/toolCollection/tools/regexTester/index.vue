@@ -9,6 +9,7 @@
         class="rt-pattern-input"
         :placeholder="i18n.regexTester?.patternPlaceholder"
         spellcheck="false"
+        @change="commitMatch"
       >
       <span class="rt-slash">/</span>
       <!-- flags 切换（hover 显示各标志含义） -->
@@ -80,6 +81,7 @@
           v-model="testText"
           :placeholder="i18n.regexTester?.testPlaceholder"
           spellcheck="false"
+          @change="commitMatch"
         />
       </div>
 
@@ -177,6 +179,8 @@ import {
   ref,
 } from "vue"
 import { escapeHtml } from "@/utils/stringUtils"
+import { reportOperation } from "@/utils/operationLog"
+import { resolveToolLogI18n } from "../../logLabels"
 import { explainRegex } from "./utils/explain"
 import { safeMatch } from "./utils/match"
 
@@ -186,6 +190,7 @@ interface Props {
 }
 
 const props = defineProps<Props>()
+const logT = resolveToolLogI18n(props.i18n)
 
 const FLAGS = ["g", "i", "m", "s"] as const
 
@@ -337,6 +342,32 @@ const toggleFlag = (flag: string): void => {
 
 const result = computed(() => safeMatch(pattern.value, activeFlags.value, testText.value))
 
+/**
+ * 正则匹配随输入实时计算；在用户显式提交（正则/测试文本失焦或回车）或应用示例后记录一次结果。
+ * 只记匹配数、flags 与成败，不记正则表达式与测试文本；失败原因用本模块安全文案，不带原始报错。
+ */
+const commitMatch = (): void => {
+  if (!pattern.value.trim()) return
+  const current = result.value
+  const failed = !!current.error
+  reportOperation(
+    {
+      module: "toolCollection",
+      scope: "regexTester",
+      action: "regexTester.match",
+      title: logT.regexTester.matchTitle,
+      facts: [
+        { label: logT.regexTester.matchCount, value: String(current.matches.length) },
+        { label: logT.regexTester.flags, value: activeFlags.value || logT.regexTester.noFlags },
+      ],
+    },
+    {
+      outcome: failed ? "failed" : "success",
+      error: failed ? logT.regexTester.invalid : undefined,
+    },
+  )
+}
+
 /** 是否显示首次空态引导 */
 const showIntro = computed(() => !pattern.value && !testText.value)
 
@@ -383,6 +414,7 @@ const applyExample = (ex: RegexExample): void => {
   pattern.value = ex.pattern
   testText.value = ex.testText
   activeFlags.value = ex.flags
+  commitMatch()
 }
 
 /** 将速查表符号追加到 pattern 末尾 */

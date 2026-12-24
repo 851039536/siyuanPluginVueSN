@@ -22,6 +22,7 @@ import {
   openFolderInExplorer,
 } from "@/utils/electronDialog"
 import { getNodeModules } from "@/utils/nodeModules"
+import { reportOperation } from "@/utils/operationLog"
 import { getS3BackupInstance } from "../instance"
 import {
   DEFAULT_BACKUP_DIR,
@@ -146,6 +147,28 @@ export function useWorkspaceSettings(deps: WorkspaceSettingsDeps) {
 
   let persistedSignature = ""
 
+  /**
+   * 需要以「保存备份设置」记录的用户可编辑项（不含由 S3 配置保存一并更新的
+   * 连接档案/根前缀/超时，那部分已由 config.save 记录，避免一次保存记两条）。
+   */
+  function loggableSettingsSignature(): string {
+    return JSON.stringify({
+      useDateFolder: useDateFolder.value,
+      localBackupDir: localBackupDir.value,
+      s3SubPrefix: s3SubPrefix.value,
+      backupMode: { ...backupModeLocal },
+      autoBackupEnabled: autoBackupEnabled.value,
+      autoCheckNativeSync: autoCheckNativeSync.value,
+      showNativeSyncStatusBar: showNativeSyncStatusBar.value,
+      nativeSyncRefreshMinutes: nativeSyncRefreshMinutes.value,
+      backupFrequency: backupFrequency.value,
+      backupTime: backupTime.value,
+      keepBackupCount: keepBackupCount.value,
+    })
+  }
+
+  let loggedSettingsSignature = ""
+
   /** 将持久化设置回填到运行时状态（字段兜底与旧数据兼容集中在此） */
   async function applyPersistedSettings(data: BackupSettings): Promise<void> {
     lastBackupTime.value = data.lastBackupTime
@@ -192,6 +215,7 @@ export function useWorkspaceSettings(deps: WorkspaceSettingsDeps) {
     }
     // 水合完成后再建立基线：阻断初始化赋值被 watch 当作编辑回写
     persistedSignature = settingsSignature()
+    loggedSettingsSignature = loggableSettingsSignature()
   }
 
   /** 构建持久化设置对象（消除 markBackupCompleted 与 saveWorkspaceSettings 的参数重复构造） */
@@ -240,7 +264,37 @@ export function useWorkspaceSettings(deps: WorkspaceSettingsDeps) {
       return
     }
     persistedSignature = next
-    void saveWorkspaceSettings()
+    // 仅连接档案/根前缀/超时变化时由 config.save 记一条，这里不再重复记
+    const loggable = loggableSettingsSignature()
+    const shouldLog = loggable !== loggedSettingsSignature
+    loggedSettingsSignature = loggable
+    const startedAt = Date.now()
+    const frequencyLabel = backupFrequency.value === "minute"
+      ? (i18n.everyMinute || "")
+      : backupFrequency.value === "hourly"
+        ? (i18n.everyHour || "")
+        : (i18n.everyDay || "")
+    const facts = [
+      {
+        label: i18n.logAutoBackup || "",
+        value: autoBackupEnabled.value
+          ? (i18n.logEnabled || i18n.enabledLabel || "")
+          : (i18n.logDisabled || i18n.disabledLabel || ""),
+      },
+      { label: i18n.logBackupFrequency || "", value: frequencyLabel },
+      { label: i18n.logKeepCount || "", value: String(keepBackupCount.value) },
+    ]
+    void saveWorkspaceSettings().then((saved) => {
+      if (!shouldLog) return
+      reportOperation({
+        module: "s3Backup",
+        action: "settings.save",
+        title: i18n.logSaveSettings || i18n.configSaved || "",
+        facts,
+      }, saved
+        ? { outcome: "success", durationMs: Math.max(0, Date.now() - startedAt) }
+        : { outcome: "failed", error: i18n.configSaveFailed || "", durationMs: Math.max(0, Date.now() - startedAt) })
+    })
   })
 
   /** 备份完成后更新上次备份时间并同步定时器防重时间戳 + 持久化（复用 saveWorkspaceSettings 的错误处理，保存失败不向备份流程抛异常） */

@@ -124,6 +124,7 @@ export function useDocAnalysis(plugin: Plugin) {
     filterOptions,
     queryState,
     buildNotebookCondition,
+    buildNotebookMap,
     runDocQuery,
     setEmptyState,
     resetQueryState,

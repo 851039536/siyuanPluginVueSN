@@ -13,7 +13,14 @@
     "sizeSmall": "小（small，默认）",
     "sizeMedium": "中（medium）",
     "sizeLarge": "大（large）",
-    "sizeLabel": "组件尺寸档位"
+    "sizeLabel": "组件尺寸档位",
+    "logPreviewTitle": "预览组件库",
+    "logOpenFailed": "打开组件预览失败",
+    "logFactWindowMode": "打开方式",
+    "logWindowMain": "主窗口",
+    "logWindowFloating": "独立窗口",
+    "logFactChars": "字符数",
+    "logCopyFailed": "复制代码失败"
   },
   "openComponentPreview": "打开组件预览",
   "enableComponentPreview": "启用组件预览功能",

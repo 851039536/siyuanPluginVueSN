@@ -8,6 +8,7 @@
         size="xsmall"
         clearable
         :placeholder="t.inputPlaceholder"
+        @change="onCommit"
       />
       <!-- 识别状态徽标："识别为：Unix 秒 / Unix 毫秒 / 日期时间 / 无法识别" -->
       <div
@@ -99,6 +100,7 @@
 // 时间转换工具：uTools 风格智能输入框自动识别时间戳/日期 + 双向多格式转换 + 实时当前时间戳
 import type { Plugin } from "siyuan"
 import { copyToClipboard } from "@/utils/domUtils"
+import { reportOperation } from "@/utils/operationLog"
 import { TimerRegistry } from "@/utils/timerRegistry"
 import type { TimerHandle } from "@/utils/timerRegistry"
 import {
@@ -114,6 +116,7 @@ import {
   parseTimeInput,
   type TimeParseResult,
 } from "./utils/time"
+import { resolveToolLogI18n } from "../../logLabels"
 
 /** 时间转换工具的 i18n 键结构 */
 interface TimeConverterI18n {
@@ -142,6 +145,7 @@ interface Props {
 }
 
 const props = defineProps<Props>()
+const logT = resolveToolLogI18n(props.i18n)
 
 /** 面板文案（i18n 分片键缺失时以空对象承接，模板字段由分片保证存在） */
 const t = (props.i18n as { timeConverter?: TimeConverterI18n }).timeConverter
@@ -152,6 +156,29 @@ const input = ref("")
 
 const isInputEmpty = computed(() => input.value.trim() === "")
 const parsed = computed<TimeParseResult>(() => parseTimeInput(input.value))
+
+/**
+ * 显式提交输入（失焦/回车）后记录一次时间转换结果。
+ * 空输入（当前时间模式）与无法识别的输入都没有完成转换，按文档不记；实时识别过程不逐键记录。
+ */
+const onCommit = () => {
+  if (isInputEmpty.value || !parsed.value) return
+  const kindLabel = parsed.value.kind === "seconds"
+    ? t.recognizedSeconds
+    : parsed.value.kind === "milliseconds"
+      ? t.recognizedMilliseconds
+      : t.recognizedDate
+  reportOperation(
+    {
+      module: "toolCollection",
+      scope: "timeConverter",
+      action: "timeConverter.convert",
+      title: logT.timeConverter.convertTitle,
+      facts: [{ label: logT.timeConverter.inputType, value: kindLabel }],
+    },
+    { outcome: "success" },
+  )
+}
 
 /** 识别状态徽标文案 */
 const recognizeText = computed(() => {

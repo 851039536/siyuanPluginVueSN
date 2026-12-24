@@ -15,6 +15,7 @@ import {
   getS3BackupInstance,
 } from "../instance"
 import { getErrorMessage } from "@/utils/stringUtils"
+import { reportOperation } from "@/utils/operationLog"
 import { ref } from "vue"
 
 export interface SaveS3ConfigResult {
@@ -39,6 +40,8 @@ export interface S3ConfigStorageDeps {
   applyConfig: (config: S3Config) => void
   /** 保存成功后刷新云端列表 */
   refreshBackupList: () => Promise<void>
+  /** 本功能文案（操作日志标题/安全失败说明） */
+  i18n: Record<string, string>
 }
 
 export function useS3ConfigStorage(deps: S3ConfigStorageDeps) {
@@ -168,7 +171,31 @@ export function useS3ConfigStorage(deps: S3ConfigStorageDeps) {
     expectedRevision?: number,
     name?: string,
   ): Promise<SaveS3ConfigResult> {
-    const task = saveChain.then(() => doSaveS3Config(config, profileId, expectedRevision, name))
+    const startedAt = Date.now()
+    const task = saveChain.then(async () => {
+      const result = await doSaveS3Config(config, profileId, expectedRevision, name)
+      // 只记动作与新建/更新类别；端点、桶、档案名、AccessKey/SecretKey 一律不落日志
+      reportOperation({
+        module: "s3Backup",
+        action: "config.save",
+        title: deps.i18n.logSaveConfig || deps.i18n.saveConfig || "",
+        facts: [{
+          label: deps.i18n.logConfigOperation || "",
+          value: profileId
+            ? (deps.i18n.logConfigUpdate || "")
+            : (deps.i18n.logConfigCreate || ""),
+        }],
+      }, result.success
+        ? { outcome: "success", durationMs: Math.max(0, Date.now() - startedAt) }
+        : {
+            outcome: "failed",
+            error: result.conflict
+              ? (deps.i18n.profileConflict || "")
+              : (deps.i18n.configSaveFailed || ""),
+            durationMs: Math.max(0, Date.now() - startedAt),
+          })
+      return result
+    })
     saveChain = task.then(() => undefined, () => undefined)
     return task
   }

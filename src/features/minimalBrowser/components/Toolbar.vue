@@ -116,7 +116,7 @@ import {
   resolveHomeUrl,
 } from "../composables/useBrowserState"
 
-defineProps<{
+const props = defineProps<{
   i18n: I18n
 }>()
 
@@ -155,7 +155,7 @@ const canGoForward = computed(() => historyIndex.value < historyStack.value.leng
 const isCurrentFavorite = computed(() => isFavorite(currentUrl.value) !== null)
 
 const handleGo = () => {
-  if (navigate(addressInput.value)) return
+  if (navigate(addressInput.value, props.i18n.logNavigate ?? "")) return
   // 非法地址：恢复为当前 URL，由父面板提示
   if (addressInput.value.trim()) {
     addressInput.value = currentUrl.value
@@ -167,7 +167,7 @@ const handleGo = () => {
 const onHome = () => {
   const home = resolveHomeUrl()
   if (home) {
-    navigate(home)
+    navigate(home, props.i18n.logNavigate ?? "")
     return
   }
   currentUrl.value = ""

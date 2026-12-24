@@ -12,6 +12,7 @@ import {
   pushMsg,
 } from "@/api"
 import { triggerBlobDownload } from "@/utils/domUtils"
+import { type OperationLogFact, reportOperation, runLoggedOperation } from "@/utils/operationLog"
 
 export interface Notebook {
   id: string
@@ -151,16 +152,26 @@ export function useMarkdownExport(i18n: any) {
       return
     }
 
+    // 组合导出动作只记一条结果：笔记本数量与成功/失败计数，不记录笔记本名或导出内容
+    const startedAt = Date.now()
+    const logSpec = {
+      module: "generalSettings" as const,
+      scope: "markdownExport",
+      action: "markdown.exportSelected",
+      title: t().exportSelected || "导出选中的笔记本",
+    }
     exporting.value = true
     startExportProgress(selectedList.length)
 
     const errors: string[] = []
+    let exportedCount = 0
 
     for (const [index, notebookId] of selectedList.entries()) {
       const notebook = notebooks.value.find((nb) => nb.id === notebookId)
       if (notebook) {
         try {
           await exportSingleNotebook(notebookId, notebook.name)
+          exportedCount += 1
           addLog("success", format(t().logExported, { name: notebook.name }))
         } catch (error) {
           addLog("error", format(t().logExportFailed, { name: notebook.name }))
@@ -173,6 +184,32 @@ export function useMarkdownExport(i18n: any) {
 
     exporting.value = false
     exportProgress.value.show = false
+
+    const failedCount = errors.length
+    const facts: OperationLogFact[] = [
+      {
+        label: t().logFactSelected || "选中笔记本",
+        value: String(selectedList.length),
+      },
+      {
+        label: t().logFactExported || "成功导出",
+        value: String(exportedCount),
+      },
+      {
+        label: t().logFactFailed || "失败",
+        value: String(failedCount),
+      },
+    ]
+    reportOperation(logSpec, {
+      outcome: failedCount === 0
+        ? "success"
+        : (exportedCount > 0 ? "partial" : "failed"),
+      facts,
+      error: failedCount > 0 && exportedCount === 0
+        ? (t().logFactExportFailed || "导出失败")
+        : undefined,
+      durationMs: Date.now() - startedAt,
+    })
 
     if (errors.length === 0) {
       await pushMsg(format(t().exportSelectedSuccess, { n: selectedList.length }))
@@ -189,6 +226,16 @@ export function useMarkdownExport(i18n: any) {
   // ============================================================
 
   async function exportAllNotebooks() {
+    // 组合导出动作只记一条结果：笔记本数量与成功/失败计数，不记录笔记本名或导出内容
+    const startedAt = Date.now()
+    const logSpec = {
+      module: "generalSettings" as const,
+      scope: "markdownExport",
+      action: "markdown.exportAll",
+      title: t().exportAllNotebooks || "导出所有笔记本",
+    }
+    let exportedCount = 0
+    let packOk = false
     exporting.value = true
     addLog("info", t().logStartBatch)
     startExportProgress(notebooks.value.length)
@@ -217,6 +264,7 @@ export function useMarkdownExport(i18n: any) {
         }
 
         addLog("success", format(t().logAdded, { name: notebook.name }))
+        exportedCount += 1
       } catch (error) {
         addLog("error", format(t().logExportFailed, { name: notebook.name }))
         errors.push(notebook.name)
@@ -245,6 +293,7 @@ export function useMarkdownExport(i18n: any) {
       )
 
       triggerBlobDownload(finalZipBlob, `all-notebooks-${todayString()}.zip`)
+      packOk = true
 
       addLog("success", t().logPacked)
       await pushMsg(format(t().packSuccess, {
@@ -258,6 +307,30 @@ export function useMarkdownExport(i18n: any) {
 
     exporting.value = false
     exportProgress.value.show = false
+
+    const failedCount = errors.length
+    const facts: OperationLogFact[] = [
+      {
+        label: t().logFactTotal || "笔记本总数",
+        value: String(notebooks.value.length),
+      },
+      {
+        label: t().logFactExported || "成功导出",
+        value: String(exportedCount),
+      },
+      {
+        label: t().logFactFailed || "失败",
+        value: String(failedCount),
+      },
+    ]
+    reportOperation(logSpec, {
+      outcome: packOk
+        ? (failedCount === 0 ? "success" : "partial")
+        : "failed",
+      facts,
+      error: packOk ? undefined : (t().packFailed || "打包失败"),
+      durationMs: Date.now() - startedAt,
+    })
 
     if (errors.length > 0) {
       await pushErrMsg(format(t().exportFailedSummary, {
@@ -276,17 +349,27 @@ export function useMarkdownExport(i18n: any) {
     addLog("info", t().logStartWorkspace)
 
     try {
-      const data = await exportData()
-      const zipPath = data?.zip
-      if (!zipPath) throw new Error(t().workspaceFailed)
+      await runLoggedOperation({
+        module: "generalSettings",
+        scope: "markdownExport",
+        action: "markdown.exportWorkspace",
+        title: t().exportWorkspace || "导出工作空间",
+      }, async () => {
+        const data = await exportData()
+        const zipPath = data?.zip
+        if (!zipPath) throw new Error(t().workspaceFailed)
 
-      addLog("info", format(t().logDownloading, { path: zipPath }))
-      const blob = await fetchExportZip(zipPath)
+        addLog("info", format(t().logDownloading, { path: zipPath }))
+        const blob = await fetchExportZip(zipPath)
 
-      triggerBlobDownload(blob, `siyuan-workspace-${todayString()}.zip`)
+        triggerBlobDownload(blob, `siyuan-workspace-${todayString()}.zip`)
 
-      addLog("success", t().logWorkspaceExported)
-      await pushMsg(t().workspaceSuccess)
+        addLog("success", t().logWorkspaceExported)
+        await pushMsg(t().workspaceSuccess)
+      }, {
+        // 导出异常可能带路径/数据；日志只使用模块已翻译的安全说明
+        classifyError: () => ({ error: t().workspaceFailed || "导出工作空间失败" }),
+      })
     } catch (error) {
       addLog("error", t().workspaceFailed)
       await pushErrMsg(t().workspaceFailed)

@@ -178,6 +178,7 @@ import {
   testYtdlpExecutable,
 } from "../utils/ytdlp"
 import { videoT } from "../utils/videoI18n"
+import { reportVideoAction } from "../utils/videoOperationLog"
 
 const props = defineProps<{
   visible: boolean
@@ -262,11 +263,22 @@ async function handleDownloadVideo() {
   if (downloadProgress.value) return
   const url = downloadUrl.value.trim()
   if (!url) return
+  // 非法协议会被 downloadVideo 作为校验失败直接返回（尚未启动 yt-dlp），不记日志
+  let urlAccepted = false
+  try {
+    const parsed = new URL(url)
+    urlAccepted = parsed.protocol === "http:" || parsed.protocol === "https:"
+  } catch {
+    urlAccepted = false
+  }
   downloadProgress.value = true
   downloadProgressPercent.value = 0
   downloadStatus.value = t("preparingDownload")
   downloadResult.value = null
   abortController = new AbortController()
+  const startedAt = Date.now()
+  // 只记下载结果的格式/文件名；URL、查询串、字幕内容一律不入日志
+  const formatFact = { label: t("logFactFormat"), value: downloadFormat.value }
   try {
     const result = await downloadVideo({
       url,
@@ -281,13 +293,43 @@ async function handleDownloadVideo() {
     })
     downloadResult.value = result
     if (result.success) {
+      // 审计边界：yt-dlp 已落盘并校验输出文件后记一条（文件名 + 格式）
+      reportVideoAction(t, startedAt, { success: 1, failed: 0 }, {
+        action: "video.download",
+        title: t("downloadVideoTitle"),
+        target: result.fileName || (result.outputPath ? result.outputPath.split(/[\\/]/).pop() : undefined),
+        facts: [formatFact],
+      })
       emit("success")
+    } else if (result.aborted) {
+      // 已开始后用户取消：记 cancelled，不算失败
+      reportVideoAction(t, startedAt, { success: 0, failed: 0 }, {
+        action: "video.download",
+        title: t("downloadVideoTitle"),
+        outcome: "cancelled",
+      })
+    } else {
+      // 校验失败（不支持的链接协议）不记；其余下载失败记一条
+      if (urlAccepted) {
+        reportVideoAction(t, startedAt, { success: 0, failed: 1 }, {
+          action: "video.download",
+          title: t("downloadVideoTitle"),
+          facts: [formatFact],
+          failureMessage: t("logDownloadFailed"),
+        })
+      }
     }
   } catch (error) {
     downloadResult.value = {
       success: false,
       error: getErrorMessage(error) || t("downloadFailedGeneric"),
     }
+    reportVideoAction(t, startedAt, { success: 0, failed: 1 }, {
+      action: "video.download",
+      title: t("downloadVideoTitle"),
+      facts: [formatFact],
+      failureMessage: t("logDownloadFailed"),
+    })
   } finally {
     downloadProgress.value = false
     abortController = null

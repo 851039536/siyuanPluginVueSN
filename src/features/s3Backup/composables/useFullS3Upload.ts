@@ -54,6 +54,14 @@ export interface FullS3UploadDeps {
   onConnectionRestored?: () => void
 }
 
+/** 一次 S3 上传批次的最终计数（供编排层按同一结果记一条操作日志） */
+export interface S3UploadSummary {
+  totalFiles: number
+  uploadedCount: number
+  skippedCount: number
+  failedCount: number
+}
+
 export function useFullS3Upload(deps: FullS3UploadDeps) {
   const {
     backupProgress,
@@ -151,10 +159,10 @@ export function useFullS3Upload(deps: FullS3UploadDeps) {
    * S3 备份
    * @param latestZip 若提供则只上传该 ZIP 文件（用于本地+S3 同时备份场景，避免重复上传历史备份）
    */
-  async function performS3Backup(latestZip?: BackupResult | null): Promise<void> {
+  async function performS3Backup(latestZip?: BackupResult | null): Promise<S3UploadSummary | null> {
     const backupManager = deps.getBackupManager()
     if (!backupManager) {
-      return
+      return null
     }
 
     if (!deps.isConfigured.value) {
@@ -164,7 +172,7 @@ export function useFullS3Upload(deps: FullS3UploadDeps) {
     const files = await resolveFilesToUpload(backupManager, latestZip)
     if (files.length === 0) {
       showMessage(i18n.noFilesToBackup, 3000, "info")
-      return
+      return null
     }
 
     // 日期段取当日（作为 key 中备份文件自身日期缺失时的回退值）
@@ -323,6 +331,12 @@ export function useFullS3Upload(deps: FullS3UploadDeps) {
     // 列表已在去重检查时刷新；仅当去重列举失败时兜底刷新一次
     if (listFailed) {
       await deps.refreshBackupList()
+    }
+    return {
+      totalFiles: files.length,
+      uploadedCount,
+      skippedCount,
+      failedCount,
     }
   }
 

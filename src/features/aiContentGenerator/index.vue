@@ -148,6 +148,7 @@ import { supportsToolCalling } from "@/utils/aiApi"
 import { ACTION_META, DEFAULT_SYSTEM_PROMPTS, MD_OUTPUT_SUFFIX } from "./types"
 import type { AgentRunStatus, EditActionKey } from "./types"
 import { TimerRegistry, type TimerHandle } from "@/utils/timerRegistry"
+import { reportOperation } from "@/utils/operationLog"
 
 // 模块内部导入
 import {
@@ -239,6 +240,7 @@ const gen = useGeneration({
   plugin: props.plugin,
   onGenerate: props.onGenerate,
   onAgentCapabilityReset: () => props.onResetAgentCapability?.(),
+  getTargetTitle: () => editTargetDoc.value?.title ?? "",
 })
 
 const {
@@ -311,6 +313,10 @@ const handleUndoAgentWrites = async () => {
   const undo = props.onUndoAgentWrites
   if (!undo) return
 
+  const startedAt = Date.now()
+  let outcome: "success" | "partial" | "failed" = "failed"
+  let logError: string | undefined
+  let failedCount: number | undefined
   isUndoingWrites.value = true
   try {
     const result = await undo()
@@ -319,14 +325,32 @@ const handleUndoAgentWrites = async () => {
       showMessage(props.i18n.agentUndoWritesSuccess, 2000, "info")
       // 回读目标正文：撤销后面板不应继续显示撤销前的内容
       if (editTargetDoc.value) await refreshTargetContent()
+      outcome = "success"
     } else {
       showMessage(localize(props.i18n, "agentUndoWritesPartial", { n: result.failed }), 3000, "error")
+      outcome = "partial"
+      failedCount = result.failed
+      logError = localize(props.i18n, "agentUndoWritesPartial", { n: result.failed })
     }
   } catch (error) {
     console.error("撤回 Agent 写入失败:", error)
     showMessage(props.i18n.agentUndoWritesFailed, 3000, "error")
+    outcome = "failed"
+    logError = props.i18n.agentUndoWritesFailed
   } finally {
     isUndoingWrites.value = false
+    reportOperation({
+      module: "aiContentGenerator",
+      action: "aiContentGenerator.undoAgentWrites",
+      title: props.i18n.agentUndoWritesTitle || "",
+    }, {
+      outcome,
+      durationMs: Date.now() - startedAt,
+      ...(logError ? { error: logError } : {}),
+      ...(failedCount !== undefined
+        ? { facts: [{ label: props.i18n.aiLogFailedCount || "", value: String(failedCount) }] }
+        : {}),
+    })
   }
 }
 

@@ -147,6 +147,8 @@ import {
   ref,
 } from "vue"
 import type { Plugin } from "siyuan"
+import { reportOperation } from "@/utils/operationLog"
+import { resolveToolLogI18n } from "../../../logLabels"
 import {
   CNY_PER_USD,
   findPriceForModel,
@@ -163,6 +165,7 @@ interface Props {
 const props = defineProps<Props>()
 
 const i18n = props.i18n
+const logT = resolveToolLogI18n(props.plugin?.i18n as Record<string, any>)
 
 /** 余额 API 响应类型 */
 interface BalanceInfo {
@@ -279,12 +282,14 @@ async function queryBalance() {
     ])
 
     const errs: string[] = []
-    if (balanceRes.ok) {
+    const balanceOk = balanceRes.ok
+    const modelsOk = modelsRes.ok
+    if (balanceOk) {
       balanceData.value = (await balanceRes.json()) as BalanceResponse
     } else {
       errs.push(`${i18n.queryFailed}: ${balanceRes.status}`)
     }
-    if (modelsRes.ok) {
+    if (modelsOk) {
       modelsData.value = (await modelsRes.json()) as ModelsResponse
     } else {
       errs.push(`${i18n.modelsFailed}: ${modelsRes.status}`)
@@ -292,8 +297,44 @@ async function queryBalance() {
     if (errs.length > 0) {
       error.value = errs.join("；")
     }
+    // 显式查询结束：只记成功返回的币种数/模型数与成败，不记账号数据、密钥或原始响应
+    const outcome = balanceOk && modelsOk ? "success" : (balanceOk || modelsOk) ? "partial" : "failed"
+    reportOperation(
+      {
+        module: "toolCollection",
+        scope: "deepSeekCost",
+        action: "deepSeekCost.queryBalance",
+        title: logT.deepSeekCost.queryTitle,
+        facts: [
+          {
+            label: logT.deepSeekCost.balanceCount,
+            value: String(balanceData.value?.balance_infos?.length ?? 0),
+          },
+          {
+            label: logT.deepSeekCost.modelCount,
+            value: String(modelsData.value?.data?.length ?? 0),
+          },
+        ],
+      },
+      {
+        outcome,
+        error: errs.length === 0
+          ? undefined
+          : (balanceOk || modelsOk ? logT.deepSeekCost.partial : logT.common.failed),
+      },
+    )
   } catch (e) {
     error.value = (e as Error).message || String(e)
+    // 失败原因只记本模块安全文案，不传异常原文（可能带请求细节）
+    reportOperation(
+      {
+        module: "toolCollection",
+        scope: "deepSeekCost",
+        action: "deepSeekCost.queryBalance",
+        title: logT.deepSeekCost.queryTitle,
+      },
+      { outcome: "failed", error: logT.common.failed },
+    )
   } finally {
     clearTimeout(timer)
     loading.value = false

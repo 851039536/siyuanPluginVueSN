@@ -8,13 +8,14 @@ import {
   exportToOpml,
   parseOpml,
 } from "../utils/opml"
+import { reportOperation } from "@/utils/operationLog"
 
 export interface OpmlTransferDeps {
   feeds: Ref<RssFeed[]>
   i18n: Record<string, string>
   addFeed: (url: string, group?: string, options?: { silent?: boolean, deferPersist?: boolean }) => Promise<boolean>
   /** 批量导入结束后统一落盘 */
-  persist: () => Promise<void>
+  persist: () => Promise<boolean>
 }
 
 export function useOpmlTransfer(deps: OpmlTransferDeps) {
@@ -68,9 +69,24 @@ export function useOpmlTransfer(deps: OpmlTransferDeps) {
     )
     await Promise.all(workers)
 
+    let saved = true
     if (success > 0) {
-      await persist()
+      saved = await persist()
     }
+    reportOperation({
+      module: "rssReader",
+      action: "feed.import",
+      title: i18n.logFeedImport || "",
+      facts: [
+        { label: i18n.logImportSuccess || "", value: String(success) },
+        { label: i18n.logImportFailed || "", value: String(failed) },
+      ],
+    }, {
+      outcome: !saved ? "failed" : (failed > 0 ? (success > 0 ? "partial" : "failed") : "success"),
+      error: !saved
+        ? (i18n.logSaveFailed || "")
+        : (success === 0 && failed > 0 ? (i18n.opmlImportFailed || "") : undefined),
+    })
     const detail = (i18n.opmlImportResultDetail || "{success} succeeded, {failed} failed")
       .replace(/\{success\}/g, String(success))
       .replace(/\{failed\}/g, String(failed))

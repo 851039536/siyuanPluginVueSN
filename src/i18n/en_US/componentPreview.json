@@ -13,7 +13,14 @@
     "sizeSmall": "Small (default)",
     "sizeMedium": "Medium",
     "sizeLarge": "Large",
-    "sizeLabel": "Component size"
+    "sizeLabel": "Component size",
+    "logPreviewTitle": "Preview component library",
+    "logOpenFailed": "Failed to open component preview",
+    "logFactWindowMode": "Opened in",
+    "logWindowMain": "Main window",
+    "logWindowFloating": "Floating window",
+    "logFactChars": "Characters",
+    "logCopyFailed": "Failed to copy code"
   },
   "openComponentPreview": "Open Component Preview",
   "enableComponentPreview": "Enable Component Preview",

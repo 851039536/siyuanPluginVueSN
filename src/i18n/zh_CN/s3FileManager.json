@@ -119,6 +119,18 @@
     "profileNameHint": "便于识别的名称，如 MinIO 备份桶",
     "newProfile": "新建连接",
     "profileSharedHint": "端点、凭证和桶由引用此档案的功能共用；目录范围与超时各自独立。",
-    "profileConflict": "连接档案已被其他面板修改，请重新打开后再保存"
+    "profileConflict": "连接档案已被其他面板修改，请重新打开后再保存",
+    "logCreateFolder": "新建文件夹",
+    "logRenameItem": "重命名文件",
+    "logCopyItems": "复制文件",
+    "logMoveItems": "移动文件",
+    "logDeleteItems": "删除文件",
+    "logUploadFiles": "上传文件",
+    "logDownloadFiles": "下载文件",
+    "logItemCount": "对象数",
+    "logFileCount": "文件数",
+    "logSuccessCount": "成功",
+    "logFailureCount": "失败",
+    "logUnknownError": "操作失败"
   }
 }

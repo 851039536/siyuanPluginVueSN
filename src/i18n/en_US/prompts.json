@@ -55,7 +55,12 @@
       "clickCopyAria": "Click to copy",
       "categoryColor": "Category color",
       "categoryNav": "Category navigation",
-      "limitReached": "Reached the limit. Delete some items first."
+      "limitReached": "Reached the limit. Delete some items first.",
+      "logAddPrompt": "Add prompt",
+      "logUpdatePrompt": "Update prompt",
+      "logDeletePrompt": "Delete prompt",
+      "logCopyPrompt": "Copy prompt content",
+      "logDeleteFailed": "Failed to delete prompt"
     }
   }
 }

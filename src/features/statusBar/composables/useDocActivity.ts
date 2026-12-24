@@ -33,6 +33,7 @@ import {
   ref,
 } from "vue"
 import { checkBlockExist, sqlWithMeta } from "@/api"
+import { reportOperation } from "@/utils/operationLog"
 import { TimerRegistry } from "@/utils/timerRegistry"
 import {
   ACTIVITY_INITIAL_DELAY_MS,
@@ -572,19 +573,60 @@ export function useDocActivity(
   function deleteActivityDay(day?: string | null): void {
     const target = day || activeDay
     if (!target) return
+    // 显式清除操作按日期记一条；自动采集/轮询写入不在此处，也不记录任何文档标题或正文
+    const logSpec = {
+      module: "statusBar" as const,
+      action: "activity.deleteDay",
+      title: t("logActivityDelete") || "清除活动记录",
+      target,
+    }
     if (target === activeDay) {
+      const removedEvents = activities.value.length
+      const removedVersions = versionStore.value.versions.length
       activities.value = []
       detailGenerations.clear()
       persistActivityLog({ day: activeDay, events: [] })
       commitVersionStore(emptyActivityVersionStore(activeDay))
+      if (removedEvents > 0 || removedVersions > 0) {
+        reportOperation(logSpec, {
+          outcome: "success",
+          facts: [
+            {
+              label: t("logFactEventCount") || "记录数",
+              value: String(removedEvents),
+            },
+            {
+              label: t("logFactVersionCount") || "正文版本",
+              value: String(removedVersions),
+            },
+          ],
+        })
+      }
       return
     }
+    const removedLog = activityHistory.value.find(item => item.day === target)
+    const removedVersionDay = versionHistory.value.find(item => item.day === target)
     const logs = activityHistory.value.filter(item => item.day !== target)
     const versions = versionHistory.value.filter(item => item.day !== target)
     if (logs.length === activityHistory.value.length && versions.length === versionHistory.value.length) return
     activityHistory.value = logs
     versionHistory.value = versions
-    void persistActivityHistory()
+    // 等历史槽的串行写入链落定后再记结果（失败仍按原逻辑告警，不阻断流程）
+    void persistActivityHistory().then(() => {
+      reportOperation(logSpec, {
+        outcome: "success",
+        facts: [
+          {
+            label: t("logFactEventCount") || "记录数",
+            value: String(removedLog?.events.length ?? 0),
+          },
+          {
+            label: t("logFactVersionCount") || "正文版本",
+            value: String(removedVersionDay?.versions.length ?? 0),
+          },
+        ],
+      })
+    })
   }
 
   async function applyEvents(events: DocActivity[], context?: ActivityCaptureContext): Promise<void> {

@@ -66,6 +66,7 @@
 <script setup lang="ts">
 import type { Plugin } from "siyuan"
 import type { I18n } from "./types"
+import type { WebsiteEntry } from "@/utils/sharedStorage/websiteStorage"
 import { ALL_CATEGORY_ID } from "@/utils/sharedStorage/websiteStorage"
 import { showMessage } from "siyuan"
 import {
@@ -75,6 +76,10 @@ import {
 } from "vue"
 import IconWrapper from "@/components/IconWrapper.vue"
 import { copyToClipboard } from "@/utils/domUtils"
+import {
+  reportOperation,
+  runLoggedOperation,
+} from "@/utils/operationLog"
 import CategoryManager from "./components/CategoryManager.vue"
 import FilterBar from "./components/FilterBar.vue"
 import PanelHeader from "./components/PanelHeader.vue"
@@ -148,18 +153,36 @@ const deleteEntry = async (id: string) => {
     return
   }
 
+  const startedAt = Date.now()
+  const spec = {
+    module: "websiteNavigation" as const,
+    action: "website.delete",
+    title: props.i18n.deleteWebsite ?? "",
+    target: entry.name,
+  }
   try {
     const ok = await removeEntry(id)
     if (ok) {
+      reportOperation(spec, { outcome: "success", durationMs: Date.now() - startedAt })
       showMessage(props.i18n.deleteSuccess ?? "", 2000, "info")
     }
   } catch {
+    reportOperation(spec, {
+      outcome: "failed",
+      error: props.i18n.deleteFailed ?? "",
+      durationMs: Date.now() - startedAt,
+    })
     showMessage(props.i18n.deleteFailed ?? "", 3000, "error")
   }
 }
 
-const openUrl = (url: string) => {
-  window.open(url, "_blank", "noopener,noreferrer")
+const openUrl = async (entry: WebsiteEntry) => {
+  await runLoggedOperation({
+    module: "websiteNavigation",
+    action: "website.open",
+    title: props.i18n.openUrl ?? "",
+    target: entry.name,
+  }, () => window.open(entry.url, "_blank", "noopener,noreferrer"))
 }
 
 const copyUrl = async (url: string) => {

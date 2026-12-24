@@ -149,6 +149,11 @@
     "textStyleNewspaper": "复古报纸",
     "textStyleGradient": "渐变文字",
     "themeLight": "浅色",
-    "themeDark": "深色"
+    "themeDark": "深色",
+    "logFactFormat": "格式",
+    "logFactKeywords": "关键字数",
+    "logFactCandidates": "候选数",
+    "logUploadLogo": "上传 Logo",
+    "logUploadBgImage": "上传背景图"
   }
 }

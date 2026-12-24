@@ -323,6 +323,13 @@ export interface ImageCreationI18n {
   textStyleGradient: string
   themeLight: string
   themeDark: string
+
+  // ── 操作日志（动作标题复用已有按钮/成功文案；新增仅事实标签与上传标题）──
+  logFactFormat: string
+  logFactKeywords: string
+  logFactCandidates: string
+  logUploadLogo: string
+  logUploadBgImage: string
 }
 
 // ============================================================

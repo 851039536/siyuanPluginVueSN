@@ -8,6 +8,7 @@ import {
   renameFile,
 } from "@/api"
 import { copyToClipboard } from "@/utils/domUtils"
+import { runLoggedOperation } from "@/utils/operationLog"
 import { relinkAssetReferences } from "../services/assetReferences"
 import {
   fillTemplate,
@@ -94,42 +95,71 @@ export function useAssetMover(deps: {
       return false
     }
     try {
-      // 磁盘操作使用真实（解码）路径；markdown 引用更新仍按列表中的原形态
-      const diskOldPath = await resolveDiskPath(oldPath)
-      if (!diskOldPath) throw new Error(i18n.fileNotFound)
-      const diskNewPath = safeDecodeURI(newPath)
+      // 审计边界：路径校验通过后，包住磁盘改名、引用更新与列表同步一次。
+      await runLoggedOperation(
+        {
+          module: "resourceManager",
+          action: "resource.move",
+          title: i18n.moveAsset,
+          target: oldPath,
+          facts: [{ label: i18n.newPath, value: newPath }],
+        },
+        async () => {
+          // 磁盘操作使用真实（解码）路径；markdown 引用更新仍按列表中的原形态
+          const diskOldPath = await resolveDiskPath(oldPath)
+          if (!diskOldPath) throw new Error(i18n.fileNotFound)
+          const diskNewPath = safeDecodeURI(newPath)
 
-      const dirPart = diskNewPath.substring(0, diskNewPath.lastIndexOf("/"))
-      if (dirPart && dirPart !== "assets") {
-        try { await putFile(`/data/${dirPart}`, true, new File([], "")) }
-        catch { /* 目录可能已存在 */ }
-      }
+          const dirPart = diskNewPath.substring(0, diskNewPath.lastIndexOf("/"))
+          if (dirPart && dirPart !== "assets") {
+            try { await putFile(`/data/${dirPart}`, true, new File([], "")) }
+            catch { /* 目录可能已存在 */ }
+          }
 
-      await renameFile(`/data/${diskOldPath}`, `/data/${diskNewPath}`)
-      // 引用改写：官方 relinkAsset 优先（覆盖块属性/数据库/PDF 标注），老内核回退正则
-      const updated = await relinkAssetReferences(oldPath, newPath)
-      if (updated === null) {
-        showMsg(i18n.refUpdateFailed)
-      }
-      const updatedCount = updated ?? 0
+          await renameFile(`/data/${diskOldPath}`, `/data/${diskNewPath}`)
+          // 引用改写：官方 relinkAsset 优先（覆盖块属性/数据库/PDF 标注），老内核回退正则
+          const updated = await relinkAssetReferences(oldPath, newPath)
+          if (updated === null) {
+            showMsg(i18n.refUpdateFailed)
+          }
+          const updatedCount = updated ?? 0
 
-      // 移动后不自动全量重建索引（思源按需维护资源索引，耗时操作留待「重建索引」页签手动触发）
-      // 面板已卸载时不再触碰编辑器与剪贴板（避免对已销毁的 Dock 做无意义副作用）
-      if (!isMounted.value) return true
+          // 移动后不自动全量重建索引（思源按需维护资源索引，耗时操作留待「重建索引」页签手动触发）
+          // 面板已卸载时不再触碰编辑器与剪贴板（避免对已销毁的 Dock 做无意义副作用）
+          if (!isMounted.value) return { updatedCount, refsFailed: updated === null }
 
-      // 引用已写入内核，但打开中的编辑器仍渲染旧路径缓存，需主动重载
-      if (updatedCount > 0) {
-        for (const editor of getAllEditor()) editor.reload(false)
-      }
+          // 引用已写入内核，但打开中的编辑器仍渲染旧路径缓存，需主动重载
+          if (updatedCount > 0) {
+            for (const editor of getAllEditor()) editor.reload(false)
+          }
 
-      // 移动成功后自动复制新路径，便于直接粘贴引用
-      const copied = await copyToClipboard(newPath)
+          // 移动成功后自动复制新路径，便于直接粘贴引用
+          const copied = await copyToClipboard(newPath)
 
-      const refMsg = updatedCount > 0 ? `（${fillTemplate(i18n.updatedRefs, { count: updatedCount })}）` : ""
-      const copyMsg = copied ? `（${fillTemplate(i18n.pathCopied)}）` : ""
-      showMsg(`${fillTemplate(i18n.moveSuccess)}${refMsg}（${fillTemplate(i18n.newPath)}: ${newPath}）${copyMsg}`)
-      onMoved(oldPath, newPath)
-      cancelMove()
+          const refMsg = updatedCount > 0 ? `（${fillTemplate(i18n.updatedRefs, { count: updatedCount })}）` : ""
+          const copyMsg = copied ? `（${fillTemplate(i18n.pathCopied)}）` : ""
+          showMsg(`${fillTemplate(i18n.moveSuccess)}${refMsg}（${fillTemplate(i18n.newPath)}: ${newPath}）${copyMsg}`)
+          onMoved(oldPath, newPath)
+          cancelMove()
+          return { updatedCount, refsFailed: updated === null }
+        },
+        {
+          classifyResult: (result) => {
+            // 文件已移动但引用未同步：记部分成功，并在事实里带上安全说明
+            if (result.refsFailed) {
+              return {
+                outcome: "partial",
+                facts: [{ label: i18n.logFactUpdatedRefs, value: i18n.refUpdateFailed }],
+              }
+            }
+            if (result.updatedCount > 0) {
+              return { facts: [{ label: i18n.logFactUpdatedRefs, value: String(result.updatedCount) }] }
+            }
+            return undefined
+          },
+          classifyError: () => ({ error: i18n.moveFailed }),
+        },
+      )
       return true
     }
     catch (e: unknown) {

@@ -104,6 +104,12 @@ export const QUICK_NOTE_I18N_KEYS = [
   "blockSummaryTitle",
   "blockEmpty",
   "noData",
+  "logTodoAdd",
+  "logTodoUpdate",
+  "logInspirationAdd",
+  "logInspirationUpdate",
+  "logProjectAdd",
+  "logProjectUpdate",
 ] as const
 
 /** i18n 键字面量类型 */

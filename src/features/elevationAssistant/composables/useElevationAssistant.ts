@@ -30,6 +30,8 @@ import {
   ref,
 } from "vue"
 import { getNodeModules } from "@/utils/nodeModules"
+import type { OperationLogFact } from "@/utils/operationLog"
+import { reportOperation } from "@/utils/operationLog"
 import { runWithConcurrency } from "@/utils/s3/concurrency"
 import {
   createFailedDiagnosis,
@@ -156,6 +158,55 @@ export function useElevationAssistant(options: UseElevationAssistantOptions) {
 
   const i18n = options.i18n
   const shell = options.shell
+
+  // ========== 操作日志辅助（只记粗粒度位置/计数，不含目标路径、参数、自定义目录） ==========
+
+  /** 快捷方式位置文案：仅桌面/开始菜单/自定义目录三类粗粒度选项，不暴露目录路径 */
+  function locationLabel(location: ToolDraft["location"]): string {
+    if (location === "desktop") return i18n.locationDesktop || ""
+    if (location === "programs") return i18n.locationPrograms || ""
+    return i18n.locationCustom || ""
+  }
+
+  function shortcutLogFacts(
+    location: ToolDraft["location"],
+    adminFlag: boolean,
+    overwritten: boolean,
+  ): OperationLogFact[] {
+    const facts: OperationLogFact[] = [
+      { label: i18n.logShortcutLocation || "", value: locationLabel(location) },
+      { label: i18n.logAdminFlag || "", value: adminFlag ? (i18n.yes || "") : (i18n.no || "") },
+    ]
+    if (overwritten) {
+      facts.push({ label: i18n.logOverwrite || "", value: i18n.yes || "" })
+    }
+    return facts
+  }
+
+  /** 快捷方式失败原因 → 本功能已翻译的安全说明（不把可能含路径的原始 message 写进日志） */
+  function shortcutFailureText(result: Exclude<CreateShortcutOutcome, { ok: true }>): string {
+    switch (result.kind) {
+      case "exists":
+        return i18n.shortcutExistsError || i18n.createShortcutFailed || ""
+      case "env":
+        return i18n.envNotSupported || i18n.createShortcutFailed || ""
+      case "timeout":
+        return i18n.operationTimeout || i18n.createShortcutFailed || ""
+      case "location":
+        return i18n.customDirMissing || i18n.createShortcutFailed || ""
+      case "limit":
+        return i18n.shortcutLimitReached || i18n.createShortcutFailed || ""
+      default:
+        return i18n.createShortcutFailed || ""
+    }
+  }
+
+  /** 运行失败原因 → 安全说明 */
+  function runFailureText(kind: "canceled" | "env" | "timeout" | "powershell" | "unknown"): string {
+    if (kind === "env") return i18n.envNotSupported || i18n.runFailed || ""
+    if (kind === "timeout") return i18n.operationTimeout || i18n.runFailed || ""
+    return i18n.runFailed || ""
+  }
 
   /** 串行状态事务：所有改 tools / 持久化的段落都在这里排队 */
   function runState<T>(task: () => Promise<T> | T): Promise<T> {
@@ -521,7 +572,47 @@ export function useElevationAssistant(options: UseElevationAssistantOptions) {
         error: errorText("toolBusy"),
       }
     }
+    const startedAt = Date.now()
+    let started = false
+    const finish = (result: CreateToolResult): CreateToolResult => {
+      if (!started) return result
+      const shortcutOutcome = result.shortcut
+      const shortcutOk = !!shortcutOutcome?.ok
+      const shortcutFailed = !!shortcutOutcome && !shortcutOutcome.ok
+      const facts: OperationLogFact[] = [
+        {
+          label: i18n.logShortcutResult || "",
+          value: createShortcut
+            ? (shortcutOk ? (i18n.logShortcutCreated || "") : (i18n.logShortcutNotCreated || ""))
+            : (i18n.logShortcutNotRequested || ""),
+        },
+        {
+          label: i18n.logAdminFlag || "",
+          value: (shortcutOutcome?.ok ? shortcutOutcome.runAsAdmin : draft.requireAdmin)
+            ? (i18n.yes || "")
+            : (i18n.no || ""),
+        },
+      ]
+      if (createShortcut) {
+        facts.push({ label: i18n.logShortcutLocation || "", value: locationLabel(draft.location) })
+      }
+      reportOperation({
+        module: "elevationAssistant",
+        action: "tool.create",
+        title: i18n.logToolCreate || i18n.toolSaved || "",
+        target: tool.name,
+        facts,
+      }, {
+        outcome: !result.ok ? "failed" : (shortcutFailed ? "partial" : "success"),
+        error: !result.ok
+          ? (result.error || i18n.saveFailed || "")
+          : (shortcutOutcome && !shortcutOutcome.ok ? shortcutFailureText(shortcutOutcome) : undefined),
+        durationMs: Math.max(0, Date.now() - startedAt),
+      })
+      return result
+    }
     try {
+      started = true
       const inserted = await runState(async () => {
         if (tools.value.length >= MAX_TOOLS) {
           return {
@@ -542,20 +633,20 @@ export function useElevationAssistant(options: UseElevationAssistantOptions) {
           ok: true as const,
         }
       })
-      if (!inserted.ok) return inserted
+      if (!inserted.ok) return finish(inserted)
 
       await diagnoseAndRefreshTool(tool.id)
       if (disposed) {
-        return {
+        return finish({
           ok: false,
           error: errorText("operationInProgress"),
-        }
+        })
       }
       if (!createShortcut) {
-        return {
+        return finish({
           ok: true,
           tool,
-        }
+        })
       }
 
       const shortcut = await createShortcutForCore(tool.id, {
@@ -563,11 +654,29 @@ export function useElevationAssistant(options: UseElevationAssistantOptions) {
         customDir: draft.customDir,
         overwrite: false,
       })
-      return {
+      return finish({
         ok: true,
         tool,
         shortcut,
+      })
+    } catch (error) {
+      if (started) {
+        reportOperation({
+          module: "elevationAssistant",
+          action: "tool.create",
+          title: i18n.logToolCreate || i18n.toolSaved || "",
+          target: tool.name,
+          facts: [
+            { label: i18n.logShortcutResult || "", value: i18n.logShortcutNotCreated || "" },
+            { label: i18n.logAdminFlag || "", value: draft.requireAdmin ? (i18n.yes || "") : (i18n.no || "") },
+          ],
+        }, {
+          outcome: "failed",
+          error: i18n.saveFailed || "",
+          durationMs: Math.max(0, Date.now() - startedAt),
+        })
       }
+      throw error
     } finally {
       release(tool.id)
     }
@@ -593,6 +702,41 @@ export function useElevationAssistant(options: UseElevationAssistantOptions) {
         code: "toolBusy",
         error: errorText("toolBusy"),
       }
+    }
+    const startedAt = Date.now()
+    let started = false
+    const finish = (result: UpdateToolResult): UpdateToolResult => {
+      if (!started) return result
+      const results = result.shortcutResults ?? []
+      const okCount = results.filter((item) => item.ok).length
+      const failedResults = results.filter(
+        (item): item is Exclude<CreateShortcutOutcome, { ok: true }> => !item.ok,
+      )
+      const firstFailed = failedResults[0]
+      const facts: OperationLogFact[] = [
+        { label: i18n.logShortcutCount || "", value: String(results.length) },
+        { label: i18n.logAdminFlag || "", value: draft.requireAdmin ? (i18n.yes || "") : (i18n.no || "") },
+        { label: i18n.logShortcutLocation || "", value: locationLabel(draft.location) },
+      ]
+      if (failedResults.length > 0) {
+        facts.push({ label: i18n.logFailedCount || "", value: String(failedResults.length) })
+      }
+      reportOperation({
+        module: "elevationAssistant",
+        action: "tool.update",
+        title: i18n.logToolUpdate || i18n.toolSaved || "",
+        target: normalizeShortcutName(draft.name) || initial.name,
+        facts,
+      }, {
+        outcome: !result.ok
+          ? (okCount > 0 ? "partial" : "failed")
+          : (failedResults.length > 0 ? "partial" : "success"),
+        error: !result.ok
+          ? (result.error || i18n.saveFailed || "")
+          : (firstFailed ? shortcutFailureText(firstFailed) : undefined),
+        durationMs: Math.max(0, Date.now() - startedAt),
+      })
+      return result
     }
     const reserved: string[] = []
     try {
@@ -674,6 +818,7 @@ export function useElevationAssistant(options: UseElevationAssistantOptions) {
         }
       }
 
+      started = true
       const saveFailure = await runState(async (): Promise<string | null> => {
         const live = findTool(toolId)
         if (!live) return "toolMissing"
@@ -692,75 +837,75 @@ export function useElevationAssistant(options: UseElevationAssistantOptions) {
         return null
       })
       if (saveFailure) {
-        return {
+        return finish({
           ok: false,
           code: saveFailure === "saveFailed" ? "saveFailed" : undefined,
           error: errorText(saveFailure),
-        }
+        })
       }
       if (disposed) {
-        return {
+        return finish({
           ok: false,
           error: errorText("operationInProgress"),
-        }
+        })
       }
       // 工具元数据已保存：刷新诊断（路径可能改变）与快捷方式状态
       await diagnoseAndRefreshTool(toolId)
       if (disposed) {
-        return {
+        return finish({
           ok: false,
           error: errorText("operationInProgress"),
-        }
+        })
       }
 
       const needsCreateAtLocation = rebuildShortcuts && !!plan?.createAtLocation
       if (!rebuildShortcuts || !plan || plan.items.length === 0) {
-        return {
+        return finish({
           ok: true,
           needsCreateAtLocation,
-        }
+        })
       }
 
       const keys = reservePaths(plan.items.map((item) => item.nextPath))
       if (!keys) {
-        return {
+        return finish({
           ok: false,
           code: "toolBusy",
           error: errorText("operationInProgress"),
           needsCreateAtLocation,
-        }
+        })
       }
       reserved.push(...keys)
 
       const shortcutResults: CreateShortcutOutcome[] = []
       for (const item of plan.items) {
         if (disposed) {
-          return {
+          return finish({
             ok: false,
             error: errorText("operationInProgress"),
             shortcutResults,
-          }
+          })
         }
         const beforeShell = findTool(toolId)
         if (!beforeShell) {
-          return {
+          return finish({
             ok: false,
             code: "toolMissing",
             error: errorText("toolMissing"),
             shortcutResults,
-          }
+          })
         }
         if (!beforeShell.shortcuts.some((record) => record.path.toLowerCase() === item.oldPath.toLowerCase())) {
           continue
         }
         const itemOwnerId = item.ownedByOtherToolId
         if (itemOwnerId && busyIds.has(itemOwnerId)) {
-          return {
+          return finish({
             ok: false,
             code: "toolBusy",
             error: errorText("operationInProgress"),
             shortcutResults,
-          }
+          })
         }
         const overwrite = item.samePath || (options.overwrite === true && item.needsConfirm)
         const result = await shell.createShortcut({
@@ -776,11 +921,11 @@ export function useElevationAssistant(options: UseElevationAssistantOptions) {
         shortcutResults.push(result)
         if (!result.ok) continue
         if (disposed) {
-          return {
+          return finish({
             ok: false,
             error: errorText("operationInProgress"),
             shortcutResults,
-          }
+          })
         }
 
         const commit = await runState(async (): Promise<{
@@ -835,23 +980,38 @@ export function useElevationAssistant(options: UseElevationAssistantOptions) {
           }
         })
         if (commit.error) {
-          return {
+          return finish({
             ok: false,
             code: commit.error === "saveFailed" ? "saveFailed" : undefined,
             error: errorText(commit.error),
             shortcutResults,
-          }
+          })
         }
         if (commit.oldPath) {
           await deleteShortcutFile(commit.oldPath)
           shortcutStatuses.delete(commit.oldPath.toLowerCase())
         }
       }
-      return {
+      return finish({
         ok: true,
         shortcutResults,
         needsCreateAtLocation,
+      })
+    } catch (error) {
+      if (started) {
+        reportOperation({
+          module: "elevationAssistant",
+          action: "tool.update",
+          title: i18n.logToolUpdate || i18n.toolSaved || "",
+          target: normalizeShortcutName(draft.name) || initial.name,
+          facts: [{ label: i18n.logAdminFlag || "", value: draft.requireAdmin ? (i18n.yes || "") : (i18n.no || "") }],
+        }, {
+          outcome: "failed",
+          error: i18n.saveFailed || "",
+          durationMs: Math.max(0, Date.now() - startedAt),
+        })
       }
+      throw error
     } finally {
       releaseReserved(reserved)
       release(toolId)
@@ -1004,8 +1164,31 @@ export function useElevationAssistant(options: UseElevationAssistantOptions) {
         message: errorText("toolBusy"),
       }
     }
+    const startedAt = Date.now()
+    const logSpec = {
+      module: "elevationAssistant" as const,
+      action: "shortcut.create",
+      title: i18n.createShortcut || i18n.shortcutCreated || "",
+      target: tool.name,
+    }
     try {
-      return await createShortcutForCore(toolId, opts)
+      const result = await createShortcutForCore(toolId, opts)
+      // 只记工具名、位置选项、管理员标记/是否覆盖；目标路径、启动参数、自定义目录一律不记
+      reportOperation(logSpec, {
+        outcome: result.ok ? "success" : "failed",
+        facts: shortcutLogFacts(opts.location, result.ok ? result.runAsAdmin : tool.requireAdmin, opts.overwrite),
+        error: result.ok ? undefined : shortcutFailureText(result),
+        durationMs: Math.max(0, Date.now() - startedAt),
+      })
+      return result
+    } catch (error) {
+      reportOperation(logSpec, {
+        outcome: "failed",
+        facts: shortcutLogFacts(opts.location, tool.requireAdmin, opts.overwrite),
+        error: i18n.createShortcutFailed || "",
+        durationMs: Math.max(0, Date.now() - startedAt),
+      })
+      throw error
     } finally {
       release(toolId)
     }
@@ -1027,12 +1210,28 @@ export function useElevationAssistant(options: UseElevationAssistantOptions) {
         message: errorText("toolBusy"),
       }
     }
+    const startedAt = Date.now()
+    const logSpec = {
+      module: "elevationAssistant" as const,
+      action: "tool.run",
+      title: i18n.runAsAdmin || i18n.runStarted || "",
+      target: tool.name,
+    }
     try {
       const result = await shell.runAsAdmin(
         tool.path,
         tool.args,
         tool.workingDir || defaultWorkingDir(tool.path),
       )
+      reportOperation(logSpec, result.ok
+        ? { outcome: "success", durationMs: Math.max(0, Date.now() - startedAt) }
+        : result.kind === "canceled"
+          ? { outcome: "cancelled", durationMs: Math.max(0, Date.now() - startedAt) }
+          : {
+              outcome: "failed",
+              error: runFailureText(result.kind),
+              durationMs: Math.max(0, Date.now() - startedAt),
+            })
       if (result.ok && !disposed) {
         await runState(async () => {
           const live = findTool(toolId)
@@ -1044,6 +1243,13 @@ export function useElevationAssistant(options: UseElevationAssistantOptions) {
         })
       }
       return result
+    } catch (error) {
+      reportOperation(logSpec, {
+        outcome: "failed",
+        error: i18n.runFailed || "",
+        durationMs: Math.max(0, Date.now() - startedAt),
+      })
+      throw error
     } finally {
       release(toolId)
     }
@@ -1067,6 +1273,33 @@ export function useElevationAssistant(options: UseElevationAssistantOptions) {
       }
     }
     const reserved: string[] = []
+    const startedAt = Date.now()
+    const totalShortcuts = tool.shortcuts.length
+    let started = false
+    const finish = (result: DeleteToolResult): DeleteToolResult => {
+      if (!started) return result
+      const removedCount = Math.max(0, totalShortcuts - result.failures.length)
+      const facts: OperationLogFact[] = [
+        { label: i18n.logShortcutCount || "", value: String(totalShortcuts) },
+        { label: i18n.logFailedCount || "", value: String(result.failures.length) },
+      ]
+      reportOperation({
+        module: "elevationAssistant",
+        action: "tool.delete",
+        title: i18n.deleteTool || i18n.toolDeleted || "",
+        target: tool.name,
+        facts,
+      }, {
+        outcome: result.ok ? "success" : (removedCount > 0 ? "partial" : "failed"),
+        error: result.ok
+          ? undefined
+          : (result.failures.length > 0
+            ? (i18n.shortcutDeletePartial || i18n.saveFailed || "")
+            : (result.error || i18n.saveFailed || "")),
+        durationMs: Math.max(0, Date.now() - startedAt),
+      })
+      return result
+    }
     try {
       const keys = [...new Set(tool.shortcuts.map((record) => record.path.toLowerCase()))]
       if (keys.some((key) => reservedPaths.has(key))) {
@@ -1079,6 +1312,7 @@ export function useElevationAssistant(options: UseElevationAssistantOptions) {
       }
       for (const key of keys) reservedPaths.add(key)
       reserved.push(...keys)
+      started = true
 
       const failures: { path: string, error?: string }[] = []
       const removed = new Set<string>()
@@ -1095,7 +1329,7 @@ export function useElevationAssistant(options: UseElevationAssistantOptions) {
         }
       }
 
-      return await runState(async (): Promise<DeleteToolResult> => {
+      const stateResult = await runState(async (): Promise<DeleteToolResult> => {
         const live = findTool(toolId)
         if (!live) {
           return {
@@ -1155,6 +1389,22 @@ export function useElevationAssistant(options: UseElevationAssistantOptions) {
           retained: false,
         }
       })
+      return finish(stateResult)
+    } catch (error) {
+      if (started) {
+        reportOperation({
+          module: "elevationAssistant",
+          action: "tool.delete",
+          title: i18n.deleteTool || i18n.toolDeleted || "",
+          target: tool.name,
+          facts: [{ label: i18n.logShortcutCount || "", value: String(totalShortcuts) }],
+        }, {
+          outcome: "failed",
+          error: i18n.saveFailed || "",
+          durationMs: Math.max(0, Date.now() - startedAt),
+        })
+      }
+      throw error
     } finally {
       releaseReserved(reserved)
       release(toolId)
@@ -1180,6 +1430,21 @@ export function useElevationAssistant(options: UseElevationAssistantOptions) {
     }
     const targetKey = shortcutPath.toLowerCase()
     let reservedKey: string | null = null
+    const startedAt = Date.now()
+    let started = false
+    const logSpec = {
+      module: "elevationAssistant" as const,
+      action: "shortcut.delete",
+      title: i18n.deleteShortcutTitle || i18n.shortcutDeleted || "",
+      target: tool.name,
+    }
+    const finish = (result: { ok: boolean, error?: string }): { ok: boolean, error?: string } => {
+      if (!started) return result
+      reportOperation(logSpec, result.ok
+        ? { outcome: "success", durationMs: Math.max(0, Date.now() - startedAt) }
+        : { outcome: "failed", error: i18n.shortcutDeleteFailed || "", durationMs: Math.max(0, Date.now() - startedAt) })
+      return result
+    }
     try {
       const exists = tool.shortcuts.some(
         (record) => record.path.toLowerCase() === targetKey,
@@ -1198,17 +1463,18 @@ export function useElevationAssistant(options: UseElevationAssistantOptions) {
       }
       reservedPaths.add(targetKey)
       reservedKey = targetKey
+      started = true
 
       const result = await deleteShortcutFile(shortcutPath)
-      if (!result.ok) return result
+      if (!result.ok) return finish(result)
       if (disposed) {
-        return {
+        return finish({
           ok: false,
           error: errorText("operationInProgress"),
-        }
+        })
       }
 
-      return await runState(async (): Promise<{ ok: boolean, error?: string }> => {
+      const stateResult = await runState(async (): Promise<{ ok: boolean, error?: string }> => {
         const live = findTool(toolId)
         if (!live) {
           return {
@@ -1231,6 +1497,16 @@ export function useElevationAssistant(options: UseElevationAssistantOptions) {
         }
         return { ok: true }
       })
+      return finish(stateResult)
+    } catch (error) {
+      if (started) {
+        reportOperation(logSpec, {
+          outcome: "failed",
+          error: i18n.shortcutDeleteFailed || "",
+          durationMs: Math.max(0, Date.now() - startedAt),
+        })
+      }
+      throw error
     } finally {
       if (reservedKey) reservedPaths.delete(reservedKey)
       release(toolId)

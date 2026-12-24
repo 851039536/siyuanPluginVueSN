@@ -26,7 +26,7 @@
         <div
           class="wn-card-url"
           :title="i18n.openUrl"
-          @click="emit('openUrl', entry.url)"
+          @click="emit('openUrl', entry)"
         >
           <IconWrapper
             name="openInNew"
@@ -92,7 +92,7 @@ const emit = defineEmits<{
   (e: "edit", entry: WebsiteEntry): void
   (e: "delete", id: string): void
   (e: "copyUrl", url: string): void
-  (e: "openUrl", url: string): void
+  (e: "openUrl", entry: WebsiteEntry): void
 }>()
 
 const category = computed(() =>

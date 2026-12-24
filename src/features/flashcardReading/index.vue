@@ -163,6 +163,7 @@ import Button from "@/components/Button.vue"
 import ConfirmDialog from "@/components/ConfirmDialog.vue"
 import Paginator from "@/components/Paginator.vue"
 import { emitCustomEvent } from "@/utils/eventBus"
+import { reportOperation, runLoggedOperation } from "@/utils/operationLog"
 import CardDialog from "./components/CardDialog.vue"
 import CardList from "./components/CardList.vue"
 import CategoryFilter from "./components/CategoryFilter.vue"
@@ -329,7 +330,15 @@ const onTypingCorrect = async (card: Flashcard | null) => {
   sessionTotal.value++
   sessionCorrect.value++
   try {
-    await syncIncrementPractice(storage, cards, card.id)
+    await runLoggedOperation(
+      {
+        module: "flashcardReading",
+        action: "practice.record",
+        title: t.value.logPracticeRecord,
+        facts: [{ label: t.value.logFactSource, value: t.value.logSourceTyping }],
+      },
+      () => syncIncrementPractice(storage, cards, card.id),
+    )
   } catch {
     // 静默处理
   }
@@ -353,9 +362,25 @@ const onHideMarkedToggle = (val: boolean) => {
 }
 
 const toggleTypingHidden = async (card: Flashcard) => {
+  const next = !card.typingHidden
+  const logSpec = {
+    module: "flashcardReading" as const,
+    action: "mark.update",
+    title: t.value.logMarkChange,
+    facts: [{ label: t.value.logFactMark, value: next ? t.value.logMarkHidden : t.value.logMarkShown }],
+  }
   try {
-    const next = !card.typingHidden
-    await storage.updateCard(card.id, { typingHidden: next })
+    let ok = false
+    try {
+      ok = await storage.updateCard(card.id, { typingHidden: next })
+    } catch (error) {
+      reportOperation(logSpec, { outcome: "failed", error: t.value.saveFailed })
+      throw error
+    }
+    reportOperation(logSpec, {
+      outcome: ok ? "success" : "failed",
+      error: ok ? undefined : t.value.saveFailed,
+    })
     // 广播数据变更，保证 Dock/弹窗多入口同步
     emitCustomEvent("flashcardDataChanged")
     if (viewMode.value === "typing" && hideMarked.value && next) {

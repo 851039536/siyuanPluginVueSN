@@ -8,7 +8,7 @@
       :storage-paths="storagePaths"
       :auto-refresh-interval="autoRefreshInterval"
       :i18n="i18n"
-      @refresh="refreshData"
+      @refresh="handleRefresh"
       @autoRefreshChange="handleAutoRefreshChange"
     />
 
@@ -26,7 +26,7 @@
           size="xsmall"
           variant="ghost"
           icon="refresh"
-          @click="refreshData"
+          @click="handleRefresh"
         >
           {{ i18n.retry }}
         </Button>
@@ -153,6 +153,7 @@ import Loader from "@/components/Loader.vue"
 import Button from "@/components/Button.vue"
 import Message from "@/components/Message.vue"
 import { getDockPreloadState } from "@/utils/dockPreload"
+import { runLoggedOperation } from "@/utils/operationLog"
 import { resolvePluginDataDirSync } from "@/utils/pluginDataDir"
 import ActivityTab from "./components/NotebookActivity/index.vue"
 import DailyRankingTab from "./components/DailyRanking/index.vue"
@@ -355,14 +356,38 @@ watch([viewMode, dayRange, monthYearRange, selectedYear], async () => {
   }
 })
 
-/** 手动/兜底全量刷新：统一走协调器（核心统计 + 历史快照 + 广播自加载 Tab） */
-async function refreshData(): Promise<void> {
+/**
+ * 手动/兜底全量刷新：统一走协调器（核心统计 + 历史快照 + 广播自加载 Tab）。
+ * `log` 仅在用户显式刷新时开启；面板启动兜底刷新与定时自动刷新不写操作日志。
+ */
+async function refreshData(options: { log?: boolean } = {}): Promise<void> {
   try {
-    await refreshAllStatistics()
+    if (options.log) {
+      await runLoggedOperation({
+        module: "statistics",
+        action: "stats.refresh",
+        title: i18n.value.logRefresh,
+      }, () => refreshAllStatistics(), {
+        classifyResult: () => ({
+          facts: [
+            { label: i18n.value.logFactDays, value: String(stats.value?.dailyStats.length ?? 0) },
+            { label: i18n.value.logFactHistory, value: String(historicalData.value.length) },
+          ],
+        }),
+        classifyError: () => ({ error: i18n.value.logRefreshFailed || i18n.value.loadError }),
+      })
+    } else {
+      await refreshAllStatistics()
+    }
   } catch (error) {
     console.error("刷新统计数据失败:", error)
     statsError.value = error instanceof Error ? error.message : String(error)
   }
+}
+
+/** 用户显式全量刷新（头部刷新按钮 / 错误重试） */
+async function handleRefresh(): Promise<void> {
+  await refreshData({ log: true })
 }
 
 // 预载等待用 watcher：提升至组件作用域，卸载时必须停止（否则刷新失败时 watcher 泄露）

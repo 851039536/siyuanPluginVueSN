@@ -9,6 +9,8 @@ import {
   callAI,
   getApiConfigFromPlugin,
 } from "@/utils/aiApi"
+import type { OperationLogSpec } from "@/utils/operationLog"
+import { reportOperation } from "@/utils/operationLog"
 import { ToolbarAction } from "../../types"
 import {
   getI18nText,
@@ -119,6 +121,22 @@ async function translateAndReplace(plugin: Plugin, text: string) {
   }
 
   isTranslating = true
+  const startedAt = Date.now()
+  const spec: OperationLogSpec = {
+    module: "floatingToolbar",
+    action: "floatingToolbar.translateReplace",
+    title: getI18nText(plugin, `${I18N_PREFIX}.logTranslateTitle`, "翻译并替换选中文本"),
+    facts: [
+      {
+        label: getI18nText(plugin, `${I18N_PREFIX}.logFactDirection`, "方向"),
+        value: getI18nText(plugin, `${I18N_PREFIX}.logTranslateDirection`, "英译中"),
+      },
+      {
+        label: getI18nText(plugin, `${I18N_PREFIX}.logFactSourceChars`, "原文字符数"),
+        value: String(text.length),
+      },
+    ],
+  }
   try {
     showMessage(
       getI18nText(plugin, `${I18N_PREFIX}.translating`, "正在翻译..."),
@@ -187,6 +205,16 @@ async function translateAndReplace(plugin: Plugin, text: string) {
         ),
         { timeout: 2000 },
       )
+      reportOperation(spec, {
+        outcome: "success",
+        facts: [
+          {
+            label: getI18nText(plugin, `${I18N_PREFIX}.logFactResultChars`, "译文字符数"),
+            value: String(translatedText.length),
+          },
+        ],
+        durationMs: Date.now() - startedAt,
+      })
     } else {
       showMessage(
         getI18nText(
@@ -196,6 +224,11 @@ async function translateAndReplace(plugin: Plugin, text: string) {
         ),
         { timeout: 3000 },
       )
+      reportOperation(spec, {
+        outcome: "failed",
+        error: getI18nText(plugin, `${I18N_PREFIX}.translateFailed`, "翻译失败，请重试"),
+        durationMs: Date.now() - startedAt,
+      })
     }
   } catch (error) {
     console.error("Translation error:", error)
@@ -203,6 +236,11 @@ async function translateAndReplace(plugin: Plugin, text: string) {
       getI18nText(plugin, `${I18N_PREFIX}.translateError`, "翻译失败"),
       { timeout: 5000 },
     )
+    reportOperation(spec, {
+      outcome: "failed",
+      error: getI18nText(plugin, `${I18N_PREFIX}.translateError`, "翻译失败"),
+      durationMs: Date.now() - startedAt,
+    })
   } finally {
     isTranslating = false
   }

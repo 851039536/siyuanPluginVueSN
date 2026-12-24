@@ -8,6 +8,7 @@ import {
   getMissingAssets,
   getUnusedAssets,
 } from "@/api"
+import { reportOperation } from "@/utils/operationLog"
 import { invalidateAssetCatalog } from "../services/assetCatalog"
 import { fillTemplate } from "../utils"
 import {
@@ -117,9 +118,19 @@ export function useAssetMaintenance(deps: UseAssetMaintenanceDeps) {
     if (rebuildingIndex.value) return
     rebuildingIndex.value = true
     rebuildResult.value = fillTemplate(i18n.rebuildIndexStart)
+    const startedAt = Date.now()
     try {
       await fullReindexAssetContent()
       invalidateAssetCatalog()
+      // 审计边界：确认后全量重建资源索引结束记一条（较重写操作；只记结果与耗时）
+      reportOperation(
+        {
+          module: "resourceManager",
+          action: "resource.rebuildIndex",
+          title: i18n.rebuildIndex,
+        },
+        { outcome: "success", durationMs: Date.now() - startedAt },
+      )
       if (isMounted.value) {
         rebuildResult.value = fillTemplate(i18n.rebuildIndexSuccess)
         showMsg(fillTemplate(i18n.rebuildIndexSuccess))
@@ -132,6 +143,18 @@ export function useAssetMaintenance(deps: UseAssetMaintenanceDeps) {
         rebuildResult.value = `${fillTemplate(i18n.rebuildIndexFailed)}: ${msg}`
         showMsg(fillTemplate(i18n.rebuildIndexFailed))
       }
+      reportOperation(
+        {
+          module: "resourceManager",
+          action: "resource.rebuildIndex",
+          title: i18n.rebuildIndex,
+        },
+        {
+          outcome: "failed",
+          error: i18n.rebuildIndexFailed,
+          durationMs: Date.now() - startedAt,
+        },
+      )
     }
     finally {
       if (isMounted.value) rebuildingIndex.value = false

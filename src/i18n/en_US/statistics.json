@@ -499,6 +499,15 @@
     "curveMultiplierLabel": "Level Curve Multiplier",
     "curveFormulaHint": "Formula:",
     "curvePreviewLabel": "Points required for the first 10 levels:",
-    "saveLevelConfigBtn": "Save Level Settings"
+    "saveLevelConfigBtn": "Save Level Settings",
+    "logRefresh": "Refresh statistics",
+    "logRefreshFailed": "Failed to refresh statistics",
+    "logReport": "Generate statistics report",
+    "logReportFailed": "Failed to generate statistics report",
+    "logCompare": "Compare statistics periods",
+    "logCompareFailed": "Failed to compare statistics periods",
+    "logFactDays": "Days covered",
+    "logFactHistory": "History snapshots",
+    "logFactMetrics": "Compared metrics"
   }
 }

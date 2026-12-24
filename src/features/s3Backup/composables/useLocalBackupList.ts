@@ -19,6 +19,7 @@ import { ref } from "vue"
 import { getNodeModules } from "@/utils/nodeModules"
 import { summarizeS3ErrorText } from "@/utils/s3/errorText"
 import { getErrorMessage } from "@/utils/stringUtils"
+import { reportOperation } from "@/utils/operationLog"
 import {
   MAX_LOCAL_BACKUP_COUNT,
   MAX_UPLOAD_HOST_MAP,
@@ -99,6 +100,16 @@ export function useLocalBackupList(deps: LocalBackupListDeps) {
         showMessage(i18n.deleteFailed, 3000, "error")
         return
       }
+      const startedAt = Date.now()
+      const logSpec = {
+        module: "s3Backup" as const,
+        action: "backup.delete",
+        title: i18n.logDeleteBackup || i18n.deleteBackup || "",
+        target: backup.name,
+        facts: [
+          { label: i18n.logLocation || "", value: i18n.logLocationLocal || i18n.localBackups || "" },
+        ],
+      }
       await backupManager.deleteBackupFile(backup.path)
       // 按 path 过滤而非 name，避免同名文件误删
       localBackupList.value = localBackupList.value.filter((b) => b.path !== backup.path)
@@ -112,8 +123,18 @@ export function useLocalBackupList(deps: LocalBackupListDeps) {
         success: true,
       })
       showMessage(i18n.deleteSuccessBackup, 2000, "info")
+      reportOperation(logSpec, { outcome: "success", durationMs: Math.max(0, Date.now() - startedAt) })
     } catch (error) {
       console.error("[S3备份] 删除本地备份失败:", error)
+      reportOperation({
+        module: "s3Backup",
+        action: "backup.delete",
+        title: i18n.logDeleteBackup || i18n.deleteBackup || "",
+        target: backup.name,
+        facts: [
+          { label: i18n.logLocation || "", value: i18n.logLocationLocal || i18n.localBackups || "" },
+        ],
+      }, { outcome: "failed", error: i18n.deleteFailed || "" })
       deps.addLog({
         type: "localZip",
         action: i18n.deleteBackup,
@@ -165,6 +186,14 @@ export function useLocalBackupList(deps: LocalBackupListDeps) {
       ...uploadingItems.value,
       [backup.path]: true,
     }
+    const startedAt = Date.now()
+    const logSpec = {
+      module: "s3Backup" as const,
+      action: "backup.upload",
+      title: i18n.logUploadBackup || i18n.uploadToS3 || "",
+      target: backup.name,
+    }
+    let logged = false
     try {
       // 上传 key 使用 basename：日期子目录条目上云后与顶层文件保持同一层级规则；磁盘路径版自动分片，不再整包 readFile
       const s3Key = deps.buildUploadKey(getBaseName(backup.name))
@@ -177,8 +206,17 @@ export function useLocalBackupList(deps: LocalBackupListDeps) {
         success: true,
       })
       showMessage(i18n.uploadSuccess, 2000, "info")
+      reportOperation(logSpec, { outcome: "success", durationMs: Math.max(0, Date.now() - startedAt) })
+      logged = true
       await deps.refreshBackupList()
     } catch (err: unknown) {
+      if (!logged) {
+        reportOperation(logSpec, {
+          outcome: "failed",
+          error: i18n.uploadFailed || "",
+          durationMs: Math.max(0, Date.now() - startedAt),
+        })
+      }
       const detail = summarizeS3ErrorText(getErrorMessage(err)) || i18n.uploadFailed
       deps.onConnectionError?.(detail)
       deps.addLog({

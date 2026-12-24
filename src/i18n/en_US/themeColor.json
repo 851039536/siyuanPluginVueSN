@@ -9,6 +9,11 @@
     "sakura": "Sakura Anime",
     "codex": "Codex",
     "custom": "Custom",
-    "customColorLabel": "Custom Color"
+    "customColorLabel": "Custom Color",
+    "logApply": "Apply theme color",
+    "logRemove": "Restore default theme color",
+    "logFactMode": "Mode",
+    "logModeDark": "Dark",
+    "logModeLight": "Light"
   }
 }

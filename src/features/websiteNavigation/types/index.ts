@@ -43,6 +43,9 @@ export interface I18n {
   urlCopied?: string
   copyFailed?: string
   uncategorized?: string
+  /** 操作日志：分类增删 */
+  logAddCategory?: string
+  logRemoveCategory?: string
 }
 
 /**

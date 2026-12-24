@@ -136,6 +136,7 @@ import ConfirmDialog from "@/components/ConfirmDialog.vue"
 import IconWrapper from "@/components/IconWrapper.vue"
 import Message from "@/components/Message.vue"
 import { copyToClipboard } from "@/utils/domUtils"
+import { reportOperation } from "@/utils/operationLog"
 import CategoryManageModal from "./components/CategoryManageModal.vue"
 import PromptFormModal from "./components/PromptFormModal.vue"
 import PromptsGrid from "./components/PromptsGrid.vue"
@@ -184,7 +185,7 @@ function notify(text: string, severity: PromptsFeedback["severity"]): void {
 
 // --- 数据层 ---
 const storage = shallowRef<PromptsStorage | null>(null)
-const promptsManager = usePrompts(storage)
+const promptsManager = usePrompts(storage, props.i18n)
 const { prompts, loading, load: loadPrompts, remove: removePrompt } = promptsManager
 const categoryManager = useCategoryManager(storage, props.i18n)
 const { allCategories, load: loadCategories } = categoryManager
@@ -304,8 +305,19 @@ async function confirmDelete(): Promise<void> {
 }
 
 // --- 工具函数 ---
-async function copyContent(content: string): Promise<void> {
+async function copyContent(content: string, promptTitle?: string): Promise<void> {
+  const startedAt = Date.now()
   const ok = await copyToClipboard(content)
+  reportOperation({
+    module: "prompts",
+    action: "prompts.copy",
+    title: t.value.logCopyPrompt,
+    target: promptTitle || undefined,
+  }, {
+    outcome: ok ? "success" : "failed",
+    durationMs: Date.now() - startedAt,
+    error: ok ? undefined : t.value.copyFailed,
+  })
   if (ok) {
     notify(t.value.copied, "success")
   } else {

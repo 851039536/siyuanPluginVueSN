@@ -33,5 +33,6 @@
   "barcodeGenerateFailed": "生成条形码失败",
   "barcodeInvalidEan13": "EAN-13 需要 12 或 13 位数字（13 位时校验位需正确）",
   "barcodeInvalidItf14": "ITF-14 需要 13 或 14 位数字",
-  "barcodeInvalidChars": "内容包含当前格式不支持的字符"
+  "barcodeInvalidChars": "内容包含当前格式不支持的字符",
+  "qrcodeLogFactChars": "字符数"
 }

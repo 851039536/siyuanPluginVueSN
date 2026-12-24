@@ -88,6 +88,26 @@
       "empty": "没有需要处理的告警",
       "growthLarge": "「{0}」已占用 {1}，建议清理或导出后重置"
     },
+    "log": {
+      "backupCreate": "创建全量备份",
+      "exportModule": "导出模块数据",
+      "importModule": "导入模块数据",
+      "restore": "从备份还原",
+      "resetSlot": "清空存储槽位",
+      "deleteBackup": "删除全量备份",
+      "actionFailed": "操作未完成",
+      "factModules": "模块数",
+      "factSlots": "槽位数",
+      "factSize": "大小",
+      "factSensitive": "包含敏感项",
+      "factFiles": "文件数",
+      "factApplied": "成功",
+      "factFailed": "失败",
+      "factSkipped": "跳过",
+      "factReload": "需重载",
+      "yes": "是",
+      "no": "否"
+    },
     "errors": {
       "dataDirUnavailable": "无法解析插件数据目录（工作区未就绪或非 Electron 环境）",
       "destroyed": "数据管理实例已销毁",

@@ -98,6 +98,8 @@ import type { Plugin } from "siyuan"
 import { Icon } from "@iconify/vue"
 import { computed, onBeforeUnmount, onMounted, ref } from "vue"
 import { getPathsFromFiles } from "@/utils/electronDialog"
+import { reportOperation } from "@/utils/operationLog"
+import { resolveToolLogI18n } from "../../logLabels"
 
 interface Props {
   plugin: Plugin
@@ -105,6 +107,7 @@ interface Props {
 }
 
 const props = defineProps<Props>()
+const logT = resolveToolLogI18n(props.i18n)
 
 const rootRef = ref<HTMLElement | null>(null)
 const pdfPath = ref<string | null>(null)
@@ -146,6 +149,17 @@ function onDrop(e: DragEvent) {
 
   pdfPath.value = filePath
   fileName.value = filePath.split(/[\\/]/).pop() ?? filePath
+  // 显式拖入合法 PDF 并成功进入预览后记录；只记文件名，不记完整路径与文件内容
+  reportOperation(
+    {
+      module: "toolCollection",
+      scope: "pdfViewer",
+      action: "pdfViewer.open",
+      title: logT.pdfViewer.openTitle,
+      target: fileName.value,
+    },
+    { outcome: "success" },
+  )
 }
 
 function handleClear() {

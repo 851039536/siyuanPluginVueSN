@@ -112,6 +112,18 @@
     "typingTitleHideMarkedOff": "Current: marked words shown in typing",
     "markForTypingHide": "Mark to hide in typing practice",
     "unmarkForTypingHide": "Marked: hidden in typing practice, click to restore",
-    "openInWindow": "Open in Independent Window"
+    "openInWindow": "Open in Independent Window",
+    "logSaveCard": "Save word card",
+    "logPracticeRecord": "Record word practice",
+    "logMarkChange": "Update word mark",
+    "logFactMode": "Mode",
+    "logFactSource": "Source",
+    "logFactMark": "State",
+    "logModeCreate": "Create",
+    "logModeEdit": "Edit",
+    "logSourceTyping": "Typing practice",
+    "logSourcePlayback": "Pronunciation",
+    "logMarkHidden": "Marked",
+    "logMarkShown": "Unmarked"
   }
 }

@@ -10,6 +10,7 @@ import type {
   FeatureCategoryMap,
   StatusBarStorage,
 } from "../types/storage"
+import { type OperationLogSpec, reportOperation } from "@/utils/operationLog"
 import { ref } from "vue"
 
 /** 操作结果：空串表示成功；否则为 i18n 键（由调用方翻译，避免此处硬编码文案） */
@@ -23,11 +24,62 @@ function validateName(name: string, categories: StatusBarCategory[], excludeId?:
   return ""
 }
 
-export function useFeatureCategories(storage: StatusBarStorage): FeatureCategoryManager {
+export function useFeatureCategories(
+  storage: StatusBarStorage,
+  i18n: Record<string, string> = {},
+): FeatureCategoryManager {
   const categories = ref<StatusBarCategory[]>([])
   const assignment = ref<FeatureCategoryMap>({})
   /** 最近一次写盘失败（i18n 键）；下次操作开始时清空 */
   const lastError = ref<CategoryActionError>("")
+  const logText = (key: string, fallback: string): string => i18n[key] || fallback
+  const safeSaveFailed = (): string => logText("saveFailed", "保存失败，请稍后重试")
+
+  const buildSpec = (
+    action: string,
+    titleKey: string,
+    titleFallback: string,
+    target?: string,
+  ): OperationLogSpec => ({
+    module: "statusBar",
+    action,
+    title: logText(titleKey, titleFallback),
+    target,
+  })
+
+  /**
+   * 包装一次分类写操作：空名/重名校验失败（动作未开始）不记；
+   * 落盘失败与异常各记一条失败结果，成功记一条；不记录除分类名/功能 id 之外的数据。
+   */
+  const runLoggedCategoryOperation = async (
+    spec: OperationLogSpec,
+    task: () => Promise<CategoryActionError>,
+  ): Promise<CategoryActionError> => {
+    const startedAt = Date.now()
+    try {
+      const result = await task()
+      if (result === "") {
+        reportOperation(spec, {
+          outcome: "success",
+          durationMs: Date.now() - startedAt,
+        })
+      } else if (result === "saveFailed") {
+        reportOperation(spec, {
+          outcome: "failed",
+          error: safeSaveFailed(),
+          durationMs: Date.now() - startedAt,
+        })
+      }
+      return result
+    } catch (error) {
+      reportOperation(spec, {
+        outcome: "failed",
+        error: safeSaveFailed(),
+        durationMs: Date.now() - startedAt,
+      })
+      throw error
+    }
+  }
 
   // 写队列：读-改-写必须串行，避免并发保存互相覆盖
   let writeQueue: Promise<unknown> = Promise.resolve()
@@ -61,91 +113,108 @@ export function useFeatureCategories(storage: StatusBarStorage): FeatureCategory
 
   /** 新建分类，返回错误提示（成功返回空串） */
   const addCategory = (name: string): Promise<CategoryActionError> =>
-    runExclusive(async () => {
-      lastError.value = ""
-      const error = validateName(name, categories.value)
-      if (error) return error
+    runExclusive(() => runLoggedCategoryOperation(
+      buildSpec("category.add", "logCategoryAdd", "新建分类", name.trim() || undefined),
+      async () => {
+        lastError.value = ""
+        const error = validateName(name, categories.value)
+        if (error) return error
 
-      const previous = categories.value
-      categories.value = [
-        ...previous,
-        {
-          id: crypto.randomUUID(),
-          name: name.trim(),
-        },
-      ]
-      if (!(await storage.categories.save(categories.value))) {
-        categories.value = previous
-        lastError.value = "saveFailed"
-        return "saveFailed"
-      }
-      return ""
-    })
+        const previous = categories.value
+        categories.value = [
+          ...previous,
+          {
+            id: crypto.randomUUID(),
+            name: name.trim(),
+          },
+        ]
+        if (!(await storage.categories.save(categories.value))) {
+          categories.value = previous
+          lastError.value = "saveFailed"
+          return "saveFailed"
+        }
+        return ""
+      },
+    ))
 
   /** 重命名分类，返回错误提示（成功返回空串） */
   const renameCategory = (id: string, name: string): Promise<CategoryActionError> =>
-    runExclusive(async () => {
-      lastError.value = ""
-      const error = validateName(name, categories.value, id)
-      if (error) return error
+    runExclusive(() => runLoggedCategoryOperation(
+      buildSpec("category.rename", "logCategoryRename", "重命名分类", name.trim() || undefined),
+      async () => {
+        lastError.value = ""
+        const error = validateName(name, categories.value, id)
+        if (error) return error
 
-      const previous = categories.value
-      categories.value = previous.map((c) =>
-        c.id === id
-          ? {
-              ...c,
-              name: name.trim(),
-            }
-          : c,
-      )
-      if (!(await storage.categories.save(categories.value))) {
-        categories.value = previous
-        lastError.value = "saveFailed"
-        return "saveFailed"
-      }
-      return ""
-    })
+        const previous = categories.value
+        categories.value = previous.map((c) =>
+          c.id === id
+            ? {
+                ...c,
+                name: name.trim(),
+              }
+            : c,
+        )
+        if (!(await storage.categories.save(categories.value))) {
+          categories.value = previous
+          lastError.value = "saveFailed"
+          return "saveFailed"
+        }
+        return ""
+      },
+    ))
 
   /** 删除分类，成员自动回到「未分类」 */
   const removeCategory = (id: string): Promise<CategoryActionError> =>
-    runExclusive(async () => {
-      lastError.value = ""
-      const previousCategories = categories.value
-      const previousAssignment = assignment.value
-      categories.value = previousCategories.filter((c) => c.id !== id)
-      assignment.value = Object.fromEntries(
-        Object.entries(previousAssignment).filter(([, cid]) => cid !== id),
-      )
-      const categoriesSaved = await storage.categories.save(categories.value)
-      const assignmentSaved = await storage.featureCategory.save(assignment.value)
-      if (!categoriesSaved || !assignmentSaved) {
-        categories.value = previousCategories
-        assignment.value = previousAssignment
-        lastError.value = "saveFailed"
-        return "saveFailed"
-      }
-      return ""
-    })
+    runExclusive(() => runLoggedCategoryOperation(
+      buildSpec(
+        "category.remove",
+        "logCategoryRemove",
+        "删除分类",
+        categories.value.find((c) => c.id === id)?.name || id,
+      ),
+      async () => {
+        lastError.value = ""
+        const previousCategories = categories.value
+        const previousAssignment = assignment.value
+        categories.value = previousCategories.filter((c) => c.id !== id)
+        assignment.value = Object.fromEntries(
+          Object.entries(previousAssignment).filter(([, cid]) => cid !== id),
+        )
+        const categoriesSaved = await storage.categories.save(categories.value)
+        const assignmentSaved = await storage.featureCategory.save(assignment.value)
+        if (!categoriesSaved || !assignmentSaved) {
+          categories.value = previousCategories
+          assignment.value = previousAssignment
+          lastError.value = "saveFailed"
+          return "saveFailed"
+        }
+        return ""
+      },
+    ))
 
   /** 分配功能归属，categoryId 为 null 表示移出分类 */
   const assignFeature = (featureId: string, categoryId: string | null): Promise<CategoryActionError> =>
-    runExclusive(async () => {
-      lastError.value = ""
-      const previous = assignment.value
-      const next = { ...previous }
-      if (categoryId) {
-        next[featureId] = categoryId
-      } else {
-        delete next[featureId]
-      }
-      assignment.value = next
-      if (!(await storage.featureCategory.save(next))) {
-        assignment.value = previous
-        lastError.value = "saveFailed"
-        return "saveFailed"
-      }
-      return ""
-    })
+    runExclusive(() => runLoggedCategoryOperation(
+      buildSpec("category.assign", "logCategoryAssign", "分配功能分类", featureId),
+      async () => {
+        lastError.value = ""
+        const previous = assignment.value
+        const next = { ...previous }
+        if (categoryId) {
+          next[featureId] = categoryId
+        } else {
+          delete next[featureId]
+        }
+        assignment.value = next
+        if (!(await storage.featureCategory.save(next))) {
+          assignment.value = previous
+          lastError.value = "saveFailed"
+          return "saveFailed"
+        }
+        return ""
+      },
+    ))
 
   return {
     categories,

@@ -22,6 +22,8 @@ import {
 } from "@/api"
 import { useStatusBarTask } from "@/features/statusBar/composables/useStatusBarTask"
 import { getErrorMessage } from "@/utils/stringUtils"
+import type { OperationLogFact, OperationLogSpec } from "@/utils/operationLog"
+import { reportOperation } from "@/utils/operationLog"
 import {
   getS3BackupInstance,
   persistS3BackupStorage,
@@ -37,6 +39,7 @@ import { useAutoBackupTrigger } from "./useAutoBackupTrigger"
 import { useBackupRecords } from "./useBackupRecords"
 import { useCloudBackupActions } from "./useCloudBackupActions"
 import { useFullS3Upload } from "./useFullS3Upload"
+import type { S3UploadSummary } from "./useFullS3Upload"
 import { useLatestCompare } from "./useLatestCompare"
 import { useLocalBackupList } from "./useLocalBackupList"
 import { useLocalZipBackup } from "./useLocalZipBackup"
@@ -169,6 +172,7 @@ export function useBackupOrchestrator(deps: BackupOrchestratorDeps) {
     clearConfig,
     applyConfig,
     refreshBackupList,
+    i18n,
   })
 
   // ========== 路径预览 ==========
@@ -444,6 +448,21 @@ export function useBackupOrchestrator(deps: BackupOrchestratorDeps) {
     resetLatestCompare()
     clearConnectionNotice()
 
+    // 操作日志：整次备份（本地 ZIP 与/或 S3 上传）只记一条，自动触发记为后台任务
+    const startedAt = Date.now()
+    const describeMode = (): string => {
+      const modes: string[] = []
+      if (backupModeLocal.localZip) modes.push(i18n.logModeLocal || i18n.localZipBackup || "")
+      if (backupModeLocal.s3Upload) modes.push(i18n.logModeS3 || i18n.s3Upload || "")
+      return modes.join(" + ")
+    }
+    const logSpec: OperationLogSpec = {
+      module: "s3Backup",
+      action: "backup.create",
+      title: i18n.logBackupRun || i18n.backupNow || "",
+      trigger: isAuto ? "background" : "user",
+    }
+
     // 进入即置位：目录对话框挂起期间也纳入互斥范围，防止自动备份 tick 穿透空窗并发执行
     isBackingUp.value = true
     try {
@@ -466,21 +485,56 @@ export function useBackupOrchestrator(deps: BackupOrchestratorDeps) {
 
       // 根据备份模式分发
       let localResult: BackupResult | null = null
+      let s3Summary: S3UploadSummary | null = null
       if (backupModeLocal.localZip) {
         localResult = await performLocalBackup()
       }
       if (backupModeLocal.s3Upload) {
         // 同时勾选本地+S3 时，只上传本次生成的 ZIP，避免重复上传历史备份
-        await performS3Backup(localResult)
+        s3Summary = await performS3Backup(localResult)
       }
 
       // 更新备份时间并持久化（含定时器防重时间戳同步）
       await markBackupCompleted()
       // 状态栏："备份完成"
       statusTask.complete(i18n.statusBackupDone)
+      // 无事可做（例如仅 S3 模式且没有任何可上传文件）不记；有实际产出时按最终计数记一条
+      if (localResult || s3Summary) {
+        const facts: OperationLogFact[] = [
+          { label: i18n.logBackupMode || "", value: describeMode() },
+        ]
+        if (localResult) {
+          facts.push({ label: i18n.logLocalFiles || "", value: String(localResult.totalFiles) })
+          if (localResult.skippedCount > 0) {
+            facts.push({ label: i18n.logSkippedFiles || "", value: String(localResult.skippedCount) })
+          }
+        }
+        if (s3Summary) {
+          facts.push({ label: i18n.logUploadedFiles || "", value: String(s3Summary.uploadedCount) })
+          facts.push({ label: i18n.logSkippedFiles || "", value: String(s3Summary.skippedCount) })
+          if (s3Summary.failedCount > 0) {
+            facts.push({ label: i18n.logFailedFiles || "", value: String(s3Summary.failedCount) })
+          }
+        }
+        const s3Failed = (s3Summary?.failedCount ?? 0) > 0
+        const anySuccess = Boolean(localResult)
+          || (s3Summary?.uploadedCount ?? 0) > 0
+          || (s3Summary?.skippedCount ?? 0) > 0
+        reportOperation(logSpec, {
+          outcome: s3Failed ? (anySuccess ? "partial" : "failed") : "success",
+          facts,
+          error: s3Failed ? (i18n.uploadFailed || i18n.backupFailed || "") : undefined,
+          durationMs: Math.max(0, Date.now() - startedAt),
+        })
+      }
       return true
     } catch (err: unknown) {
       const reason = localizeBackupError(err, i18n)
+      reportOperation(logSpec, {
+        outcome: "failed",
+        error: i18n.backupFailed || i18n.localBackupFailed || "",
+        durationMs: Math.max(0, Date.now() - startedAt),
+      })
       reportConnectionError(reason)
       // 状态栏："备份失败"
       statusTask.fail(i18n.statusBackupFailed)

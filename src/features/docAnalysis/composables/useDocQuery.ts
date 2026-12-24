@@ -3,6 +3,7 @@
  */
 import { onScopeDispose } from "vue"
 import { sql } from "@/api"
+import { reportOperation } from "@/utils/operationLog"
 import { quoteSqlList } from "@/utils/sqlHelpers"
 import type { DocI18n, DocInfo, FilterOptions, QueryState } from "../types/index"
 import type { DocQueryConfig } from "../utils/categoryQueryConfig"
@@ -66,6 +67,17 @@ export function useDocQuery(deps: UseDocQueryDeps) {
   /** 查询文档并写入 queryState（失败/空结果均落到统一状态） */
   async function runDocQuery(config: DocQueryConfig) {
     const token = ++queryToken
+    const startedAt = Date.now()
+    const notebookId = deps.filterOptions.notebookId
+    const scopeTarget = notebookId
+      ? (deps.buildNotebookMap().get(notebookId) || notebookId)
+      : deps.i18n.allNotebooks
+    const logSpec = {
+      module: "docAnalysis" as const,
+      action: "docs.query",
+      title: deps.i18n.logQueryDocs,
+      target: scopeTarget,
+    }
     deps.queryState.status = "loading"
     deps.queryState.errorMessage = ""
     deps.queryState.hasQueried = true
@@ -91,6 +103,11 @@ export function useDocQuery(deps: UseDocQueryDeps) {
         deps.queryState.truncated = false
         deps.queryState.attributesIncomplete = false
         deps.queryState.status = "empty"
+        reportOperation(logSpec, {
+          outcome: "success",
+          facts: [{ label: deps.i18n.logFactHits, value: "0" }],
+          durationMs: Date.now() - startedAt,
+        })
         return
       }
       deps.queryState.truncated = rows.length >= (config.limit || DEFAULT_DOC_QUERY_LIMIT)
@@ -101,8 +118,18 @@ export function useDocQuery(deps: UseDocQueryDeps) {
       if (token !== queryToken) return
       setResults(sorted)
       deps.queryState.status = "success"
+      reportOperation(logSpec, {
+        outcome: "success",
+        facts: [{ label: deps.i18n.logFactHits, value: String(sorted.length) }],
+        durationMs: Date.now() - startedAt,
+      })
     } catch (error) {
       if (token !== queryToken) return
+      reportOperation(logSpec, {
+        outcome: "failed",
+        error: deps.i18n.queryFailed,
+        durationMs: Date.now() - startedAt,
+      })
       console.error("[文档分析] 查询文档列表失败:", error)
       deps.queryState.errorMessage = (error as Error).message || deps.i18n.queryFailed
       deps.queryState.status = "error"

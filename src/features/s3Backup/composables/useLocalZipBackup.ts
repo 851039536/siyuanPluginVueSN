@@ -18,6 +18,8 @@ import type { TaskHandle } from "@/features/statusBar/composables/useStatusBarTa
  */
 import { showMessage } from "siyuan"
 import { getErrorMessage } from "@/utils/stringUtils"
+import type { OperationLogFact } from "@/utils/operationLog"
+import { reportOperation } from "@/utils/operationLog"
 import { toLocalBackupInfo } from "../modules/BackupManager"
 import {
   isPluginBackupFile,
@@ -146,16 +148,41 @@ export function useLocalZipBackup(deps: LocalZipBackupDeps) {
     if (deps.isAnyTaskRunning.value || !deps.getBackupManager()) {
       return
     }
+    const startedAt = Date.now()
+    const logSpec = {
+      module: "s3Backup" as const,
+      action: "backup.create",
+      title: i18n.logZipBackup || i18n.zipBackup || "",
+    }
     // 进入即置位：目录对话框挂起期间也纳入互斥范围，防止自动备份 tick 穿透空窗并发执行
     deps.isZipBackingUp.value = true
     try {
       if (!(await deps.ensureWorkspaceReady())) {
         return
       }
-      await performLocalBackup()
+      const result = await performLocalBackup()
+      if (result) {
+        const facts: OperationLogFact[] = [
+          { label: i18n.logBackupMode || "", value: i18n.logModeLocal || i18n.localZipBackup || "" },
+          { label: i18n.logLocalFiles || "", value: String(result.totalFiles) },
+        ]
+        if (result.skippedCount > 0) {
+          facts.push({ label: i18n.logSkippedFiles || "", value: String(result.skippedCount) })
+        }
+        reportOperation(logSpec, {
+          outcome: "success",
+          facts,
+          durationMs: Math.max(0, Date.now() - startedAt),
+        })
+      }
       // 状态栏："备份完成"
       deps.statusTask.complete(i18n.statusBackupDone)
     } catch (err: unknown) {
+      reportOperation(logSpec, {
+        outcome: "failed",
+        error: i18n.localBackupFailed || "",
+        durationMs: Math.max(0, Date.now() - startedAt),
+      })
       // 状态栏："备份失败"
       deps.statusTask.fail(i18n.statusBackupFailed)
       showMessage(`${i18n.zipBackup}: ${getErrorMessage(err)}`, 5000, "error")

@@ -17,6 +17,7 @@ import {
   createApp,
   h,
 } from "vue"
+import { reportOperation } from "@/utils/operationLog"
 import ComponentPreviewPanel from "../index.vue"
 
 // 组件尺寸档位类型与常量独立成文件（无 vue/plugin 依赖），此处统一转出保持对外入口一致
@@ -47,6 +48,14 @@ export interface I18n {
   sizeLarge?: string
   /** 档位切换分组的无障碍名称（role="group" 的 aria-label） */
   sizeLabel?: string
+  /** 操作日志文案（只含动作/模式/长度，不含代码正文） */
+  logPreviewTitle?: string
+  logOpenFailed?: string
+  logFactWindowMode?: string
+  logWindowMain?: string
+  logWindowFloating?: string
+  logFactChars?: string
+  logCopyFailed?: string
 }
 
 /** 单个用法示例（props 组合 + 默认插槽文本 + 对应可复制代码） */
@@ -96,6 +105,9 @@ export interface PreviewGroup {
 
 export const TAB_TYPE = "component-preview-tab"
 
+/** 只读预览动作的最小记录间隔（毫秒）：显式执行才记，并限制频率 */
+const PREVIEW_LOG_MIN_INTERVAL_MS = 10_000
+
 /** 自定义 Tab 模型实例的最小结构（init 回调的 this） */
 interface TabCustom {
   element?: Element
@@ -110,6 +122,7 @@ export class PreviewManager {
   private app: App | null = null
   private container: HTMLElement | null = null
   private readonly boundOpenHandler: () => void
+  private lastPreviewLoggedAt = 0
 
   constructor(plugin: Plugin) {
     this.plugin = plugin
@@ -176,18 +189,65 @@ export class PreviewManager {
     }
   }
 
+  /** 读取 componentPreview 分片中的日志文案（缺失时回退中文常量） */
+  private previewLogText(key: string, fallback: string): string {
+    return (this.plugin.i18n as any)?.componentPreview?.[key] || fallback
+  }
+
+  /**
+   * 记录一次显式预览动作（显式打开/预览属只读主要动作）。
+   * 以最小记录间隔限制频率，避免重复打开 / 快速切换刷屏。
+   */
+  private reportPreview(
+    outcome: "success" | "partial" | "failed",
+    startedAt: number,
+    windowMode: "main" | "floating",
+    error?: string,
+  ) {
+    const now = Date.now()
+    if (now - this.lastPreviewLoggedAt < PREVIEW_LOG_MIN_INTERVAL_MS) return
+    this.lastPreviewLoggedAt = now
+    reportOperation({
+      module: "componentPreview",
+      action: "componentPreview.preview",
+      title: this.previewLogText("logPreviewTitle", "预览组件库"),
+    }, {
+      outcome,
+      facts: [
+        {
+          label: this.previewLogText("logFactWindowMode", "打开方式"),
+          value: windowMode === "main"
+            ? this.previewLogText("logWindowMain", "主窗口")
+            : this.previewLogText("logWindowFloating", "独立窗口"),
+        },
+      ],
+      error,
+      durationMs: Math.max(0, now - startedAt),
+    })
+  }
+
   /**
    * 打开组件预览（主窗口 tab）：openTab 创建/聚焦自定义页签（文档化 API，
    * custom.id = 插件名 + tab.type）。页签已打开时思源会直接聚焦它。
    */
   public async open() {
-    await this.openTabInMainWindow()
+    const startedAt = Date.now()
+    const tab = await this.openTabInMainWindow()
+    if (tab) {
+      this.reportPreview("success", startedAt, "main")
+    } else {
+      this.reportPreview("failed", startedAt, "main", this.previewLogText("logOpenFailed", "打开组件预览失败"))
+    }
   }
 
   /** 打开组件预览（独立浮动窗口）：先创建/聚焦主窗口页签，再移入浮动窗口 */
   public async openFloating() {
+    const startedAt = Date.now()
     const tab = await this.openTabInMainWindow()
-    if (!tab) return
+    if (!tab) {
+      this.reportPreview("failed", startedAt, "floating", this.previewLogText("logOpenFailed", "打开组件预览失败"))
+      return
+    }
     try {
       openWindow({
         width: 1160,
@@ -196,7 +256,10 @@ export class PreviewManager {
       })
     } catch (error) {
       console.error("[ComponentPreview] openWindow failed, tab stays in main window:", error)
+      this.reportPreview("partial", startedAt, "floating", this.previewLogText("logOpenFailed", "打开组件预览失败"))
+      return
     }
+    this.reportPreview("success", startedAt, "floating")
   }
 
   /** 在主窗口创建/聚焦页签，返回 Tab（供移入浮动窗口）；失败返回 null */

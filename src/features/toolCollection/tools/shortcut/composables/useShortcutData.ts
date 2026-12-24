@@ -8,7 +8,9 @@ import {
   copyToClipboard,
   triggerBlobDownload,
 } from "@/utils/domUtils"
+import { reportOperation } from "@/utils/operationLog"
 import { getShortcutManager } from "../manager"
+import { resolveShortcutLogI18n } from "../logI18n"
 import { resolveShortcutDisplay } from "../utils"
 import {
   buildExportFileName,
@@ -26,6 +28,7 @@ interface UseShortcutDataOptions {
 export function useShortcutData(options: UseShortcutDataOptions) {
   const { i18n } = options
   const manager = getShortcutManager()
+  const logT = resolveShortcutLogI18n(i18n)
 
   // Manager 内部数组非响应式 ⇒ 视图层留一份响应式镜像，任何变更后调用 refresh()
   const allShortcuts = ref<ShortcutInfo[]>(manager.getAllShortcuts())
@@ -48,7 +51,23 @@ export function useShortcutData(options: UseShortcutDataOptions) {
 
   /** 复制条目的主内容（与卡片显示同源：走 resolveShortcutDisplay，避免显示与复制规则分叉） */
   async function copyShortcut(shortcut: ShortcutInfo) {
-    const ok = await copyToClipboard(resolveShortcutDisplay(shortcut).content)
+    const display = resolveShortcutDisplay(shortcut)
+    const ok = await copyToClipboard(display.content)
+    // 执行（复制）快捷键：只记主内容形态与成败，不记快捷键内容、名称或剪贴板文本
+    reportOperation(
+      {
+        module: "shortcuts",
+        action: "shortcut.use",
+        title: logT.scLogUse,
+        facts: [
+          {
+            label: logT.scLogFactKind,
+            value: display.kind === "keys" ? logT.scLogKindKeys : logT.scLogKindCode,
+          },
+        ],
+      },
+      { outcome: ok ? "success" : "failed", error: ok ? undefined : logT.scLogFailed },
+    )
     if (ok) {
       pushMsg(i18n.copiedSuccess)
     }
@@ -56,8 +75,23 @@ export function useShortcutData(options: UseShortcutDataOptions) {
 
   /** 新增 / 更新自定义快捷键 */
   async function saveCustomShortcut(shortcut: ShortcutInfo) {
+    const existed = manager.getCustomShortcuts().some((item) => item.id === shortcut.id)
     const saved = await manager.addOrUpdateCustom(shortcut)
     refresh()
+    reportOperation(
+      {
+        module: "shortcuts",
+        action: "shortcut.save",
+        title: logT.scLogSave,
+        facts: [
+          {
+            label: logT.scLogFactMode,
+            value: existed ? logT.scLogModeEdit : logT.scLogModeAdd,
+          },
+        ],
+      },
+      { outcome: saved ? "success" : "failed", error: saved ? undefined : logT.scLogFailed },
+    )
     if (!saved) {
       pushMsg(i18n.scSaveFailed, 3000, "error")
     }
@@ -68,16 +102,50 @@ export function useShortcutData(options: UseShortcutDataOptions) {
   async function deleteCustomShortcut(id: string) {
     const removed = await manager.removeCustom(id)
     refresh()
+    reportOperation(
+      {
+        module: "shortcuts",
+        action: "shortcut.delete",
+        title: logT.scLogDelete,
+      },
+      { outcome: removed ? "success" : "failed", error: removed ? undefined : logT.scLogFailed },
+    )
     return removed
   }
 
   /** 导出自定义快捷键为 JSON 文件 */
   function exportCustomShortcuts() {
-    const payload = buildExportPayload(manager.getCustomShortcuts())
+    const custom = manager.getCustomShortcuts()
+    const payload = buildExportPayload(custom)
     const blob = new Blob([serializeExport(payload)], {
       type: "application/json",
     })
-    triggerBlobDownload(blob, buildExportFileName())
+    const fileName = buildExportFileName()
+    try {
+      triggerBlobDownload(blob, fileName)
+      reportOperation(
+        {
+          module: "shortcuts",
+          action: "shortcut.export",
+          title: logT.scLogExport,
+          target: fileName,
+          facts: [{ label: logT.scLogFactCount, value: String(custom.length) }],
+        },
+        { outcome: "success" },
+      )
+    } catch (error) {
+      reportOperation(
+        {
+          module: "shortcuts",
+          action: "shortcut.export",
+          title: logT.scLogExport,
+          target: fileName,
+          facts: [{ label: logT.scLogFactCount, value: String(custom.length) }],
+        },
+        { outcome: "failed", error: logT.scLogFailed },
+      )
+      throw error
+    }
   }
 
   /**
@@ -96,16 +164,40 @@ export function useShortcutData(options: UseShortcutDataOptions) {
     }
 
     const merged = mergeImport(manager.getCustomShortcuts(), result.items)
-    await manager.replaceCustom(merged.next)
+    const saved = await manager.replaceCustom(merged.next)
     refresh()
+    // 导入只记合并统计（新增/覆盖/忽略），不记导入文件内容或快捷键条目正文
+    reportOperation(
+      {
+        module: "shortcuts",
+        action: "shortcut.import",
+        title: logT.scLogImport,
+        facts: [
+          { label: logT.scLogFactAdded, value: String(merged.added) },
+          { label: logT.scLogFactUpdated, value: String(merged.updated) },
+          { label: logT.scLogFactIgnored, value: String(result.ignored) },
+        ],
+      },
+      { outcome: saved ? "success" : "failed", error: saved ? undefined : logT.scLogFailed },
+    )
 
     return { added: merged.added, updated: merged.updated, ignored: result.ignored }
   }
 
   /** 重置：清空自定义快捷键（预置来自代码，不受影响） */
   async function resetAll() {
-    await manager.clearCustom()
+    const removed = manager.getCustomShortcuts().length
+    const ok = await manager.clearCustom()
     refresh()
+    reportOperation(
+      {
+        module: "shortcuts",
+        action: "shortcut.reset",
+        title: logT.scLogReset,
+        facts: [{ label: logT.scLogFactCount, value: String(removed) }],
+      },
+      { outcome: ok ? "success" : "failed", error: ok ? undefined : logT.scLogFailed },
+    )
   }
 
   return {

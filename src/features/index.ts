@@ -86,6 +86,7 @@ export { registerSkillLearning } from "./skillLearning"
 export { registerStatistics } from "./statistics"
 export { registerStatusBar } from "./statusBar"
 export { registerStorageManager } from "./storageManager"
+export { registerOperationLog } from "./operationLog"
 export { registerSuperPanel } from "./superPanel"
 export { registerTableOfContents } from "./tableOfContents"
 export {
@@ -133,6 +134,7 @@ type _Registered =
   | "ideaGenerator"
   | "storageManager"
   | "elevationAssistant"
+  | "operationLog"
 
 // --- 编译时断言辅助 ---
 // 利用泛型接口约束 T extends true 产生 TypeScript 编译错误，无运行时开销

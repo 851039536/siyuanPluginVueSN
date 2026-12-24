@@ -15,6 +15,7 @@ import {
   getApiConfigFromPlugin,
 } from "@/utils/aiApi"
 import { copyToClipboard } from "@/utils/domUtils"
+import { reportOperation } from "@/utils/operationLog"
 import type {
   IdeaGeneratorI18n,
   IdeaItem,
@@ -68,6 +69,9 @@ export function useIdeaDetail(plugin: Plugin, i18n: IdeaGeneratorI18n) {
     refineStatus.value = "loading"
 
     refineAbort = new AbortController()
+    const startedAt = Date.now()
+    let outcome: "success" | "failed" | "cancelled" = "failed"
+    let logError: string | undefined
     try {
       const config = getApiConfigFromPlugin(plugin)
       const prompt = buildRefinePrompt(idea, contextLabel)
@@ -86,13 +90,28 @@ export function useIdeaDetail(plugin: Plugin, i18n: IdeaGeneratorI18n) {
         },
       )
       refineStatus.value = "done"
+      outcome = "success"
     } catch (error: unknown) {
-      if ((error as Error)?.name === "AbortError") return
+      if ((error as Error)?.name === "AbortError") {
+        outcome = "cancelled"
+        return
+      }
       console.error("[IdeaGenerator] 细化方案失败:", error)
       refineStatus.value = "error"
       detailText.value = (error as Error)?.message || i18n.refineError || ""
+      outcome = "failed"
+      logError = i18n.refineError || ""
     } finally {
       refineAbort = null
+      reportOperation({
+        module: "ideaGenerator",
+        action: "ideaGenerator.refine",
+        title: i18n.refine || "",
+      }, {
+        outcome,
+        durationMs: Date.now() - startedAt,
+        ...(logError ? { error: logError } : {}),
+      })
     }
   }
 

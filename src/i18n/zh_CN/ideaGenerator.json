@@ -33,6 +33,8 @@
     "guideRestart": "重新开始",
     "guideEmptyTopic": "请输入发散主题",
     "guideDirectionsLoading": "正在生成方向...",
+    "logDirections": "生成灵感方向",
+    "logResultCount": "结果数",
     "category": {
       "desktopTool": "桌面工具",
       "cliScript": "命令行脚本",

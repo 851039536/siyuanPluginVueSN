@@ -25,6 +25,7 @@ import {
 import { useStatusBarTask } from "@/features/statusBar/composables/useStatusBarTask"
 import { getDataSnapshotI18n } from "../types/i18n"
 import { getErrorMessage } from "@/utils/stringUtils"
+import { runLoggedOperation } from "@/utils/operationLog"
 
 export function useDataSnapshot(plugin: Plugin) {
   const snapshotTask = useStatusBarTask("dataSnapshot", "mdi:camera-marker")
@@ -64,7 +65,19 @@ export function useDataSnapshot(plugin: Plugin) {
     op.creating = true
     snapshotTask.progress({ label: i18n.value.createSnapshot })
     try {
-      await createSnapshot(memoText)
+      // 审计边界：快照创建成功后记一条，target 用内核返回的快照 ID（不记备注正文）
+      await runLoggedOperation(
+        {
+          module: "dataSnapshot",
+          action: "snapshot.create",
+          title: i18n.value.createSnapshot,
+        },
+        () => createSnapshot(memoText),
+        {
+          classifyResult: id => ({ target: id }),
+          classifyError: () => ({ error: i18n.value.createFailed }),
+        },
+      )
       memo.value = ""
       await loadLocalSnapshots()
       snapshotTask.complete(i18n.value.createSuccess)
@@ -85,7 +98,17 @@ export function useDataSnapshot(plugin: Plugin) {
     op.restoring = id
     snapshotTask.progress({ label: i18n.value.restoring })
     try {
-      await importRepo(id)
+      // 审计边界：确认后的本地快照恢复（覆盖当前数据）结束后记一条
+      await runLoggedOperation(
+        {
+          module: "dataSnapshot",
+          action: "snapshot.restore",
+          title: i18n.value.restore,
+          target: id,
+        },
+        () => importRepo(id),
+        { classifyError: () => ({ error: i18n.value.restoreFailed }) },
+      )
       snapshotTask.complete(i18n.value.restoreSuccess)
     } catch (e: unknown) {
       console.error("[dataSnapshot] restore error:", e)
@@ -112,7 +135,19 @@ export function useDataSnapshot(plugin: Plugin) {
     op.downloading = id
     snapshotTask.progress({ label: i18n.value.downloading })
     try {
-      await downloadCloudSnapshot(tag, id)
+      // 审计边界：云端快照下载完成后记一条（目标为 云端标签/快照ID）
+      // 注意：@/api 的 downloadCloudSnapshot 走容错请求封装，接口失败会返回 null 而不抛错，
+      // 因此这里只能按「调用完成」记录 success（与面板既有成功提示口径一致）。
+      await runLoggedOperation(
+        {
+          module: "dataSnapshot",
+          action: "snapshot.download",
+          title: i18n.value.download,
+          target: `${tag}/${id}`,
+        },
+        () => downloadCloudSnapshot(tag, id),
+        { classifyError: () => ({ error: i18n.value.downloadFailed }) },
+      )
       await loadLocalSnapshots()
       snapshotTask.complete(i18n.value.downloadSuccess)
     } catch (e: unknown) {
@@ -128,7 +163,18 @@ export function useDataSnapshot(plugin: Plugin) {
     op.removing = tag
     snapshotTask.progress({ label: i18n.value.removeCloudTag })
     try {
-      await removeCloudRepoTag(tag)
+      // 审计边界：确认后的云端快照删除结束后记一条（目标为云端标签）
+      // 注意：同 downloadCloudSnapshot，底层 request 会吞掉接口错误并返回 null。
+      await runLoggedOperation(
+        {
+          module: "dataSnapshot",
+          action: "snapshot.removeCloudTag",
+          title: i18n.value.removeCloudTag,
+          target: tag,
+        },
+        () => removeCloudRepoTag(tag),
+        { classifyError: () => ({ error: i18n.value.removeFailed }) },
+      )
       await loadCloudSnapshots()
       snapshotTask.complete(i18n.value.removeSuccess)
     } catch (e: unknown) {

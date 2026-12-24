@@ -31,5 +31,8 @@
   "docNavFilterKeywordsPlaceholder": "输入关键词，逗号分隔",
   "docNavFilterKeywordsSave": "保存",
   "docNavFilterKeywordsCancel": "取消",
-  "docNavFilterKeywordsHint": "逗号分隔多个关键词"
+  "docNavFilterKeywordsHint": "逗号分隔多个关键词",
+  "docNavLogOpen": "打开文档",
+  "docNavLogOpenFailed": "打开文档失败",
+  "docNavLogFactDocId": "文档ID"
 }

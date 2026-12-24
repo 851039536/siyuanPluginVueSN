@@ -26,6 +26,7 @@ import {
   copyToClipboard,
   triggerBlobDownload,
 } from "@/utils/domUtils"
+import { reportOperation } from "@/utils/operationLog"
 import {
   CODE_IMAGE_DEFAULTS,
   CODE_FONT_OPTIONS,
@@ -249,6 +250,12 @@ export function useCodeImageGenerator(i18n: ImageCreationI18n, settingsService: 
 
   const copyImage = async (): Promise<void> => {
     if (!state.codeContent) return
+    const startedAt = Date.now()
+    // 日志事实只含导出格式/内容类型，不记代码/文字内容或图片数据
+    const exportFacts = () => [
+      { label: i18n.logFactFormat, value: state.exportFormat.toUpperCase() },
+      { label: i18n.contentTypeLabel, value: state.contentType === "code" ? i18n.modeCode : i18n.modeText },
+    ]
     try {
       const blob = await generateBlob()
       const ok = await copyImageToClipboard(blob)
@@ -259,33 +266,108 @@ export function useCodeImageGenerator(i18n: ImageCreationI18n, settingsService: 
         triggerBlobDownload(blob, createFilename())
         showMessage(i18n.msgCopiedFallback, CODE_IMAGE_DEFAULTS.messageDuration, "info")
       }
+      // 审计边界：图片已复制到剪贴板（或降级下载）后记一条
+      reportOperation(
+        {
+          module: "imageCreation",
+          action: "codeImage.copy",
+          title: i18n.copyImage,
+          facts: exportFacts(),
+        },
+        { outcome: "success", durationMs: Date.now() - startedAt },
+      )
     } catch (error) {
       console.error("复制失败:", error instanceof Error ? error.message : String(error))
       showMessage(i18n.msgCopyFailed, CODE_IMAGE_DEFAULTS.messageDuration, "error")
+      reportOperation(
+        {
+          module: "imageCreation",
+          action: "codeImage.copy",
+          title: i18n.copyImage,
+          facts: exportFacts(),
+        },
+        { outcome: "failed", error: i18n.msgCopyFailed, durationMs: Date.now() - startedAt },
+      )
     }
   }
 
   const downloadImage = async (): Promise<void> => {
     if (!state.codeContent) return
+    const startedAt = Date.now()
+    const fileName = createFilename()
+    // 日志事实只含导出格式/内容类型，不记代码/文字内容或图片数据
+    const downloadFacts = [
+      { label: i18n.logFactFormat, value: state.exportFormat.toUpperCase() },
+      { label: i18n.contentTypeLabel, value: state.contentType === "code" ? i18n.modeCode : i18n.modeText },
+    ]
     try {
       const blob = await generateBlob()
-      triggerBlobDownload(blob, createFilename())
+      triggerBlobDownload(blob, fileName)
       showMessage(i18n.msgDownloaded, CODE_IMAGE_DEFAULTS.messageDuration, "info")
+      // 审计边界：生成图片已触发下载后记一条（下载文件名 + 格式/类型）
+      reportOperation(
+        {
+          module: "imageCreation",
+          action: "codeImage.download",
+          title: i18n.downloadImage,
+          target: fileName,
+          facts: downloadFacts,
+        },
+        { outcome: "success", durationMs: Date.now() - startedAt },
+      )
     } catch (error) {
       console.error("下载失败:", error instanceof Error ? error.message : String(error))
       showMessage(i18n.msgDownloadFailed, CODE_IMAGE_DEFAULTS.messageDuration, "error")
+      reportOperation(
+        {
+          module: "imageCreation",
+          action: "codeImage.download",
+          title: i18n.downloadImage,
+          target: fileName,
+          facts: downloadFacts,
+        },
+        { outcome: "failed", error: i18n.msgDownloadFailed, durationMs: Date.now() - startedAt },
+      )
     }
   }
 
   /** 复制代码块为标准 hljs HTML 标记 */
   const copyHtml = async (): Promise<void> => {
     if (!state.codeContent) return
+    const startedAt = Date.now()
+    // 只记语言模式，不记代码/文字内容或剪贴板 HTML
+    const htmlFacts = state.contentType === "code"
+      ? [{ label: i18n.languageLabel, value: state.selectedLanguage }]
+      : []
     try {
       const ok = await copyToClipboard(buildCopyHtml(state.selectedLanguage, highlightedCode.value))
       showMessage(ok ? i18n.msgCopiedHtml : i18n.msgCopyFailed, CODE_IMAGE_DEFAULTS.messageDuration, ok ? "info" : "error")
+      // 审计边界：剪贴板写入结束后记一条（成功或失败均反映真实结果）
+      reportOperation(
+        {
+          module: "imageCreation",
+          action: "codeImage.copyHtml",
+          title: i18n.copyHtml,
+          facts: htmlFacts,
+        },
+        {
+          outcome: ok ? "success" : "failed",
+          ...(ok ? {} : { error: i18n.msgCopyFailed }),
+          durationMs: Date.now() - startedAt,
+        },
+      )
     } catch (error) {
       console.error("复制 HTML 失败:", error instanceof Error ? error.message : String(error))
       showMessage(i18n.msgCopyFailed, CODE_IMAGE_DEFAULTS.messageDuration, "error")
+      reportOperation(
+        {
+          module: "imageCreation",
+          action: "codeImage.copyHtml",
+          title: i18n.copyHtml,
+          facts: htmlFacts,
+        },
+        { outcome: "failed", error: i18n.msgCopyFailed, durationMs: Date.now() - startedAt },
+      )
     }
   }
 

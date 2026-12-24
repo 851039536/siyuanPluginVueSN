@@ -298,6 +298,10 @@ export const DOC_ANALYSIS_I18N_KEYS = [
   "unpublishedPlatforms",
   "allPublished",
   "viewAttrs",
+  "logAnalyze",
+  "logQueryDocs",
+  "logFactDocs",
+  "logFactHits",
 ] as const
 
 /** i18n 键字面量类型 */

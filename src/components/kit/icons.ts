@@ -323,6 +323,11 @@ export const FEATURE_ICONS = {
     icon: "mdi:database-cog",
     color: "#0ea5e9",
   },
+  // 操作日志（统一操作审查）
+  operationLog: {
+    icon: "mdi:clipboard-text-clock-outline",
+    color: "#64748b",
+  },
 
   dataSnapshot: {
     icon: "mdi:camera-marker",

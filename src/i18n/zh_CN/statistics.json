@@ -499,6 +499,15 @@
     "curveMultiplierLabel": "等级曲线乘数",
     "curveFormulaHint": "公式:",
     "curvePreviewLabel": "预览前 10 级所需成就点：",
-    "saveLevelConfigBtn": "保存等级设置"
+    "saveLevelConfigBtn": "保存等级设置",
+    "logRefresh": "刷新统计数据",
+    "logRefreshFailed": "刷新统计数据失败",
+    "logReport": "生成统计报告",
+    "logReportFailed": "生成统计报告失败",
+    "logCompare": "对比统计周期",
+    "logCompareFailed": "对比统计周期失败",
+    "logFactDays": "统计天数",
+    "logFactHistory": "历史快照",
+    "logFactMetrics": "对比指标"
   }
 }

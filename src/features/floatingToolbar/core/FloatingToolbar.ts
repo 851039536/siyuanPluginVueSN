@@ -1,5 +1,7 @@
 import { Plugin } from "siyuan"
 import { copyToClipboard } from "@/utils/domUtils"
+import type { OperationLogSpec } from "@/utils/operationLog"
+import { reportOperation } from "@/utils/operationLog"
 import {
   ToolbarAction,
   ToolbarActionManager,
@@ -9,6 +11,7 @@ import { WordPracticeCache } from "./wordCache"
 import {
   debounce,
   findProtyleContainer,
+  getI18nText,
   getSelectionText,
   showI18nMessage,
 } from "./utils"
@@ -35,7 +38,7 @@ export class FloatingToolbar {
     this.plugin = plugin
     this.actionManager = new ToolbarActionManager()
     this.wordCache = new WordPracticeCache(plugin)
-    this.heatmapMarker = new HeatmapMarker(this.wordCache)
+    this.heatmapMarker = new HeatmapMarker(this.wordCache, plugin)
     this.contextMenu = new SelectionContextMenu(
       () => this.actionManager.getAllActions(),
     )
@@ -361,11 +364,32 @@ export class FloatingToolbar {
       return
     }
 
+    const startedAt = Date.now()
+    const spec: OperationLogSpec = {
+      module: "floatingToolbar",
+      action: "floatingToolbar.copy",
+      title: getI18nText(this.plugin, "floatingToolbar.logCopyTitle", "复制选中文本"),
+      facts: [
+        {
+          label: getI18nText(this.plugin, "floatingToolbar.logFactChars", "字符数"),
+          value: String(text.length),
+        },
+      ],
+    }
     const success = await copyToClipboard(text)
     if (success) {
       showI18nMessage(this.plugin, "copySuccess", "已复制到剪贴板")
+      reportOperation(spec, {
+        outcome: "success",
+        durationMs: Date.now() - startedAt,
+      })
     } else {
       showI18nMessage(this.plugin, "copyFailed", "复制失败")
+      reportOperation(spec, {
+        outcome: "failed",
+        error: getI18nText(this.plugin, "floatingToolbar.logCopyFailed", "复制选中文本失败"),
+        durationMs: Date.now() - startedAt,
+      })
     }
   }
 

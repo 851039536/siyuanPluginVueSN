@@ -8,6 +8,7 @@ import type {
 import { ref } from "vue"
 import { resolveAssetPath } from "@/api"
 import { getNodeModules } from "@/utils/nodeModules"
+import { reportOperation } from "@/utils/operationLog"
 import { trashToRecycleBin } from "@/utils/shellChannels"
 import { readWorkspaceDir } from "@/utils/workspaceDir"
 import { appendDeletionBatch } from "../services/deletionLog"
@@ -72,6 +73,7 @@ export function useAssetDelete(deps: UseAssetDeleteDeps) {
     const items = [...deleteTargets.value]
     if (items.length === 0) return false
 
+    const startedAt = Date.now()
     deleting.value = true
     deleteError.value = ""
     const succeeded: AssetItem[] = []
@@ -90,20 +92,58 @@ export function useAssetDelete(deps: UseAssetDeleteDeps) {
       }
     }
 
-    if (succeeded.length > 0) {
-      const freedBytes = succeeded.reduce((sum, item) => sum + item.size, 0)
-      await appendDeletionBatch(plugin, {
-        actionType: succeeded.length > 1 ? "batch-delete" : "single-delete",
-        destination: "os-trash",
-        items: succeeded.map((item) => ({
-          path: item.path,
-          size: item.size,
-          refCount: item.refCount,
-        })),
-        freedBytes,
-      })
-      onDeleted(succeeded.map((item) => item.path))
+    // 审计边界：逐项移入回收站 + 写删除批次结束后记一条；批量只记一条。
+    const logSpec = {
+      module: "resourceManager" as const,
+      action: "resource.delete",
+      title: i18n.deleteTitle,
+      ...(items.length === 1 ? { target: items[0].path } : {}),
+      facts: [{ label: i18n.logFactTotal, value: String(items.length) }],
     }
+    const failedCount = items.length - succeeded.length
+    const outcome = failedCount === 0 ? "success" : succeeded.length > 0 ? "partial" : "failed"
+
+    try {
+      if (succeeded.length > 0) {
+        const freedBytes = succeeded.reduce((sum, item) => sum + item.size, 0)
+        await appendDeletionBatch(plugin, {
+          actionType: succeeded.length > 1 ? "batch-delete" : "single-delete",
+          destination: "os-trash",
+          items: succeeded.map((item) => ({
+            path: item.path,
+            size: item.size,
+            refCount: item.refCount,
+          })),
+          freedBytes,
+        })
+        onDeleted(succeeded.map((item) => item.path))
+      }
+    }
+    catch (e: unknown) {
+      reportOperation(logSpec, {
+        outcome: "failed",
+        facts: [
+          { label: i18n.logFactSuccess, value: String(succeeded.length) },
+          { label: i18n.logFactFailed, value: String(failedCount) },
+        ],
+        error: i18n.deleteFailed,
+        durationMs: Date.now() - startedAt,
+      })
+      throw e
+    }
+    reportOperation(logSpec, {
+      outcome,
+      facts: [
+        { label: i18n.logFactSuccess, value: String(succeeded.length) },
+        { label: i18n.logFactFailed, value: String(failedCount) },
+      ],
+      ...(outcome === "failed"
+        ? { error: i18n.deleteFailed }
+        : outcome === "partial"
+          ? { error: i18n.deletePartlyFailed }
+          : {}),
+      durationMs: Date.now() - startedAt,
+    })
 
     deleting.value = false
     // 失败项保留在弹窗中，用户可修复权限/占用后直接重试

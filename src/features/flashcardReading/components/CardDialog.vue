@@ -113,6 +113,7 @@ import Input from "@/components/Input.vue"
 import Select from "@/components/Select.vue"
 import Textarea from "@/components/Textarea.vue"
 import { emitCustomEvent } from "@/utils/eventBus"
+import { reportOperation } from "@/utils/operationLog"
 import { getErrorMessage } from "@/utils/stringUtils"
 import { useFlashcardStorage } from "../composables/useFlashcardStorage"
 import { useI18n } from "../composables/useI18n"
@@ -273,12 +274,36 @@ const save = async () => {
       ...formData.value,
       category: categoryToSave,
     }
+    const buildSaveSpec = (mode: string) => ({
+      module: "flashcardReading" as const,
+      action: "card.save",
+      title: t.value.logSaveCard,
+      facts: [{ label: t.value.logFactMode, value: mode }],
+    })
 
     if (props.editingCard) {
-      await storage.updateCard(props.editingCard.id, cardData)
+      const editingId = props.editingCard.id
+      const logSpec = buildSaveSpec(t.value.logModeEdit)
+      try {
+        const ok = await storage.updateCard(editingId, cardData)
+        reportOperation(logSpec, {
+          outcome: ok ? "success" : "failed",
+          error: ok ? undefined : t.value.saveFailed,
+        })
+      } catch (error) {
+        reportOperation(logSpec, { outcome: "failed", error: t.value.saveFailed })
+        throw error
+      }
       showMessage(t.value.updateSuccess, 2000, "info")
     } else {
-      await storage.createCard(cardData)
+      const logSpec = buildSaveSpec(t.value.logModeCreate)
+      try {
+        await storage.createCard(cardData)
+        reportOperation(logSpec, { outcome: "success" })
+      } catch (error) {
+        reportOperation(logSpec, { outcome: "failed", error: t.value.saveFailed })
+        throw error
+      }
       showMessage(t.value.createSuccess, 2000, "info")
     }
 

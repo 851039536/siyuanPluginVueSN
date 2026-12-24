@@ -27,5 +27,9 @@
   "insertSubDoc": "插入子文件",
   "subDocument": "子文档",
   "subDocumentNamePrompt": "请输入子文档名称：",
-  "insertToDocument": "插入到当前文档"
+  "insertToDocument": "插入到当前文档",
+  "tocLogFactSubDocs": "子文档数",
+  "tocLogFactOldBlocks": "旧索引块数",
+  "tocLogFactNewBlocks": "写入块数",
+  "tocLogInsertFailed": "插入目录索引失败"
 }

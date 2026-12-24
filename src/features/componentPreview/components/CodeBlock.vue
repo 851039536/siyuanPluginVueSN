@@ -28,6 +28,7 @@ import {
 } from "vue"
 import Button from "@/components/Button.vue"
 import { copyToClipboard } from "@/utils/domUtils"
+import { reportOperation } from "@/utils/operationLog"
 import type { I18n } from "../types"
 
 interface Props {
@@ -41,6 +42,7 @@ const copied = ref(false)
 
 const handleCopy = async () => {
   if (copied.value) return
+  const startedAt = Date.now()
   const ok = await copyToClipboard(props.code)
   if (ok) {
     copied.value = true
@@ -48,6 +50,21 @@ const handleCopy = async () => {
       copied.value = false
     }, 1600)
   }
+  reportOperation({
+    module: "componentPreview",
+    action: "componentPreview.copyCode",
+    title: props.i18n.copyCode || "复制代码",
+    facts: [
+      {
+        label: props.i18n.logFactChars || "字符数",
+        value: String(props.code.length),
+      },
+    ],
+  }, {
+    outcome: ok ? "success" : "failed",
+    error: ok ? undefined : (props.i18n.logCopyFailed || "复制失败"),
+    durationMs: Date.now() - startedAt,
+  })
 }
 </script>
 

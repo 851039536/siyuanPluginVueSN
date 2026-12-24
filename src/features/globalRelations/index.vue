@@ -19,7 +19,7 @@
           size="xsmall"
           :loading="loading"
           :title="i18n.refresh"
-          @click="refresh"
+          @click="refresh(true)"
         />
         <!-- 关闭按钮："关闭" -->
         <Button

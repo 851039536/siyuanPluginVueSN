@@ -110,6 +110,21 @@
     "countSuffixTenThousand": "0k",
     "countSuffixThousand": "k",
     "uptimeHoursMinutes": "{hours}h{minutes}m",
-    "uptimeMinutes": "{minutes}m"
+    "uptimeMinutes": "{minutes}m",
+    "logToggleShortcut": "Toggle status bar pinned item",
+    "logToggleMonitor": "Toggle monitor visibility",
+    "logToggleFeature": "Toggle feature switch",
+    "logFactPinnedCount": "Pinned items",
+    "logFactMonitorCount": "Monitor items",
+    "logFactFeatureState": "State",
+    "logEnabled": "Enabled",
+    "logDisabled": "Disabled",
+    "logCategoryAdd": "Create category",
+    "logCategoryRename": "Rename category",
+    "logCategoryRemove": "Delete category",
+    "logCategoryAssign": "Assign feature category",
+    "logActivityDelete": "Delete activity records",
+    "logFactEventCount": "Records",
+    "logFactVersionCount": "Text versions"
   }
 }

@@ -14,6 +14,10 @@
     "refreshFiletree": "文件树",
     "refreshFiletreeDone": "文件树已刷新",
     "refreshTag": "标签树",
-    "refreshTagDone": "标签树已刷新"
+    "refreshTagDone": "标签树已刷新",
+    "logRefreshUI": "刷新界面",
+    "logRefreshFiletree": "刷新文件树",
+    "logRefreshTag": "刷新标签树",
+    "logRefreshFailed": "刷新失败"
   }
 }

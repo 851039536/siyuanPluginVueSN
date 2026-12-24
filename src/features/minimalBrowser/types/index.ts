@@ -53,6 +53,14 @@ export interface I18n {
   favoriteAdded?: string
   favoriteRemoved?: string
   noHomeConfigured?: string
+  /** 操作日志：动作标题与安全失败说明 */
+  logFavoriteAdd?: string
+  logFavoriteRename?: string
+  logFavoriteRemove?: string
+  logNavigate?: string
+  logOpenExternal?: string
+  logOpenExternalFailed?: string
+  logSaveSettings?: string
 }
 
 export const TAB_TYPE = "minimal-browser-tab"

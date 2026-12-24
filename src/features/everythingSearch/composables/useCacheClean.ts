@@ -25,6 +25,7 @@ import {
   TimerRegistry,
   type TimerHandle,
 } from "@/utils/timerRegistry"
+import { reportOperation } from "@/utils/operationLog"
 import { CACHE_ROOTS, getCacheRootDef, resolveCacheRoots } from "../cacheScan/roots"
 import {
   buildCacheCleanTexts,
@@ -239,8 +240,46 @@ export function useCacheClean(deps: UseCacheCleanDeps) {
   const closeConfirm = () => {
     confirmVisible.value = false
   }
-  /** 执行清理（确认弹窗 accept 回调） */
-  const doClean = () => runClean(runtime)
+  /** 执行清理（确认弹窗 accept 回调）；清理结束后在业务边界记一条操作日志（只记数量与方式） */
+  const doClean = async () => {
+    const totalSelected = selectedEntries.value.length
+    const cleanMode = settings.mode
+    await runClean(runtime)
+    const spec = {
+      module: "everythingSearch" as const,
+      action: "cache.clean",
+      title: t("logCacheClean"),
+    }
+    const modeLabel = cleanMode === "permanent" ? t("logModePermanent") : t("logModeRecycle")
+    const cleanErrorMessage = cleanError.value
+    const result = cleanResult.value
+    if (cleanErrorMessage) {
+      reportOperation(spec, {
+        outcome: "failed",
+        error: t("logCleanFailed") || t("cacheCleanFailed"),
+        facts: [
+          { label: t("logFactEntries"), value: String(totalSelected) },
+          { label: t("logFactCleanMode"), value: modeLabel },
+        ],
+      })
+      return
+    }
+    if (!result) return
+    const outcome = result.cancelled
+      ? "cancelled"
+      : result.failed > 0
+        ? (result.deleted > 0 ? "partial" : "failed")
+        : "success"
+    reportOperation(spec, {
+      outcome,
+      ...(outcome === "failed" ? { error: t("logCleanFailed") || t("cacheCleanFailed") } : {}),
+      facts: [
+        { label: t("logFactDeleted"), value: String(result.deleted) },
+        { label: t("logFactFailed"), value: String(result.failed) },
+        { label: t("logFactCleanMode"), value: modeLabel },
+      ],
+    })
+  }
 
   onUnmounted(() => {
     abortActive(abortHolder)

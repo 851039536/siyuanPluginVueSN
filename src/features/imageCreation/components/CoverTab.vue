@@ -209,6 +209,7 @@ import {
   callAI,
   getApiConfigFromPlugin,
 } from "@/utils/aiApi"
+import { reportOperation } from "@/utils/operationLog"
 import { COVER_STYLE_REGISTRY } from "../types"
 import { useCoverGenerator } from "../composables/useCoverGenerator"
 import { useCoverSettings } from "../composables/useCoverSettings"
@@ -254,6 +255,13 @@ let lastAiInput: { title: string, keywords: string, styleId: string } | null = n
 async function aiExtractKeywords() {
   if (!contentText.value.trim() || aiExtracting.value) return
   aiExtracting.value = true
+  const startedAt = Date.now()
+  // 审计描述：只记关键字数量，不记文章内容、提示词或 AI 回复
+  const aiSpec = {
+    module: "imageCreation" as const,
+    action: "cover.aiKeywords",
+    title: t.aiExtract,
+  }
   try {
     const apiConfig = getApiConfigFromPlugin(plugin)
     const prompt = `从以下文章内容中提取 3-8 个核心关键字，以空格分隔，只返回关键字不要解释：\n\n${contentText.value.slice(0, 3000)}`
@@ -261,9 +269,15 @@ async function aiExtractKeywords() {
     const keywords = result.trim().replace(/[,，、\n]/g, " ").replace(/\s+/g, " ")
     config.value.keywords = keywords
     showMessage(t.msgKeywordsExtracted, 2000, "info")
+    // 审计边界：AI 提取请求返回后记一条（成功/失败与关键字数量）
+    reportOperation(
+      { ...aiSpec, facts: [{ label: t.logFactKeywords, value: String(keywords.split(/\s+/).filter(Boolean).length) }] },
+      { outcome: "success", durationMs: Date.now() - startedAt },
+    )
   } catch (error) {
     console.error("AI提取关键字失败:", error)
     showMessage(t.msgAiFailed, 3000, "error")
+    reportOperation(aiSpec, { outcome: "failed", error: t.msgAiFailed, durationMs: Date.now() - startedAt })
   } finally {
     aiExtracting.value = false
   }
@@ -273,12 +287,20 @@ async function aiExtractKeywords() {
 async function aiAutoGenerate() {
   if (!contentText.value.trim() || aiAutoRunning.value) return
   aiAutoRunning.value = true
+  const startedAt = Date.now()
+  // 审计描述：只记候选数量，不记文章内容、提示词或 AI 回复
+  const aiSpec = {
+    module: "imageCreation" as const,
+    action: "cover.aiGenerate",
+    title: t.aiAutoCover,
+  }
   try {
     const apiConfig = getApiConfigFromPlugin(plugin)
     const result = await callAI(buildAiAutoPrompt(contentText.value.slice(0, 3000)), apiConfig)
     const parsed = parseAiAutoResult(result)
     if (!parsed) {
       showMessage(t.aiAutoParseFailed, 3000, "error")
+      reportOperation(aiSpec, { outcome: "failed", error: t.aiAutoParseFailed, durationMs: Date.now() - startedAt })
       return
     }
     // 构造 AI 输入（缺失字段沿用当前值），先应用到主封面，再生成随机组合候选
@@ -294,9 +316,15 @@ async function aiAutoGenerate() {
     candidates.value = []
     await generateCover()
     candidates.value = await generateCoverCandidates(lastAiInput)
+    // 审计边界：AI 全自动封面请求返回并产出候选后记一条（成功/失败与候选数量）
+    reportOperation(
+      { ...aiSpec, facts: [{ label: t.logFactCandidates, value: String(candidates.value.length) }] },
+      { outcome: "success", durationMs: Date.now() - startedAt },
+    )
   } catch (error) {
     console.error("AI 全自动封面失败:", error)
     showMessage(t.msgAiFailed, 3000, "error")
+    reportOperation(aiSpec, { outcome: "failed", error: t.msgAiFailed, durationMs: Date.now() - startedAt })
   } finally {
     aiAutoRunning.value = false
   }

@@ -166,6 +166,11 @@
     "previewUnsupported": "Preview is not supported for this type",
     "previewOpenFolder": "Open containing folder",
     "deepScan": "Deep scan",
-    "deepScanHint": "Deep scan reads all .sy documents and attribute views; may be slow on large workspaces"
+    "deepScanHint": "Deep scan reads all .sy documents and attribute views; may be slow on large workspaces",
+    "logFactTotal": "Count",
+    "logFactSuccess": "Succeeded",
+    "logFactFailed": "Failed",
+    "logFactUpdatedRefs": "Updated references",
+    "logCompressFailed": "Compression did not complete"
   }
 }

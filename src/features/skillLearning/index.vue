@@ -99,6 +99,7 @@ import { useCardStats } from "./composables/useCardStats"
 import { useI18n } from "./composables/useI18n"
 import { useSkillStorage } from "./composables/useSkillStorage"
 import { PRESET_CARDS } from "./data/presetData"
+import { reportOperation } from "@/utils/operationLog"
 
 const props = defineProps<{
   i18n: SkillI18n | undefined
@@ -174,30 +175,106 @@ function closeDialog() {
 }
 
 async function handleCreate(dto: CreateSkillDTO) {
-  await createCard(dto)
+  const card = await createCard(dto)
+  reportOperation(
+    {
+      module: "skillLearning",
+      action: "card.save",
+      title: fullI18n.value.logSaveCard,
+      facts: [{ label: fullI18n.value.logFactMode, value: fullI18n.value.logModeCreate }],
+    },
+    {
+      outcome: card ? "success" : "failed",
+      error: card ? undefined : fullI18n.value.logFailed,
+    },
+  )
   closeDialog()
 }
 
 async function handleUpdate(id: string, dto: CreateSkillDTO) {
-  await updateCard(id, dto)
+  const ok = await updateCard(id, dto)
+  reportOperation(
+    {
+      module: "skillLearning",
+      action: "card.save",
+      title: fullI18n.value.logSaveCard,
+      facts: [{ label: fullI18n.value.logFactMode, value: fullI18n.value.logModeEdit }],
+    },
+    {
+      outcome: ok ? "success" : "failed",
+      error: ok ? undefined : fullI18n.value.logFailed,
+    },
+  )
   closeDialog()
 }
 
 async function handleDeleteCard(cardId: string) {
   if (!confirm(fullI18n.value.confirmDelete)) return
-  const ok = await deleteCard(cardId)
+  const logSpec = {
+    module: "skillLearning" as const,
+    action: "card.delete",
+    title: fullI18n.value.deleteCard,
+  }
+  let ok = false
+  try {
+    ok = await deleteCard(cardId)
+  } catch (error) {
+    reportOperation(logSpec, { outcome: "failed", error: fullI18n.value.logFailed })
+    throw error
+  }
+  reportOperation(logSpec, {
+    outcome: ok ? "success" : "failed",
+    error: ok ? undefined : fullI18n.value.logFailed,
+  })
   if (ok) {
     showMessage(fullI18n.value.deleteSuccess, 2000, "info")
   }
 }
 
 async function handlePractice(cardId: string, isCorrect: boolean) {
-  await incrementPracticeWithAccuracy(cardId, isCorrect)
+  const logSpec = {
+    module: "skillLearning" as const,
+    action: "practice.record",
+    title: fullI18n.value.logPracticeRecord,
+    facts: [
+      {
+        label: fullI18n.value.logFactAnswer,
+        value: isCorrect ? fullI18n.value.correct : fullI18n.value.incorrect,
+      },
+    ],
+  }
+  let ok = false
+  try {
+    ok = await incrementPracticeWithAccuracy(cardId, isCorrect)
+  } catch (error) {
+    reportOperation(logSpec, { outcome: "failed", error: fullI18n.value.logFailed })
+    throw error
+  }
+  reportOperation(logSpec, {
+    outcome: ok ? "success" : "failed",
+    error: ok ? undefined : fullI18n.value.logFailed,
+  })
 }
 
 async function handleRate(cardId: string, rating: ReviewRating, data: ReviewData) {
   const isCorrect = rating === "remembered"
-  await updateReviewAndPractice(cardId, data, isCorrect)
+  const logSpec = {
+    module: "skillLearning" as const,
+    action: "review.rate",
+    title: fullI18n.value.logReviewRate,
+    facts: [{ label: fullI18n.value.logFactRating, value: fullI18n.value[rating] }],
+  }
+  let ok = false
+  try {
+    ok = await updateReviewAndPractice(cardId, data, isCorrect)
+  } catch (error) {
+    reportOperation(logSpec, { outcome: "failed", error: fullI18n.value.logFailed })
+    throw error
+  }
+  reportOperation(logSpec, {
+    outcome: ok ? "success" : "failed",
+    error: ok ? undefined : fullI18n.value.logFailed,
+  })
 }
 </script>
 

@@ -57,5 +57,22 @@
   "scHotkey": "Shortcut keys (optional)",
   "scHotkeyPlaceholder": "E.g. Ctrl+K",
   "scHotkeyTip": "Left empty, it equals the content",
-  "scCopyContentLabel": "Copy: {content}"
+  "scCopyContentLabel": "Copy: {content}",
+  "scLogUse": "Use shortcut",
+  "scLogSave": "Save custom shortcut",
+  "scLogDelete": "Delete custom shortcut",
+  "scLogImport": "Import custom shortcuts",
+  "scLogExport": "Export custom shortcuts",
+  "scLogReset": "Reset custom shortcuts",
+  "scLogFailed": "Operation failed",
+  "scLogFactMode": "Mode",
+  "scLogFactKind": "Kind",
+  "scLogFactCount": "Count",
+  "scLogFactAdded": "Added",
+  "scLogFactUpdated": "Updated",
+  "scLogFactIgnored": "Ignored",
+  "scLogModeAdd": "Added",
+  "scLogModeEdit": "Edited",
+  "scLogKindKeys": "Key combo",
+  "scLogKindCode": "Command/text"
 }

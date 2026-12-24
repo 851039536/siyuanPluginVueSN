@@ -9,6 +9,11 @@
     "sakura": "樱花动漫",
     "codex": "Codex",
     "custom": "自定义",
-    "customColorLabel": "自定义颜色"
+    "customColorLabel": "自定义颜色",
+    "logApply": "应用主题色",
+    "logRemove": "恢复默认主题色",
+    "logFactMode": "模式",
+    "logModeDark": "深色",
+    "logModeLight": "浅色"
   }
 }

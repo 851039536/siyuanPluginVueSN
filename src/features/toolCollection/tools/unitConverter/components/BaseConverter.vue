@@ -6,6 +6,7 @@
       size="xsmall"
       label="INPUT"
       placeholder="请输入数值"
+      @change="commit"
     />
 
     <div class="unit-select-row">
@@ -15,6 +16,7 @@
           :options="baseOptions"
           size="xsmall"
           label="FROM"
+          @change="commit"
         />
       </div>
 
@@ -42,6 +44,7 @@
           :options="baseOptions"
           size="xsmall"
           label="TO"
+          @change="commit"
         />
       </div>
     </div>
@@ -106,6 +109,11 @@ import {
 import Input from "@/components/Input.vue"
 import Select from "@/components/Select.vue"
 
+const emit = defineEmits<{
+  /** 用户显式提交换算后上报（不逐键上报）；count 为本次展示的结果条数 */
+  commit: [payload: { ok: boolean, count: number }]
+}>()
+
 // 进制配置（静态常量）
 const BASES = [
   {
@@ -149,6 +157,7 @@ function swapBases() {
   const tmp = fromBase.value
   fromBase.value = toBase.value
   toBase.value = tmp
+  commit()
 }
 
 const baseOptions = computed(() =>
@@ -205,6 +214,15 @@ const result = computed(() => {
   if (error.value) return ""
   return convertToBase(toBase.value)
 })
+
+/** 显式提交一次进制换算：仅当输入能产生有效结果时记为成功 */
+function commit() {
+  const ok = result.value !== "" && !error.value
+  emit("commit", {
+    ok,
+    count: ok ? filteredBases.value.length + 1 : 0,
+  })
+}
 </script>
 
 <style lang="scss" scoped>

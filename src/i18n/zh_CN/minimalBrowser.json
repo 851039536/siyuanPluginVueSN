@@ -33,7 +33,14 @@
     "saveFailed": "保存失败",
     "favoriteAdded": "已收藏",
     "favoriteRemoved": "已取消收藏",
-    "noHomeConfigured": "输入网址开始浏览"
+    "noHomeConfigured": "输入网址开始浏览",
+    "logFavoriteAdd": "收藏网页",
+    "logFavoriteRename": "重命名收藏",
+    "logFavoriteRemove": "取消收藏",
+    "logNavigate": "访问网页",
+    "logOpenExternal": "在外部浏览器打开",
+    "logOpenExternalFailed": "外部打开失败",
+    "logSaveSettings": "保存浏览器设置"
   },
   "openMinimalBrowser": "打开极简浏览器",
   "enableMinimalBrowser": "启用极简浏览器功能",

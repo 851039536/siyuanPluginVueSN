@@ -23,6 +23,7 @@ import {
   ref,
 } from "vue"
 import { resolvePluginDataDirSync } from "@/utils/pluginDataDir"
+import { reportOperation } from "@/utils/operationLog"
 import {
   DEFAULT_BACKUP_SETTINGS,
   DEFAULT_SECURITY_SETTINGS,
@@ -62,6 +63,8 @@ const DEFAULT_CATEGORY: PasswordCategory = {
 }
 
 let storage: PasswordVaultStorage | null = null
+/** 仅用于读取 passwordVault 分片的日志文案；不参与数据读写 */
+let vaultPlugin: Plugin | null = null
 /** 写串行链：load → 改 → save 必须串行，否则并发操作互相覆盖 */
 let writeQueue: Promise<unknown> = Promise.resolve()
 /** 会话内按迭代数缓存的条目密钥（登录时一次派生，避免每次读写都重算 PBKDF2） */
@@ -121,10 +124,17 @@ export interface EntryFormData {
 
 /** 初始化（或复用）Storage 单例；插件重载后由 resetVaultSession 释放 */
 export function initVaultStorage(plugin: Plugin): PasswordVaultStorage {
+  vaultPlugin = plugin
   if (!storage) {
     storage = new PasswordVaultStorage(plugin)
   }
   return storage
+}
+
+/** 操作日志文案（缺失回退键名，避免日志读取抛错影响密码箱业务） */
+export function vaultLogText(key: string): string {
+  const table = (vaultPlugin?.i18n as unknown as { passwordVault?: Record<string, string> } | undefined)?.passwordVault
+  return table?.[key] || key
 }
 
 /** 获取已初始化的 Storage */
@@ -242,8 +252,13 @@ function getSessionKey(iterations: number): CryptoKey | null {
   return sessionKeys.get(normalizeKdfIterations(iterations)) ?? null
 }
 
-/** 清空会话敏感状态（锁定 / 卸载） */
-export function lockVault(): void {
+/**
+ * 清空会话敏感状态（锁定 / 卸载）。
+ * @param trigger user=用户关闭/手动锁定；background=空闲自动锁定；system=插件卸载（不写操作日志）
+ */
+export function lockVault(trigger: "user" | "background" | "system" = "user"): void {
+  const wasLoggedIn = isLoggedIn.value
+  const entryCount = entries.value.length
   sessionKeys.clear()
   encryptionKey.value = null
   backupKey.value = null
@@ -253,12 +268,25 @@ export function lockVault(): void {
   passwordHint.value = ""
   isLoggedIn.value = false
   undecryptableCount.value = 0
+  // 锁定只记“曾有多少条在会话中”，不记任何条目名称/账号/密码/描述
+  if (wasLoggedIn && trigger !== "system") {
+    reportOperation({
+      module: "passwordVault",
+      action: "vault.lock",
+      title: vaultLogText("logVaultLock"),
+      trigger: trigger === "background" ? "background" : "user",
+    }, {
+      outcome: "success",
+      facts: [{ label: vaultLogText("logFactEntries"), value: String(entryCount) }],
+    })
+  }
 }
 
 /** 释放单例与队列（插件卸载） */
 export function resetVaultSession(): void {
-  lockVault()
+  lockVault("system")
   storage = null
+  vaultPlugin = null
   writeQueue = Promise.resolve()
 }
 
@@ -585,7 +613,7 @@ export async function saveCategories(): Promise<boolean> {
 }
 
 /** 同时写条目 + 分类（单个串行任务，避免两次排队之间被读到中间态） */
-async function persistBoth(): Promise<void> {
+async function persistBoth(): Promise<boolean> {
   const saved = await runExclusive(async () => {
     const entriesOk = await persistEntriesUnsafe()
     const categoriesOk = await persistCategoriesUnsafe()
@@ -594,6 +622,7 @@ async function persistBoth(): Promise<void> {
   if (saved) {
     notifyChange()
   }
+  return saved
 }
 
 /**
@@ -655,14 +684,37 @@ async function addCategory(name: string, color: string): Promise<boolean> {
     showMessage("类别已存在", 2000, "error")
     return false
   }
-  categories.value.push({
-    id: newId(),
-    name: trimmed,
-    color,
-  })
-  await saveCategories()
-  showMessage("类别已添加", 2000, "info")
-  return true
+  const startedAt = Date.now()
+  // 操作日志只记分类名/分类数量，分类名不涉及账号、密码、URL 或备注
+  const spec = {
+    module: "passwordVault" as const,
+    action: "category.create",
+    title: vaultLogText("logCategoryCreate"),
+    target: trimmed,
+  }
+  try {
+    categories.value.push({
+      id: newId(),
+      name: trimmed,
+      color,
+    })
+    const saved = await saveCategories()
+    reportOperation(spec, {
+      outcome: saved ? "success" : "failed",
+      ...(saved ? {} : { error: vaultLogText("logCategorySaveFailed") }),
+      facts: [{ label: vaultLogText("logFactCategories"), value: String(categories.value.length) }],
+      durationMs: Date.now() - startedAt,
+    })
+    showMessage("类别已添加", 2000, "info")
+    return true
+  } catch (error) {
+    reportOperation(spec, {
+      outcome: "failed",
+      error: vaultLogText("logCategorySaveFailed"),
+      durationMs: Date.now() - startedAt,
+    })
+    throw error
+  }
 }
 
 /** 删除类别，将其下条目迁移到默认类别，返回受影响条目数 */
@@ -671,51 +723,126 @@ async function deleteCategory(categoryId: string): Promise<number> {
     showMessage("默认类别不能删除", 2000, "error")
     return 0
   }
-
-  const affectedEntries = entries.value.filter((e) => e.category === categoryId)
-  for (const entry of affectedEntries) {
-    entry.category = DEFAULT_CATEGORY.id
+  const startedAt = Date.now()
+  // target 用分类名（删除后不可查）；事实只记迁移条目数与剩余分类数
+  const spec = {
+    module: "passwordVault" as const,
+    action: "category.delete",
+    title: vaultLogText("logCategoryDelete"),
+    target: getCategoryById(categoryId)?.name || categoryId,
   }
-  categories.value = categories.value.filter((c) => c.id !== categoryId)
+  try {
+    const affectedEntries = entries.value.filter((e) => e.category === categoryId)
+    for (const entry of affectedEntries) {
+      entry.category = DEFAULT_CATEGORY.id
+    }
+    categories.value = categories.value.filter((c) => c.id !== categoryId)
 
-  await persistBoth()
-  return affectedEntries.length
+    const saved = await persistBoth()
+    reportOperation(spec, {
+      outcome: saved ? "success" : "failed",
+      ...(saved ? {} : { error: vaultLogText("logCategorySaveFailed") }),
+      facts: [
+        { label: vaultLogText("logFactMoved"), value: String(affectedEntries.length) },
+        { label: vaultLogText("logFactCategories"), value: String(categories.value.length) },
+      ],
+      durationMs: Date.now() - startedAt,
+    })
+    return affectedEntries.length
+  } catch (error) {
+    reportOperation(spec, {
+      outcome: "failed",
+      error: vaultLogText("logCategoryDeleteFailed"),
+      durationMs: Date.now() - startedAt,
+    })
+    throw error
+  }
 }
 
 /** 新增或更新条目 */
 async function upsertEntry(form: EntryFormData, editingId?: string): Promise<void> {
-  if (editingId) {
-    const index = entries.value.findIndex((e) => e.id === editingId)
-    if (index !== -1) {
-      entries.value[index] = {
-        ...entries.value[index],
+  const startedAt = Date.now()
+  // 绝不记录条目名称/账号/密码/描述；target 用所属分类名，事实只记条目总数
+  const spec = {
+    module: "passwordVault" as const,
+    action: editingId ? "entry.update" : "entry.create",
+    title: vaultLogText(editingId ? "logEntryUpdate" : "logEntryCreate"),
+    target: getCategoryById(form.category)?.name || form.category,
+  }
+  try {
+    if (editingId) {
+      const index = entries.value.findIndex((e) => e.id === editingId)
+      if (index !== -1) {
+        entries.value[index] = {
+          ...entries.value[index],
+          category: form.category,
+          name: form.name,
+          account: form.account,
+          password: form.password,
+          description: form.description,
+          updatedAt: Date.now(),
+        }
+      }
+    } else {
+      entries.value.push({
+        id: newId(),
         category: form.category,
         name: form.name,
         account: form.account,
         password: form.password,
         description: form.description,
+        createdAt: Date.now(),
         updatedAt: Date.now(),
-      }
+      })
     }
-  } else {
-    entries.value.push({
-      id: newId(),
-      category: form.category,
-      name: form.name,
-      account: form.account,
-      password: form.password,
-      description: form.description,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
+    const saved = await saveEntries()
+    reportOperation(spec, {
+      outcome: saved ? "success" : "failed",
+      ...(saved ? {} : { error: vaultLogText("logEntrySaveFailed") }),
+      facts: [{ label: vaultLogText("logFactEntries"), value: String(entries.value.length) }],
+      durationMs: Date.now() - startedAt,
     })
+  } catch (error) {
+    reportOperation(spec, {
+      outcome: "failed",
+      error: vaultLogText("logEntrySaveFailed"),
+      durationMs: Date.now() - startedAt,
+    })
+    throw error
   }
-  await saveEntries()
 }
 
 /** 删除条目 */
 async function removeEntry(id: string): Promise<void> {
-  entries.value = entries.value.filter((e) => e.id !== id)
-  await saveEntries()
+  const startedAt = Date.now()
+  const targetEntry = entries.value.find((e) => e.id === id)
+  // 不记条目名称：有分类用分类名，否则用不透明 id 前缀
+  const target = targetEntry
+    ? (getCategoryById(targetEntry.category)?.name || targetEntry.category)
+    : `entry:${id.slice(0, 8)}`
+  const spec = {
+    module: "passwordVault" as const,
+    action: "entry.delete",
+    title: vaultLogText("logEntryDelete"),
+    target,
+  }
+  try {
+    entries.value = entries.value.filter((e) => e.id !== id)
+    const saved = await saveEntries()
+    reportOperation(spec, {
+      outcome: saved ? "success" : "failed",
+      ...(saved ? {} : { error: vaultLogText("logEntryDeleteFailed") }),
+      facts: [{ label: vaultLogText("logFactEntries"), value: String(entries.value.length) }],
+      durationMs: Date.now() - startedAt,
+    })
+  } catch (error) {
+    reportOperation(spec, {
+      outcome: "failed",
+      error: vaultLogText("logEntryDeleteFailed"),
+      durationMs: Date.now() - startedAt,
+    })
+    throw error
+  }
 }
 
 /** 判断条目是否已存在（名称 + 账号 均一致） */

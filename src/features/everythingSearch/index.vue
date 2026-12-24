@@ -221,10 +221,10 @@ const handleOverlayVisible = (value: boolean) => {
 
 /** 执行搜索 / 空文件夹搜索 */
 const handleSearch = () => {
-  void search()
+  void search(false, true)
 }
 const handleEmptySearch = () => {
-  void search(true)
+  void search(true, true)
 }
 
 /** 清除搜索 */

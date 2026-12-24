@@ -100,7 +100,16 @@
     "aiContentGeneratorToggleHint": "开关仅在插件启动时读取，切换后需重启思源生效",
     "aiGlobalConfigDesc": "此处为全局配置，所有 AI 功能共用；AI 信息生成 Dock 内的模型选择只覆盖该面板。",
     "aiEffectiveGlobalModel": "当前全局默认模型：{model}",
-    "aiEffectiveModelDefault": "供应商默认模型"
+    "aiEffectiveModelDefault": "供应商默认模型",
+    "logSaveSettings": "保存超级面板设置",
+    "logToggleFeature": "切换功能开关",
+    "logSaveAiSettings": "保存 AI 配置",
+    "logSaveAiProfiles": "保存 AI 配置档案",
+    "logFactChangedKeys": "变更项",
+    "logFactProfileCount": "配置档案",
+    "logFactFeatureState": "状态",
+    "logEnabled": "已启用",
+    "logDisabled": "已禁用"
   },
   "toggleSuperPanel": "切换超级面板"
 }

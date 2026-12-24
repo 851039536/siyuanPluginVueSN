@@ -118,9 +118,9 @@
                   role="button"
                   tabindex="0"
                   :aria-label="`${i18n?.clickCopyAria}${slot.label}: ${prompt.title}`"
-                  @click="$emit('copyContent', slot.text)"
-                  @keydown.enter="$emit('copyContent', slot.text)"
-                  @keydown.space.prevent="$emit('copyContent', slot.text)"
+                  @click="$emit('copyContent', slot.text, prompt.title)"
+                  @keydown.enter="$emit('copyContent', slot.text, prompt.title)"
+                  @keydown.space.prevent="$emit('copyContent', slot.text, prompt.title)"
                 >
                   <pre>{{ slot.text }}</pre>
                   <div class="vp-copy-hint">
@@ -180,7 +180,7 @@ defineEmits<{
   (e: "editPrompt", prompt: Prompt): void
   /** 删除请求带上完整展示对象：确认框需要显示被删标题 */
   (e: "requestDelete", prompt: PromptDisplay): void
-  (e: "copyContent", text: string): void
+  (e: "copyContent", text: string, promptTitle: string): void
 }>()
 </script>
 

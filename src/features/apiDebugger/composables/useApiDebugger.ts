@@ -10,6 +10,7 @@ import type {
   CustomHeader,
   HttpMethod,
 } from "../types"
+import type { OperationLogOutcome } from "@/utils/operationLog"
 import {
   onMounted,
   onUnmounted,
@@ -17,6 +18,7 @@ import {
   shallowRef,
 } from "vue"
 import { SIYUAN_API_BASE_URL } from "@/api"
+import { reportOperation } from "@/utils/operationLog"
 import {
   escapeHtml,
   getErrorMessage,
@@ -35,6 +37,18 @@ const INITIAL_STATE = {
 }
 
 let recordSeq = 0
+
+/**
+ * 操作日志安全目标：只保留主机。请求路径本身也可能是调用方传入的敏感值，
+ * 因此与查询串、userinfo、请求头/体一起排除在日志之外。
+ */
+function resolveRequestTarget(baseUrl: string): string {
+  try {
+    return new URL(baseUrl).host
+  } catch {
+    return "siyuan-api"
+  }
+}
 
 export function useApiDebugger(plugin: Plugin): {
   method: Ref<HttpMethod>
@@ -58,6 +72,7 @@ export function useApiDebugger(plugin: Plugin): {
   syntaxHighlight: (json: string) => string
 } {
   const storage = new ApiDebuggerStorage(plugin)
+  const i18n = (((plugin.i18n as Record<string, unknown> | undefined)?.apiDebugger) ?? {}) as Record<string, string>
 
   const method = ref(INITIAL_STATE.method)
   const path = ref(INITIAL_STATE.path)
@@ -165,6 +180,34 @@ export function useApiDebugger(plugin: Plugin): {
     const startTime = performance.now()
     abortController = new AbortController()
     const { signal } = abortController
+    // 发送时的请求方法/路径快照：日志只记方法、主机+无查询路径、状态码与耗时；不记请求头/请求体/响应体
+    const sentMethod = method.value
+    const logSpec = {
+      module: "apiDebugger" as const,
+      action: "request.send",
+      title: i18n.logSendRequest,
+      target: resolveRequestTarget(SIYUAN_API_BASE_URL),
+    }
+    const reportRequest = (
+      outcome: OperationLogOutcome,
+      status: number | null,
+      durationMs: number,
+      error?: string,
+    ) => {
+      const facts = [
+        { label: i18n.logFactMethod, value: sentMethod },
+        { label: i18n.logFactDuration, value: `${durationMs}ms` },
+      ]
+      if (status !== null) {
+        facts.splice(1, 0, { label: i18n.logFactStatusCode, value: String(status) })
+      }
+      reportOperation(logSpec, {
+        outcome,
+        facts,
+        durationMs,
+        ...(error ? { error } : {}),
+      })
+    }
 
     try {
       const response = await fetch(`${SIYUAN_API_BASE_URL}${path.value}`, {
@@ -175,13 +218,23 @@ export function useApiDebugger(plugin: Plugin): {
       })
 
       // 卸载或已被新请求取代：丢弃本次结果，避免写入失效状态 / 追加历史
-      if (disposed || signal.aborted) return
+      if (disposed || signal.aborted) {
+        if (signal.aborted) {
+          reportRequest("cancelled", null, Math.round(performance.now() - startTime))
+        }
+        return
+      }
 
       responseTime.value = Math.round(performance.now() - startTime)
       statusCode.value = response.status
 
       const text = await response.text()
-      if (disposed || signal.aborted) return
+      if (disposed || signal.aborted) {
+        if (signal.aborted) {
+          reportRequest("cancelled", null, Math.round(performance.now() - startTime))
+        }
+        return
+      }
 
       try {
         responseBody.value = JSON.stringify(JSON.parse(text), null, 2)
@@ -200,9 +253,18 @@ export function useApiDebugger(plugin: Plugin): {
       if (disposed) return
       history.value = nextHistory
       activeTab.value = "response"
+      reportRequest(
+        success ? "success" : "failed",
+        response.status,
+        responseTime.value,
+        success ? undefined : (i18n.logRequestFailed || i18n.error),
+      )
     } catch (err: unknown) {
       // 主动中止（卸载）不算请求失败：静默返回，不写状态、不记历史
-      if (signal.aborted) return
+      if (signal.aborted) {
+        reportRequest("cancelled", null, Math.round(performance.now() - startTime))
+        return
+      }
 
       const errMsg = getErrorMessage(err) || "请求失败"
       if (disposed) return
@@ -214,6 +276,8 @@ export function useApiDebugger(plugin: Plugin): {
       if (disposed) return
       history.value = nextHistory
       activeTab.value = "response"
+      // 网络异常原文可能含 URL/内部细节，日志只写已翻译的安全说明（不写 errMsg）
+      reportRequest("failed", null, responseTime.value, i18n.logRequestFailed || i18n.error)
     } finally {
       // 仅当本次请求仍是当前在途请求时才复位，避免覆盖后续请求的 loading
       if (abortController?.signal === signal) abortController = null
@@ -234,8 +298,28 @@ export function useApiDebugger(plugin: Plugin): {
   }
 
   async function clearHistory(): Promise<void> {
-    await storage.clearHistory()
-    history.value = []
+    const clearedCount = history.value.length
+    const logSpec = {
+      module: "apiDebugger" as const,
+      action: "history.clear",
+      title: i18n.logClearHistory,
+    }
+    try {
+      const saved = await storage.clearHistory()
+      history.value = []
+      // 清空请求历史只记被清除的条数，不记历史中的请求头/请求体/响应体
+      reportOperation(logSpec, {
+        outcome: saved ? "success" : "failed",
+        ...(saved ? {} : { error: i18n.logClearHistoryFailed || i18n.error }),
+        facts: [{ label: i18n.logFactCleared, value: String(clearedCount) }],
+      })
+    } catch (error) {
+      reportOperation(logSpec, {
+        outcome: "failed",
+        error: i18n.logClearHistoryFailed || i18n.error,
+      })
+      throw error
+    }
   }
 
   function syntaxHighlight(json: string): string {

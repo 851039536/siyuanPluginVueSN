@@ -94,6 +94,12 @@
     "effortChartTitle": "精力分布",
     "blockSummaryTitle": "卡点汇总",
     "blockEmpty": "本周无卡点",
-    "noData": "暂无数据"
+    "noData": "暂无数据",
+    "logTodoAdd": "新增待办",
+    "logTodoUpdate": "更新待办",
+    "logInspirationAdd": "新增灵感",
+    "logInspirationUpdate": "更新灵感",
+    "logProjectAdd": "新增项目",
+    "logProjectUpdate": "更新项目"
   }
 }

@@ -7,6 +7,7 @@
         size="xsmall"
         label="INPUT"
         placeholder="请输入数值"
+        @change="commit"
       />
     </div>
 
@@ -17,6 +18,7 @@
           :options="unitOptions"
           size="xsmall"
           label="FROM"
+          @change="commit"
         />
       </div>
 
@@ -44,6 +46,7 @@
           :options="unitOptions"
           size="xsmall"
           label="TO"
+          @change="commit"
         />
       </div>
     </div>
@@ -107,6 +110,11 @@ const props = withDefaults(defineProps<Props>(), {
   showQuickResults: true,
 })
 
+const emit = defineEmits<{
+  /** 用户显式提交换算后上报（不逐键上报）；count 为本次展示的结果条数 */
+  commit: [payload: { ok: boolean, count: number }]
+}>()
+
 // 创建查找器（units 为父组件常量引用，不会变化，同步计算即可）
 const lookup = createUnitLookup(props.units)
 
@@ -119,6 +127,7 @@ function swapUnits() {
   const tmp = fromUnit.value
   fromUnit.value = toUnit.value
   toUnit.value = tmp
+  commit()
 }
 
 // 生成选项（缓存）
@@ -146,6 +155,15 @@ function convertToUnit(targetUnit: string): string {
   const converted = convertUnit(value, fromFactor, toFactor)
 
   return formatResult(converted)
+}
+
+/** 显式提交一次换算：仅当当前输入能产生有效结果时记为成功 */
+function commit() {
+  const ok = result.value !== ""
+  emit("commit", {
+    ok,
+    count: ok ? filteredUnits.value.length + 1 : 0,
+  })
 }
 </script>
 

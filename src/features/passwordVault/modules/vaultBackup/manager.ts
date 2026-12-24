@@ -92,7 +92,8 @@ export class VaultBackupManager {
     }
     this.idleHandle = this.timers.setTimeout(() => {
       this.idleHandle = null
-      lockVault()
+      // 空闲自动锁定：以 background 触发记录（已锁定/未登录时不产生记录）
+      lockVault("background")
       console.info("[密码箱] 空闲超时，已自动锁定")
     }, minutes * MINUTE)
   }

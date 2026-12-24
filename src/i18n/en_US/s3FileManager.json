@@ -119,6 +119,18 @@
     "profileNameHint": "A recognizable name, such as MinIO backup bucket",
     "newProfile": "New connection",
     "profileSharedHint": "Endpoint, credentials and bucket are shared by features using this profile; directory scope and timeout stay independent.",
-    "profileConflict": "The connection was changed in another panel. Reopen it before saving."
+    "profileConflict": "The connection was changed in another panel. Reopen it before saving.",
+    "logCreateFolder": "Create folder",
+    "logRenameItem": "Rename item",
+    "logCopyItems": "Copy items",
+    "logMoveItems": "Move items",
+    "logDeleteItems": "Delete items",
+    "logUploadFiles": "Upload files",
+    "logDownloadFiles": "Download files",
+    "logItemCount": "Items",
+    "logFileCount": "Files",
+    "logSuccessCount": "Succeeded",
+    "logFailureCount": "Failed",
+    "logUnknownError": "Operation failed"
   }
 }

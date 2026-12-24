@@ -27,5 +27,9 @@
   "insertSubDoc": "Insert Sub-file",
   "subDocument": "Sub-document",
   "subDocumentNamePrompt": "Please enter sub-document name:",
-  "insertToDocument": "Insert to Current Document"
+  "insertToDocument": "Insert to Current Document",
+  "tocLogFactSubDocs": "Sub-documents",
+  "tocLogFactOldBlocks": "Old index blocks",
+  "tocLogFactNewBlocks": "Blocks written",
+  "tocLogInsertFailed": "Failed to insert table of contents"
 }

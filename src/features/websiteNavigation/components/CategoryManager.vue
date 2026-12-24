@@ -94,6 +94,9 @@ import Dialog from "@/components/Dialog.vue"
 import DialogHeading from "@/components/DialogHeading.vue"
 import Input from "@/components/Input.vue"
 import {
+  reportOperation,
+} from "@/utils/operationLog"
+import {
   DEFAULT_CATEGORY_ID,
   PRESET_CATEGORY_COLORS,
 } from "@/utils/sharedStorage/websiteStorage"
@@ -129,14 +132,27 @@ const handleAdd = async () => {
   if (!name || saving.value) return
 
   saving.value = true
+  const startedAt = Date.now()
+  const spec = {
+    module: "websiteNavigation" as const,
+    action: "category.create",
+    title: props.i18n.logAddCategory ?? "",
+    target: name,
+  }
   try {
     const ok = await addCategory(name, catColor.value)
     if (!ok) {
       showMessage(props.i18n.categoryExists ?? "", 2000, "error")
       return
     }
+    reportOperation(spec, { outcome: "success", durationMs: Date.now() - startedAt })
     resetForm()
   } catch {
+    reportOperation(spec, {
+      outcome: "failed",
+      error: props.i18n.saveFailed ?? "",
+      durationMs: Date.now() - startedAt,
+    })
     showMessage(props.i18n.saveFailed ?? "", 3000, "error")
   } finally {
     saving.value = false
@@ -147,13 +163,26 @@ const handleRemove = async (id: string) => {
   if (removingId.value) return
 
   removingId.value = id
+  const startedAt = Date.now()
+  const spec = {
+    module: "websiteNavigation" as const,
+    action: "category.delete",
+    title: props.i18n.logRemoveCategory ?? "",
+    target: categories.value.find((c) => c.id === id)?.name ?? "",
+  }
   try {
     const ok = await removeCategory(id)
     if (!ok) {
       showMessage(props.i18n.categoryNotEmpty ?? "", 2000, "error")
       return
     }
+    reportOperation(spec, { outcome: "success", durationMs: Date.now() - startedAt })
   } catch {
+    reportOperation(spec, {
+      outcome: "failed",
+      error: props.i18n.saveFailed ?? "",
+      durationMs: Date.now() - startedAt,
+    })
     showMessage(props.i18n.saveFailed ?? "", 3000, "error")
   } finally {
     removingId.value = null

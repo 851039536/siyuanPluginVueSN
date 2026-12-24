@@ -16,6 +16,7 @@ import { showMessage } from "siyuan"
 import { onScopeDispose } from "vue"
 import { openPathInShell } from "@/utils/electronDialog"
 import { copyToClipboard } from "@/utils/domUtils"
+import { reportOperation } from "@/utils/operationLog"
 import { getElectronModules } from "@/utils/nodeModules"
 import { trashToRecycleBin } from "../shellChannels"
 import {
@@ -90,13 +91,25 @@ export function useResultActions(
     }
 
     deletingItems.add(item)
+    // 显式删除（移入回收站）：只记文件路径（清理器会截断），不记搜索结果内容
+    const logSpec = {
+      module: "everythingSearch" as const,
+      action: "file.delete",
+      title: i18n.value.logDeleteFile,
+      target: fullPath,
+    }
     try {
       await trashToRecycleBin(fullPath)
       // 删除成功后从结果列表移除（条目可能已被新搜索替换，由父层按「仍在列表中」判断）
       removeResult(item)
       // 提示："文件已移入回收站"
       showMessage(i18n.value.deletedToTrash, 2000, "info")
+      reportOperation(logSpec, { outcome: "success" })
     } catch (error) {
+      reportOperation(logSpec, {
+        outcome: "failed",
+        error: i18n.value.logDeleteFileFailed || i18n.value.deleteFailed,
+      })
       // 错误提示："删除失败" + 具体原因（回收站通道不可用 / 文件被占用等）
       showMessage(`${i18n.value.deleteFailed}: ${readErrorMessage(error)}`, 3000, "error")
     } finally {

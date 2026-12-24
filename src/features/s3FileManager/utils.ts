@@ -65,6 +65,13 @@ export function isValidEntryName(name: string): boolean {
   return !/[/\\]/.test(trimmed)
 }
 
+/** 校验远端对象 key 相对文件夹前缀的路径段，阻止 ../、空段与反斜杠越出下载目录 */
+export function isSafeRelativeKeyPath(relative: string): boolean {
+  return relative.split("/").every((segment) =>
+    segment !== "" && segment !== "." && segment !== ".." && !segment.includes("\\"),
+  )
+}
+
 // ========== 目录聚合（delimiter 降级用） ==========
 
 /**

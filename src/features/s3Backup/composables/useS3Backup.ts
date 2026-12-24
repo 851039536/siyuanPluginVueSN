@@ -182,7 +182,7 @@ export function useS3Backup(options: {
   async function fetchBackupList(): Promise<S3FileInfo[]> {
     const client = requireClient()
     const fullPrefix = getListPrefix()
-    const all = await client.list(fullPrefix)
+    const all = await client.list(fullPrefix, { failOnIncomplete: true })
     // 防御性过滤：仅保留当前工作区子路径 {prefix}/{sub}/ 下的对象，防止 S3 服务端
     // 对子前缀匹配不严导致其他工作区/无关文件夹的内容混入列表；
     // 同时过滤旧版增量备份的小文件与清单（避免污染云端备份列表与去重集合）、

@@ -28,7 +28,7 @@ import {
   FILE_OP_CONCURRENCY,
   TRANSFER_CONCURRENCY,
 } from "../types"
-import { buildFailDetail, nameFromKey } from "../utils"
+import { buildFailDetail, isSafeRelativeKeyPath, isValidEntryName, nameFromKey } from "../utils"
 import { runTransferBatch } from "./transferBatch"
 
 /** 传输进度状态 */
@@ -387,27 +387,61 @@ export function useS3Transfer(deps: {
     const tasks: { key: string; dest: string }[] = []
     const emptyDirs: string[] = []
     for (const entry of entries) {
+      if (!isValidEntryName(entry.name)) {
+        throw new Error(`Unsafe S3 object name for download: ${entry.name}`)
+      }
       if (!entry.isFolder) { tasks.push({ key: entry.key, dest: pathMod.join(destDir, entry.name) }) }
     }
     const folderEntries = entries.filter((entry) => entry.isFolder)
     // 多个选中文件夹并行列举；每个文件夹内部仍按页完整收集后再传输
-    await runWithConcurrency(folderEntries, FILE_OP_CONCURRENCY, async (entry) => {
-      const entryDir = pathMod.join(destDir, entry.name)
-      const all = await client.list(entry.key, { failOnIncomplete: true, signal })
-      let hasFiles = false
-      for (const f of all) {
-        // 跳过文件夹占位对象（key 以 / 结尾）
-        if (f.key.endsWith("/")) { continue }
-        // 防止恶意 key 通过 ../ 越界写入目标目录之外
-        const relative = f.key.slice(entry.key.length)
-        const dest = pathMod.join(destDir, entry.name, ...relative.split("/"))
-        if (!dest.startsWith(destRoot)) { continue }
-        hasFiles = true
-        tasks.push({ key: f.key, dest })
-      }
-      // 空文件夹本地目录保真（有文件的目录由 download 内建 mkdir 覆盖）
-      if (!hasFiles) { emptyDirs.push(entryDir) }
-    })
+    const listingAbort = new AbortController()
+    const onOuterAbort = (): void => { listingAbort.abort() }
+    if (signal?.aborted) {
+      listingAbort.abort()
+    } else {
+      signal?.addEventListener("abort", onOuterAbort, { once: true })
+    }
+    let firstListingError: unknown
+    let hasListingError = false
+    try {
+      await runWithConcurrency(folderEntries, FILE_OP_CONCURRENCY, async (entry) => {
+        try {
+          const entryDir = pathMod.join(destDir, entry.name)
+          const all = await client.list(entry.key, { failOnIncomplete: true, signal: listingAbort.signal })
+          let hasFiles = false
+          for (const f of all) {
+            // 跳过文件夹占位对象（key 以 / 结尾）
+            if (f.key.endsWith("/")) { continue }
+            // 防止恶意 key 通过 ../ 越界写入目标目录之外
+            const relative = f.key.slice(entry.key.length)
+            if (!isSafeRelativeKeyPath(relative)) {
+              console.warn(`[S3文件管理] 跳过不安全的下载路径: ${f.key}`)
+              continue
+            }
+            const dest = pathMod.join(destDir, entry.name, ...relative.split("/"))
+            if (!dest.startsWith(destRoot)) { continue }
+            hasFiles = true
+            tasks.push({ key: f.key, dest })
+          }
+          // 空文件夹本地目录保真（有文件的目录由 download 内建 mkdir 覆盖）
+          if (!hasFiles) { emptyDirs.push(entryDir) }
+        } catch (err) {
+          // 一个文件夹列举失败时中止同批其他列举，避免继续消耗请求
+          if (!hasListingError) {
+            firstListingError = err
+            hasListingError = true
+          }
+          listingAbort.abort()
+          throw err
+        }
+      })
+    } catch (err) {
+      // 中止兄弟请求会先产生 AbortError；优先保留真正的首个失败原因
+      if (hasListingError) { throw firstListingError }
+      throw err
+    } finally {
+      signal?.removeEventListener("abort", onOuterAbort)
+    }
     return { tasks, emptyDirs }
   }
 

@@ -43,7 +43,7 @@ export async function listVaultSnapshots(
   deviceId: string,
 ): Promise<VaultSnapshotListItem[]> {
   const prefix = vaultListPrefix(config)
-  const files = await client.list(prefix)
+  const files = await client.list(prefix, { failOnIncomplete: true })
   return files
     .filter((file) => isVaultSnapshotObject(file, prefix))
     .map((file) => {

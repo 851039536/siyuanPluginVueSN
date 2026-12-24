@@ -50,7 +50,7 @@ export function useExternalDrop(onFiles: (files: File[]) => void) {
     }
     if (!hasFiles(e)) { return }
     enterCount--
-    if (enterCount === 0) { isDragOver.value = false }
+    if (enterCount <= 0) { resetDragOver() }
   }
 
   function onDrop(e: DragEvent): void {

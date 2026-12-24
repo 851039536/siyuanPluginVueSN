@@ -83,4 +83,32 @@ describe("S3Client.download 完整性", () => {
     })
     expect(await readdir(dir)).toEqual([])
   })
+
+  it("分块传输未给 Content-Length 时也以 res.complete 识别截断", async () => {
+    const dir = await makeDir()
+    const target = join(dir, "chunked-truncated.bin")
+    await withServer((_req, res) => {
+      res.writeHead(200, { "Transfer-Encoding": "chunked" })
+      res.write("12345")
+      setTimeout(() => res.socket?.destroy(), 20)
+    }, async (port) => {
+      await expect(makeClient(port).download("chunked-truncated.bin", target)).rejects.toThrow(/S3 download/)
+    })
+    expect(await readdir(dir)).toEqual([])
+  })
+
+  it("AbortSignal 中止下载时拒绝并清理临时文件", async () => {
+    const dir = await makeDir()
+    const target = join(dir, "slow.bin")
+    const controller = new AbortController()
+    await withServer((_req, res) => {
+      res.writeHead(200, { "Content-Length": "10" })
+      res.write("12345")
+    }, async (port) => {
+      const pending = makeClient(port).download("slow.bin", target, undefined, controller.signal)
+      setTimeout(() => controller.abort(), 30)
+      await expect(pending).rejects.toMatchObject({ name: "AbortError" })
+    })
+    expect(await readdir(dir)).toEqual([])
+  })
 })

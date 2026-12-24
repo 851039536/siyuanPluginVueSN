@@ -354,8 +354,13 @@ const { transferring, transferProgress, transferError, uploadFiles, uploadDroppe
   isDisposed: () => disposed,
 })
 
+const busy = computed(() => opBusy.value || transferring.value)
+
 // 外部文件/文件夹拖入浏览区 → 上传到当前目录
-const externalDrop = useExternalDrop((files) => { void uploadDropped(files) })
+const externalDrop = useExternalDrop((files) => {
+  if (busy.value) { return }
+  void uploadDropped(files)
+})
 
 // ========== 本地 UI 状态 ==========
 
@@ -376,8 +381,6 @@ function clearOperationNotice(): void {
 const contextMenu = ref<{ visible: boolean; x: number; y: number; entry: S3Entry | null }>({
   visible: false, x: 0, y: 0, entry: null,
 })
-
-const busy = computed(() => opBusy.value || transferring.value)
 
 /**
  * 统一进度视图模型：传输优先（含当前文件名），否则为批量操作进度。
@@ -417,15 +420,15 @@ const contextMenuItems = computed<TieredMenuItem[]>(() => {
   const entry = contextMenu.value.entry
   const items: TieredMenuItem[] = []
   if (entry?.isFolder) {
-    items.push({ key: "open", label: i18n.menuOpen, icon: "folder" })
+    items.push({ key: "open", label: i18n.menuOpen, icon: "folder", disabled: busy.value })
   }
-  items.push({ key: "download", label: i18n.download, icon: "download" })
-  items.push({ key: "copy", label: i18n.copy, icon: "copy" })
-  items.push({ key: "move", label: i18n.move, icon: "folderMove" })
+  items.push({ key: "download", label: i18n.download, icon: "download", disabled: busy.value })
+  items.push({ key: "copy", label: i18n.copy, icon: "copy", disabled: busy.value })
+  items.push({ key: "move", label: i18n.move, icon: "folderMove", disabled: busy.value })
   if (selectedCount.value <= 1) {
-    items.push({ key: "rename", label: i18n.rename, icon: "edit" })
+    items.push({ key: "rename", label: i18n.rename, icon: "edit", disabled: busy.value })
   }
-  items.push({ key: "delete", label: i18n.delete, icon: "delete", danger: true })
+  items.push({ key: "delete", label: i18n.delete, icon: "delete", danger: true, disabled: busy.value })
   return items
 })
 
@@ -451,6 +454,7 @@ function handleEntryDropToFolder(folder: S3Entry): void {
 }
 
 function handleMenuSelect(action: string): void {
+  if (busy.value) { return }
   const entry = contextMenu.value.entry
   switch (action) {
     case "open":
@@ -469,10 +473,12 @@ function handleMenuSelect(action: string): void {
 // ========== 操作 ==========
 
 function handleUpload(): void {
+  if (busy.value) { return }
   void uploadFiles()
 }
 
 function handleDownload(): void {
+  if (busy.value) { return }
   void downloadEntries(selectedEntries.value)
 }
 

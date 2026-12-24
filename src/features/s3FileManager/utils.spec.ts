@@ -12,6 +12,7 @@ import {
   buildFailDetail,
   compareEntries,
   isPrefixWithin,
+  isSafeRelativeKeyPath,
   isValidEntryName,
   joinPrefix,
   nameFromKey,
@@ -198,5 +199,20 @@ describe("isPrefixWithin（目录缓存精准失效）", () => {
     expect(isPrefixWithin("a/", "a/")).toBe(true)
     expect(isPrefixWithin("ab/", "a/")).toBe(false)
     expect(isPrefixWithin("a/b/", "a/b/c/")).toBe(false)
+  })
+})
+
+describe("isSafeRelativeKeyPath（下载路径越界防护）", () => {
+  it("允许正常多级相对路径", () => {
+    expect(isSafeRelativeKeyPath("a/b/c.txt")).toBe(true)
+    expect(isSafeRelativeKeyPath("中文 名.txt")).toBe(true)
+  })
+
+  it("拒绝 ..、.、空段与反斜杠", () => {
+    expect(isSafeRelativeKeyPath("../secret.txt")).toBe(false)
+    expect(isSafeRelativeKeyPath("a/../b.txt")).toBe(false)
+    expect(isSafeRelativeKeyPath("a/./b.txt")).toBe(false)
+    expect(isSafeRelativeKeyPath("a//b.txt")).toBe(false)
+    expect(isSafeRelativeKeyPath("a\\..\\b.txt")).toBe(false)
   })
 })

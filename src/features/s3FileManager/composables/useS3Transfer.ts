@@ -477,7 +477,9 @@ export function useS3Transfer(deps: {
       taskCount = tasks.length
       // 空文件夹保真：本地目录照建（不是失败），但无下载任务时不弹进度条
       if (collected.emptyDirs.length > 0) {
-        await Promise.all(collected.emptyDirs.map((dir) => node.fs.promises.mkdir(dir, { recursive: true })))
+        await runWithConcurrency(collected.emptyDirs, FILE_OP_CONCURRENCY, async (dir) => {
+          await node.fs.promises.mkdir(dir, { recursive: true })
+        })
       }
       if (tasks.length === 0) {
         // 空文件夹（或仅含占位对象）不是失败，不该弹红色错误条
@@ -508,13 +510,19 @@ export function useS3Transfer(deps: {
         if (!await confirmOverwrite([summary], i18n.download)) { return }
       }
 
+      // 同一目录下大量文件只建一次目录，避免每个 client.download 都重复 mkdir
+      const targetDirs = [...new Set(tasks.map((task) => node.path.dirname(task.dest)))]
+      await runWithConcurrency(targetDirs, FILE_OP_CONCURRENCY, async (dir) => {
+        await node.fs.promises.mkdir(dir, { recursive: true })
+      })
+
       // 单文件下载的字节总量未知与否，取决于首个任务回调里的 total
       if (tasks.length === 1) { byteTotalUnknown = true }
       const batch = await runTransferBatch(
         tasks.map((task) => ({
           key: task.key,
           label: nameFromKey(task.key),
-          // download 内部自建目标目录（mkdir recursive），无需在此预建
+          // 目标目录已按唯一目录预建，download 不再逐文件 mkdir
           run: (onProgress: (fraction: number) => void) =>
             withRetries(() => client.download(task.key, task.dest, (received, total) => {
               // total 取 Content-Length：代理分块传输未给该头时为 0 → 单文件切不定态
@@ -524,7 +532,7 @@ export function useS3Transfer(deps: {
               } else {
                 onProgress(0)
               }
-            }, transferAbort?.signal)),
+            }, transferAbort?.signal, { ensureDir: false })),
         })),
         {
           label: i18n.statusDownloading,
@@ -542,7 +550,7 @@ export function useS3Transfer(deps: {
         transferError.value = summarizeS3ErrorText(firstFailure.error) || "unknown"
       }
 
-      // 软取消的批次不算"下载失败"
+      // 取消的批次不算"下载失败"
       if (cancelRequested) {
         statusTask.complete(i18n.downloadCancelled)
         showMessage(i18n.downloadCancelled, 2000, "info")

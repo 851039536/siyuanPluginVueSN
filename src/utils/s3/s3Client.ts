@@ -270,9 +270,13 @@ export class S3Client {
     localPath: string,
     onProgress?: (received: number, total: number) => void,
     signal?: AbortSignal,
+    options: { ensureDir?: boolean } = {},
   ): Promise<void> {
     const { fs, path } = requireFsPath()
-    await fs.mkdir(path.dirname(localPath), { recursive: true })
+    // 批量下载可由调用方预建唯一目录并关闭逐文件 mkdir；单文件/备份调用保持默认自建
+    if (options.ensureDir !== false) {
+      await fs.mkdir(path.dirname(localPath), { recursive: true })
+    }
 
     const url = this.buildUrl(key)
     // 先写同目录临时文件：响应被截断/写盘失败时不能留下可被当作有效备份的最终文件

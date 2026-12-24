@@ -111,4 +111,17 @@ describe("S3Client.download 完整性", () => {
     })
     expect(await readdir(dir)).toEqual([])
   })
+
+  it("ensureDir=false 时由调用方负责目录，下载不再自动创建缺失父目录", async () => {
+    const dir = await makeDir()
+    const target = join(dir, "missing", "file.bin")
+    await withServer((_req, res) => {
+      res.writeHead(200, { "Content-Length": "3" })
+      res.end("new")
+    }, async (port) => {
+      await expect(makeClient(port).download("file.bin", target, undefined, undefined, { ensureDir: false }))
+        .rejects.toThrow(/S3 download/)
+    })
+    expect(await readdir(dir)).toEqual([])
+  })
 })

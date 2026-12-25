@@ -34,6 +34,7 @@ import type {
   BranchInfo,
   CommitLogEntry,
   CommitStat,
+  CommitTimeInfo,
   CommitTemplate,
   ConflictFile,
   ConflictDetails,
@@ -2244,6 +2245,11 @@ export class GitPushManager {
   /** 获取某次提交的完整原始提交信息（多行 body 原文，修正弹窗展示用） */
   async getCommitFullMessage(projectPath: string, hash: string): Promise<string> {
     return this.worktreeOps.getCommitFullMessage(projectPath, hash)
+  }
+
+  /** 读取单条提交的作者时间 / 提交者时间（修正提交信息弹窗展示具体修改时间用；失败返回 null） */
+  async getCommitTimeInfo(projectPath: string, hash: string): Promise<CommitTimeInfo | null> {
+    return this.worktreeOps.getCommitTimeInfo(projectPath, hash)
   }
 
   async generateStashDescription(projectPath: string): Promise<string> {

@@ -188,6 +188,7 @@ export {
   DEFAULT_LOG_LIMIT,
   formatDate,
   formatDateTime,
+  formatDateTimeSeconds,
   opSummary,
   relativeTime,
   statsStatusText,

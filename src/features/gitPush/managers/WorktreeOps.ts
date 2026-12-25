@@ -3,6 +3,7 @@ import type {
   BranchInfo,
   CommitLogEntry,
   CommitStat,
+  CommitTimeInfo,
   DiscardTarget,
   FileChange,
   StashEntry,
@@ -813,6 +814,24 @@ export class WorktreeOps {
       return (raw || "").trim()
     } catch {
       return ""
+    }
+  }
+
+  /**
+   * 读取单条提交的精确时间：作者时间（%aI）与提交者时间（%cI），均保留秒与时区。
+   *
+   * 为什么要从 git 重取：提交日志只带作者时间且列表只展示到日；修正提交信息弹窗要给出
+   * 「具体的修改时间」，并且「保留原始提交时间 / 按当前时间提交」作用的是提交者时间，
+   * 所以不能用日志里的作者时间顶替。读取失败返回 null，弹窗按「时间未知」隐藏而不阻塞修正。
+   */
+  async getCommitTimeInfo(projectPath: string, hash: string): Promise<CommitTimeInfo | null> {
+    try {
+      const raw = await this.executor.execGit(projectPath, ["log", "-1", "--format=%aI%x1f%cI", hash])
+      const [author = "", committer = ""] = raw.trim().split("\x1f")
+      if (!author && !committer) return null
+      return { author: author || committer, committer: committer || author }
+    } catch {
+      return null
     }
   }
 

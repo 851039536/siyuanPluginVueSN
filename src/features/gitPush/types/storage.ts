@@ -539,6 +539,18 @@ export interface CommitStat {
   deletions: number
 }
 
+/**
+ * 单条提交的精确时间（git 原始 ISO 8601 字符串，带时区）。
+ * 提交日志的 date 只有作者时间且列表只展示到日；修正提交信息弹窗需要展示「具体的修改时间」，
+ * 并区分作者时间与提交者时间：真正受「保留原始提交时间 / 按当前时间提交」影响的是提交者时间。
+ */
+export interface CommitTimeInfo {
+  /** 作者时间（%aI）：内容最初编写时间，修正提交信息时保持不变 */
+  author: string
+  /** 提交者时间（%cI）：提交实际写入/修改时间，即时间策略里「原始提交时间」所指的值 */
+  committer: string
+}
+
 /** 分支信息 */
 export interface BranchInfo {
   /** 分支名（短名称） */

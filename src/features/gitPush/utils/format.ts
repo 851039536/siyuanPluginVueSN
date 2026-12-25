@@ -30,6 +30,15 @@ export function formatDateTime(iso: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+/** 将 ISO 绝对时间格式化为 "YYYY-MM-DD HH:mm:ss"（精确到秒；修正提交信息弹窗展示原修改时间用。空值返回空串，无效日期返回原字符串） */
+export function formatDateTimeSeconds(iso: string): string {
+  if (!iso) return ""
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  const pad = (n: number) => String(n).padStart(2, "0")
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}
+
 /** 将 ISO 绝对时间格式化为 "YYYY-MM-DD"（不含时分秒；空值返回空串，无效日期返回原字符串） */
 export function formatDate(iso: string): string {
   if (!iso) return ""

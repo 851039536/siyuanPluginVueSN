@@ -2,7 +2,7 @@
 //
 // 覆盖重点：opSummary（推送/拉取输出条目与状态提示共用的摘要单一真源）。
 import { describe, expect, it } from "vitest"
-import { formatDate, formatDateTime, opSummary } from "./format"
+import { formatDate, formatDateTime, formatDateTimeSeconds, opSummary } from "./format"
 
 const i18n: Record<string, any> = {
   opPush: "推送",
@@ -71,5 +71,24 @@ describe("formatDate", () => {
 
   it("空值返回空串", () => {
     expect(formatDate("")).toBe("")
+  })
+})
+
+describe("formatDateTimeSeconds", () => {
+  it("有效 ISO 输出 YYYY-MM-DD HH:mm:ss（精确到秒）", () => {
+    expect(formatDateTimeSeconds("2026-08-12T14:35:09.000Z")).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+  })
+
+  it("带时区偏移的 ISO 转为本地时间展示", () => {
+    const iso = "2026-08-12T14:35:09+08:00"
+    const d = new Date(iso)
+    const pad = (n: number) => String(n).padStart(2, "0")
+    const expected = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+    expect(formatDateTimeSeconds(iso)).toBe(expected)
+  })
+
+  it("无效日期降级返回原串，空值返回空串", () => {
+    expect(formatDateTimeSeconds("garbage")).toBe("garbage")
+    expect(formatDateTimeSeconds("")).toBe("")
   })
 })

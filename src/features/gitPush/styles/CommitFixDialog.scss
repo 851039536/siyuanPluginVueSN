@@ -89,6 +89,20 @@
   color: var(--gp-diff-del-color);
 }
 
+// 具体修改时间（提交者时间，精确到秒）：与 hash / 规模同处的弱化元信息，等宽数字不抖动
+.gp-fix-time {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: $s-1;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+
+.gp-fix-time-author {
+  opacity: 0.75;
+}
+
 .gp-fix-block {
   display: flex;
   flex-direction: column;
@@ -106,6 +120,13 @@
   gap: $s-3;
   flex-wrap: wrap;
   align-items: center;
+}
+
+// 「保留原始提交时间」对应的具体时刻（提交者时间）：弱化显示，与 radio 选项同块可对照
+.gp-fix-date-original {
+  font-size: $t-2xs;
+  font-variant-numeric: tabular-nums;
+  color: var(--b3-theme-on-surface-light);
 }
 
 .gp-fix-original {

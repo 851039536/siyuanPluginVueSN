@@ -9,6 +9,7 @@ export type {
   BranchInfo,
   CommitLogEntry,
   CommitStat,
+  CommitTimeInfo,
   CommitTemplate,
   CommitType,
   ConflictDetails,

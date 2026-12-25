@@ -82,6 +82,22 @@
               <span class="gp-fix-stat-sep">·</span>
               <span class="gp-fix-stat-del">{{ tf("commitStatDeletions", commitStat.deletions) }}</span>
             </span>
+            <!-- 具体修改时间（提交者时间，精确到秒）：时间策略「保留原始提交时间」保留的就是这个时刻；作者时间不同才补示 -->
+            <span
+              v-if="commitTimeText"
+              class="gp-fix-time"
+              :title="commitTimeTitle"
+            >
+              <Icon
+                icon="mdi:clock-outline"
+                height="11"
+              />
+              <span>{{ tf("ruleFixCommitTime", commitTimeText) }}</span>
+              <span
+                v-if="authorTimeText"
+                class="gp-fix-time-author"
+              >· {{ tf("ruleFixAuthorTime", authorTimeText) }}</span>
+            </span>
           </div>
 
           <!-- 原提交信息（完整多行原文；提交日志的 %s 会折叠多行，故 init 时用 %B 重取） -->
@@ -151,6 +167,11 @@
           <div class="gp-fix-block">
             <!-- 标签："提交时间" -->
             <label class="gp-label">{{ i18n.ruleFixDateChoice }}</label>
+            <!-- 原提交时间（具体值）：让「保留原始提交时间」有明确的时刻可对照 -->
+            <span
+              v-if="commitTimeText"
+              class="gp-fix-date-original"
+            >{{ tf("ruleFixOriginalCommitTime", commitTimeText) }}</span>
             <div class="gp-fix-date-options">
               <!-- 二值 radio（binary 模式：modelValue 直接即选中值，无需 value） -->
               <RadioButton
@@ -311,6 +332,7 @@
 import type {
   CommitStat,
   CommitFixTarget,
+  CommitTimeInfo,
   FileChange,
   GitProject,
 } from "../../types"
@@ -334,6 +356,7 @@ import { describeAiFallback, fmtTemplate } from "../../utils/i18nFormat"
 import { CARD_SERVICES_KEY } from "../../types"
 
 import {
+  formatDateTimeSeconds,
   resolveValidPath,
   ruleReasonDesc,
   ruleReasonText,
@@ -370,6 +393,8 @@ const newMessage = ref(props.target.message)
 const fullMessage = ref("")
 /** 该提交的变更规模（文件数 / 增删行数；merge 或读取失败为 null，不展示该徽章） */
 const commitStat = ref<CommitStat | null>(null)
+/** 该提交的精确时间（作者时间 / 提交者时间；读取失败为 null，隐藏时间展示） */
+const commitTimes = ref<CommitTimeInfo | null>(null)
 const aiLoading = ref(false)
 /** AI 深度分析中（读取完整 diff 理解实际改动，耗时高于普通生成） */
 const deepLoading = ref(false)
@@ -394,6 +419,15 @@ const {
 } = useCommitFixCommon(manager, () => {}, () => false)
 
 const projectPath = computed(() => project.value ? resolveValidPath(project.value) : "")
+/** 提交者时间（实际写入/修改时间）的精确展示值：时间策略保留的就是它 */
+const commitTimeText = computed(() => formatDateTimeSeconds(commitTimes.value?.committer ?? ""))
+/** 作者时间仅在两者不同（amend / rebase 等）时补示，避免把作者时间误当成会被改写的提交时间 */
+const authorTimeText = computed(() => {
+  const author = formatDateTimeSeconds(commitTimes.value?.author ?? "")
+  return author && author !== commitTimeText.value ? author : ""
+})
+/** 悬停显示提交者时间的 git 原始 ISO 串（保留原始时区与秒以下精度，供核对） */
+const commitTimeTitle = computed(() => commitTimes.value?.committer ?? "")
 const {
   files: reviewFiles,
   loading: reviewLoading,
@@ -442,18 +476,21 @@ async function init() {
     project.value = p ?? null
     if (!p) return
     const path = resolveValidPath(p)
-    const [head, wt, stuck, rawMessage, stat] = await Promise.all([
+    const [head, wt, stuck, rawMessage, stat, timeInfo] = await Promise.all([
       manager.getHeadHash(path),
       manager.getWorkingTreeStatus(path),
       manager.isInRebaseState(path),
       manager.getCommitFullMessage(path, props.target.hash).catch(() => ""),
       // 变更规模是辅助信息：读不到（merge / 超时 / 仓库异常）不阻塞修正流程
       manager.getCommitShortStat(path, props.target.hash).catch(() => null),
+      // 具体修改时间同样是辅助信息：读取失败返回 null，隐藏时间而不阻塞修正
+      manager.getCommitTimeInfo(path, props.target.hash).catch(() => null),
     ])
     headHash.value = head
     workingTreeClean.value = !wt.hasChanges
     rebaseStuck.value = stuck
     commitStat.value = stat
+    commitTimes.value = timeInfo
     // 多行提交信息以完整原文覆盖（加载阶段用户未交互，安全）；单行时与 target.message 一致无感知
     if (rawMessage) {
       fullMessage.value = rawMessage

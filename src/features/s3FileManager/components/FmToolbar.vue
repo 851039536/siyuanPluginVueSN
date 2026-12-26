@@ -86,6 +86,30 @@
         <!-- 选中计数："已选 N 项" -->
         <span class="fm-selected-count">{{ i18n.selectedPrefix }} {{ selectedCount }} {{ i18n.itemsUnit }}</span>
       </template>
+
+      <!-- 文件剪贴板：复制到缓冲区后可粘贴到当前目录；标签可手动清空 -->
+      <template v-if="clipboardCount > 0">
+        <Tag
+          size="xsmall"
+          variant="info"
+          closable
+          :close-label="i18n.clearClipboard"
+          @close="emit('clearClipboard')"
+        >
+          {{ copiedLabel }}
+        </Tag>
+        <Button
+          variant="ghost"
+          size="xsmall"
+          icon="clipboardCheckOutline"
+          :icon-size="14"
+          :disabled="pasteDisabled"
+          :title="i18n.pasteHere"
+          @click="emit('pasteHere')"
+        >
+          {{ i18n.pasteHere }}
+        </Button>
+      </template>
     </template>
 
     <template #end>
@@ -140,9 +164,11 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from "vue"
 import type { S3FileManagerI18n, ViewMode } from "../types"
 import Button from "@/components/Button.vue"
 import Input from "@/components/Input.vue"
+import Tag from "@/components/Tag.vue"
 import Toolbar from "@/components/Toolbar.vue"
 
 interface Props {
@@ -151,10 +177,19 @@ interface Props {
   viewMode: ViewMode
   /** 名称过滤词（受控：由宿主持有，本组件只回传变更） */
   searchQuery: string
+  /** 文件剪贴板中的条目数；0 表示不显示粘贴入口 */
+  clipboardCount: number
+  /** 粘贴禁用态：操作/传输/加载/刷新进行中 */
+  pasteDisabled: boolean
   i18n: S3FileManagerI18n
 }
 
-defineProps<Props>()
+const props = defineProps<Props>()
+
+/** 剪贴板数量标签文案：表单分片只保存带占位符的模板 */
+const copiedLabel = computed(() =>
+  props.i18n.copiedItems.replace("{count}", String(props.clipboardCount)),
+)
 
 const emit = defineEmits<{
   upload: []
@@ -167,6 +202,8 @@ const emit = defineEmits<{
   setView: [mode: ViewMode]
   openLog: []
   openConfig: []
+  pasteHere: []
+  clearClipboard: []
   /** 搜索过滤词变更（含清空） */
   "update:searchQuery": [value: string]
 }>()

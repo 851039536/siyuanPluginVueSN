@@ -2,7 +2,7 @@
  * S3 文件管理器文件操作 composable
  *
  * 新建文件夹、重命名、复制、移动（复制全部成功后才删除源）、递归删除。
- * 每个操作统一 try/catch → 记录日志 → 失效缓存并刷新当前目录。
+ * 每个操作统一 try/catch → 记录日志 → 失效受影响目录缓存，并按需原位刷新当前目录。
  */
 import { ref } from "vue"
 import { showMessage } from "siyuan"
@@ -45,7 +45,6 @@ export function useS3FileOps(deps: {
   requireClient: () => S3Client
   i18n: S3FileManagerI18n
   addLog: (entry: Omit<FileOpLog, "id" | "time" | "hostname">) => void
-  /** 写操作完成后回调：失效全部缓存 + 刷新当前目录 */
   /** 写操作完成后回调：仅失效受影响前缀，并在当前目录受影响时刷新 */
   afterMutation: (affectedPrefixes?: string[]) => Promise<void>
   /** 其他长任务是否进行中（如上传/下载），冲突时拒绝启动本操作 */
@@ -197,6 +196,23 @@ export function useS3FileOps(deps: {
     })
   }
 
+  /**
+   * 移动/重命名共用骨架：全部复制成功后才批量删除源；任一复制失败则不删源。
+   * 提示、日志与受影响前缀由调用方分别处理。
+   */
+  async function copyThenDelete(
+    pairs: CopyPair[],
+    copyLabel: string,
+    deleteLabel: string,
+  ): Promise<{ copyFailed: string[], deleteFailed: string[] }> {
+    const copyFailed = await runCopies(pairs, copyLabel)
+    if (copyFailed.length > 0) {
+      return { copyFailed, deleteFailed: [] }
+    }
+    const deleteFailed = await runDeletes(pairs.map((pair) => pair.src), deleteLabel)
+    return { copyFailed, deleteFailed }
+  }
+
   /** 并发删除 key 列表，返回失败的 key 列表 */
   async function runDeletes(keys: string[], label: string): Promise<string[]> {
     const client = deps.requireClient()
@@ -274,14 +290,14 @@ export function useS3FileOps(deps: {
   }
 
   /** 过滤掉已位于目标目录的条目；全部被过滤时提示并返回 null（不产生日志与刷新） */
-  function filterMovableEntries(entries: S3Entry[], destPrefix: string): S3Entry[] | null {
-    const movable = entries.filter((e) => parentPrefix(e.key) !== destPrefix)
-    if (movable.length === 0) {
+  function filterEntriesOutsideDestination(entries: S3Entry[], destPrefix: string): S3Entry[] | null {
+    const targets = entries.filter((e) => parentPrefix(e.key) !== destPrefix)
+    if (targets.length === 0) {
       // 提示："目标位置与源相同，无需移动/复制"
       showMessage(i18n.destSameAsSource, 3000, "info")
       return null
     }
-    return movable
+    return targets
   }
 
   // ========== 公开操作 ==========
@@ -323,7 +339,7 @@ export function useS3FileOps(deps: {
       try {
         // 借用 buildCopyPairs：key 仍为旧路径（源），name 换新名（目标拼接用）
         const pairs = await buildCopyPairs({ ...entry, name: trimmed }, parent)
-        const copyFailed = await runCopies(pairs, i18n.statusCopying)
+        const { copyFailed, deleteFailed } = await copyThenDelete(pairs, i18n.statusCopying, i18n.statusDeleting)
         if (pairs.length > copyFailed.length) { markChanged(parent) }
         if (copyFailed.length > 0) {
           logFailure("rename", i18n.actionRename, entry.name, i18n.renameFailed, copyFailed)
@@ -338,7 +354,6 @@ export function useS3FileOps(deps: {
           })
           throw new LoggedError(i18n.renameFailed)
         }
-        const deleteFailed = await runDeletes(pairs.map((p) => p.src), i18n.statusDeleting)
         deps.addLog({
           type: "rename", action: i18n.actionRename,
           fileName: `${entry.name} → ${trimmed}`,
@@ -368,21 +383,21 @@ export function useS3FileOps(deps: {
 
   /** 复制条目到目标目录（已在目标目录的条目跳过） */
   async function copyEntries(entries: S3Entry[], destPrefix: string): Promise<void> {
-    const movable = filterMovableEntries(entries, destPrefix)
-    if (!movable) { return }
-    const target = summarizeNames(movable)
+    const targets = filterEntriesOutsideDestination(entries, destPrefix)
+    if (!targets) { return }
+    const target = summarizeNames(targets)
     await runOp({
       module: "s3FileManager",
       action: "fm.copy",
       title: i18n.logCopyItems,
       target,
     }, async (markChanged, setLogHint) => {
-      const pairs = await buildPairs(movable, destPrefix)
+      const pairs = await buildPairs(targets, destPrefix)
       const failed = await runCopies(pairs, i18n.statusCopying)
       if (pairs.length > failed.length) { markChanged(destPrefix) }
       deps.addLog({
         type: "copy", action: i18n.actionCopy,
-        fileName: summarizeNames(movable), itemCount: pairs.length,
+        fileName: summarizeNames(targets), itemCount: pairs.length,
         success: failed.length === 0,
         message: failed.length > 0 ? `${failed.length} ${i18n.logFailed}` : undefined,
         detail: buildFailDetail(failed),
@@ -403,20 +418,20 @@ export function useS3FileOps(deps: {
 
   /** 移动条目到目标目录（全部复制成功后才批量删除源，失败不删源；已在目标目录的条目跳过） */
   async function moveEntries(entries: S3Entry[], destPrefix: string): Promise<void> {
-    const movable = filterMovableEntries(entries, destPrefix)
-    if (!movable) { return }
-    const target = summarizeNames(movable)
+    const targets = filterEntriesOutsideDestination(entries, destPrefix)
+    if (!targets) { return }
+    const target = summarizeNames(targets)
     await runOp({
       module: "s3FileManager",
       action: "fm.move",
       title: i18n.logMoveItems,
       target,
     }, async (markChanged, setLogHint) => {
-      const pairs = await buildPairs(movable, destPrefix)
-      const copyFailed = await runCopies(pairs, i18n.statusCopying)
+      const pairs = await buildPairs(targets, destPrefix)
+      const { copyFailed, deleteFailed } = await copyThenDelete(pairs, i18n.statusCopying, i18n.statusDeleting)
       if (pairs.length > copyFailed.length) { markChanged(destPrefix) }
       if (copyFailed.length > 0) {
-        logFailure("move", i18n.actionMove, summarizeNames(movable), i18n.moveFailed, copyFailed, pairs.length)
+        logFailure("move", i18n.actionMove, summarizeNames(targets), i18n.moveFailed, copyFailed, pairs.length)
         setLogHint({
           outcome: copyFailed.length < pairs.length ? "partial" : "failed",
           target,
@@ -428,13 +443,12 @@ export function useS3FileOps(deps: {
         })
         throw new LoggedError(i18n.moveFailed)
       }
-      const deleteFailed = await runDeletes(pairs.map((p) => p.src), i18n.statusDeleting)
       if (deleteFailed.length < pairs.length) {
         for (const pair of pairs) { markChanged(parentPrefix(pair.src)) }
       }
       deps.addLog({
         type: "move", action: i18n.actionMove,
-        fileName: summarizeNames(movable), itemCount: pairs.length,
+        fileName: summarizeNames(targets), itemCount: pairs.length,
         success: deleteFailed.length === 0,
         message: deleteFailed.length > 0 ? i18n.moveDeleteFailed : undefined,
         detail: buildFailDetail(deleteFailed),

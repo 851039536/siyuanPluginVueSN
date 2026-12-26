@@ -133,6 +133,16 @@ describe("normalizeListing（统一聚合口径）", () => {
     expect(result.folders).toEqual(["p/sub/"])
   })
 
+  it("直接子项全部合法时不进入聚合扫描（files 同引用），folders 仍去重", () => {
+    const listing = {
+      files: [file("p/a.txt")],
+      folders: ["p/sub/", "p/sub/", "p/other/"],
+    }
+    const result = normalizeListing(listing, "p/")
+    expect(result.files).toBe(listing.files)
+    expect(result.folders).toEqual(["p/sub/", "p/other/"])
+  })
+
   it("delimiter 被静默忽略：嵌套对象折回当前层文件夹", () => {
     const result = normalizeListing(
       { files: [file("p/sub/x.txt"), file("p/a.txt")], folders: [] },

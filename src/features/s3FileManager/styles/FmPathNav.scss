@@ -1,0 +1,19 @@
+/**
+ * 路径导航样式 — 根节点 + 分段按钮（主面包屑与目标弹窗共用）
+ * 按钮复用共享 Button，分隔符复用共享 IconWrapper
+ */
+@use '@/variables.scss' as *;
+
+.fm-path {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+.fm-path-sep {
+  color: var(--b3-theme-on-surface-light);
+  flex: none;
+}

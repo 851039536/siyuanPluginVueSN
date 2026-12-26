@@ -18,12 +18,6 @@
   border-bottom: 1px solid var(--b3-theme-surface-lighter);
 }
 
-// 分隔符：共享 IconWrapper（原先为 &#9656; 字符，不符「禁止字符代图标」）
-.fm-mc-sep {
-  color: var(--b3-theme-on-surface-light);
-  flex: none;
-}
-
 .fm-mc-list {
   min-height: 160px;
   max-height: 300px;
@@ -67,4 +61,3 @@
   flex: 1;
   min-width: 0;
 }
-

@@ -58,6 +58,8 @@
         :selected-count="selectedCount"
         :view-mode="prefs.viewMode"
         :search-query="searchQuery"
+        :clipboard-count="clipboardCount"
+        :paste-disabled="pasteDisabled"
         :i18n="i18n"
         @upload="handleUpload"
         @new-folder="showNewFolder = true"
@@ -69,6 +71,8 @@
         @set-view="setViewMode"
         @open-log="showLog = true"
         @open-config="showConfig = true"
+        @paste-here="handlePasteClipboard"
+        @clear-clipboard="clearClipboard"
         @update:search-query="searchQuery = $event"
       />
 
@@ -76,7 +80,7 @@
         :path-segments="pathSegments"
         :bucket-label="s3Config.bucket"
         :is-at-root="isAtRoot"
-        :loading="loading"
+        :loading="loading || refreshing"
         :item-count="sortedEntries.length"
         :i18n="i18n"
         @navigate-up="navigateUp"
@@ -123,6 +127,29 @@
               @click="cancelTransfers"
             />
           </div>
+        </div>
+
+        <!-- 原位刷新失败：提示条固定在列表滚动区之外，旧列表继续可用 -->
+        <div
+          v-if="refreshError"
+          class="fm-refresh-error"
+          role="alert"
+        >
+          <IconWrapper
+            name="error"
+            :size="14"
+          />
+          <span class="fm-refresh-error-text">
+            {{ i18n.refreshFailed }}
+            <span class="fm-refresh-error-detail">{{ refreshError }}</span>
+          </span>
+          <Button
+            variant="ghost"
+            size="xsmall"
+            @click="refresh"
+          >
+            {{ i18n.retry }}
+          </Button>
         </div>
 
         <FmEntryList
@@ -244,6 +271,8 @@ import type { S3FileManagerStorage } from "./types/storage"
 import type { S3Entry, S3FileManagerI18n } from "./types"
 import { useS3FmClient } from "./composables/useS3FmClient"
 import { useS3Entries } from "./composables/useS3Entries"
+import { useS3Clipboard } from "./composables/useS3Clipboard"
+import { resolveS3FmShortcut } from "./composables/shortcutKeys"
 import { useS3Selection } from "./composables/useS3Selection"
 import { useS3FileOps } from "./composables/useS3FileOps"
 import { useS3Transfer } from "./composables/useS3Transfer"
@@ -267,11 +296,17 @@ const props = defineProps<{
   i18n: S3FileManagerI18n
   /** 关闭回调（由 createModalVueApp 的 buildProps 注入） */
   onClose: () => void
+  /** 面板当前是否可见（persistent Modal 隐藏后仍挂载，快捷键必须据此停用） */
+  isVisible: () => boolean
 }>()
 
 const { storage, i18n } = props
 
 // ========== composables ==========
+
+const {
+  clipboardEntries, clipboardCount, hasClipboard, capture: captureClipboard, clear: clearClipboard,
+} = useS3Clipboard()
 
 const {
   s3Config,
@@ -286,6 +321,7 @@ const {
   storage,
   i18n,
   onProfileChanged: () => {
+    clearClipboard()
     invalidateCache()
     resetCapabilityProbe()
     clearSelection()
@@ -296,7 +332,7 @@ const {
 })
 
 const {
-  currentPrefix, entries, loading, loadError, sortField, sortAsc, sortedEntries, visibleEntries,
+  currentPrefix, entries, loading, loadError, refreshing, refreshError, sortField, sortAsc, sortedEntries, visibleEntries,
   hasMore, pathSegments, isAtRoot, loadDir, navigateUp,
   navigateToSegment, refresh, invalidateCache, resetCapabilityProbe, loadMore, toggleSort,
   searchQuery,
@@ -355,6 +391,11 @@ const { transferring, transferProgress, transferError, uploadFiles, uploadDroppe
 })
 
 const busy = computed(() => opBusy.value || transferring.value)
+
+/** 粘贴会改变远端目录；操作/传输/目录加载/刷新进行中一律禁用（与快捷键同一门槛） */
+const pasteDisabled = computed(() =>
+  busy.value || loading.value || refreshing.value || !hasClipboard.value,
+)
 
 // 外部文件/文件夹拖入浏览区 → 上传到当前目录
 const externalDrop = useExternalDrop((files) => {
@@ -482,6 +523,12 @@ function handleDownload(): void {
   void downloadEntries(selectedEntries.value)
 }
 
+/** 粘贴到当前目录：直接复用现有复制管线（守卫、递归、重试、日志与精准刷新） */
+function handlePasteClipboard(): void {
+  if (pasteDisabled.value || clipboardEntries.value.length === 0) { return }
+  void copyEntries([...clipboardEntries.value], currentPrefix.value)
+}
+
 function openMoveCopy(mode: "move" | "copy"): void {
   moveCopyMode.value = mode
 }
@@ -565,6 +612,8 @@ async function handleConfigSaved(payload: {
   }
   applyConfig(config)
   showConfig.value = false
+  // 新连接/新浏览范围下的旧条目快照不可再用
+  clearClipboard()
   // 旧连接的目录缓存、delimiter 探测与选中态全部失效，避免切换 bucket/endpoint 后展示脏数据
   invalidateCache()
   resetCapabilityProbe()
@@ -574,6 +623,56 @@ async function handleConfigSaved(payload: {
 
 function handleClose(): void {
   props.onClose()
+}
+
+// ========== 文件快捷键（Ctrl/Cmd+C / Ctrl/Cmd+V） ==========
+
+/** 可能有内部弹层打开：这些状态下快捷键必须让位给控件原生行为 */
+const fmDialogOpen = computed(() =>
+  showConfig.value
+  || showNewFolder.value
+  || renameTarget.value !== null
+  || moveCopyMode.value !== null
+  || showLog.value
+  || confirmState.value !== null
+  || contextMenu.value.visible,
+)
+
+const EDITABLE_TARGET_SELECTOR =
+  'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]'
+
+function isEditableShortcutTarget(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && target.closest(EDITABLE_TARGET_SELECTOR) !== null
+}
+
+/**
+ * 捕获阶段监听：面板可见且焦点不在可编辑区/弹窗时接管文件级复制粘贴。
+ * 只有 resolveS3FmShortcut 确认有实际动作才阻止默认行为，文本复制粘贴不受影响。
+ */
+function handleFmKeydown(ev: KeyboardEvent): void {
+  const action = resolveS3FmShortcut({
+    key: ev.key,
+    ctrlKey: ev.ctrlKey,
+    metaKey: ev.metaKey,
+    altKey: ev.altKey,
+    shiftKey: ev.shiftKey,
+    repeat: ev.repeat,
+    isComposing: ev.isComposing,
+    editableTarget: isEditableShortcutTarget(ev.target),
+    uiBlocked: !props.isVisible() || !isConfigured.value || fmDialogOpen.value,
+    busy: busy.value || loading.value || refreshing.value,
+    hasSelection: selectedCount.value > 0,
+    hasClipboard: hasClipboard.value,
+  })
+  if (!action) { return }
+
+  ev.preventDefault()
+  ev.stopImmediatePropagation()
+  if (action === "copy") {
+    captureClipboard(selectedEntries.value)
+  } else {
+    handlePasteClipboard()
+  }
 }
 
 // ========== 初始化 ==========
@@ -590,8 +689,11 @@ function loadDirOnFirstOpen(): void {
   void loadDir(getRootPrefix())
 }
 window.addEventListener(S3_FM_FIRST_OPEN_EVENT, loadDirOnFirstOpen)
+window.addEventListener("keydown", handleFmKeydown, true)
 onUnmounted(() => {
   window.removeEventListener(S3_FM_FIRST_OPEN_EVENT, loadDirOnFirstOpen)
+  window.removeEventListener("keydown", handleFmKeydown, true)
+  clearClipboard()
   disposeS3Connections()
 })
 

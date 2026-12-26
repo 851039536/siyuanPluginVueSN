@@ -127,3 +127,26 @@
   font-size: $t-2xs;
   word-break: break-all;
 }
+
+// ========== 原位刷新失败提示（独立于列表滚动区，失败时旧列表仍可用） ==========
+
+.fm-refresh-error {
+  display: flex;
+  align-items: center;
+  gap: $s-1;
+  flex-shrink: 0;
+  padding: $s-2 $s-4;
+  border-bottom: 1px solid var(--b3-border-color);
+  color: var(--b3-theme-error);
+  font-size: $t-2xs;
+}
+
+.fm-refresh-error-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.fm-refresh-error-detail {
+  color: var(--b3-theme-on-surface-light);
+  word-break: break-all;
+}

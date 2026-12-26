@@ -12,39 +12,13 @@
         :title="i18n.up"
         @click="emit('navigateUp')"
       />
-      <div class="fm-breadcrumb">
-        <!-- 根节点：bucket 名（悬停提示"返回根目录"） -->
-        <Button
-          variant="ghost"
-          text
-          size="xsmall"
-          icon="s3FileManager"
-          :icon-size="11"
-          :title="i18n.backToRoot"
-          @click="emit('navigateSegment', -1)"
-        >
-          {{ bucketLabel }}
-        </Button>
-        <template
-          v-for="(segment, index) in pathSegments"
-          :key="index"
-        >
-          <IconWrapper
-            class="fm-crumb-sep"
-            name="chevronRight"
-            :size="10"
-          />
-          <Button
-            variant="ghost"
-            text
-            size="xsmall"
-            :title="segment"
-            @click="emit('navigateSegment', index)"
-          >
-            {{ segment }}
-          </Button>
-        </template>
-      </div>
+      <FmPathNav
+        :root-label="bucketLabel"
+        :root-title="i18n.backToRoot"
+        :path-segments="pathSegments"
+        @root="emit('navigateSegment', -1)"
+        @navigate="emit('navigateSegment', $event)"
+      />
     </div>
 
     <div class="fm-breadcrumb-actions">
@@ -70,7 +44,7 @@
 <script setup lang="ts">
 import type { S3FileManagerI18n } from "../types"
 import Button from "@/components/Button.vue"
-import IconWrapper from "@/components/IconWrapper.vue"
+import FmPathNav from "./FmPathNav.vue"
 
 interface Props {
   pathSegments: string[]

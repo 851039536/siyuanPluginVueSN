@@ -10,36 +10,12 @@
       <div class="fm-mc-body">
         <!-- 当前目标路径面包屑 -->
         <div class="fm-mc-path">
-          <Button
-            variant="ghost"
-            text
-            size="xsmall"
-            icon="s3FileManager"
-            :icon-size="11"
-            :title="bucketLabel"
-            @click="navigate(rootPrefix)"
-          >
-            {{ bucketLabel }}
-          </Button>
-          <template
-            v-for="(seg, idx) in segments"
-            :key="idx"
-          >
-            <IconWrapper
-              class="fm-mc-sep"
-              name="chevronRight"
-              :size="10"
-            />
-            <Button
-              variant="ghost"
-              text
-              size="xsmall"
-              :title="seg"
-              @click="navigateToSegment(idx)"
-            >
-              {{ seg }}
-            </Button>
-          </template>
+          <FmPathNav
+            :root-label="bucketLabel"
+            :path-segments="segments"
+            @root="navigate(rootPrefix)"
+            @navigate="navigateToSegment"
+          />
         </div>
 
         <!-- 子目录列表 -->
@@ -116,8 +92,8 @@ import { listDirAdaptive } from "@/utils/s3/s3ObjectOps"
 import { getErrorMessage } from "@/utils/stringUtils"
 import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
-import IconWrapper from "@/components/IconWrapper.vue"
 import Loader from "@/components/Loader.vue"
+import FmPathNav from "./FmPathNav.vue"
 import type { S3FileManagerI18n } from "../types"
 import { nameFromKey, normalizeListing, prefixFromSegments, relativeSegments } from "../utils"
 

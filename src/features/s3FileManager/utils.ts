@@ -138,9 +138,18 @@ export function normalizeListing(
   listing: S3DirListing,
   prefix: string,
 ): { files: S3FileInfo[]; folders: string[] } {
-  // delimiter 正常时 listing.files 已是当前层直接子项，聚合结果恒为空 —— 跳过整趟 O(n) 扫描
+  // 文件为空时无需聚合；下面再通过「全部是当前层直接子项」快速判定跳过正常返回
   if (listing.files.length === 0) {
     return { files: listing.files, folders: listing.folders }
+  }
+  const allDirectFiles = listing.files.every((f) =>
+    f.key !== prefix
+    && f.key.startsWith(prefix)
+    && !f.key.slice(prefix.length).includes("/"),
+  )
+  if (allDirectFiles) {
+    // delimiter 正常生效：已无嵌套/越界 key，跳过整趟聚合，仍对文件夹前缀去重
+    return { files: listing.files, folders: [...new Set(listing.folders)] }
   }
   const agg = aggregateEntries(listing.files, prefix)
   return {

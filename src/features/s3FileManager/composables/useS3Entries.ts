@@ -27,6 +27,10 @@ export function useS3Entries(deps: {
   const entries = shallowRef<S3Entry[]>([])
   const loading = ref(false)
   const loadError = ref("")
+  /** 当前目录原位刷新中：列表保持挂载，区别于首次/导航加载的 loading */
+  const refreshing = ref(false)
+  /** 原位刷新失败摘要：保留上次成功列表，由列表上方提示条承载 */
+  const refreshError = ref("")
   const sortField = ref<SortField>("name")
   const sortAsc = ref(true)
   /** 增量渲染上限（大目录先渲染一批，"加载更多"递增） */
@@ -52,6 +56,10 @@ export function useS3Entries(deps: {
    * 覆盖成 A 的内容、并把 currentPrefix 改回 A（面包屑回跳 + 缓存写错位）。
    */
   let requestSeq = 0
+  /** 已完成首次列举或命中缓存的目录；null 表示还没有可保留的列表 */
+  let loadedPrefix: string | null = null
+  /** 加载在途时收到的刷新请求：仅在本次导航最终落在同一目录时才补做 */
+  let pendingRefreshPrefix: string | null = null
 
   // ========== 计算属性 ==========
 
@@ -106,23 +114,30 @@ export function useS3Entries(deps: {
   async function loadDir(prefix: string, force = false): Promise<void> {
     // 本次请求的令牌：任何赋值前都校验它仍是最新请求，过期响应整体丢弃
     const seq = ++requestSeq
+    // 新导航/配置加载优先于在途原位刷新：其收尾不得继续占用刷新态或提示
+    refreshing.value = false
+    refreshError.value = ""
 
     if (!force) {
       const cached = readCache(prefix)
       if (cached) {
         entries.value = cached
         currentPrefix.value = prefix
+        loadedPrefix = prefix
         renderLimit.value = RENDER_BATCH_SIZE
         loadError.value = ""
         // 缓存命中不经过下方 finally：必须在此熄灭上一个请求遗留的 loading，
         // 否则其响应因令牌过期被丢弃后，loading 再无人复位（列表永久转圈）
         loading.value = false
+        flushPendingRefresh()
         return
       }
     }
 
     loading.value = true
     loadError.value = ""
+    refreshError.value = ""
+    let succeeded = false
     try {
       const client = deps.requireClient()
       const adaptive = await listDirAdaptive(client, prefix, { delimiterUnsupported })
@@ -138,13 +153,20 @@ export function useS3Entries(deps: {
       writeCache(prefix, built)
       entries.value = built
       currentPrefix.value = prefix
+      loadedPrefix = prefix
       renderLimit.value = RENDER_BATCH_SIZE
+      succeeded = true
     } catch (err) {
       if (seq !== requestSeq) { return }
       loadError.value = getErrorMessage(err)
     } finally {
       // 仅最新请求有权结束 loading，否则旧请求的 finally 会提前熄灭新请求的加载态
       if (seq === requestSeq) { loading.value = false }
+      if (seq === requestSeq && succeeded) {
+        flushPendingRefresh()
+      } else if (seq === requestSeq) {
+        pendingRefreshPrefix = null
+      }
     }
   }
 
@@ -163,9 +185,51 @@ export function useS3Entries(deps: {
     return loadDir(root + prefixFromSegments(pathSegments.value, index))
   }
 
-  /** 刷新当前目录（跳过缓存） */
-  function refresh(): Promise<void> {
-    return loadDir(currentPrefix.value, true)
+  /**
+   * 原地刷新当前目录：只失效当前目录缓存，保留列表、搜索/排序、选择集与已加载批次，
+   * 失败时保留上次结果并记录 refreshError（不进入首次加载的整块错误态）。
+   */
+  async function refresh(): Promise<void> {
+    // 导航/配置加载在途时不抢序号：记下待刷新目录，加载落在同目录时再补一次新请求
+    if (loading.value) {
+      pendingRefreshPrefix = currentPrefix.value
+      return
+    }
+    pendingRefreshPrefix = null
+    if (loadedPrefix !== currentPrefix.value) { return }
+    const prefix = currentPrefix.value
+    const seq = ++requestSeq
+    // 只删当前目录：刷新期间若离开再返回，不会命中旧缓存；其它目录 LRU 不动
+    cache.delete(prefix)
+    refreshing.value = true
+    // 上一次导航失败留下的整块错误态由本次刷新接管，旧目录列表重新可见
+    loadError.value = ""
+    refreshError.value = ""
+    try {
+      const client = deps.requireClient()
+      const adaptive = await listDirAdaptive(client, prefix, { delimiterUnsupported })
+      delimiterUnsupported = adaptive.delimiterUnsupported
+      const { files, folders } = normalizeListing(adaptive.listing, prefix)
+      const built = buildEntries(files, folders)
+      if (seq !== requestSeq) { return }
+      writeCache(prefix, built)
+      entries.value = built
+    } catch (err) {
+      if (seq !== requestSeq) { return }
+      refreshError.value = getErrorMessage(err)
+    } finally {
+      if (seq === requestSeq) { refreshing.value = false }
+    }
+  }
+
+  /** 在途加载结束后补做被延迟的刷新；加载到了别的目录则丢弃该请求 */
+  function flushPendingRefresh(): void {
+    const pending = pendingRefreshPrefix
+    if (pending === null) { return }
+    pendingRefreshPrefix = null
+    if (pending === currentPrefix.value && loadedPrefix === pending) {
+      void refresh()
+    }
   }
 
   /**
@@ -206,13 +270,18 @@ export function useS3Entries(deps: {
   }
 
   // 面板销毁后自增令牌，使在途列举的响应整体失效（不再写缓存与已销毁组件的状态）
-  onUnmounted(() => { requestSeq++ })
+  onUnmounted(() => {
+    requestSeq++
+    pendingRefreshPrefix = null
+  })
 
   return {
     currentPrefix,
     entries,
     loading,
     loadError,
+    refreshing,
+    refreshError,
     sortField,
     sortAsc,
     sortedEntries,

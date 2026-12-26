@@ -23,6 +23,8 @@ export class S3FileManager {
   private _openHandler: (() => void) | null = null
   /** 是否已发过首次打开事件（只发一次） */
   private _firstOpenNotified = false
+  /** 面板是否真正可见：快捷键监听据此判断，不能依赖持久化 Modal 是否挂载 */
+  private _visible = false
 
   constructor(plugin: Plugin) {
     this.plugin = plugin
@@ -39,6 +41,7 @@ export class S3FileManager {
         storage: this.storage,
         // 经白名单取值：缺键补空串，避免把 undefined 拼进提示文案
         i18n: getS3FileManagerI18n(this.plugin),
+        isVisible: () => this._visible,
       }),
     })
   }
@@ -51,11 +54,14 @@ export class S3FileManager {
     // 触发 Vue 组件 mount 后立即隐藏（persistent 模式保留内部状态）；
     // 预热挂载只做配置/日志/偏好的加载，首次目录列举延迟到用户真正打开面板
     this.modal.open()
+    this._visible = true
     this.modal.close()
+    this._visible = false
   }
 
   open(): void {
     this.modal.open()
+    this._visible = true
     // 通知面板「此刻才真正可见」：首次打开时才发起目录列举（经统一事件入口，
     // 与 window 级 openS3FileManager 监听同源）
     if (!this._firstOpenNotified) {
@@ -65,10 +71,12 @@ export class S3FileManager {
   }
 
   close = (): void => {
+    this._visible = false
     this.modal.close()
   }
 
   destroy(): void {
+    this._visible = false
     if (this._openHandler) {
       window.removeEventListener("openS3FileManager", this._openHandler)
       this._openHandler = null

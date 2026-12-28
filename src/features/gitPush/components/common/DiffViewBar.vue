@@ -14,7 +14,7 @@
       <Button
         v-for="opt in LAYOUT_OPTIONS"
         :key="opt.value"
-        :variant="layout === opt.value ? 'primary' : 'ghost'"
+        variant="ghost"
         text
         size="xsmall"
         :aria-pressed="layout === opt.value"

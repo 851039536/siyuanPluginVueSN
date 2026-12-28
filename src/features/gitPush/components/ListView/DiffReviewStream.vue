@@ -11,24 +11,70 @@
     <component
       :is="embedded ? 'div' : Dialog"
       :class="embedded ? 'wt-stream-embedded' : 'wt-stream-dialog'"
-      v-bind="embedded ? { 'aria-label': i18n.diffStreamTitle } : { visible: true, size: 'large', dismissableMask: true, 'aria-label': i18n.diffStreamTitle }"
+      v-bind="embedded ? { 'aria-label': i18n.diffStreamTitle } : { visible: true, size: 'large', headerSize: 'small', dismissableMask: true, draggable: true, 'aria-label': i18n.diffStreamTitle }"
       @update:visible="handleDialogVisibleUpdate"
     >
       <template
         v-if="!embedded"
         #header="{ headerId }"
       >
-        <DiffReviewStreamHeader
-          :i18n="i18n"
-          :header-id="headerId"
-          :subtitle="subtitle"
-          :subtitle-title="subtitleTitle"
-          :copy-subtitle="copySubtitle"
-          :counts="counts"
-          :active-index="activeIndex"
-          :total="streamFiles.length"
-          @prev="stepFile(-1)"
-          @next="stepFile(1)"
+        <DialogHeading
+          :title="i18n.diffStreamTitle"
+          :title-id="headerId"
+          :context="copySubtitle ? undefined : subtitle"
+          :context-title="subtitleTitle || subtitle"
+        >
+          <template #icon>
+            <Icon
+              icon="mdi:drag-vertical"
+              height="12"
+              class="we-drag-grip"
+              :title="i18n.workspaceFilesDragHint"
+            />
+            <Icon
+              icon="mdi:file-compare"
+              height="12"
+            />
+          </template>
+          <template
+            v-if="copySubtitle"
+            #context
+          >
+            <span
+              class="wt-stream-subtitle-copy"
+              role="button"
+              tabindex="0"
+              :title="subtitleTitle || subtitle"
+              :aria-label="i18n.copyHash"
+              @click="copySubtitleText"
+              @keydown.enter.prevent="copySubtitleText"
+              @keydown.space.prevent="copySubtitleText"
+            >{{ copied ? "✓" : subtitle }}</span>
+          </template>
+        </DialogHeading>
+      </template>
+      <template
+        v-if="!embedded"
+        #header-actions
+      >
+        <Button
+          variant="ghost"
+          size="xsmall"
+          dense
+          icon="chevronLeft"
+          :disabled="activeIndex <= 0"
+          :title="i18n.prevFile"
+          @click="stepFile(-1)"
+        />
+        <span class="wt-diff-pos">{{ activeIndex < 0 ? 0 : activeIndex + 1 }} / {{ streamFiles.length }}</span>
+        <Button
+          variant="ghost"
+          size="xsmall"
+          dense
+          icon="chevronRight"
+          :disabled="activeIndex >= streamFiles.length - 1"
+          :title="i18n.nextFile"
+          @click="stepFile(1)"
         />
       </template>
       <DiffReviewStreamHeader
@@ -37,130 +83,146 @@
         :subtitle="subtitle"
         :subtitle-title="subtitleTitle"
         :copy-subtitle="copySubtitle"
-        :counts="counts"
         :active-index="activeIndex"
         :total="streamFiles.length"
         @prev="stepFile(-1)"
         @next="stepFile(1)"
       />
 
-      <div class="wt-stream-body">
+      <!-- 整窗工具条：筛选 + 计数 / 暂存分布 + 树展开收起 -->
+      <DiffStreamToolbar
+        v-model:query="filterQuery"
+        :i18n="i18n"
+        :counts="counts"
+        @expand-all="expandAllInSidebar"
+        @collapse-all="collapseAllInSidebar"
+      />
+
+      <component
+        :is="embedded ? 'div' : Splitter"
+        :class="embedded ? 'wt-stream-body' : 'wt-stream-split'"
+        v-bind="splitterProps"
+      >
         <!-- 左侧目录树索引 -->
-        <DiffStreamSidebar
-          :i18n="i18n"
-          :files="files"
-          :active-path="activePath"
-          :stats="stats"
-          :stats-key="statsKey"
-          :git-op-loading="gitOpLoading || false"
-          :read-only="readOnly || false"
-          @focus="gotoFile"
-          @stage-file="(path: string) => $emit('stageFile', path)"
-          @unstage-file="(path: string) => $emit('unstageFile', path)"
-          @stage-all="$emit('stageAll')"
-          @unstage-all="$emit('unstageAll')"
-        />
+        <component
+          :is="embedded ? 'div' : SplitterPanel"
+          :class="embedded ? 'wt-stream-left-pane' : undefined"
+          v-bind="leftPaneProps"
+        >
+          <DiffStreamSidebar
+            ref="sidebarRef"
+            :i18n="i18n"
+            :files="files"
+            :query="filterQuery"
+            :active-path="activePath"
+            :stats="stats"
+            :stats-key="statsKey"
+            :git-op-loading="gitOpLoading || false"
+            :read-only="readOnly || false"
+            @focus="gotoFile"
+            @stage-file="(path: string) => $emit('stageFile', path)"
+            @unstage-file="(path: string) => $emit('unstageFile', path)"
+            @stage-all="$emit('stageAll')"
+            @unstage-all="$emit('unstageAll')"
+          />
+        </component>
 
         <!-- 右侧连续流 -->
-        <div class="wt-stream-main">
-        <!-- 全局视图开关：一条工具条控制所有文件段（文件段自身不再各带一条） -->
-        <DiffViewBar
-          v-model:layout="layout"
-          v-model:show-line-numbers="showLineNumbers"
-          v-model:only-changes="onlyChanges"
-          v-model:wrap="wrap"
-          :i18n="i18n"
-        />
-
-        <!-- 变更集不可用 / 整包补丁失败：给出可见原因与重试 -->
-        <div
-          v-if="notice"
-          class="wt-stream-notice"
-          role="status"
+        <component
+          :is="embedded ? 'div' : SplitterPanel"
+          :class="embedded ? 'wt-stream-right-pane' : undefined"
+          v-bind="rightPaneProps"
         >
-          <Icon
-            icon="mdi:alert-circle-outline"
-            height="12"
-          />
-          <span>{{ notice.text }}</span>
-          <Button
-            variant="ghost"
-            size="xsmall"
-            dense
-            @click="notice.onAction()"
-          >
-            {{ notice.actionText }}
-          </Button>
-        </div>
-
-        <div
-          ref="scrollEl"
-          class="wt-stream-scroll"
-          @scroll.passive="handleScroll"
-        >
-          <!-- 首屏整包取数中 -->
-          <div
-            v-if="initialLoading && !hasAnyContent"
-            class="wt-diff-content wt-diff-loading"
-          >
-            <Icon
-              icon="mdi:loading"
-              height="12"
-              class="gp-spin"
-            />
-            <span>{{ i18n.loading }}</span>
-          </div>
-
-          <div
-            v-else-if="!streamFiles.length"
-            class="wt-diff-content wt-diff-empty"
-          >
-            {{ emptyText }}
-          </div>
-
-          <template v-else>
-            <DiffFileSection
-              v-for="file in visibleStreamFiles"
-              :key="file.path"
+          <div class="wt-stream-main">
+            <!-- 全局视图开关：一条工具条控制所有文件段（文件段自身不再各带一条） -->
+            <DiffViewBar
               v-model:layout="layout"
               v-model:show-line-numbers="showLineNumbers"
               v-model:only-changes="onlyChanges"
               v-model:wrap="wrap"
               :i18n="i18n"
-              :file="file"
-              :scope="scopeOf(file)"
-              :context="contextOf(file)"
-              :diff-text="diffOf(file)"
-              :loading="loadingOf(file)"
-              :git-op-loading="gitOpLoading || false"
-              :project-path="projectPath"
-              :status="statusOf(file)"
-              :auto-load="autoLoadOf ? autoLoadOf(file) : undefined"
-              :read-only="readOnly || false"
-              :line-link="lineLinkOf ? lineLinkOf(file) : undefined"
-              :measurement="measureOf ? measureOf(file) : undefined"
-              :images-enabled="!!imageStateOf"
-              :image="imageStateOf ? imageStateOf(file, scopeOf(file)) : undefined"
-              @stage-toggle="(f: FileChange) => $emit('stageToggle', f)"
-              @discard="(f: FileChange) => $emit('discard', f)"
-              @hunk-action="(f: FileChange, action: DiffHunkAction, patch: string, partial: boolean) => $emit('hunkAction', f, action, patch, partial)"
-              @scope-change="(f: FileChange, staged: boolean) => $emit('scopeChange', f, staged)"
-              @expand-context="emit('expandContext', file)"
-              @retry="(f: FileChange) => $emit('retry', f)"
-              @image-load="(f: FileChange, scope: 'staged' | 'unstaged', force: boolean) => $emit('imageLoad', f, scope, force)"
             />
-            <!-- 文件数分页：一次只挂前 N 个文件段，避免上百个文件同时建 DOM -->
-            <LoadMoreButton
-              v-if="streamHasMore"
-              :i18n="i18n"
-              :visible="visibleStreamFiles.length"
-              :total="streamFiles.length"
-              @load-more="loadMoreFiles"
-            />
-          </template>
-        </div>
-        </div>
-      </div>
+
+            <!-- 变更集不可用 / 整包补丁失败：给出可见原因与重试 -->
+            <NoticeBar
+              v-if="notice"
+              class="wt-stream-notice"
+              :text="notice.text"
+              tone="error"
+            >
+              <Button
+                variant="ghost"
+                size="xsmall"
+                dense
+                @click="notice.onAction()"
+              >
+                {{ notice.actionText }}
+              </Button>
+            </NoticeBar>
+
+            <div
+              ref="scrollEl"
+              class="wt-stream-scroll"
+              @scroll.passive="handleScroll"
+            >
+              <!-- 首屏整包取数中 -->
+              <EmptyState
+                v-if="initialLoading && !hasAnyContent"
+                icon="mdi:loading"
+                spin
+                :text="i18n.loading"
+              />
+
+              <EmptyState
+                v-else-if="!streamFiles.length"
+                icon="mdi:file-find-outline"
+                :text="emptyText"
+              />
+
+              <template v-else>
+                <DiffFileSection
+                  v-for="file in visibleStreamFiles"
+                  :key="file.path"
+                  v-model:layout="layout"
+                  v-model:show-line-numbers="showLineNumbers"
+                  v-model:only-changes="onlyChanges"
+                  v-model:wrap="wrap"
+                  :i18n="i18n"
+                  :file="file"
+                  :scope="scopeOf(file)"
+                  :context="contextOf(file)"
+                  :diff-text="diffOf(file)"
+                  :loading="loadingOf(file)"
+                  :git-op-loading="gitOpLoading || false"
+                  :project-path="projectPath"
+                  :status="statusOf(file)"
+                  :auto-load="autoLoadOf ? autoLoadOf(file) : undefined"
+                  :read-only="readOnly || false"
+                  :line-link="lineLinkOf ? lineLinkOf(file) : undefined"
+                  :measurement="measureOf ? measureOf(file) : undefined"
+                  :images-enabled="!!imageStateOf"
+                  :image="imageStateOf ? imageStateOf(file, scopeOf(file)) : undefined"
+                  @stage-toggle="(f: FileChange) => $emit('stageToggle', f)"
+                  @discard="(f: FileChange) => $emit('discard', f)"
+                  @hunk-action="(f: FileChange, action: DiffHunkAction, patch: string, partial: boolean) => $emit('hunkAction', f, action, patch, partial)"
+                  @scope-change="(f: FileChange, staged: boolean) => $emit('scopeChange', f, staged)"
+                  @expand-context="emit('expandContext', file)"
+                  @retry="(f: FileChange) => $emit('retry', f)"
+                  @image-load="(f: FileChange, scope: 'staged' | 'unstaged', force: boolean) => $emit('imageLoad', f, scope, force)"
+                />
+                <!-- 文件数分页：一次只挂前 N 个文件段，避免上百个文件同时建 DOM -->
+                <LoadMoreButton
+                  v-if="streamHasMore"
+                  :i18n="i18n"
+                  :visible="visibleStreamFiles.length"
+                  :total="streamFiles.length"
+                  @load-more="loadMoreFiles"
+                />
+              </template>
+            </div>
+          </div>
+        </component>
+      </component>
     </component>
   </Teleport>
 </template>
@@ -171,6 +233,7 @@ import type { DiffHunkAction, DiffImageState, DiffStatus, FileChange } from "../
 import type { DiffLayout, DiffMeasure } from "../../utils"
 import type { DiffLineLinkContext } from "../../utils/repoLinks"
 import { Icon } from "@iconify/vue"
+import { copyToClipboard } from "@/utils/domUtils"
 import {
   computed,
   nextTick,
@@ -181,12 +244,19 @@ import {
 } from "vue"
 import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
+import DialogHeading from "@/components/DialogHeading.vue"
+import Splitter from "@/components/Splitter.vue"
+import SplitterPanel from "@/components/SplitterPanel.vue"
 import { diffViewPrefs } from "../../composables/useDiffViewPrefs"
+import { useCopyFeedback } from "../../composables/useCopyFeedback"
 import { buildSectionedTreeRows } from "../../utils"
 import DiffViewBar from "../common/DiffViewBar.vue"
+import EmptyState from "../common/EmptyState.vue"
 import LoadMoreButton from "../common/LoadMoreButton.vue"
+import NoticeBar from "../common/NoticeBar.vue"
 import DiffFileSection from "./DiffFileSection.vue"
 import DiffStreamSidebar from "./DiffStreamSidebar.vue"
+import DiffStreamToolbar from "./DiffStreamToolbar.vue"
 import DiffReviewStreamHeader from "./DiffReviewStreamHeader.vue"
 
 const props = defineProps<{
@@ -250,6 +320,35 @@ const emit = defineEmits<{
 /** 一次挂载的文件段数量 / 每次「加载更多」的步长 */
 const STREAM_FILE_INITIAL = 20
 const STREAM_FILE_STEP = 20
+
+/** 整窗工具条持有的路径筛选词（侧栏树按它过滤） */
+const filterQuery = ref("")
+const sidebarRef = ref<InstanceType<typeof DiffStreamSidebar> | null>(null)
+
+function expandAllInSidebar() {
+  sidebarRef.value?.expandAll()
+}
+
+function collapseAllInSidebar() {
+  sidebarRef.value?.collapseAll()
+}
+
+/** 独立窗体的左右分栏（嵌入模式只保留固定宽度侧栏，不提供可调分栏） */
+const splitterProps = computed(() => (props.embedded ? {} : {
+  layout: "horizontal" as const,
+  gutterSize: 8,
+  stateKey: "gitpush-review-stream-split",
+  stateStorage: "local" as const,
+}))
+const leftPaneProps = computed(() => (props.embedded ? {} : { size: 32, minSize: 20, maxSize: 55 }))
+const rightPaneProps = computed(() => (props.embedded ? {} : { size: 68, minSize: 45 }))
+
+/** 副标题复制反馈（提交 hash；独立窗体与嵌入模式的标题栏共用同一交互） */
+const { copied, notifyCopied } = useCopyFeedback()
+async function copySubtitleText() {
+  if (!props.copySubtitle) return
+  if (await copyToClipboard(props.subtitleTitle || props.subtitle)) notifyCopied()
+}
 
 /** 视图偏好（模块级单例，重开弹窗保持上次选择） */
 const prefs = diffViewPrefs()
@@ -498,6 +597,15 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT"
 }
 
+/**
+ * 事件目标是否落在分栏分隔条上（role=separator）。
+ * 分隔条自己用方向键调整左右宽度，这里不能把 ←/→ 抢去翻文件。
+ */
+function isSeparatorTarget(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null
+  return typeof el?.closest === "function" && !!el.closest("[role='separator']")
+}
+
 function handleKeydown(e: KeyboardEvent) {
   if (e.key === "Escape") {
     // 嵌在宿主动窗体里时，Esc 归宿主弹窗自己处理（同步关掉宿主），这里不消费
@@ -511,7 +619,7 @@ function handleKeydown(e: KeyboardEvent) {
     return
   }
   if (e.ctrlKey || e.metaKey || e.altKey) return
-  if (isEditableTarget(e.target)) return
+  if (isEditableTarget(e.target) || isSeparatorTarget(e.target)) return
   if (!isTopmostDialog()) return
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
     e.stopImmediatePropagation()

@@ -7,42 +7,12 @@
 -->
 <template>
   <aside class="wt-sb">
-    <!-- 筛选 + 展开/收起 -->
-    <div class="wt-sb-toolbar">
-      <Input
-        v-model="query"
-        class="wt-sb-search"
-        size="xsmall"
-        :placeholder="i18n.fileTreeSearchPlaceholder"
-        prefix-icon="search"
-        clearable
-        autocomplete="off"
-      />
-      <Button
-        variant="ghost"
-        size="xsmall"
-        dense
-        icon="chevronDown"
-        :title="i18n.fileTreeExpandAll"
-        @click="expandAll"
-      />
-      <Button
-        variant="ghost"
-        size="xsmall"
-        dense
-        icon="chevronRight"
-        :title="i18n.fileTreeCollapseAll"
-        @click="collapseAll"
-      />
-    </div>
-
     <!-- 筛选无命中 -->
-    <div
+    <EmptyState
       v-if="rows.length === 0"
-      class="wt-sb-empty"
-    >
-      {{ i18n.fileTreeEmptyFiltered }}
-    </div>
+      icon="mdi:file-find-outline"
+      :text="i18n.fileTreeEmptyFiltered"
+    />
 
     <!-- 树主体：复用工作区树的滚动容器类（overflow / scrollbar-gutter 与之一致） -->
     <div
@@ -194,7 +164,6 @@ import {
   ref,
 } from "vue"
 import Button from "@/components/Button.vue"
-import Input from "@/components/Input.vue"
 import { usePagedList } from "../../composables/usePagedList"
 import {
   buildSectionedTreeRows,
@@ -206,11 +175,14 @@ import {
   workspaceFileIcon,
 } from "../../utils"
 import LoadMoreButton from "../common/LoadMoreButton.vue"
+import EmptyState from "../common/EmptyState.vue"
 
 const props = defineProps<{
   i18n: Record<string, any>
   /** 全部变更文件（已按「暂存优先 → 路径」排序） */
   files: FileChange[]
+  /** 整窗工具条传入的路径筛选词（大小写不敏感子串） */
+  query: string
   /** 右侧当前所在的文件路径（滚动联动高亮） */
   activePath: string
   /** 每个文件的增删行数（键 = diffCacheKey(path, staged)，由弹窗按变更集预先算好） */
@@ -231,9 +203,6 @@ const emit = defineEmits<{
   unstageAll: []
 }>()
 
-/** 路径筛选词（大小写不敏感子串；筛选时忽略折叠全展开，与 VS Code 同语义） */
-const query = ref("")
-
 /** 已折叠节点的键集合（键空间：目录最深路径 / "section:staged" / "section:unstaged"） */
 const collapsedDirs = ref<ReadonlySet<string>>(new Set())
 
@@ -242,7 +211,7 @@ const collapsedDirs = ref<ReadonlySet<string>>(new Set())
  * 提交历史只有一个范围：所有文件放在同一分区，分区名沿用「修改的文件」。
  */
 const sectionedFiles = computed(() => {
-  const filtered = filterFilesByQuery(props.files, query.value)
+  const filtered = filterFilesByQuery(props.files, props.query)
   if (props.readOnly) {
     return [{
       section: "unstaged" as const,
@@ -272,7 +241,7 @@ const sectionedFiles = computed(() => {
 const rows = computed(() =>
   buildSectionedTreeRows(
     sectionedFiles.value,
-    query.value.trim() ? new Set() : collapsedDirs.value,
+    props.query.trim() ? new Set() : collapsedDirs.value,
     true,
   ),
 )
@@ -314,9 +283,14 @@ function collapseAll() {
   collapsedDirs.value = new Set(["section:staged", "section:unstaged"])
 }
 
+defineExpose({
+  expandAll,
+  collapseAll,
+})
+
 /** 文件名筛选命中片段高亮（与工作区树同款渲染） */
 function nameSegments(name: string): HighlightSegment[] {
-  return highlightSegments(name, query.value)
+  return highlightSegments(name, props.query)
 }
 
 /** 缩进层级注入 CSS 变量（复用工作区树的 --we-depth，缩进量在 SCSS 中以 Token 计算） */

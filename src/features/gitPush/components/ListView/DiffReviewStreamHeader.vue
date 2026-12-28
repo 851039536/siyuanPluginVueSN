@@ -1,4 +1,4 @@
-<!-- gitPush 审阅流标题栏：标题 / 副标题 / 计数 / 文件导航；独立弹窗与嵌入页共用 -->
+<!-- gitPush 审阅流嵌入模式标题行：图标 / 标题 / 副标题 / 文件导航；独立窗体标题栏改用 DialogHeading -->
 <template>
   <div class="wt-stream-header">
     <div class="wt-diff-title-row">
@@ -6,11 +6,8 @@
         icon="mdi:file-compare"
         height="12"
       />
-      <span
-        :id="headerId || undefined"
-        class="wt-diff-title"
-      >{{ i18n.diffStreamTitle }}</span>
-      <!-- 副标题：工作区是项目名，提交历史是提交短 hash（可点击复制完整值） -->
+      <span class="wt-diff-title">{{ i18n.diffStreamTitle }}</span>
+      <!-- 副标题：提交历史是提交短 hash（可点击复制完整值） -->
       <span
         v-if="copySubtitle"
         class="wt-stream-project wt-stream-subtitle-copy"
@@ -27,21 +24,6 @@
         class="wt-stream-project"
         :title="subtitleTitle || subtitle"
       >{{ subtitle }}</span>
-      <!-- 变更文件总数（工作区额外给出已暂存 / 未暂存分布） -->
-      <span
-        class="wt-stream-total"
-        :title="i18n.commitFilesCount.replace('{0}', String(counts.total))"
-      >{{ counts.total }}</span>
-      <span
-        v-if="counts.staged"
-        class="wt-stream-count wt-stream-count--staged"
-        :title="i18n.staged"
-      >{{ i18n.staged }} {{ counts.staged }}</span>
-      <span
-        v-if="counts.unstaged"
-        class="wt-stream-count wt-stream-count--unstaged"
-        :title="i18n.unstaged"
-      >{{ i18n.unstaged }} {{ counts.unstaged }}</span>
     </div>
     <div class="wt-diff-header-actions">
       <!-- 上一个 / 下一个文件（与 ← → 同义） -->
@@ -76,12 +58,9 @@ import { useCopyFeedback } from "../../composables/useCopyFeedback"
 
 const props = defineProps<{
   i18n: Record<string, any>
-  /** Dialog 标题栏的 aria-labelledby 目标 id；嵌入宿主时可省略 */
-  headerId?: string
   subtitle: string
   subtitleTitle?: string
   copySubtitle?: boolean
-  counts: { total: number, staged?: number, unstaged?: number }
   activeIndex: number
   total: number
 }>()

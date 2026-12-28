@@ -69,7 +69,7 @@
           <Button
             v-for="opt in SCOPE_OPTIONS"
             :key="opt.value"
-            :variant="scope === opt.value ? 'primary' : 'ghost'"
+            variant="ghost"
             text
             size="xsmall"
             :aria-pressed="scope === opt.value"
@@ -142,31 +142,23 @@
     <!-- 正文：折叠时不渲染（大 diff 靠折叠整段省掉全部 DOM） -->
     <div
       v-if="!collapsed"
-      class="wt-stream-body"
+      class="wt-stream-file-body"
     >
       <!-- 加载中（仅未跟踪文件走单文件取数时出现，变更集命中的文件直接出内容） -->
-      <div
+      <EmptyState
         v-if="loading"
-        class="wt-diff-content wt-diff-loading"
-      >
-        <Icon
-          icon="mdi:loading"
-          height="12"
-          class="gp-spin"
-        />
-        <span>{{ i18n.loading }}</span>
-      </div>
+        icon="mdi:loading"
+        spin
+        :text="i18n.loading"
+      />
       <!-- 二进制 / 超限 / 失败：给可解释状态，不再只是空白内容区 -->
-      <div
+      <NoticeBar
         v-else-if="effectiveStatus === 'binary' || effectiveStatus === 'tooLarge' || effectiveStatus === 'error'"
         class="wt-diff-notice"
-        role="status"
+        :text="noticeText"
+        :tone="effectiveStatus === 'binary' ? 'info' : 'error'"
+        :icon="effectiveStatus === 'binary' ? 'mdi:information-outline' : 'mdi:alert-circle-outline'"
       >
-        <Icon
-          icon="mdi:alert-circle-outline"
-          height="12"
-        />
-        <span>{{ noticeText }}</span>
         <Button
           v-if="effectiveStatus === 'binary'"
           variant="ghost"
@@ -186,7 +178,7 @@
         >
           {{ i18n.diffRetry }}
         </Button>
-      </div>
+      </NoticeBar>
       <template v-else>
         <DiffLines
           v-model:layout="layout"
@@ -348,6 +340,8 @@ import {
 import { buildHunkPatch, buildSelectedPatch } from "../../utils/hunkPatch"
 import { parsePatch } from "../../utils/patchModel"
 import DiffLines from "../common/DiffLines.vue"
+import EmptyState from "../common/EmptyState.vue"
+import NoticeBar from "../common/NoticeBar.vue"
 
 const props = defineProps<{
   i18n: Record<string, any>

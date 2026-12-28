@@ -1,49 +1,24 @@
 @use "@/variables.scss" as *;
 @use "./mixins" as *;
 
-// Diff 弹窗（从 WorkingTreePanel.scss 迁移，随 WorkingTreeDiffDialog.vue 组件独立）
-// 外壳（遮罩 / 定位 / z-index / 过渡 / Esc / 焦点归还）由共享 Dialog 承担；
-// 弹窗不再 Teleport，位于 .git-push-panel 内，diff 着色变量直接继承面板定义，无需再注入
-
-// 宽屏优先：覆盖 Dialog large 档的固定宽度。
-// 并排视图需要两列各自可读，1040px 下每列约 500px；窄窗口由自适应布局回退为统一视图
-.git-push-panel .si-dialog.wt-diff-dialog {
-  --si-dialog-width: min(94vw, 1040px);
-}
-
-// 内容区改为纵向 flex 并去掉 Dialog 内边距：图例固定、diff 行自行滚动
-.git-push-panel .wt-diff-dialog .si-dialog__content {
-  display: flex;
-  flex-direction: column;
-  padding: 0;
-  overflow: hidden;
-}
+// Diff 共享展示样式：视图栏、着色行、单文件提示与图例排版；
+// 弹窗外壳（遮罩 / 定位 / z-index / 过渡 / Esc / 焦点归还）由共享 Dialog 承担，
+// 着色变量在 .git-push-panel 与 Teleport 到 body 的审阅窗体各自注入（见 gp-diff-color-vars）。
 
 // 头部内容随 Dialog 的 header 插槽渲染，内边距/底色/下边框由 .si-dialog__header 提供
-.wt-diff-header {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  align-items: center;
-  justify-content: space-between;
-  // 窄窗口（独立浮动窗口 90vw < ~420px）放不下时操作区换行到第二行，
-  // 防止 flex-shrink: 0 的按钮被弹窗 overflow: hidden 裁剪；宽窗口无视觉变化
-  flex-wrap: wrap;
-  gap: $s-2;
-}
-
 .wt-diff-title-row {
   display: flex;
   align-items: center;
-  gap: $s-px2;
+  gap: $s-px6;
   min-width: 0;
 }
 
+// 中文标题不使用等宽字体（等宽只留给路径 / 代码等技术标识）
 .wt-diff-title {
   font-size: $t-xs;
-  font-family: $ff-mono;
+  font-family: $ff-zh;
   font-weight: $fw-semibold;
-  @include text-ellipsis;
+  white-space: nowrap;
 }
 
 // 重命名/复制的原路径（弱化展示，超长省略）
@@ -54,19 +29,6 @@
   font-family: $ff-mono;
   @include text-ellipsis;
   opacity: 0.45;
-}
-
-// 暂存状态徽章（配色与内边距由共享 Tag 的 secondary variant 承担，此处仅弱化）
-.wt-diff-header .wt-diff-badge.si-tag {
-  opacity: 0.5;
-  flex-shrink: 0;
-}
-
-// 文件状态徽章（新增 / 已修改 / 未跟踪 …）：与暂存徽章同基座，略加深以区分主次
-.wt-diff-header .wt-diff-status.si-tag {
-  opacity: 0.75;
-  white-space: nowrap;
-  flex-shrink: 0;
 }
 
 // 标题行增/删行数统计
@@ -110,13 +72,6 @@
   padding: 0 $s-px2;
 }
 
-// 操作分组竖向分隔线（共享 Divider 的垂直档，压缩到与紧凑按钮齐高）
-.wt-diff-header .wt-diff-header-sep.si-divider {
-  height: 14px;
-  min-height: 0;
-  margin: 0 $s-1;
-}
-
 // 丢弃按钮：危险色由共享 Button 的 severity=danger 承担，无需额外样式
 
 // 视图栏：左侧图例 + 右侧视图开关（原图例行升级为工具条，不额外占用纵向空间）
@@ -136,7 +91,7 @@
   display: flex;
   gap: $s-3;
   font-size: $t-2xs;
-  font-family: $ff-mono;
+  font-family: $ff-zh;
 }
 
 .wt-legend-add { color: var(--gp-diff-add-color); }
@@ -157,9 +112,15 @@
   margin: 0 $s-1;
 }
 
-// 开关打开态：只借 primary 的颜色，保留 ghost 的轻量外观（不用整块主色底）
-.wt-diff-views .si-button[aria-pressed="true"] {
+// 紧凑工具条的选中态：ghost + aria-pressed，轻底色 + 描边 + 字重多重表达，不只靠颜色
+.wt-diff-views .si-button[aria-pressed="true"],
+.wt-diff-views .si-button[aria-pressed="true"]:hover:not(.si-button--disabled):not(.si-button--loading),
+.wt-stream-head-actions .si-button[aria-pressed="true"],
+.wt-stream-head-actions .si-button[aria-pressed="true"]:hover:not(.si-button--disabled):not(.si-button--loading) {
   color: var(--b3-theme-primary);
+  background: color-mix(in srgb, var(--b3-theme-primary) 12%, transparent);
+  box-shadow: inset 0 0 0 1px var(--b3-theme-primary);
+  font-weight: $fw-semibold;
 }
 
 .wt-diff-content {
@@ -174,33 +135,19 @@
   tab-size: 2;
 }
 
-// 空态：无差异内容
+// 空态：无差异内容（界面说明文字用无衬线，不与 diff 正文等宽字体混用）
 .wt-diff-empty {
   padding: $s-5 0;
   text-align: center;
+  font-family: $ff-zh;
   font-size: $t-xs;
-  opacity: 0.4;
-}
-
-// 加载态：取差异期间居中显示旋转图标 + 文案（不展示图例，避免与空态混淆）
-.wt-diff-content.wt-diff-loading {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: $s-1;
-  padding: $s-6 0;
-  opacity: 0.5;
+  opacity: 0.6;
 }
 
 // 二进制 / 超限 / 失败：可解释状态条（避免空白内容区被误读为「无差异」）
+// 布局 / 字体 / 语义色由共享 NoticeBar 承担，这里只补文件段内的留白
 .wt-diff-notice {
-  display: flex;
-  align-items: center;
-  gap: $s-2;
   padding: $s-3 $s-4;
-  color: var(--b3-theme-on-surface);
-  opacity: 0.8;
-  font-size: $t-2xs;
 }
 
 // ── 着色行：统一视图的整行与并排视图的单元格共用同一套类型类 ──
@@ -278,6 +225,7 @@
   border-top: 1px dashed var(--b3-border-color);
   border-bottom: 1px dashed var(--b3-border-color);
   color: var(--gp-diff-hunk-color);
+  font-family: $ff-zh;
   font-size: $t-2xs;
   opacity: 0.75;
 }

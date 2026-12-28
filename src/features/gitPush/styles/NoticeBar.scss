@@ -1,0 +1,28 @@
+@use "@/variables.scss" as *;
+
+// 共享提示条（工作区文件 / 改动审阅）：中性信息为默认，真错误才切入错误语义。
+.gp-notice {
+  display: flex;
+  align-items: center;
+  gap: $s-px6;
+  flex-shrink: 0;
+  min-width: 0;
+  font-size: $t-2xs;
+  line-height: $lh-normal;
+  color: var(--b3-theme-on-surface);
+  opacity: 0.7;
+}
+
+.gp-notice__icon {
+  flex-shrink: 0;
+}
+
+.gp-notice__text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.gp-notice--error {
+  color: var(--b3-theme-error);
+  opacity: 1;
+}

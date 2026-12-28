@@ -5,29 +5,34 @@
 // 外壳（遮罩 / 定位 / 层级 / Esc / 焦点归还 / 过渡）由共享 Dialog 承担；
 // 文件行复用 WorkingTreePanel.scss 的全局 .wt-* 类（状态色 / 勾选框 / 部分暂存标记）。
 
-// 宽屏优先：并排视图需要两列各自可读（扣除侧栏后仍有 ~950px 可用，与工作区文件窗同档）
+// 宽屏优先：并排视图需要两列各自可读（与工作区文件窗同档：宽 min(94vw, 1360px)、高 min(90vh, 900px)）
 .si-dialog.wt-stream-dialog {
-  --si-dialog-width: min(96vw, 1280px);
+  --si-dialog-width: min(94vw, 1360px);
+  height: min(90vh, 900px);
+  max-height: 90vh;
   // Teleport 后不再继承面板上的 diff 着色变量，这里自行注入
   @include gp-diff-color-vars;
 }
 
-// 内容区横向 flex + 面板制式留白（与工作区文件窗一致：8px 外边距 + 8px 面板间隙）
+// 内容区纵向 flex（标题栏 → 整窗工具条 → 分栏）+ 面板制式留白（与工作区文件窗一致：8px 外边距 + 8px 间隙）
 .wt-stream-dialog .si-dialog__content {
   display: flex;
+  flex-direction: column;
   gap: $s-2;
   padding: $s-2;
   overflow: hidden;
   min-height: 0;
 }
 
-// 侧栏 + 流的骨架：独立弹窗里作为 Dialog 内容区的唯一子项，嵌入宿主动窗体时作为纵向布局的第二行
-.wt-stream-body {
-  display: flex;
+// 独立窗体：整窗工具条与分栏之间不额外插入横向布局层
+.wt-stream-split {
   flex: 1;
-  gap: $s-2;
   min-width: 0;
   min-height: 0;
+}
+
+// 分栏面板内容只承载自身窗格（滚动由窗格内部承担，避免外层多出滚动条）
+.wt-stream-split > .si-splitter-panel > .si-splitter-panel__content {
   overflow: hidden;
 }
 
@@ -47,20 +52,72 @@
   height: 100%;
   overflow: hidden;
 
-  > .wt-stream-header {
+  > .wt-stream-header,
+  > .wt-stream-toolbar {
     flex: 0 0 auto;
   }
 }
 
-// ── 标题行 ──
-.wt-stream-header {
+// 嵌入模式的左右布局容器（侧栏固定宽度，不提供可调分栏）
+.wt-stream-body {
   display: flex;
   flex: 1;
+  gap: $s-2;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+
+  > .wt-stream-left-pane {
+    display: flex;
+    flex: 0 0 272px;
+    width: 272px;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  > .wt-stream-right-pane {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+  }
+}
+
+// ── 嵌入模式标题行 ──
+.wt-stream-header {
+  display: flex;
+  flex: 0 0 auto;
+  width: 100%;
   min-width: 0;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: $s-2;
+  font-family: $ff-zh;
+}
+
+// ── 整窗工具条（筛选 + 计数 / 暂存分布 + 树展开收起）──
+.wt-stream-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: $s-px6;
+  flex-shrink: 0;
+  min-width: 0;
+  font-family: $ff-zh;
+}
+
+.wt-stream-toolbar-search {
+  flex: 0 1 360px;
+  min-width: 0;
+}
+
+.wt-stream-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: $s-px2;
+  margin-left: auto;
+  flex-shrink: 0;
 }
 
 // 变更文件总数徽章（与目录树弹窗同款计数外观）
@@ -68,12 +125,14 @@
   @include gp-section-count-base;
 }
 
-// 项目名副标题（弱化，超长省略；与工作区文件窗的 .we-subtitle 同口径）
+// 项目名副标题（弱化，超长省略；与共享标题栏副标题同口径）
 .wt-stream-project {
   @include text-ellipsis;
 
   max-width: 220px;
+  font-family: $ff-zh;
   font-size: $t-2xs;
+  font-weight: $fw-normal;
   opacity: 0.6;
 }
 
@@ -117,37 +176,18 @@
 .wt-sb {
   box-sizing: border-box;
   display: flex;
+  flex: 1;
   flex-direction: column;
-  flex-shrink: 0;
-  width: 272px;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
   min-height: 0;
   overflow: hidden;
   border: 1px solid var(--b3-border-color);
   border-radius: $r-sm;
-  background: var(--b3-theme-surface);
+  background: var(--b3-theme-background);
   // 显式钉住界面字体：树里有等宽元素（计数 / 角标），避免祖先串味
   font-family: $ff-zh;
-}
-
-.wt-sb-toolbar {
-  display: flex;
-  align-items: center;
-  gap: $s-px2;
-  padding: $s-2;
-  border-bottom: 1px solid var(--b3-border-color);
-  flex-shrink: 0;
-}
-
-.wt-sb-search {
-  flex: 1;
-  min-width: 0;
-}
-
-.wt-sb-empty {
-  padding: $s-5 $s-3;
-  text-align: center;
-  font-size: $t-2xs;
-  opacity: 0.5;
 }
 
 // 分区标题行（工作区树没有对应物）：与树行同节奏的细标签，不平分视觉重量
@@ -242,6 +282,7 @@
   display: flex;
   flex-direction: column;
   flex: 1;
+  height: 100%;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -252,31 +293,33 @@
 
 // 变更集不可用的降级提示：贴在视图栏下方，不与 diff 正文抢视觉重量
 .wt-stream-notice {
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-  gap: $s-1;
   padding: $s-1 $s-2 $s-1 $s-px10;
   border-bottom: 1px solid var(--b3-border-color);
-  background: rgba($c-warning, 0.12);
-  color: $c-warning;
-  font-size: $t-2xs;
-  line-height: $lh-normal;
 }
 
 .wt-stream-scroll {
+  display: flex;
+  flex-direction: column;
   flex: 1;
   min-height: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
   // 滚动容器需要成为 sticky 文件头的包含块
   position: relative;
 }
 
 // 单个文件段
 .wt-stream-file {
+  flex-shrink: 0;
   border-bottom: 1px solid var(--b3-border-color);
 
   &:last-child { border-bottom: none; }
+}
+
+// 单个文件段的正文容器（只负责自身高度与收缩，不参与外层横向排列）
+.wt-stream-file-body {
+  min-width: 0;
+  min-height: 0;
 }
 
 // sticky 文件头：滚动到任何位置都能看到"当前在看哪个文件"；
@@ -288,9 +331,10 @@
   display: flex;
   align-items: center;
   gap: $s-px2;
-  padding: $s-px3 $s-2 $s-px3 $s-px6;
+  padding: $s-px3 $s-2;
   background: var(--b3-theme-surface);
   border-bottom: 1px solid var(--b3-border-color);
+  font-family: $ff-zh;
   cursor: pointer;
   user-select: none;
 
@@ -346,11 +390,6 @@
   height: 12px;
   min-height: 0;
   margin: 0 $s-1;
-}
-
-.wt-stream-body {
-  // diff 正文自身的上下留白由 .wt-diff-content 承担
-  min-height: 0;
 }
 
 // 单文件行数上限的「展开更多」条

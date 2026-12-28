@@ -165,40 +165,23 @@
       </div>
 
       <!-- 内容搜索提示：命中截断 / 文件数上限 / 已跳过文件 -->
-      <div
+      <NoticeBar
         v-if="searchNotice"
-        class="we-notice"
-      >
-        <Icon
-          icon="mdi:alert-circle-outline"
-          height="12"
-        />
-        {{ searchNotice }}
-      </div>
+        :text="searchNotice"
+      />
 
       <!-- 文件数超出上限提示："文件过多，仅显示前 N 个" -->
-      <div
+      <NoticeBar
         v-if="mode === 'files' && truncatedNotice"
-        class="we-notice"
-      >
-        <Icon
-          icon="mdi:alert-circle-outline"
-          height="12"
-        />
-        {{ truncatedNotice }}
-      </div>
+        :text="truncatedNotice"
+      />
 
       <!-- 刷新失败但仍有缓存内容：横幅提示，不清空已展示的树（"读取文件列表失败"） -->
-      <div
+      <NoticeBar
         v-if="error && files.length > 0"
-        class="we-notice we-notice--error"
-      >
-        <Icon
-          icon="mdi:alert-circle-outline"
-          height="12"
-        />
-        {{ `${i18n.workspaceFilesLoadFailed}: ${error}` }}
-      </div>
+        :text="`${i18n.workspaceFilesLoadFailed}: ${error}`"
+        tone="error"
+      />
 
       <!-- 主体：上方文件区 + 底部项目脚本面板（展开时纵向分栏可拖高；收起时只留面板头） -->
       <div class="we-body">
@@ -303,6 +286,7 @@ import { safeLocalGet, safeLocalSet, safeSessionGet, safeSessionSet } from "@/ut
 import ScriptRunnerPanel from "./ScriptRunnerPanel.vue"
 import WorkspaceExplorerMain from "./WorkspaceExplorerMain.vue"
 import FileHistoryDialog from "./FileHistoryDialog.vue"
+import NoticeBar from "../common/NoticeBar.vue"
 
 const props = defineProps<{
   project: GitProject

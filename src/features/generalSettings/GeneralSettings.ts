@@ -12,8 +12,10 @@ import {
 } from "./modules/CodeBlockCollapseController"
 import {
   GENERAL_SETTING_MODULE_IDS,
+  getGeneralSettingSlots,
   normalizeGeneralSetting,
   type GeneralSettingModuleId,
+  type GeneralSettingSlotIO,
   type GeneralSettingValues,
 } from "./settingsModules"
 import { GeneralSettingsStorage } from "./types/storage"
@@ -67,6 +69,7 @@ function countChangedKeys(previous: unknown, next: unknown): number {
 export class GeneralSettings {
   private readonly plugin: Plugin
   private readonly storage: GeneralSettingsStorage
+  private readonly slots: Record<GeneralSettingModuleId, GeneralSettingSlotIO>
   private readonly values = new Map<GeneralSettingModuleId, unknown>()
   private readonly loading = new Map<GeneralSettingModuleId, Promise<void>>()
   private readonly applyTimers = new Map<GeneralSettingModuleId, ReturnType<typeof setTimeout>>()
@@ -83,6 +86,7 @@ export class GeneralSettings {
   constructor(plugin: Plugin) {
     this.plugin = plugin
     this.storage = new GeneralSettingsStorage(plugin)
+    this.slots = getGeneralSettingSlots(this.storage)
   }
 
   public async init() {
@@ -139,55 +143,12 @@ export class GeneralSettings {
   }
 
   private async loadFromStorage(id: GeneralSettingModuleId): Promise<void> {
-    let raw: unknown
-    switch (id) {
-      case "documentFont":
-        raw = await this.storage.documentFont.load()
-        break
-      case "codeblock":
-        raw = await this.storage.codeblock.load()
-        break
-      case "heading":
-        raw = await this.storage.heading.load()
-        break
-      case "listStyle":
-        raw = await this.storage.listStyle.load()
-        break
-      case "tableStyle":
-        raw = await this.storage.tableStyle.load()
-        break
-      case "tabPin":
-        raw = await this.storage.tabPin.load()
-        break
-      case "docCount":
-        raw = await this.storage.docCount.load()
-        break
-      case "highlight":
-        raw = await this.storage.highlight.load()
-        break
-    }
+    const raw = await this.slots[id].load()
     this.values.set(id, normalizeGeneralSetting(id, raw))
   }
 
   private async saveModule(id: GeneralSettingModuleId, value: unknown): Promise<boolean> {
-    switch (id) {
-      case "documentFont":
-        return this.storage.documentFont.save(value as DocumentFontSettings)
-      case "codeblock":
-        return this.storage.codeblock.save(value as CodeBlockSettings)
-      case "heading":
-        return this.storage.heading.save(value as HeadingSettings)
-      case "listStyle":
-        return this.storage.listStyle.save(value as ListStyleSettings)
-      case "tableStyle":
-        return this.storage.tableStyle.save(value as TableStyleSettings)
-      case "tabPin":
-        return this.storage.tabPin.save(value as TabPinSettings)
-      case "docCount":
-        return this.storage.docCount.save(value as DocCountSettings)
-      case "highlight":
-        return this.storage.highlight.save(value as HighlightSettings)
-    }
+    return this.slots[id].save(value)
   }
 
   private scheduleApply(id: GeneralSettingModuleId): void {

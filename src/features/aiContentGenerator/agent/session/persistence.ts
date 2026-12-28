@@ -6,6 +6,7 @@
 import type { Plugin } from "siyuan"
 import type { SessionLogEntry } from "./compact"
 import { PluginStorage } from "@/utils/pluginStorage"
+import { createSerialQueue } from "@/utils/serialQueue"
 import { TypedStorage } from "@/utils/typedStorage"
 
 /** 存储槽 key（与 src/config/storage/jsonSlots.ts 登记一致） */
@@ -222,7 +223,8 @@ export function sanitizeStoredSession(session: unknown): StoredAgentSession | nu
 
 export class AgentSessionStorage implements AgentSessionRepository {
   private readonly slot: AgentSessionSlot
-  private writeQueue: Promise<unknown> = Promise.resolve()
+  /** 读-改-写串行：并发保存/删除不会互相覆盖 */
+  private readonly writeQueue = createSerialQueue()
 
   constructor(plugin: Plugin, slot?: AgentSessionSlot) {
     this.slot = slot ?? new TypedStorage<StoredAgentSession[]>(
@@ -230,13 +232,6 @@ export class AgentSessionStorage implements AgentSessionRepository {
       AGENT_SESSION_SLOT_KEY,
       [],
     )
-  }
-
-  /** 读-改-写串行：并发保存/删除不会互相覆盖 */
-  private runExclusive<T>(task: () => Promise<T>): Promise<T> {
-    const run = this.writeQueue.then(task, task)
-    this.writeQueue = run.catch(() => undefined)
-    return run
   }
 
   async list(): Promise<StoredAgentSession[]> {
@@ -258,7 +253,7 @@ export class AgentSessionStorage implements AgentSessionRepository {
   }
 
   async save(session: StoredAgentSession): Promise<void> {
-    await this.runExclusive(async () => {
+    await this.writeQueue.runExclusive(async () => {
       const sessions = await this.list()
       const next = capStoredSessions([
         ...sessions.filter((item) => item.id !== session.id),
@@ -270,7 +265,7 @@ export class AgentSessionStorage implements AgentSessionRepository {
   }
 
   async remove(id: string): Promise<void> {
-    await this.runExclusive(async () => {
+    await this.writeQueue.runExclusive(async () => {
       const sessions = await this.list()
       const ok = await this.slot.save(sessions.filter((session) => session.id !== id))
       if (!ok) throw new Error("remove agent session failed")
@@ -278,7 +273,7 @@ export class AgentSessionStorage implements AgentSessionRepository {
   }
 
   async clear(): Promise<void> {
-    await this.runExclusive(async () => {
+    await this.writeQueue.runExclusive(async () => {
       const ok = await this.slot.save([])
       if (!ok) throw new Error("clear agent sessions failed")
     })

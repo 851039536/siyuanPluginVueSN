@@ -115,27 +115,12 @@
 
 <script setup lang="ts">
 import { computed } from "vue"
-import type { S3ConnectionProfile } from "@/utils/s3/types"
+import type { S3ConnectionEditorModel, S3ConnectionProfile } from "@/utils/s3/types"
 import { DEFAULT_S3_CONNECTION, DEFAULT_UPLOAD_TIMEOUT_SEC } from "@/utils/s3/types"
 import Button from "./Button.vue"
 import Input from "./Input.vue"
 import Select from "./Select.vue"
 import Switch from "./Switch.vue"
-
-export interface S3ConnectionEditorModel {
-  profileId: string
-  profileName: string
-  endpoint: string
-  accessKey: string
-  secretKey: string
-  bucket: string
-  region: string
-  pathStyle: boolean
-  useSSL: boolean
-  allowSelfSigned?: boolean
-  prefix: string
-  uploadTimeoutSec: number | string
-}
 
 const model = defineModel<S3ConnectionEditorModel>({ required: true })
 

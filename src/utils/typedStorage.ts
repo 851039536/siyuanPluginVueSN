@@ -25,6 +25,20 @@ export class TypedStorage<T> {
     return this._storage.save(this._key, data)
   }
 
+  /**
+   * 保存数据，仅在写入失败（save 返回 false）时抛错。
+   * PluginStorage.save() 失败只返回 false（不抛），需要「失败即异常」语义（回滚 / 错误提示）的
+   * 调用方用本方法；普通写入仍用 {@link save} 以保持 boolean 返回契约。
+   * 若底层 save 自身抛错，则原样透传，不替换成写入失败文案。
+   * @param message 失败时抛出的错误文案；缺省使用带 key 的通用文案
+   */
+  async saveOrThrow(data: T, message?: string): Promise<void> {
+    const ok = await this.save(data)
+    if (!ok) {
+      throw new Error(message ?? `[TypedStorage] 数据写入失败（key="${this._key}"）`)
+    }
+  }
+
   /** 加载数据，不存在返回 null */
   async load(): Promise<T | null> {
     return this._storage.load<T>(this._key)

@@ -100,35 +100,20 @@
 </template>
 
 <script setup lang="ts">
-import type { S3Config, S3ConnectionProfile } from "@/utils/s3/types"
+import type { S3Config, S3ConnectionEditorModel, S3ConnectionProfile } from "@/utils/s3/types"
 import {
   DEFAULT_S3_CONFIG,
 } from "@/utils/s3/types"
 import {
-  normalizeS3UploadTimeoutSec,
   suggestS3ProfileName,
 } from "@/utils/s3/connections"
+import { configToDraft, draftToS3Config } from "@/utils/s3/profileDraft"
 import { computed, ref, watch } from "vue"
 import { Icon } from "@iconify/vue"
 import { getErrorMessage } from "@/utils/stringUtils"
 import Button from "@/components/Button.vue"
 import S3ConnectionEditor from "@/components/S3ConnectionEditor.vue"
 import Tag from "@/components/Tag.vue"
-
-interface EditorDraft {
-  profileId: string
-  profileName: string
-  endpoint: string
-  accessKey: string
-  secretKey: string
-  bucket: string
-  region: string
-  pathStyle: boolean
-  useSSL: boolean
-  allowSelfSigned?: boolean
-  prefix: string
-  uploadTimeoutSec: number | string
-}
 
 const props = defineProps<{
   config: S3Config | null
@@ -153,7 +138,7 @@ const isConnecting = ref(false)
 const lastTestResult = ref<{ success: boolean, message: string } | null>(null)
 const baseRevision = ref(props.revision)
 let hydrated = false
-const draft = ref<EditorDraft>({
+const draft = ref<S3ConnectionEditorModel>({
   ...DEFAULT_S3_CONFIG,
   profileId: props.profileId || "",
   profileName: "",
@@ -168,20 +153,10 @@ const connectionStatus = computed(() => {
 })
 
 function toConfig(): S3Config {
-  const timeout = normalizeS3UploadTimeoutSec(draft.value.uploadTimeoutSec)
-  draft.value.uploadTimeoutSec = timeout
-  return {
-    endpoint: draft.value.endpoint,
-    accessKey: draft.value.accessKey,
-    secretKey: draft.value.secretKey,
-    bucket: draft.value.bucket,
-    region: draft.value.region,
-    pathStyle: draft.value.pathStyle,
-    useSSL: draft.value.useSSL,
-    allowSelfSigned: draft.value.allowSelfSigned,
-    prefix: draft.value.prefix,
-    uploadTimeoutSec: timeout,
-  }
+  const config = draftToS3Config(draft.value)
+  // 与旧行为一致：把归一化后的超时写回草稿，表单显示与提交值保持同步
+  draft.value.uploadTimeoutSec = config.uploadTimeoutSec
+  return config
 }
 
 function syncFromProps(): void {
@@ -190,13 +165,11 @@ function syncFromProps(): void {
   }
   hydrated = true
   baseRevision.value = props.revision
-  draft.value = {
-    ...props.config,
-    allowSelfSigned: props.config.allowSelfSigned ?? true,
-    uploadTimeoutSec: normalizeS3UploadTimeoutSec(props.config.uploadTimeoutSec),
-    profileId: props.profileId || "",
-    profileName: props.profiles.find((item) => item.id === props.profileId)?.name || "",
-  }
+  draft.value = configToDraft(
+    props.config,
+    props.profileId || "",
+    props.profiles.find((item) => item.id === props.profileId)?.name || "",
+  )
 }
 
 watch(() => props.config, syncFromProps, { immediate: true })

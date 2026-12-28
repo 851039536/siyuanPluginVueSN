@@ -11,6 +11,7 @@ import {
   findSelectedS3Profile,
   toS3RuntimeConfig,
 } from "@/utils/s3/connections"
+import { toS3ConnectionPatch } from "@/utils/s3/profileDraft"
 import {
   getS3BackupInstance,
 } from "../instance"
@@ -120,22 +121,15 @@ export function useS3ConfigStorage(deps: S3ConfigStorageDeps) {
         }
         const result = await store.updateProfile({
           ...existing,
+          ...toS3ConnectionPatch(config),
           name: name?.trim() || existing.name,
-          endpoint: config.endpoint,
-          accessKey: config.accessKey,
-          secretKey: config.secretKey,
-          bucket: config.bucket,
-          region: config.region,
-          pathStyle: config.pathStyle,
-          useSSL: config.useSSL,
-          allowSelfSigned: config.allowSelfSigned,
         }, expected)
         if (!result.ok) {
           return { success: false, conflict: result.conflict, error: result.error || "conflict" }
         }
         savedProfile = result.profile
       } else {
-        const result = await store.createProfile(config, expected, name)
+        const result = await store.createProfile(toS3ConnectionPatch(config), expected, name)
         if (!result.ok) {
           return { success: false, conflict: result.conflict, error: result.error || "conflict" }
         }

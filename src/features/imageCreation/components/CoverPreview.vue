@@ -143,7 +143,7 @@
  * 封面预览面板：iframe 缩放预览 + 导出格式选择 + 复制/下载/全屏
  */
 import type { SelectOption } from "@/components/Select.vue"
-import type { CoverGenerationStatus, ExportFormat } from "../types"
+import type { CoverGenerationStatus } from "../types"
 import type { ImageCreationI18n } from "../types"
 import type { CoverCandidate } from "../types/storage"
 import type { CoverSettingsService } from "../composables/useCoverSettings"
@@ -169,6 +169,10 @@ import {
 } from "@/utils/domUtils"
 import { reportOperation } from "@/utils/operationLog"
 import type { OperationLogFact } from "@/utils/operationLog"
+import {
+  IMAGE_EXPORT_MIME,
+  imageExportExtension,
+} from "../utils/imageFileUtils"
 
 interface Props {
   visible: boolean
@@ -224,25 +228,13 @@ const candidateIframeStyle = computed(() => ({
   transformOrigin: "top left",
 }))
 
-const MIME_MAP: Record<ExportFormat, string> = {
-  png: "image/png",
-  jpeg: "image/jpeg",
-  webp: "image/webp",
-}
-
-/** 导出文件名后缀（jpeg → jpg） */
-function exportExtension(): string {
-  const fmt = settings.value.exportFormat
-  return fmt === "jpeg" ? "jpg" : fmt
-}
-
 /** 按当前格式构建导出 Blob（jpeg 带质量参数） */
 async function buildExportBlob(): Promise<Blob | null> {
   const canvas = await captureCoverCanvas()
   if (!canvas) return null
   const fmt = settings.value.exportFormat
   const quality = fmt === "jpeg" ? settings.value.jpegQuality : undefined
-  return canvasToBlob(canvas, MIME_MAP[fmt], quality)
+  return canvasToBlob(canvas, IMAGE_EXPORT_MIME[fmt], quality)
 }
 
 /** 封面导出动作的审计描述：只含格式与尺寸，不记封面正文/图片数据 */
@@ -251,7 +243,7 @@ function coverExportSpec(action: "cover.copy" | "cover.download", title: string)
     module: "imageCreation" as const,
     action,
     title,
-    target: `cover-${props.width}x${props.height}.${exportExtension()}`,
+    target: `cover-${props.width}x${props.height}.${imageExportExtension(settings.value.exportFormat)}`,
     facts: [
       { label: t.logFactFormat, value: settings.value.exportFormat.toUpperCase() },
     ] as OperationLogFact[],
@@ -387,7 +379,7 @@ async function copyCoverAsImage() {
       showMessage(t.msgCoverCopied, 2000, "info")
     } else {
       // 兜底：剪贴板不可用时降级为下载
-      triggerBlobDownload(blob, `cover-${props.width}x${props.height}-${Date.now()}.${exportExtension()}`)
+      triggerBlobDownload(blob, `cover-${props.width}x${props.height}-${Date.now()}.${imageExportExtension(settings.value.exportFormat)}`)
       showMessage(t.msgCopiedFallback, 2000, "info")
     }
     // 审计边界：封面已复制到剪贴板（或降级下载）后记一条
@@ -416,7 +408,7 @@ async function downloadCoverAsImage() {
       return
     }
 
-    triggerBlobDownload(blob, `cover-${props.width}x${props.height}-${Date.now()}.${exportExtension()}`)
+    triggerBlobDownload(blob, `cover-${props.width}x${props.height}-${Date.now()}.${imageExportExtension(settings.value.exportFormat)}`)
     showMessage(t.msgCoverDownloaded, 2000, "info")
     // 审计边界：封面图片已触发下载后记一条（文件名 + 格式）
     reportOperation(coverExportSpec("cover.download", t.downloadImage), {

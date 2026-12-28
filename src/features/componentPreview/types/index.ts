@@ -6,18 +6,13 @@
  * 2. 独立窗口：openWindow({tab}) 把同一页签移入浮动窗口，可随时移回（关闭浮动窗口）。
  */
 import type { Plugin } from "siyuan"
-import {
-  openTab,
-  openWindow,
-} from "siyuan"
-import type { Component } from "vue"
-import type { App } from "vue"
-import type { VNode } from "vue"
-import {
-  createApp,
-  h,
-} from "vue"
+import type { Component, VNode } from "vue"
 import { reportOperation } from "@/utils/operationLog"
+import {
+  createVueTabApp,
+  type TabAppHandle,
+  type TabOpenFloatingResult,
+} from "@/utils/vueAppHelper"
 import ComponentPreviewPanel from "../index.vue"
 
 // 组件尺寸档位类型与常量独立成文件（无 vue/plugin 依赖），此处统一转出保持对外入口一致
@@ -108,85 +103,43 @@ export const TAB_TYPE = "component-preview-tab"
 /** 只读预览动作的最小记录间隔（毫秒）：显式执行才记，并限制频率 */
 const PREVIEW_LOG_MIN_INTERVAL_MS = 10_000
 
-/** 自定义 Tab 模型实例的最小结构（init 回调的 this） */
-interface TabCustom {
-  element?: Element
-}
-
-/** 模块级重复注册防护：插件在每个渲染进程 onload 一次，多窗口场景下每个窗口只注册一次 */
-let tabRegistered = false
-
 /** Manager：管理自定义 Tab 模型与独立窗口生命周期 */
 export class PreviewManager {
   private plugin: Plugin
-  private app: App | null = null
-  private container: HTMLElement | null = null
+  private tab: TabAppHandle
   private readonly boundOpenHandler: () => void
   private lastPreviewLoggedAt = 0
+  /** 最近一次 openFloating 的结果（宿主回调写入，供操作日志区分成功/部分失败/失败） */
+  private lastFloatingResult: TabOpenFloatingResult | null = null
 
   constructor(plugin: Plugin) {
     this.plugin = plugin
     this.boundOpenHandler = () => {
       void this.open()
     }
-    this.registerTabModel()
+    this.tab = createVueTabApp(plugin, ComponentPreviewPanel, {
+      type: TAB_TYPE,
+      icon: "iconComponentPreview",
+      // 标题在每次打开时按当前 i18n 解析；缺失时回退中文
+      title: plugin => (plugin.i18n as any)?.componentPreview?.title || "组件预览",
+      props: plugin => ({
+        plugin,
+        i18n: (plugin.i18n as any)?.componentPreview || {},
+      }),
+      floatingWidth: 1160,
+      floatingHeight: 780,
+      onOpenTabError: (error) => {
+        console.error("[ComponentPreview] openTab failed:", error)
+      },
+      onOpenWindowError: (error) => {
+        console.error("[ComponentPreview] openWindow failed, tab stays in main window:", error)
+      },
+      onOpenFloatingResult: (result) => {
+        this.lastFloatingResult = result
+      },
+    })
     // 监听超级面板 action 派发的全局打开事件，destroy 时移除
     window.addEventListener("openComponentPreview", this.boundOpenHandler)
-  }
-
-  /** 注册自定义 Tab 模型（init 的 this 指向 Custom 实例，this.element 为挂载点） */
-  private registerTabModel() {
-    if (tabRegistered) return
-    tabRegistered = true
-
-    const self = this
-    const init = function (this: TabCustom) {
-      if (this.element) {
-        self.mountPanel(this.element as HTMLElement)
-      }
-    }
-    const destroy = () => {
-      self.unmountPanel()
-    }
-
-    this.plugin.addTab({
-      type: TAB_TYPE,
-      init: init as () => void,
-      destroy,
-    })
-  }
-
-  /** 挂载 Vue 面板到 Tab 容器（容器补全局基准字号类 + 全高，与 createVueDockApp 一致） */
-  private mountPanel(element: HTMLElement) {
-    this.unmountPanel()
-    const container = document.createElement("div")
-    container.classList.add("vp-dock-root")
-    container.style.height = "100%"
-    container.style.overflow = "hidden"
-    this.container = container
-    element.appendChild(container)
-    this.app = createApp({
-      setup: () => () => h(ComponentPreviewPanel as any, this.buildProps()),
-    })
-    this.app.mount(container)
-  }
-
-  private buildProps(): Record<string, any> {
-    return {
-      plugin: this.plugin,
-      i18n: (this.plugin.i18n as any)?.componentPreview || {},
-    }
-  }
-
-  private unmountPanel() {
-    if (this.app) {
-      this.app.unmount()
-      this.app = null
-    }
-    if (this.container) {
-      this.container.remove()
-      this.container = null
-    }
   }
 
   /** 读取 componentPreview 分片中的日志文案（缺失时回退中文常量） */
@@ -232,7 +185,7 @@ export class PreviewManager {
    */
   public async open() {
     const startedAt = Date.now()
-    const tab = await this.openTabInMainWindow()
+    const tab = await this.tab.open()
     if (tab) {
       this.reportPreview("success", startedAt, "main")
     } else {
@@ -243,47 +196,23 @@ export class PreviewManager {
   /** 打开组件预览（独立浮动窗口）：先创建/聚焦主窗口页签，再移入浮动窗口 */
   public async openFloating() {
     const startedAt = Date.now()
-    const tab = await this.openTabInMainWindow()
-    if (!tab) {
-      this.reportPreview("failed", startedAt, "floating", this.previewLogText("logOpenFailed", "打开组件预览失败"))
+    this.lastFloatingResult = null
+    await this.tab.openFloating()
+    if (this.lastFloatingResult === "window-failed") {
+      // 页签已创建但移入浮动窗口失败：保留主窗口页签，记为部分成功
+      this.reportPreview("partial", startedAt, "floating", this.previewLogText("logOpenFailed", "打开组件预览失败"))
       return
     }
-    try {
-      openWindow({
-        width: 1160,
-        height: 780,
-        tab,
-      })
-    } catch (error) {
-      console.error("[ComponentPreview] openWindow failed, tab stays in main window:", error)
-      this.reportPreview("partial", startedAt, "floating", this.previewLogText("logOpenFailed", "打开组件预览失败"))
+    if (this.lastFloatingResult !== "opened") {
+      this.reportPreview("failed", startedAt, "floating", this.previewLogText("logOpenFailed", "打开组件预览失败"))
       return
     }
     this.reportPreview("success", startedAt, "floating")
   }
 
-  /** 在主窗口创建/聚焦页签，返回 Tab（供移入浮动窗口）；失败返回 null */
-  private async openTabInMainWindow() {
-    try {
-      const title = (this.plugin.i18n as any)?.componentPreview?.title || "组件预览"
-      return await openTab({
-        app: this.plugin.app,
-        custom: {
-          id: `${this.plugin.name}${TAB_TYPE}`,
-          icon: "iconComponentPreview",
-          title,
-        },
-        position: "right",
-      })
-    } catch (error) {
-      console.error("[ComponentPreview] openTab failed:", error)
-      return null
-    }
-  }
-
   public destroy() {
     window.removeEventListener("openComponentPreview", this.boundOpenHandler)
-    this.unmountPanel()
+    this.tab.unmount()
   }
 }
 

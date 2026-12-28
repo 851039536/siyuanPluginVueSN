@@ -44,9 +44,11 @@ import {
   buildCodePreviewInlineStyle,
   buildCopyHtml,
   buildRandomCandidateParams,
-  CODE_IMAGE_MIME,
-  codeImageExtension,
 } from "../utils/codeImageUtils"
+import {
+  IMAGE_EXPORT_MIME,
+  imageExportExtension,
+} from "../utils/imageFileUtils"
 import {
   applyCodeImagePrefs,
   DEFAULT_CODE_IMAGE_SETTINGS,
@@ -229,7 +231,7 @@ export function useCodeImageGenerator(i18n: ImageCreationI18n, settingsService: 
   }
 
   const createFilename = (): string =>
-    `${state.contentType === "code" ? `code-${state.selectedLanguage}` : "text"}-${Date.now()}.${codeImageExtension(state.exportFormat)}`
+    `${state.contentType === "code" ? `code-${state.selectedLanguage}` : "text"}-${Date.now()}.${imageExportExtension(state.exportFormat)}`
 
   const generateBlob = async (): Promise<Blob> => {
     // 背景图存在但会话缓存缺失（预载失败）时，生成前尝试补载一次
@@ -243,7 +245,7 @@ export function useCodeImageGenerator(i18n: ImageCreationI18n, settingsService: 
     const canvas = await generateCanvas()
     return canvasToBlob(
       canvas,
-      CODE_IMAGE_MIME[state.exportFormat],
+      IMAGE_EXPORT_MIME[state.exportFormat],
       state.exportFormat === "jpeg" ? state.jpegQuality : undefined,
     )
   }

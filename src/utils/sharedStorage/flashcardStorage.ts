@@ -4,6 +4,7 @@
  */
 import type { Plugin } from "siyuan"
 import { PluginStorage } from "@/utils/pluginStorage"
+import { createSerialQueue } from "@/utils/serialQueue"
 
 // ========================================
 // 数据模型
@@ -59,7 +60,7 @@ export class FlashcardStorage {
   private storage: PluginStorage
   private readonly SETTINGS_KEY = "flashcard-typing-settings"
   /** 读-改-写串行队列：并发自增/标记/删除会互相覆盖整份数组，必须依次执行 */
-  private writeQueue: Promise<unknown> = Promise.resolve()
+  private readonly writeQueue = createSerialQueue()
 
   static readonly DEFAULT_SETTINGS: TypingSettings = {
     sessionSize: 10,
@@ -70,12 +71,6 @@ export class FlashcardStorage {
 
   constructor(plugin: Plugin) {
     this.storage = new PluginStorage(plugin)
-  }
-
-  private runExclusive<T>(task: () => Promise<T>): Promise<T> {
-    const run = this.writeQueue.then(task, task)
-    this.writeQueue = run.catch(() => undefined)
-    return run
   }
 
   /** 读取原始卡片列表（读取失败时抛错，不把异常伪装成空列表） */
@@ -127,7 +122,7 @@ export class FlashcardStorage {
 
   /** 创建新卡片 */
   async createCard(data: CreateFlashcardDTO): Promise<Flashcard> {
-    return this.runExclusive(async () => {
+    return this.writeQueue.runExclusive(async () => {
       const cards = await this.readRaw()
       if (cards.some((card) => card.title === data.title)) {
         throw new Error(ERR_TITLE_EXISTS)
@@ -153,7 +148,7 @@ export class FlashcardStorage {
 
   /** 更新现有卡片 */
   async updateCard(id: string, data: UpdateFlashcardDTO): Promise<boolean> {
-    return this.runExclusive(async () => {
+    return this.writeQueue.runExclusive(async () => {
       const cards = await this.readRaw()
       const index = cards.findIndex((card) => card.id === id)
 
@@ -182,7 +177,7 @@ export class FlashcardStorage {
 
   /** 删除卡片 */
   async deleteCard(id: string): Promise<boolean> {
-    return this.runExclusive(async () => {
+    return this.writeQueue.runExclusive(async () => {
       const cards = await this.readRaw()
       const filteredCards = cards.filter((card) => card.id !== id)
 
@@ -215,7 +210,7 @@ export class FlashcardStorage {
 
   /** 增加卡片练习次数 */
   async incrementPracticeCount(id: string): Promise<boolean> {
-    return this.runExclusive(async () => {
+    return this.writeQueue.runExclusive(async () => {
       const cards = await this.readRaw()
       const index = cards.findIndex((card) => card.id === id)
 

@@ -11,6 +11,7 @@ import type {
   StatusBarStorage,
 } from "../types/storage"
 import { type OperationLogSpec, reportOperation } from "@/utils/operationLog"
+import { createSerialQueue } from "@/utils/serialQueue"
 import { ref } from "vue"
 
 /** 操作结果：空串表示成功；否则为 i18n 键（由调用方翻译，避免此处硬编码文案） */
@@ -82,12 +83,7 @@ export function useFeatureCategories(
   }
 
   // 写队列：读-改-写必须串行，避免并发保存互相覆盖
-  let writeQueue: Promise<unknown> = Promise.resolve()
-  const runExclusive = <T>(task: () => Promise<T>): Promise<T> => {
-    const run = writeQueue.then(task, task)
-    writeQueue = run.catch(() => undefined)
-    return run
-  }
+  const { runExclusive } = createSerialQueue()
 
   // 启动时异步加载：先加载分类列表，再加载归属映射并按有效分类过滤悬挂引用
   // （存储损坏/外部篡改可能残留指向已不存在分类的 id，导致 badge 常亮但无对应 Tab）

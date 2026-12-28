@@ -63,12 +63,6 @@ export const DEFAULT_COVER_SETTINGS: CoverSettings = {
   jpegQuality: 0.9,
 }
 
-/** Logo 允许的文件扩展名（上传校验） */
-export const LOGO_ALLOWED_EXTENSIONS = ["png", "jpg", "jpeg", "webp"] as const
-
-/** 背景图允许的文件扩展名（上传校验） */
-export const BG_IMAGE_ALLOWED_EXTENSIONS = ["png", "jpg", "jpeg", "webp"] as const
-
 /** 深拷贝偏好设置（默认值/合并/候选变体使用，避免嵌套对象共享引用） */
 export function cloneCoverSettings(s: CoverSettings): CoverSettings {
   return {

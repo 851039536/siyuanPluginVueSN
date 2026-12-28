@@ -15,6 +15,7 @@ import {
 } from "./index"
 import { Plugin } from "siyuan"
 import { PluginStorage } from "@/utils/pluginStorage"
+import { createSerialQueue } from "@/utils/serialQueue"
 import { TypedStorage } from "@/utils/typedStorage"
 
 /** 一次性迁移标记值：从 0 起，递增代表新的迁移版本 */
@@ -32,7 +33,7 @@ export class PromptsStorage {
   private readonly migration: TypedStorage<number>
 
   /** 写队列：保证「读-改-写」不被并发操作交错覆盖（AGENTS.md 存储规范） */
-  private writeQueue: Promise<unknown> = Promise.resolve()
+  private readonly writeQueue = createSerialQueue()
 
   constructor(plugin: Plugin) {
     this._storage = new PluginStorage(plugin)
@@ -50,22 +51,17 @@ export class PromptsStorage {
    * 供 composable 把「改内存 → 落盘」作为一个不可交错的原子任务。
    */
   runExclusive<T>(task: () => Promise<T>): Promise<T> {
-    const run = this.writeQueue.then(task, task)
-    this.writeQueue = run.catch(() => undefined)
-    return run
+    return this.writeQueue.runExclusive(task)
   }
 
   /**
    * 写入并在失败时抛错。
    * 根因：PluginStorage.save() 失败仅 return false（不抛），直接 await 会让调用方误判为成功。
-   * 这是 prompts 侧局部封装，不改公共工具语义（全库 100+ 调用点依赖返回 boolean）。
+   * 委托 TypedStorage.saveOrThrow，并保留 prompts 既有报错文案与局部包装方法。
    */
   async persistOrThrow<T>(slot: TypedStorage<T>, data: T): Promise<void> {
-    const ok = await slot.save(data)
-    if (!ok) {
-      // PluginStorage.save 内部已 console.error 打印具体 key，这里抛错供上层回滚与提示
-      throw new Error("[prompts] 数据写入失败")
-    }
+    // PluginStorage.save 内部已 console.error 打印具体 key，这里抛错供上层回滚与提示
+    await slot.saveOrThrow(data, "[prompts] 数据写入失败")
   }
 
   /**

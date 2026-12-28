@@ -10,6 +10,7 @@ import {
   type CodeBlockSettings,
   type DocCountSettings,
   type DocumentFontSettings,
+  type GeneralSettingsStorage,
   type HeadingSettings,
   type HighlightSettings,
   type ListStyleSettings,
@@ -49,6 +50,51 @@ export const GENERAL_SETTING_MODULE_IDS: readonly GeneralSettingModuleId[] = [
   "docCount",
   "highlight",
 ]
+
+/** 通用设置模块与其持久化槽位的唯一映射；读写都从这里查表，不再维护两份 switch。 */
+export interface GeneralSettingSlotIO {
+  load: () => Promise<unknown>
+  save: (value: unknown) => Promise<boolean>
+}
+
+export function getGeneralSettingSlots(
+  storage: GeneralSettingsStorage,
+): Record<GeneralSettingModuleId, GeneralSettingSlotIO> {
+  return {
+    documentFont: {
+      load: () => storage.documentFont.load(),
+      save: value => storage.documentFont.save(value as DocumentFontSettings),
+    },
+    codeblock: {
+      load: () => storage.codeblock.load(),
+      save: value => storage.codeblock.save(value as CodeBlockSettings),
+    },
+    heading: {
+      load: () => storage.heading.load(),
+      save: value => storage.heading.save(value as HeadingSettings),
+    },
+    listStyle: {
+      load: () => storage.listStyle.load(),
+      save: value => storage.listStyle.save(value as ListStyleSettings),
+    },
+    tableStyle: {
+      load: () => storage.tableStyle.load(),
+      save: value => storage.tableStyle.save(value as TableStyleSettings),
+    },
+    tabPin: {
+      load: () => storage.tabPin.load(),
+      save: value => storage.tabPin.save(value as TabPinSettings),
+    },
+    docCount: {
+      load: () => storage.docCount.load(),
+      save: value => storage.docCount.save(value as DocCountSettings),
+    },
+    highlight: {
+      load: () => storage.highlight.load(),
+      save: value => storage.highlight.save(value as HighlightSettings),
+    },
+  }
+}
 
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)

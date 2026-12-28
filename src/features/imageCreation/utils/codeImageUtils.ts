@@ -1,29 +1,15 @@
 /**
- * 代码图片纯工具函数：预览内联样式 / 背景层样式 / 导出映射 / 复制 HTML / 随机候选
+ * 代码图片纯工具函数：预览内联样式 / 背景层样式 / 复制 HTML / 随机候选
+ * 导出 MIME 与扩展名真源见 utils/imageFileUtils.ts（与封面共用）
  */
 import type { CSSProperties } from "vue"
-import type {
-  CodeImageState,
-  ExportFormat,
-} from "../types"
+import type { CodeImageState } from "../types"
 import {
   CODE_FONT_OPTIONS,
   CODE_STYLE_IDS,
   TEXT_STYLE_IDS,
 } from "../types"
 import { HLJS_THEMES } from "./hljsThemes"
-
-/** 导出 MIME 映射 */
-export const CODE_IMAGE_MIME: Record<ExportFormat, string> = {
-  png: "image/png",
-  jpeg: "image/jpeg",
-  webp: "image/webp",
-}
-
-/** 导出文件扩展名（jpeg → jpg） */
-export function codeImageExtension(format: ExportFormat): string {
-  return format === "jpeg" ? "jpg" : format
-}
 
 /** 预览容器内联样式（背景由 .bg-layer 承载，容器背景透明） */
 export function buildCodePreviewInlineStyle(p: CodeImageState): CSSProperties {

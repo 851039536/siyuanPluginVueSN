@@ -4,6 +4,7 @@
  */
 import type { Ref } from "vue"
 import { nextTick, ref, watch } from "vue"
+import { createSerialQueue } from "@/utils/serialQueue"
 import type { TypedStorage } from "@/utils/typedStorage"
 
 interface Options<T> {
@@ -24,7 +25,7 @@ export function usePersistedRef<T>(slot: TypedStorage<T>, opts: Options<T>) {
   // 首次加载完成前跳过持久化，避免加载回填（或加载失败置空）触发回写覆盖存储
   let loaded = false
   /** 串行写队列：watch 自动回写与显式保存共享，避免并发覆盖 */
-  let writeQueue: Promise<unknown> = Promise.resolve()
+  const writeQueue = createSerialQueue()
   /** 最近一次确认写入的值：显式保存后回写同值状态时不再重复保存 */
   let lastSaved = ""
 
@@ -33,10 +34,9 @@ export function usePersistedRef<T>(slot: TypedStorage<T>, opts: Options<T>) {
   }
 
   function enqueueSave(value: T): Promise<boolean> {
-    const task = writeQueue.then(async () => {
+    return writeQueue.runExclusive(async () => {
       try {
-        const saved = await slot.save(value)
-        if (!saved) throw new Error("storage.save returned false")
+        await slot.saveOrThrow(value, "storage.save returned false")
         lastSaved = serialize(value)
         return true
       } catch (e) {
@@ -45,8 +45,6 @@ export function usePersistedRef<T>(slot: TypedStorage<T>, opts: Options<T>) {
         return false
       }
     })
-    writeQueue = task.then(() => undefined, () => undefined)
-    return task
   }
 
   async function load() {

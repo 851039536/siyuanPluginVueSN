@@ -55,6 +55,31 @@ export interface S3Config extends S3ConnectionConfig {
   uploadTimeoutSec: number
 }
 
+// ========== 连接档案编辑器草稿 ==========
+
+/**
+ * 共享连接编辑器（`S3ConnectionEditor.vue`）的 `v-model` 草稿。
+ *
+ * 复用同一组字段承载「共享连接档案 + 各功能自己的目录范围/超时」：
+ * `profileId` / `profileName` 标识正在编辑的档案，其余连接字段是档案内容；
+ * `prefix` 与 `uploadTimeoutSec` 属于功能自身，不随档案保存。
+ * `uploadTimeoutSec` 允许字符串，因为输入框编辑过程中可能是空串或非法值，提交时归一化。
+ */
+export interface S3ConnectionEditorModel {
+  profileId: string
+  profileName: string
+  endpoint: string
+  accessKey: string
+  secretKey: string
+  bucket: string
+  region: string
+  pathStyle: boolean
+  useSSL: boolean
+  allowSelfSigned?: boolean
+  prefix: string
+  uploadTimeoutSec: number | string
+}
+
 // ========== S3 文件信息接口 ==========
 
 export interface S3FileInfo {

@@ -53,16 +53,6 @@ const LOGO_POSITION_CSS: Record<LogoPosition, string> = {
   bottomRight: "bottom: 16px; right: 16px;",
 }
 
-/** Blob → dataURL（Logo 内嵌封面 HTML 用） */
-export function fileToDataUrl(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(reader.result as string)
-    reader.onerror = () => reject(reader.error ?? new Error("FileReader failed"))
-    reader.readAsDataURL(blob)
-  })
-}
-
 /** 生成随机和谐色板（用于全自动封面的随机组合变体） */
 export function randomCoverColors(): { bg: string, titleColor: string, accent: string } {
   const hue = Math.floor(Math.random() * 360)

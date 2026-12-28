@@ -1,5 +1,4 @@
 import type { Plugin } from "siyuan"
-import type { App } from "vue"
 /**
  * Everything本地搜索功能 - 类型定义 + 独立窗口 Manager
  * 承载方案（纯官方 API，双形态）：overlay 弹窗（index.vue Teleport）+ 独立窗口（addTab + openWindow）
@@ -7,13 +6,9 @@ import type { App } from "vue"
 import type { EverythingSearchOptions, EverythingSearchResult } from "../api"
 import type { SizeUnit } from "../utils"
 import {
-  openTab,
-  openWindow,
-} from "siyuan"
-import {
-  createApp,
-  h,
-} from "vue"
+  createVueTabApp,
+  type TabAppHandle,
+} from "@/utils/vueAppHelper"
 import EverythingSearchPanel from "../index.vue"
 import { log } from "../log"
 
@@ -65,113 +60,39 @@ export interface SearchState {
 /** Everything 搜索自定义页签类型 */
 export const EVERYTHING_SEARCH_TAB_TYPE = "everything-search-tab"
 
-/** 自定义 Tab 模型实例的最小结构（init 回调的 this） */
-interface TabCustom {
-  element?: Element
-}
-
-/** 模块级重复注册防护：多窗口场景下每个渲染进程只注册一次 */
-let tabRegistered = false
-
 /**
  * Manager：管理 Everything 搜索自定义页签与独立窗口生命周期。
  * 打开独立窗口：先创建/聚焦主窗口页签（openTab），再移入浮动窗口（openWindow），
  * 关闭浮动窗口时思源会自动把页签移回主窗口，无需反向操作。
  */
 export class EverythingSearchManager {
-  private plugin: Plugin
-  private app: App | null = null
-  private container: HTMLElement | null = null
+  private tab: TabAppHandle
 
   constructor(plugin: Plugin) {
-    this.plugin = plugin
-    this.registerTabModel()
-  }
-
-  /** 注册自定义 Tab 模型（init 的 this 指向 Custom 实例，this.element 为挂载点） */
-  private registerTabModel() {
-    if (tabRegistered) return
-    tabRegistered = true
-
-    const init = (custom: TabCustom) => {
-      if (custom.element) {
-        this.mountPanel(custom.element as HTMLElement)
-      }
-    }
-    const destroy = () => {
-      this.unmountPanel()
-    }
-
-    this.plugin.addTab({
+    this.tab = createVueTabApp(plugin, EverythingSearchPanel, {
       type: EVERYTHING_SEARCH_TAB_TYPE,
-      init: init as () => void,
-      destroy,
-    })
-  }
-
-  /** 挂载 Vue 面板到 Tab 容器（容器补全局基准字号类 + 全高，与 createVueDockApp 一致） */
-  private mountPanel(element: HTMLElement) {
-    this.unmountPanel()
-    const container = document.createElement("div")
-    container.classList.add("vp-dock-root")
-    container.style.height = "100%"
-    container.style.overflow = "hidden"
-    this.container = container
-    element.appendChild(container)
-    this.app = createApp({
+      icon: "iconEverythingSearch",
+      // 标题取 i18n；缺失时回落品牌名（专有名词，不翻译）
+      title: plugin => (plugin.i18n as any)?.everythingSearch?.title || "Everything",
       // 页签模式恒可见；props 形状与 index.vue 的 Props 对齐
-      setup: () => () => h(EverythingSearchPanel as any, { visible: true, mode: "tab" }),
+      props: () => ({ visible: true, mode: "tab" }),
+      floatingWidth: 1080,
+      floatingHeight: 760,
+      onOpenTabError: (error) => {
+        log.error("创建 Everything 搜索页签失败", error)
+      },
+      onOpenWindowError: (error) => {
+        log.error("打开浮动窗口失败，页签保留在主窗口", error)
+      },
     })
-    this.app.mount(container)
-  }
-
-  private unmountPanel() {
-    if (this.app) {
-      this.app.unmount()
-      this.app = null
-    }
-    if (this.container) {
-      this.container.remove()
-      this.container = null
-    }
   }
 
   /** 打开 Everything 搜索（独立浮动窗口）：先创建/聚焦主窗口页签，再移入浮动窗口 */
   public async openFloating() {
-    const tab = await this.openTabInMainWindow()
-    if (!tab) return
-    try {
-      openWindow({
-        width: 1080,
-        height: 760,
-        tab,
-      })
-    } catch (error) {
-      log.error("打开浮动窗口失败，页签保留在主窗口", error)
-    }
-  }
-
-  /** 在主窗口创建/聚焦 Everything 搜索页签，返回 Tab（供移入浮动窗口）；失败返回 null */
-  private async openTabInMainWindow() {
-    try {
-      // 标题取 i18n；缺失时回落品牌名（专有名词，不翻译）
-      const title = (this.plugin.i18n as any)?.everythingSearch?.title || "Everything"
-      return await openTab({
-        app: this.plugin.app,
-        custom: {
-          id: `${this.plugin.name}${EVERYTHING_SEARCH_TAB_TYPE}`,
-          icon: "iconEverythingSearch",
-          title,
-        },
-        position: "right",
-      })
-    } catch (error) {
-      log.error("创建 Everything 搜索页签失败", error)
-      return null
-    }
+    await this.tab.openFloating()
   }
 
   public destroy() {
-    this.unmountPanel()
+    this.tab.unmount()
   }
 }

@@ -11,6 +11,7 @@ import type {
   CleanHistoryStats,
 } from "../types"
 import { PluginStorage } from "@/utils/pluginStorage"
+import { createSerialQueue } from "@/utils/serialQueue"
 import { TypedStorage } from "@/utils/typedStorage"
 import { log } from "../log"
 
@@ -23,7 +24,7 @@ const MAX_HISTORY_ROWS = 500
 export class CacheCleanHistoryStorage {
   private readonly history: TypedStorage<CleanHistoryRecord[]>
   /** 写队列：避免并发 record 相互覆盖 */
-  private writeQueue: Promise<unknown> = Promise.resolve()
+  private readonly writeQueue = createSerialQueue()
   private closed = false
 
   constructor(plugin: Plugin) {
@@ -32,13 +33,6 @@ export class CacheCleanHistoryStorage {
       STORAGE_KEY,
       [] as CleanHistoryRecord[],
     )
-  }
-
-  /** 串行执行一次写操作（前一次失败不影响后续） */
-  private runExclusive<T>(task: () => Promise<T>): Promise<T> {
-    const run = this.writeQueue.then(task, task)
-    this.writeQueue = run.catch(() => undefined)
-    return run
   }
 
   /** 读取历史（按时间倒序；不存在的键返回空数组） */
@@ -59,14 +53,13 @@ export class CacheCleanHistoryStorage {
   async record(data: Omit<CleanHistoryRecord, "cleanedAt">): Promise<boolean> {
     if (this.closed) return false
     try {
-      return await this.runExclusive(async () => {
+      return await this.writeQueue.runExclusive(async () => {
         const list = await this.loadAll()
         list.unshift({ cleanedAt: Date.now(), ...data })
         if (list.length > MAX_HISTORY_ROWS) {
           list.length = MAX_HISTORY_ROWS
         }
-        const ok = await this.history.save(list)
-        if (!ok) throw new Error("save failed")
+        await this.history.saveOrThrow(list, "save failed")
         return true
       })
     } catch (error) {

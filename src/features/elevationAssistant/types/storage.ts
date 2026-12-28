@@ -6,6 +6,7 @@
 import type { Plugin } from "siyuan"
 import type { ElevationTool } from "./index"
 import { PluginStorage } from "@/utils/pluginStorage"
+import { createSerialQueue } from "@/utils/serialQueue"
 import { TypedStorage } from "@/utils/typedStorage"
 import { sanitizeTools } from "../utils/tools"
 
@@ -13,7 +14,7 @@ const TOOLS_KEY = "elevation-assistant-tools"
 
 export class ElevationAssistantStorage {
   private readonly tools: TypedStorage<ElevationTool[]>
-  private writeQueue: Promise<unknown> = Promise.resolve()
+  private readonly writeQueue = createSerialQueue()
 
   constructor(plugin: Plugin) {
     this.tools = new TypedStorage<ElevationTool[]>(
@@ -32,11 +33,6 @@ export class ElevationAssistantStorage {
   /** 串行整份写盘（工具数量有上限，整份重写的放大可接受） */
   async saveTools(tools: readonly ElevationTool[]): Promise<boolean> {
     const next = sanitizeTools(tools)
-    const run = this.writeQueue.then(
-      () => this.tools.save(next),
-      () => this.tools.save(next),
-    )
-    this.writeQueue = run.catch(() => undefined)
-    return run
+    return this.writeQueue.runExclusive(() => this.tools.save(next))
   }
 }

@@ -9,6 +9,7 @@ import type {
   QuickNoteSettings,
 } from "./index"
 import { PluginStorage } from "@/utils/pluginStorage"
+import { createSerialQueue } from "@/utils/serialQueue"
 import { TypedStorage } from "@/utils/typedStorage"
 import { pruneAppData } from "../pureUtils"
 
@@ -36,19 +37,12 @@ export class QuickNoteStorage {
   /** 功能设置（弹窗位置等） */
   readonly settings: TypedStorage<QuickNoteSettings>
   /** 统一数据槽写盘队列：三个 composable 的全部读改写串行执行 */
-  private writeQueue: Promise<unknown> = Promise.resolve()
+  private readonly writeQueue = createSerialQueue()
 
   constructor(plugin: Plugin) {
     const storage = new PluginStorage(plugin)
     this.data = new TypedStorage(storage, "quick-note-data", DEFAULT_QUICK_NOTE_DATA)
     this.settings = new TypedStorage(storage, "quick-note-settings", DEFAULT_QUICK_NOTE_SETTINGS)
-  }
-
-  /** 串行执行一段读改写任务（前序失败不阻塞后续） */
-  private runExclusive<T>(task: () => Promise<T>): Promise<T> {
-    const run = this.writeQueue.then(task, task)
-    this.writeQueue = run.catch(() => undefined)
-    return run
   }
 
   /**
@@ -57,13 +51,11 @@ export class QuickNoteStorage {
    * 读取与裁剪写入在同一把串行锁内完成，避免裁剪结果覆盖并发写。
    */
   async loadAll(): Promise<AppData> {
-    return this.runExclusive(async () => {
+    return this.writeQueue.runExclusive(async () => {
       const current = await this.data.loadOrDefault()
       const pruned = pruneAppData(current, Date.now())
       if (pruned === current) return current
-      if (!(await this.data.save(pruned))) {
-        throw new Error("quick-note-data 保存失败")
-      }
+      await this.data.saveOrThrow(pruned, "quick-note-data 保存失败")
       return pruned
     })
   }
@@ -73,13 +65,11 @@ export class QuickNoteStorage {
    * build 返回 null 表示无需写盘；save 失败抛出异常，供调用方统一提示
    */
   mutate(build: (current: AppData) => AppData | null): Promise<void> {
-    return this.runExclusive(async () => {
+    return this.writeQueue.runExclusive(async () => {
       const current = await this.data.loadOrDefault()
       const next = build(current)
       if (next === null) return
-      if (!(await this.data.save(next))) {
-        throw new Error("quick-note-data 保存失败")
-      }
+      await this.data.saveOrThrow(next, "quick-note-data 保存失败")
     })
   }
 }

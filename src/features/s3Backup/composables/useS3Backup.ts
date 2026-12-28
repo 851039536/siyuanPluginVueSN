@@ -16,10 +16,8 @@ import {
   ref,
 } from "vue"
 import { summarizeS3ErrorText } from "@/utils/s3/errorText"
-import {
-  composeS3TestMessage,
-  S3Client,
-} from "@/utils/s3/s3Client"
+import { S3Client } from "@/utils/s3/s3Client"
+import { testS3Connection } from "@/utils/s3/profileActions"
 import { uploadFileSmart as uploadFileSmartShared } from "@/utils/s3/s3Multipart"
 import { getErrorMessage } from "@/utils/stringUtils"
 import { DEFAULT_S3_CONFIG } from "../types"
@@ -105,13 +103,8 @@ export function useS3Backup(options: {
     const cfg = config || s3Config.value
 
     try {
-      const client = new S3Client(cfg)
-      // 共享层只返回结果码，展示文案在此按本功能 i18n 组装（避免英文界面混入中文）
-      const result = await client.testConnection()
-      return {
-        success: result.success,
-        message: composeS3TestMessage(result, testTexts()),
-      }
+      // 共享层只返回结果码，展示文案由 helper 按本功能 i18n 模板组装（避免英文界面混入中文）
+      return await testS3Connection(cfg, testTexts())
     } catch (err: unknown) {
       return {
         success: false,

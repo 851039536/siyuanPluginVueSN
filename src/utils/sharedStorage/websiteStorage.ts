@@ -10,6 +10,7 @@
  */
 import type { Plugin } from "siyuan"
 import { PluginStorage } from "@/utils/pluginStorage"
+import { createSerialQueue } from "@/utils/serialQueue"
 import { TypedStorage } from "@/utils/typedStorage"
 
 // ========================================
@@ -116,19 +117,12 @@ export class WebsiteNavigationStorage {
   readonly categories: TypedStorage<WebsiteCategory[]>
 
   /** 写队列：保证「读-改-写」不被并发操作交错覆盖 */
-  private writeQueue: Promise<unknown> = Promise.resolve()
+  private readonly writeQueue = createSerialQueue()
 
   constructor(plugin: Plugin) {
     const storage = new PluginStorage(plugin)
     this.entries = new TypedStorage(storage, STORAGE_KEYS.ENTRIES, [] as WebsiteEntry[])
     this.categories = new TypedStorage(storage, STORAGE_KEYS.CATEGORIES, DEFAULT_CATEGORIES)
-  }
-
-  /** 串行执行一次写操作（前一次失败不影响后续） */
-  private runExclusive<T>(task: () => Promise<T>): Promise<T> {
-    const run = this.writeQueue.then(task, task)
-    this.writeQueue = run.catch(() => undefined)
-    return run
   }
 
   async getAllEntries(): Promise<WebsiteEntry[]> {
@@ -152,19 +146,16 @@ export class WebsiteNavigationStorage {
       updatedAt: now,
     }
 
-    return this.runExclusive(async () => {
+    return this.writeQueue.runExclusive(async () => {
       const entries = await this.getAllEntries()
       entries.push(entry)
-      const saved = await this.entries.save(entries)
-      if (!saved) {
-        throw new Error("Failed to save website entries")
-      }
+      await this.entries.saveOrThrow(entries, "Failed to save website entries")
       return entry
     })
   }
 
   async updateEntry(id: string, data: UpdateWebsiteDTO): Promise<WebsiteEntry | null> {
-    return this.runExclusive(async () => {
+    return this.writeQueue.runExclusive(async () => {
       const entries = await this.getAllEntries()
       const index = entries.findIndex((e) => e.id === id)
       if (index === -1) return null
@@ -182,31 +173,25 @@ export class WebsiteNavigationStorage {
       }
       entries[index] = updated
 
-      const saved = await this.entries.save(entries)
-      if (!saved) {
-        throw new Error("Failed to save website entries")
-      }
+      await this.entries.saveOrThrow(entries, "Failed to save website entries")
       return updated
     })
   }
 
   async deleteEntry(id: string): Promise<boolean> {
-    return this.runExclusive(async () => {
+    return this.writeQueue.runExclusive(async () => {
       const entries = await this.getAllEntries()
       const filtered = entries.filter((e) => e.id !== id)
       if (filtered.length === entries.length) return false
 
-      const saved = await this.entries.save(filtered)
-      if (!saved) {
-        throw new Error("Failed to save website entries")
-      }
+      await this.entries.saveOrThrow(filtered, "Failed to save website entries")
       return true
     })
   }
 
   /** 整体覆盖分类（调用方总是传完整列表） */
   async saveCategories(categories: WebsiteCategory[]): Promise<boolean> {
-    return this.runExclusive(() => this.categories.save(categories))
+    return this.writeQueue.runExclusive(() => this.categories.save(categories))
   }
 }
 

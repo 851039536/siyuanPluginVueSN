@@ -284,35 +284,4 @@ export class GeneralSettingsStorage {
     return css
   }
 
-  /** 加载标题设置（带 colors/fontSizes 深层合并） */
-  async loadHeadingOrDefault(): Promise<HeadingSettings> {
-    const data = await this.heading.load()
-    if (!data) return { ...DEFAULT_HEADING_SETTINGS }
-    return {
-      ...DEFAULT_HEADING_SETTINGS,
-      ...data,
-      colors: {
-        ...DEFAULT_HEADING_SETTINGS.colors,
-        ...data.colors,
-      },
-      fontSizes: {
-        ...DEFAULT_HEADING_SETTINGS.fontSizes,
-        ...data.fontSizes,
-      },
-    }
-  }
-
-  async clearAllSettings(): Promise<void> {
-    await Promise.all([
-      this.codeblock.remove(),
-      this.heading.remove(),
-      this.highlight.remove(),
-      this.documentFont.remove(),
-      this.tableStyle.remove(),
-      this.listStyle.remove(),
-      this.docCount.remove(),
-      this.tabPin.remove(),
-      // 注意：global-password 归 pageLock 所有，恢复通用设置默认值时不得删除
-    ])
-  }
 }

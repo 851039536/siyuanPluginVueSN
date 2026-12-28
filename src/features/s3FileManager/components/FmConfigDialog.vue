@@ -62,18 +62,16 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from "vue"
-import type { S3Config } from "@/utils/s3/types"
-import type { S3ConnectionProfile } from "@/utils/s3/types"
+import type { S3Config, S3ConnectionEditorModel, S3ConnectionProfile } from "@/utils/s3/types"
 import { DEFAULT_S3_CONFIG } from "@/utils/s3/types"
 import type { S3ConnectionScope } from "@/utils/s3/connections"
 import {
   EMPTY_S3_SCOPE,
   findSelectedS3Profile,
-  normalizeS3UploadTimeoutSec,
   suggestS3ProfileName,
 } from "@/utils/s3/connections"
-import { S3Client, composeS3TestMessage } from "@/utils/s3/s3Client"
-import type { S3TestTexts } from "@/utils/s3/s3Client"
+import { draftToS3Config, profileScopeToDraft, toS3ConnectionPatch } from "@/utils/s3/profileDraft"
+import { testS3Connection } from "@/utils/s3/profileActions"
 import { getErrorMessage } from "@/utils/stringUtils"
 import Button from "@/components/Button.vue"
 import Dialog from "@/components/Dialog.vue"
@@ -93,22 +91,7 @@ const emit = defineEmits<{
   close: []
 }>()
 
-interface EditorDraft {
-  profileId: string
-  profileName: string
-  endpoint: string
-  accessKey: string
-  secretKey: string
-  bucket: string
-  region: string
-  pathStyle: boolean
-  useSSL: boolean
-  allowSelfSigned?: boolean
-  prefix: string
-  uploadTimeoutSec: number | string
-}
-
-const draft = ref<EditorDraft>({
+const draft = ref<S3ConnectionEditorModel>({
   ...DEFAULT_S3_CONFIG,
   profileId: "",
   profileName: "",
@@ -124,11 +107,6 @@ const scope = ref<S3ConnectionScope>({ ...EMPTY_S3_SCOPE })
 // 全文件统一用解构后的 i18n，不再与 props.i18n 混写
 const { i18n } = props
 
-/** 归一化超时字段（空值/非法值回退默认） */
-function normalizeTimeout(value: unknown): number {
-  return normalizeS3UploadTimeoutSec(value)
-}
-
 function clearFeedback(): void {
   testResult.value = null
   saveError.value = null
@@ -136,32 +114,14 @@ function clearFeedback(): void {
 
 /** 归一化并快照当前表单为 S3Config */
 function snapshot(): S3Config {
-  const timeout = normalizeTimeout(draft.value.uploadTimeoutSec)
-  draft.value.uploadTimeoutSec = timeout
-  return {
-    endpoint: draft.value.endpoint,
-    accessKey: draft.value.accessKey,
-    secretKey: draft.value.secretKey,
-    bucket: draft.value.bucket,
-    region: draft.value.region,
-    pathStyle: draft.value.pathStyle,
-    useSSL: draft.value.useSSL,
-    allowSelfSigned: draft.value.allowSelfSigned,
-    prefix: draft.value.prefix,
-    uploadTimeoutSec: timeout,
-  }
+  const config = draftToS3Config(draft.value)
+  draft.value.uploadTimeoutSec = config.uploadTimeoutSec
+  return config
 }
 
 /** 将共享档案投影到表单；目录范围只来自本功能自己的设置 */
 function fillForm(profile: S3ConnectionProfile | null): void {
-  draft.value = {
-    ...DEFAULT_S3_CONFIG,
-    prefix: scope.value.prefix,
-    uploadTimeoutSec: scope.value.uploadTimeoutSec,
-    profileId: profile?.id || "",
-    profileName: profile?.name || "",
-    ...profile,
-  }
+  draft.value = profileScopeToDraft(profile, scope.value)
 }
 
 /** 挂载时读取共享档案与本功能范围 */
@@ -178,25 +138,21 @@ onMounted(async () => {
   }
 })
 
-/** 测试连接：S3Client.testConnection 内部已收敛所有异常为结果对象，故无需 try/catch */
+/** 测试连接：临时客户端只测试草稿；S3Client.testConnection 内部已收敛所有异常为结果对象 */
 async function handleTest(): Promise<void> {
   if (testing.value) { return }
   testing.value = true
   testResult.value = null
   try {
     // 共享层只返回结果码，展示文案按本模块 i18n 组装（避免英文界面混入中文）
-    const result = await new S3Client(snapshot()).testConnection()
-    testResult.value = {
-      success: result.success,
-      message: composeS3TestMessage(result, {
-        connected: i18n.testConnected,
-        connectedViaList: i18n.testConnectedViaList,
-        authFailed: i18n.testAuthFailed,
-        bucketMissing: i18n.testBucketMissing,
-        httpFailed: i18n.testHttpFailed,
-        exception: i18n.testException,
-      } satisfies S3TestTexts),
-    }
+    testResult.value = await testS3Connection(snapshot(), {
+      connected: i18n.testConnected,
+      connectedViaList: i18n.testConnectedViaList,
+      authFailed: i18n.testAuthFailed,
+      bucketMissing: i18n.testBucketMissing,
+      httpFailed: i18n.testHttpFailed,
+      exception: i18n.testException,
+    })
   } finally {
     // 放 finally：构造客户端/组装文案若有意外异常，按钮不会永久停在 loading
     testing.value = false
@@ -211,6 +167,8 @@ async function handleSave(): Promise<void> {
     const config = snapshot()
     saveError.value = null
     const store = props.storage.connections
+    const profileName = draft.value.profileName.trim()
+      || suggestS3ProfileName(config, "S3 File Manager")
     let savedId = draft.value.profileId
     if (savedId) {
       const existing = store.getProfile(savedId)
@@ -219,15 +177,8 @@ async function handleSave(): Promise<void> {
       }
       const result = await store.updateProfile({
         ...existing,
-        name: draft.value.profileName.trim() || suggestS3ProfileName(config, "S3 File Manager"),
-        endpoint: config.endpoint,
-        accessKey: config.accessKey,
-        secretKey: config.secretKey,
-        bucket: config.bucket,
-        region: config.region,
-        pathStyle: config.pathStyle,
-        useSSL: config.useSSL,
-        allowSelfSigned: config.allowSelfSigned,
+        ...toS3ConnectionPatch(config),
+        name: profileName,
       }, revision.value)
       if (!result.ok) {
         saveError.value = result.conflict ? i18n.profileConflict : `${i18n.saveFailed}: ${result.error || ""}`
@@ -236,9 +187,9 @@ async function handleSave(): Promise<void> {
       revision.value = result.revision
     } else {
       const result = await store.createProfile(
-        config,
+        toS3ConnectionPatch(config),
         revision.value,
-        draft.value.profileName.trim() || suggestS3ProfileName(config, "S3 File Manager"),
+        profileName,
       )
       if (!result.ok) {
         saveError.value = result.conflict ? i18n.profileConflict : `${i18n.saveFailed}: ${result.error || ""}`

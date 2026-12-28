@@ -10,6 +10,7 @@ import {
   computed,
   ref,
 } from "vue"
+import { isAbortError } from "@/utils/abortSignal"
 import {
   callAIStream,
   getApiConfigFromPlugin,
@@ -64,11 +65,15 @@ export function useIdeaDetail(plugin: Plugin, i18n: IdeaGeneratorI18n) {
   async function refineIdea(idea: IdeaItem, contextLabel: string): Promise<void> {
     if (!idea) return
     expandedId.value = idea.id
+    // 先取消上一轮（abort + refineStatus 归位 idle），随后才登记新一轮并置 loading
     cancelRefine()
     detailText.value = ""
     refineStatus.value = "loading"
 
-    refineAbort = new AbortController()
+    const controller = new AbortController()
+    refineAbort = controller
+    // 仅当前细化请求可写状态：旧流式回调/迟到结果/迟到异常一律忽略
+    const isCurrent = (): boolean => refineAbort === controller
     const startedAt = Date.now()
     let outcome: "success" | "failed" | "cancelled" = "failed"
     let logError: string | undefined
@@ -79,6 +84,7 @@ export function useIdeaDetail(plugin: Plugin, i18n: IdeaGeneratorI18n) {
         prompt,
         config,
         (chunk: string) => {
+          if (!isCurrent()) return
           detailText.value += chunk
           refineStatus.value = "streaming"
         },
@@ -86,13 +92,19 @@ export function useIdeaDetail(plugin: Plugin, i18n: IdeaGeneratorI18n) {
           systemPrompt: SYSTEM_PROMPT_REFINE,
           temperature: 0.6,
           maxTokens: 2500,
-          signal: refineAbort.signal,
+          signal: controller.signal,
         },
       )
+      // 已被取消/被新一轮取代：不写 done，日志按取消记录
+      if (!isCurrent()) {
+        outcome = "cancelled"
+        return
+      }
       refineStatus.value = "done"
       outcome = "success"
     } catch (error: unknown) {
-      if ((error as Error)?.name === "AbortError") {
+      // 已不是当前请求（被取消/被新一轮取代）或主动取消：不写 error/detailText
+      if (!isCurrent() || isAbortError(error)) {
         outcome = "cancelled"
         return
       }
@@ -102,7 +114,8 @@ export function useIdeaDetail(plugin: Plugin, i18n: IdeaGeneratorI18n) {
       outcome = "failed"
       logError = i18n.refineError || ""
     } finally {
-      refineAbort = null
+      // 仅当前请求负责在结束时清空自己的 controller
+      if (isCurrent()) refineAbort = null
       reportOperation({
         module: "ideaGenerator",
         action: "ideaGenerator.refine",
@@ -115,10 +128,15 @@ export function useIdeaDetail(plugin: Plugin, i18n: IdeaGeneratorI18n) {
     }
   }
 
-  /** 取消进行中的细化 */
+  /**
+   * 取消进行中的细化：中止请求并把 refineStatus 从 loading/streaming 归位 idle。
+   * refineIdea 会先调用本函数再置 loading，因此这里归位不会覆盖新一轮。
+   */
   function cancelRefine(): void {
-    refineAbort?.abort()
+    const controller = refineAbort
     refineAbort = null
+    controller?.abort()
+    refineStatus.value = "idle"
   }
 
   /** 复制完整技术方案文本 */

@@ -206,28 +206,43 @@ export function useRssReader(plugin: Plugin) {
   async function init() {
     try {
       const data = await storage.init()
+      if (disposed) return
       settings.value = data.settings
       feeds.value = Array.isArray(data.feeds) ? data.feeds : []
       items.value = Array.isArray(data.items) ? data.items : []
       startAutoRefresh()
     } catch (err) {
+      if (disposed) return
       console.error("[RSS] 初始化失败:", err)
       showMessage(rssI18n.initFailed || "Failed to load data", 3000, "error")
     }
   }
 
   // ========== 自动刷新 ==========
+  /** 面板已卸载：迟到的初始化与设置保存不得再启动自动刷新 */
+  let disposed = false
   const autoRefresh = useAutoRefresh({
     settings,
     refreshAll: () => refreshAllFeeds({ trigger: "background" }),
   })
 
   function startAutoRefresh() {
+    if (disposed) return
     autoRefresh.start()
   }
 
   function stopAutoRefresh() {
     autoRefresh.stop()
+  }
+
+  /** 面板卸载：停止自动刷新并清理本实例的防抖定时器 */
+  function dispose() {
+    disposed = true
+    autoRefresh.stop()
+    if (searchDebounceTimer) {
+      clearTimeout(searchDebounceTimer)
+      searchDebounceTimer = undefined
+    }
   }
 
   // ========== 订阅源操作 ==========
@@ -607,5 +622,6 @@ export function useRssReader(plugin: Plugin) {
     // 自动刷新
     startAutoRefresh,
     stopAutoRefresh,
+    dispose,
   }
 }

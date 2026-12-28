@@ -51,6 +51,20 @@ export interface WebsiteCategory {
   color: string
 }
 
+/** 原子新增分类的结果（added=false 表示空名/重名，未写盘） */
+export interface WebsiteCategoryAddResult {
+  added: boolean
+  /** 操作时存储中的最新分类列表（供调用方同步界面状态） */
+  categories: WebsiteCategory[]
+}
+
+/** 原子删除分类的结果（removed=false 表示默认分类或仍被条目引用，未写盘） */
+export interface WebsiteCategoryRemoveResult {
+  removed: boolean
+  /** 操作时存储中的最新分类列表（供调用方同步界面状态） */
+  categories: WebsiteCategory[]
+}
+
 // ========================================
 // 共享常量
 // ========================================
@@ -133,6 +147,53 @@ export class WebsiteNavigationStorage {
     return this.categories.loadOrDefault()
   }
 
+  /**
+   * 写路径读取分类：区分「键不存在」与「读取失败」。
+   * 分类写操作会基于旧列表做重名校验，若读取失败回退到默认列表会被误判为「没有重名」
+   * 并把默认列表写回覆盖真实数据，故读取失败必须抛错。
+   * 既有条目 CRUD 的 loadOrDefault 语义保持不变，本次不扩大改动范围。
+   */
+  private async readCategoriesForWrite(): Promise<WebsiteCategory[]> {
+    const result = await this.categories.loadSafe()
+    if (!result.ok) throw result.error
+    if (result.value === null || result.value === undefined) {
+      return DEFAULT_CATEGORIES.map((c) => ({ ...c }))
+    }
+    if (!Array.isArray(result.value)) {
+      console.warn("[WebsiteNavigationStorage] 分类数据不是数组，已回退到默认分类")
+      return DEFAULT_CATEGORIES.map((c) => ({ ...c }))
+    }
+    return result.value
+  }
+
+  /**
+   * 写路径读取条目：删除分类前核对引用时以存储为准而非界面状态。
+   * 读取失败必须抛错——误判为「没有条目引用」会删掉仍在使用的分类。
+   */
+  private async readEntriesForWrite(): Promise<WebsiteEntry[]> {
+    const result = await this.entries.loadSafe()
+    if (!result.ok) throw result.error
+    if (result.value === null || result.value === undefined) return []
+    if (!Array.isArray(result.value)) {
+      console.warn("[WebsiteNavigationStorage] 条目数据不是数组，已回退为空列表")
+      return []
+    }
+    return result.value
+  }
+
+  /**
+   * 生成不与现有分类冲突的 ID：沿用时间戳字符串风格；
+   * 同一毫秒内连续新增（并发经队列串行后仍可能同毫秒）时追加顺序后缀。
+   */
+  private nextCategoryId(categories: WebsiteCategory[], now = Date.now()): string {
+    const taken = new Set(categories.map((c) => c.id))
+    const base = now.toString()
+    if (!taken.has(base)) return base
+    let suffix = 1
+    while (taken.has(`${base}-${suffix}`)) suffix++
+    return `${base}-${suffix}`
+  }
+
   async createEntry(data: CreateWebsiteDTO): Promise<WebsiteEntry> {
     const now = Date.now()
     const entry: WebsiteEntry = {
@@ -186,6 +247,75 @@ export class WebsiteNavigationStorage {
 
       await this.entries.saveOrThrow(filtered, "Failed to save website entries")
       return true
+    })
+  }
+
+  /**
+   * 原子新增分类：去空与重名校验基于队列内读取的存储列表（不依赖界面 ref）。
+   * 空名/重名返回 added=false 且不写盘；写入失败抛错且不返回成功结果。
+   */
+  async addCategory(name: string, color: string): Promise<WebsiteCategoryAddResult> {
+    return this.writeQueue.runExclusive(async () => {
+      const categories = await this.readCategoriesForWrite()
+      const trimmed = name.trim()
+      if (!trimmed || categories.some((c) => c.name === trimmed)) {
+        return {
+          added: false,
+          categories,
+        }
+      }
+
+      const next: WebsiteCategory[] = [
+        ...categories,
+        {
+          id: this.nextCategoryId(categories),
+          name: trimmed,
+          color,
+        },
+      ]
+      await this.categories.saveOrThrow(next, "Failed to save categories")
+      return {
+        added: true,
+        categories: next,
+      }
+    })
+  }
+
+  /**
+   * 原子删除分类：默认分类与仍被条目引用的分类返回 removed=false 且不写盘；
+   * 条目引用以存储内数据为准（不依赖界面已加载的 entries）。
+   * 不存在的分类沿用既有语义：无操作但视为成功（不写盘）。
+   */
+  async removeCategory(id: string): Promise<WebsiteCategoryRemoveResult> {
+    return this.writeQueue.runExclusive(async () => {
+      const categories = await this.readCategoriesForWrite()
+      if (id === DEFAULT_CATEGORY_ID) {
+        return {
+          removed: false,
+          categories,
+        }
+      }
+      if (!categories.some((c) => c.id === id)) {
+        return {
+          removed: true,
+          categories,
+        }
+      }
+
+      const entries = await this.readEntriesForWrite()
+      if (entries.some((e) => e.category === id)) {
+        return {
+          removed: false,
+          categories,
+        }
+      }
+
+      const next = categories.filter((c) => c.id !== id)
+      await this.categories.saveOrThrow(next, "Failed to save categories")
+      return {
+        removed: true,
+        categories: next,
+      }
     })
   }
 

@@ -65,6 +65,7 @@ export class FlashcardReading {
   private plugin: Plugin
   private storage: FlashcardStorage
   private tabManager: FlashcardTabManager
+  private destroyed = false
 
   constructor(plugin: Plugin) {
     this.plugin = plugin
@@ -75,13 +76,16 @@ export class FlashcardReading {
   }
 
   public async init() {
+    if (this.destroyed) return
     this.addDock()
     try {
       await this.storage.init()
     } catch (error) {
+      if (this.destroyed) return
       // 初始化失败不阻塞 Dock 注册；面板内手动刷新/重试仍会给出错误提示
       console.error("[FlashcardReading] init storage failed:", error)
     }
+    if (this.destroyed) return
 
     if (!dialogPlugin) dialogPlugin = this.plugin
     if (!dialogI18n) dialogI18n = this.plugin.i18n?.flashcardReading || {}
@@ -108,6 +112,7 @@ export class FlashcardReading {
 
   /** 插件卸载时清理：销毁浮动弹窗 + 页签面板 + 重置模块级引用，dock 交由思源框架回收 */
   public destroy() {
+    this.destroyed = true
     flashcardModal?.destroy()
     flashcardModal = null
     dialogPlugin = null

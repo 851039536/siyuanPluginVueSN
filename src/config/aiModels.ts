@@ -18,6 +18,17 @@ export const DEEPSEEK_V4_MODEL_PREFIX = "deepseek-v4-"
 /** DeepSeek V4 Pro（审核等需要最强模型的场景默认使用） */
 export const DEEPSEEK_V4_PRO = "deepseek-v4-pro"
 
+/**
+ * 模型是否支持深度思考（DeepSeek V4 系列）。
+ *
+ * 请求体构造（aiApi）与 Dock 面板能力展示（useGeneration）共用这一判定，
+ * 避免两处各写一份后出现「面板显示可思考、实际请求未按思考模式发送」的漂移。
+ * 仅 provider === "deepseek" 的 V4 模型支持；同名模型经其他供应商（如 custom）请求不启用。
+ */
+export function supportsDeepThinking(provider: string, model: string): boolean {
+  return provider === "deepseek" && model.startsWith(DEEPSEEK_V4_MODEL_PREFIX)
+}
+
 export const PROVIDER_MODELS: Record<string, ProviderModels> = {
   tongyi: {
     common: [

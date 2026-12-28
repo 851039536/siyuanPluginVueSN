@@ -31,6 +31,8 @@ export function useS3FmClient(deps: {
 
   let client: S3Client | null = null
   let unsubscribe: (() => void) | null = null
+  /** 面板已卸载：迟到的异步加载/残留监听不得再订阅、应用配置或回调刷新 */
+  let disposed = false
 
   function clearConfig(): void {
     s3Config.value = { ...DEFAULT_S3_CONFIG }
@@ -38,11 +40,15 @@ export function useS3FmClient(deps: {
     client = null
   }
 
-  /** 应用配置并重建客户端实例 */
+  /**
+   * 应用配置：可用性统一按共享判据 isS3ConfigUsable（endpoint/bucket/accessKey/secretKey 全非空）。
+   * 不可用时仍保留 s3Config 供展示，但 isConfigured=false 且丢弃旧客户端，避免用不完整档案请求。
+   */
   function applyConfig(config: S3Config): void {
     s3Config.value = { ...config }
-    isConfigured.value = true
-    client = new S3Client(config)
+    const usable = isS3ConfigUsable(config)
+    isConfigured.value = usable
+    client = usable ? new S3Client(config) : null
   }
 
   function resolveConfig(profileId?: string): S3Config | null {
@@ -77,15 +83,30 @@ export function useS3FmClient(deps: {
   }
 
   /**
-   * 启动加载持久化配置（凭证解密；关键字段齐备才应用）。
+   * 启动加载持久化配置（凭证解密；关键字段齐备才建客户端）。
    * 存储读取与解密均在各自实现内收敛失败（返回 null / 原值），无异常路径可捕获。
+   * 首次加载与订阅回调统一走 applyConfig：不完整档案保留 s3Config 展示但不启用客户端。
    */
   async function loadConfig(): Promise<void> {
+    if (disposed) {
+      return
+    }
     try {
       await deps.storage.connections.initialize()
-      scope.value = normalizeS3Scope(await deps.storage.settings.loadOrDefault())
+      if (disposed) {
+        return
+      }
+      const loadedScope = normalizeS3Scope(await deps.storage.settings.loadOrDefault())
+      if (disposed) {
+        return
+      }
+      scope.value = loadedScope
       if (!unsubscribe) {
         unsubscribe = deps.storage.connections.subscribe(() => {
+          // 已卸载后即使旧监听被触发也不再应用配置或回调（dispose 正常会先解绑）
+          if (disposed) {
+            return
+          }
           const next = resolveConfig()
           if (next) {
             applyConfig(next)
@@ -97,16 +118,15 @@ export function useS3FmClient(deps: {
         })
       }
       const resolved = resolveConfig()
-      if (resolved && isS3ConfigUsable(resolved)) {
+      if (resolved) {
         applyConfig(resolved)
-      } else if (resolved) {
-        s3Config.value = resolved
-        isConfigured.value = false
-        client = null
       } else {
         clearConfig()
       }
     } catch (err) {
+      if (disposed) {
+        return
+      }
       console.error("[S3文件管理] 加载共享连接失败:", err)
       clearConfig()
     }
@@ -131,6 +151,7 @@ export function useS3FmClient(deps: {
     saveScope,
     resolveConfig,
     dispose: () => {
+      disposed = true
       unsubscribe?.()
       unsubscribe = null
     },

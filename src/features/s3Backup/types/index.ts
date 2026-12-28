@@ -106,7 +106,10 @@ export interface BackupListDisplayItem {
 
 // ========== 共享工具类型 ==========
 
-/** 持久化辅助函数类型：由 instance.ts 的 persistS3BackupStorage 实现，统一「获取实例 → 存储槽 save」样板 */
+/**
+ * 持久化辅助函数类型：由 instance.ts 的 persistS3BackupStorage（宽松：实例缺失跳过、不判定返回值）
+ * 与 persistS3BackupStorageStrict（严格：实例缺失或 save 返回 false 抛错）实现，统一「获取实例 → 存储槽 save」样板
+ */
 export type PersistFn = (save: (storage: S3BackupStorage) => Promise<unknown>) => Promise<void>
 
 // ========== 备份日志接口 ==========

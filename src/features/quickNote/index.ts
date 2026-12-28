@@ -92,6 +92,7 @@ export class QuickNoteManager {
   /** 预加载位置/尺寸/最小化设置到缓存（persistent Modal 无需预挂载） */
   async init(): Promise<void> {
     const settings = await this.storage.settings.loadOrDefault()
+    if (this.destroyed) return
     this.position = isQuickNotePlacement(settings.position)
       ? settings.position
       : DEFAULT_QUICK_NOTE_SETTINGS.position

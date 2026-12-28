@@ -7,6 +7,7 @@ import {
   computed,
   ref,
 } from "vue"
+import { isAbortError } from "@/utils/abortSignal"
 import {
   callAI,
   getApiConfigFromPlugin,
@@ -72,14 +73,21 @@ export function useIdeaGenerator(plugin: Plugin, i18n: IdeaGeneratorI18n) {
     // 先清空详情区并取消进行中的细化
     detail.resetDetail()
 
-    generateAbort?.abort()
-    generateAbort = new AbortController()
+    // 先把旧 controller 摘掉再 abort 并登记新 controller：旧请求的 catch/finally
+    // 以「自己是否仍是当前 controller」判定归属，不得清空或覆盖新一轮
+    const previousAbort = generateAbort
+    const controller = new AbortController()
+    generateAbort = controller
+    previousAbort?.abort()
+    const isCurrent = (): boolean => generateAbort === controller
+
     status.value = "generating"
     errorMessage.value = ""
     const startedAt = Date.now()
     const logTarget = categoryLabel.value || undefined
     let outcome: "success" | "failed" | "cancelled" = "failed"
     let logError: string | undefined
+    let ideaCount = 0
 
     try {
       const config = getApiConfigFromPlugin(plugin)
@@ -92,18 +100,26 @@ export function useIdeaGenerator(plugin: Plugin, i18n: IdeaGeneratorI18n) {
         systemPrompt: SYSTEM_PROMPT_GENERATE,
         temperature: 0.9,
         maxTokens: 1600,
-        signal: generateAbort.signal,
+        signal: controller.signal,
       })
-      ideas.value = parseIdeasResponse(result)
-      status.value = ideas.value.length > 0 ? "done" : "error"
-      if (ideas.value.length > 0) {
+      // 已被新一轮取代：迟到的结果不写状态，日志按取消记录
+      if (!isCurrent()) {
+        outcome = "cancelled"
+        return
+      }
+      const parsed = parseIdeasResponse(result)
+      ideas.value = parsed
+      ideaCount = parsed.length
+      status.value = ideaCount > 0 ? "done" : "error"
+      if (ideaCount > 0) {
         outcome = "success"
       } else {
         errorMessage.value = i18n.generateError || ""
         logError = i18n.generateError || ""
       }
     } catch (error: unknown) {
-      if ((error as Error)?.name === "AbortError") {
+      // 已不是当前请求（被取消/被新一轮取代）或主动取消：不写 errorMessage/status
+      if (!isCurrent() || isAbortError(error)) {
         outcome = "cancelled"
         return
       }
@@ -114,7 +130,8 @@ export function useIdeaGenerator(plugin: Plugin, i18n: IdeaGeneratorI18n) {
       // 原始异常可能带上游响应文本，日志只记本模块的安全说明
       logError = i18n.generateError || ""
     } finally {
-      generateAbort = null
+      // 仅当前请求负责在结束时清空自己的 controller
+      if (isCurrent()) generateAbort = null
       reportOperation({
         module: "ideaGenerator",
         action: "ideaGenerator.generate",
@@ -124,7 +141,7 @@ export function useIdeaGenerator(plugin: Plugin, i18n: IdeaGeneratorI18n) {
         outcome,
         durationMs: Date.now() - startedAt,
         ...(outcome === "success"
-          ? { facts: [{ label: i18n.logResultCount || "", value: String(ideas.value.length) }] }
+          ? { facts: [{ label: i18n.logResultCount || "", value: String(ideaCount) }] }
           : {}),
         ...(logError ? { error: logError } : {}),
       })

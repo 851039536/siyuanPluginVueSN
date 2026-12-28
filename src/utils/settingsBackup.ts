@@ -62,12 +62,41 @@ function addDirToZip(
 /**
  * 将 zip 内容解压到目标目录。
  * 不做任何文件类型特判：备份是整目录原样打包，还原也应当原样写回。
+ * 写入前先校验全部条目路径，拒绝绝对路径、盘符路径与 `..` 越界（含 Windows 反斜杠分隔）。
  */
+function resolveZipEntryTarget(targetDir: string, relativePath: string, path: NodePath): string {
+  if (!relativePath || relativePath.includes("\0")) {
+    throw new Error(`备份包含非法文件路径: ${relativePath}`)
+  }
+  if (
+    path.isAbsolute(relativePath)
+    || /^[a-zA-Z]:/.test(relativePath)
+    || relativePath.startsWith("\\\\")
+    || relativePath.startsWith("//")
+  ) {
+    throw new Error(`备份包含非法文件路径: ${relativePath}`)
+  }
+  const root = path.resolve(targetDir)
+  const targetPath = path.resolve(root, relativePath)
+  const relative = path.relative(root, targetPath)
+  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+    throw new Error(`备份包含非法文件路径: ${relativePath}`)
+  }
+  return targetPath
+}
+
 async function extractZipToDir(zip: JSZip, targetDir: string, fs: NodeFS, path: NodePath): Promise<number> {
+  const root = path.resolve(targetDir)
+  // 先校验全部条目再写入，避免遇到恶意条目时已写出前面的一部分文件
+  const entries = Object.entries(zip.files)
+    .filter(([, zipEntry]) => !zipEntry.dir)
+    .map(([relativePath, zipEntry]) => ({
+      targetPath: resolveZipEntryTarget(root, relativePath, path),
+      zipEntry,
+    }))
+
   let count = 0
-  for (const [relativePath, zipEntry] of Object.entries(zip.files)) {
-    if (zipEntry.dir) continue
-    const targetPath = path.join(targetDir, relativePath)
+  for (const { targetPath, zipEntry } of entries) {
     const targetSubDir = path.dirname(targetPath)
     if (!fs.existsSync(targetSubDir)) {
       fs.mkdirSync(targetSubDir, { recursive: true })

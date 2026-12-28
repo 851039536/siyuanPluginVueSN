@@ -53,8 +53,14 @@ export class VaultBackupManager {
 
   /** 启动：初始化存储、读取设置、挂变更监听与解锁监听、布防空闲锁定 */
   async init(): Promise<void> {
+    if (this.destroyed) {
+      return
+    }
     initVaultStorage(this.plugin)
     await Promise.all([loadVaultMeta(), loadVaultSettings()])
+    if (this.destroyed) {
+      return
+    }
     setVaultChangeListener(() => this.requestAutoBackup())
     this.stopUnlockWatch = watch(isLoggedIn, (loggedIn) => {
       // 解锁/锁定都重置空闲计时（解锁后重新计时，锁定时计时器自然失效）
@@ -79,6 +85,9 @@ export class VaultBackupManager {
 
   /** 设置变更后重新布防（自动锁定分钟数） */
   applySettings(): void {
+    if (this.destroyed) {
+      return
+    }
     this.armIdleTimer()
   }
 
@@ -86,6 +95,9 @@ export class VaultBackupManager {
   private armIdleTimer(): void {
     this.timers.clear(this.idleHandle)
     this.idleHandle = null
+    if (this.destroyed) {
+      return
+    }
     const minutes = Number(securitySettings.value.autoLockMinutes) || 0
     if (!isLoggedIn.value || minutes <= 0) {
       return

@@ -7,6 +7,7 @@ import {
   computed,
   ref,
 } from "vue"
+import { isAbortError } from "@/utils/abortSignal"
 import {
   callAI,
   getApiConfigFromPlugin,
@@ -59,10 +60,16 @@ export function useGuideDiverge(plugin: Plugin, i18n: IdeaGeneratorI18n) {
     steps.value.map((d) => d.label).join(" > "),
   )
 
-  /** 取消进行中的请求 */
+  /**
+   * 取消进行中的请求并归位 busy。
+   * 先摘掉 controller 再 abort：旧请求的 catch/finally 随后判定自己不是当前请求，
+   * 不会清空/覆盖调用方紧接着登记的新一轮 controller 与 isBusy。
+   */
   function cancelPending(): void {
-    abort?.abort()
+    const controller = abort
     abort = null
+    isBusy.value = false
+    controller?.abort()
   }
 
   /** 开始发散：重置状态并生成首轮方向 */
@@ -82,13 +89,16 @@ export function useGuideDiverge(plugin: Plugin, i18n: IdeaGeneratorI18n) {
   /** 生成当前轮方向（基于主题 + 已选路径） */
   async function generateDirections(): Promise<void> {
     cancelPending()
-    abort = new AbortController()
+    const controller = new AbortController()
+    abort = controller
+    const isCurrent = (): boolean => abort === controller
     stage.value = "guiding"
     isBusy.value = true
     errorMessage.value = ""
     const startedAt = Date.now()
     let outcome: "success" | "failed" | "cancelled" = "failed"
     let logError: string | undefined
+    let directionCount = 0
 
     try {
       const config = getApiConfigFromPlugin(plugin)
@@ -99,13 +109,21 @@ export function useGuideDiverge(plugin: Plugin, i18n: IdeaGeneratorI18n) {
           systemPrompt: SYSTEM_PROMPT_DIRECTIONS,
           temperature: 0.9,
           maxTokens: 1200,
-          signal: abort.signal,
+          signal: controller.signal,
         },
       )
-      directions.value = parseDirectionsResponse(result)
+      // 已被新一轮取代：迟到的结果不写状态，日志按取消记录
+      if (!isCurrent()) {
+        outcome = "cancelled"
+        return
+      }
+      const parsed = parseDirectionsResponse(result)
+      directions.value = parsed
+      directionCount = parsed.length
       outcome = "success"
     } catch (error: unknown) {
-      if ((error as Error)?.name === "AbortError") {
+      // 已不是当前请求（被取消/被新一轮取代）或主动取消：不写 errorMessage
+      if (!isCurrent() || isAbortError(error)) {
         outcome = "cancelled"
         return
       }
@@ -114,8 +132,11 @@ export function useGuideDiverge(plugin: Plugin, i18n: IdeaGeneratorI18n) {
       outcome = "failed"
       logError = i18n.generateError || ""
     } finally {
-      abort = null
-      isBusy.value = false
+      // 仅当前请求负责清空自己的 controller 并归位 isBusy；旧请求不得影响新一轮
+      if (isCurrent()) {
+        abort = null
+        isBusy.value = false
+      }
       reportOperation({
         module: "ideaGenerator",
         action: "ideaGenerator.directions",
@@ -124,7 +145,7 @@ export function useGuideDiverge(plugin: Plugin, i18n: IdeaGeneratorI18n) {
         outcome,
         durationMs: Date.now() - startedAt,
         ...(outcome === "success"
-          ? { facts: [{ label: i18n.logResultCount || "", value: String(directions.value.length) }] }
+          ? { facts: [{ label: i18n.logResultCount || "", value: String(directionCount) }] }
           : {}),
         ...(logError ? { error: logError } : {}),
       })
@@ -159,7 +180,9 @@ export function useGuideDiverge(plugin: Plugin, i18n: IdeaGeneratorI18n) {
   async function divergeIdeas(): Promise<void> {
     if (steps.value.length === 0) return
     cancelPending()
-    abort = new AbortController()
+    const controller = new AbortController()
+    abort = controller
+    const isCurrent = (): boolean => abort === controller
     stage.value = "ideas"
     isBusy.value = true
     errorMessage.value = ""
@@ -167,6 +190,7 @@ export function useGuideDiverge(plugin: Plugin, i18n: IdeaGeneratorI18n) {
     const startedAt = Date.now()
     let outcome: "success" | "failed" | "cancelled" = "failed"
     let logError: string | undefined
+    let ideaCount = 0
 
     try {
       const config = getApiConfigFromPlugin(plugin)
@@ -177,17 +201,25 @@ export function useGuideDiverge(plugin: Plugin, i18n: IdeaGeneratorI18n) {
           systemPrompt: SYSTEM_PROMPT_DIVERGE,
           temperature: 0.9,
           maxTokens: 1600,
-          signal: abort.signal,
+          signal: controller.signal,
         },
       )
-      ideas.value = parseIdeasResponse(result)
-      if (ideas.value.length > 0) {
+      // 已被新一轮取代：迟到的结果不写状态，日志按取消记录
+      if (!isCurrent()) {
+        outcome = "cancelled"
+        return
+      }
+      const parsed = parseIdeasResponse(result)
+      ideas.value = parsed
+      ideaCount = parsed.length
+      if (ideaCount > 0) {
         outcome = "success"
       } else {
         logError = i18n.generateError || ""
       }
     } catch (error: unknown) {
-      if ((error as Error)?.name === "AbortError") {
+      // 已不是当前请求（被取消/被新一轮取代）或主动取消：不写 errorMessage
+      if (!isCurrent() || isAbortError(error)) {
         outcome = "cancelled"
         return
       }
@@ -196,8 +228,11 @@ export function useGuideDiverge(plugin: Plugin, i18n: IdeaGeneratorI18n) {
       outcome = "failed"
       logError = i18n.generateError || ""
     } finally {
-      abort = null
-      isBusy.value = false
+      // 仅当前请求负责清空自己的 controller 并归位 isBusy；旧请求不得影响新一轮
+      if (isCurrent()) {
+        abort = null
+        isBusy.value = false
+      }
       reportOperation({
         module: "ideaGenerator",
         action: "ideaGenerator.diverge",
@@ -206,7 +241,7 @@ export function useGuideDiverge(plugin: Plugin, i18n: IdeaGeneratorI18n) {
         outcome,
         durationMs: Date.now() - startedAt,
         ...(outcome === "success"
-          ? { facts: [{ label: i18n.logResultCount || "", value: String(ideas.value.length) }] }
+          ? { facts: [{ label: i18n.logResultCount || "", value: String(ideaCount) }] }
           : {}),
         ...(logError ? { error: logError } : {}),
       })

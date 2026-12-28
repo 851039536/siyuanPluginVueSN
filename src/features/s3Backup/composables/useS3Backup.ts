@@ -15,6 +15,7 @@ import {
   computed,
   ref,
 } from "vue"
+import { isS3ConfigUsable } from "@/utils/s3/configStore"
 import { summarizeS3ErrorText } from "@/utils/s3/errorText"
 import { S3Client } from "@/utils/s3/s3Client"
 import { testS3Connection } from "@/utils/s3/profileActions"
@@ -83,13 +84,6 @@ export function useS3Backup(options: {
     }
   }
 
-  /** 初始化或更新 S3 客户端 */
-  function initClient(config?: S3Config): S3Client {
-    const cfg = config || s3Config.value
-    s3Client = new S3Client(cfg)
-    return s3Client
-  }
-
   /** 获取已初始化的 S3 客户端，未初始化时抛错（文案进入 UI 错误提示） */
   function requireClient(): S3Client {
     if (!s3Client) {
@@ -113,24 +107,24 @@ export function useS3Backup(options: {
     }
   }
 
-  /** 保存并应用 S3 配置（表单保存场景，配置已校验） */
+  /**
+   * 保存并应用 S3 配置。
+   * 是否「已配置」统一按共享判据 isS3ConfigUsable（endpoint/bucket/accessKey/secretKey 全非空）：
+   * 不可用时仍回填 s3Config 供表单展示，但必须停用旧客户端，避免继续用旧连接发起请求。
+   */
   function applyConfig(config: S3Config): void {
     s3Config.value = { ...config }
-    // 与 loadConfig 同口径：仅 endpoint 非空才算已配置，避免空配置下 canBackup 误判可上传
-    isConfigured.value = Boolean(config.endpoint)
-    initClient(config)
+    const usable = isS3ConfigUsable(config)
+    isConfigured.value = usable
+    s3Client = usable ? new S3Client(config) : null
   }
 
-  /** 加载已保存的配置：endpoint 有效时应用并启用客户端，否则仅回填表单草稿 */
+  /** 加载已保存的配置：与 applyConfig 同口径，可用性判定与旧客户端清理都在 applyConfig 内完成 */
   function loadConfig(config: S3Config): void {
     if (!config) {
       return
     }
-    if (config.endpoint) {
-      applyConfig(config)
-    } else {
-      s3Config.value = { ...config }
-    }
+    applyConfig(config)
   }
 
   /** 选中的共享档案已不存在：停用客户端，绝不能让旧连接继续运行 */

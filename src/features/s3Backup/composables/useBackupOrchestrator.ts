@@ -61,14 +61,47 @@ export function useBackupOrchestrator(deps: BackupOrchestratorDeps) {
   const {
     backupLogs,
     addLog,
-    clearLogs,
+    clearLogs: clearLogsRaw,
     checksums,
     saveChecksum,
     persistChecksums,
-    clearChecksums,
-    removeOneChecksum,
+    clearChecksums: clearChecksumsRaw,
+    removeOneChecksum: removeOneChecksumRaw,
     hydrate,
   } = useBackupRecords()
+
+  // ========== 记录操作的 UI 安全包装 ==========
+  // 日志/校验值走严格落盘后，清空/删除失败会向上抛错；而 UI 事件（@clear/@remove-one）
+  // 不 await 返回的 Promise，直接暴露会变成 unhandled rejection。这里统一捕获：
+  // 控制台告警 + 复用既有 i18n.failed 文案提示用户，不新增 i18n key。
+  function reportRecordPersistFailure(message: string, err: unknown): void {
+    console.warn(message, getErrorMessage(err))
+    showMessage(i18n.failed, 3000, "error")
+  }
+
+  async function clearLogs(): Promise<void> {
+    try {
+      await clearLogsRaw()
+    } catch (err: unknown) {
+      reportRecordPersistFailure("[S3备份] 清空操作日志落盘失败:", err)
+    }
+  }
+
+  async function clearChecksums(): Promise<void> {
+    try {
+      await clearChecksumsRaw()
+    } catch (err: unknown) {
+      reportRecordPersistFailure("[S3备份] 清空校验值落盘失败:", err)
+    }
+  }
+
+  async function removeOneChecksum(fileName: string): Promise<void> {
+    try {
+      await removeOneChecksumRaw(fileName)
+    } catch (err: unknown) {
+      reportRecordPersistFailure("[S3备份] 删除校验值落盘失败:", err)
+    }
+  }
 
   // ========== 基础状态 ==========
 

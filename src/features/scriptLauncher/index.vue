@@ -338,9 +338,20 @@ const handleSave = async (data: CreateScriptDTO) => {
   try {
     if (editing) {
       const ok = await updateScript(editing.id, data)
-      reportOperation(spec, ok
-        ? { outcome: "success", durationMs: Date.now() - startedAt }
-        : { outcome: "failed", error: props.i18n.saveFailed || "", durationMs: Date.now() - startedAt })
+      if (!ok) {
+        // 更新失败（如脚本已被删除）：不报成功、不关闭编辑器，保留用户正在编辑的内容
+        reportOperation(spec, {
+          outcome: "failed",
+          error: props.i18n.saveFailed || "",
+          durationMs: Date.now() - startedAt,
+        })
+        showMessage(props.i18n.saveFailed || "", 3000, "error")
+        return
+      }
+      reportOperation(spec, {
+        outcome: "success",
+        durationMs: Date.now() - startedAt,
+      })
       showMessage(props.i18n.updateSuccess || "", 2000, "info")
     } else {
       await addScript(data)
@@ -386,9 +397,20 @@ const confirmDelete = async () => {
   }
   try {
     const ok = await deleteScript(script.id)
-    reportOperation(spec, ok
-      ? { outcome: "success", durationMs: Date.now() - startedAt }
-      : { outcome: "failed", error: props.i18n.deleteFailed || "", durationMs: Date.now() - startedAt })
+    if (!ok) {
+      // 删除失败（如脚本已不存在）：不报成功、不关闭确认框
+      reportOperation(spec, {
+        outcome: "failed",
+        error: props.i18n.deleteFailed || "",
+        durationMs: Date.now() - startedAt,
+      })
+      showMessage(props.i18n.deleteFailed || "", 3000, "error")
+      return
+    }
+    reportOperation(spec, {
+      outcome: "success",
+      durationMs: Date.now() - startedAt,
+    })
     showMessage(props.i18n.deleteSuccess || "", 2000, "info")
     deleteConfirmVisible.value = false
   } catch (error: unknown) {

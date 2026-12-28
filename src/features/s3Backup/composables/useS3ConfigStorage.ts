@@ -48,6 +48,8 @@ export interface S3ConfigStorageDeps {
 export function useS3ConfigStorage(deps: S3ConfigStorageDeps) {
   let saveChain: Promise<void> = Promise.resolve()
   let unsubscribe: (() => void) | null = null
+  /** 面板已卸载：迟到的 loadS3Config 恢复不得再订阅/应用配置/刷新，残留监听也不再生效 */
+  let disposed = false
   const profiles = ref<S3ConnectionProfile[]>([])
   const revision = ref(0)
 
@@ -67,6 +69,9 @@ export function useS3ConfigStorage(deps: S3ConfigStorageDeps) {
 
   /** 读取共享注册表并订阅变更；首次接入会执行一次性旧配置迁移 */
   async function loadS3Config(): Promise<void> {
+    if (disposed) {
+      return
+    }
     const instance = getS3BackupInstance()
     if (!instance) {
       return
@@ -74,10 +79,18 @@ export function useS3ConfigStorage(deps: S3ConfigStorageDeps) {
     try {
       const store = instance.getS3Connections()
       await store.initialize()
+      // initialize 可能跨越面板卸载：dispose 后不得再订阅/应用配置/刷新
+      if (disposed) {
+        return
+      }
       profiles.value = store.getProfiles()
       revision.value = store.getRevision()
       if (!unsubscribe) {
         unsubscribe = store.subscribe((snapshot) => {
+          // 已卸载后即使旧监听被触发也不再应用配置或触发刷新（dispose 正常会先解绑）
+          if (disposed) {
+            return
+          }
           profiles.value = snapshot.profiles
           revision.value = snapshot.revision
           const currentProfile = getS3BackupInstance()?.getS3Connections().getProfile(deps.getScope().profileId)
@@ -91,6 +104,9 @@ export function useS3ConfigStorage(deps: S3ConfigStorageDeps) {
         deps.clearConfig()
       }
     } catch (err: unknown) {
+      if (disposed) {
+        return
+      }
       console.error("[S3备份] 加载 S3 连接档案失败:", getErrorMessage(err))
     }
   }
@@ -147,6 +163,10 @@ export function useS3ConfigStorage(deps: S3ConfigStorageDeps) {
         deps.applyScope(previousScope)
         return { success: false, error: "scope save failed" }
       }
+      // 用户主动保存已落盘，不因 disposed 回退；但卸载后不再应用运行时配置或刷新 UI
+      if (disposed) {
+        return { success: true, profileId: savedProfile.id, revision: store.getRevision() }
+      }
       deps.applyConfig(composeConfig(savedProfile, scope))
       profiles.value = store.getProfiles()
       revision.value = store.getRevision()
@@ -195,6 +215,7 @@ export function useS3ConfigStorage(deps: S3ConfigStorageDeps) {
   }
 
   function dispose(): void {
+    disposed = true
     unsubscribe?.()
     unsubscribe = null
   }

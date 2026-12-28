@@ -90,14 +90,18 @@ export class GeneralSettings {
   }
 
   public async init() {
+    if (this.destroyed) return
     this.addDock()
     try {
       this.legacyListCss = await this.storage.migrateLegacyListCssOnce()
     } catch (error) {
       console.error("迁移旧版列表样式失败，已跳过本次迁移:", error)
     }
+    if (this.destroyed) return
     for (const id of GENERAL_SETTING_MODULE_IDS) {
       const settings = await this.getModule(id)
+      // 初始化跨多个 await：期间插件卸载时不得再启动统计/折叠等控制器
+      if (this.destroyed) return
       this.savedValues.set(id, structuredClone(settings))
       await this.applyModule(id, settings)
     }
@@ -144,6 +148,7 @@ export class GeneralSettings {
 
   private async loadFromStorage(id: GeneralSettingModuleId): Promise<void> {
     const raw = await this.slots[id].load()
+    if (this.destroyed) return
     this.values.set(id, normalizeGeneralSetting(id, raw))
   }
 
@@ -165,6 +170,7 @@ export class GeneralSettings {
   }
 
   private async applyModule(id: GeneralSettingModuleId, settings: unknown): Promise<void> {
+    if (this.destroyed) return
     try {
       switch (id) {
         case "documentFont":

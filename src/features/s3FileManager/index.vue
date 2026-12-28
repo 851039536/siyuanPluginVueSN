@@ -618,7 +618,10 @@ async function handleConfigSaved(payload: {
   invalidateCache()
   resetCapabilityProbe()
   clearSelection()
-  void loadDir(getRootPrefix(), true)
+  // 允许保存不完整档案（仅回填草稿）：不可用时未建客户端，不能触发 requireClient 报错
+  if (isConfigured.value) {
+    void loadDir(getRootPrefix(), true)
+  }
 }
 
 function handleClose(): void {

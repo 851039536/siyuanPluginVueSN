@@ -135,6 +135,8 @@ export class S3Backup {
   private nativeSyncRealtimeWarned = false
   /** 设置保存串行链：面板多个 @update 连发时防止 load-merge-save 交错覆盖 */
   private saveChain: Promise<void> = Promise.resolve()
+  /** 插件卸载标记：初始化跨 await，期间被销毁后不得再启动定时器或打开面板 */
+  private destroyed = false
 
   constructor(plugin: Plugin) {
     this.plugin = plugin
@@ -154,7 +156,9 @@ export class S3Backup {
   }
 
   async init(): Promise<void> {
+    if (this.destroyed) return
     await this.initAutoBackup()
+    if (this.destroyed) return
     this.initNativeSyncRealtime()
 
     this._openHandler = () => this.open()
@@ -205,6 +209,7 @@ export class S3Backup {
    * 缺失时不报错：状态栏继续走原有定时刷新。
    */
   private initNativeSyncRealtime(): void {
+    if (this.destroyed) return
     this.subscribeNativeSyncRealtime()
     this.timers.setInterval(() => this.subscribeNativeSyncRealtime(), NATIVE_SYNC_REALTIME_PROBE_MS)
   }
@@ -286,6 +291,7 @@ export class S3Backup {
   private async initAutoBackup(): Promise<void> {
     try {
       const data = await this.storage.backupSettings.loadOrDefault()
+      if (this.destroyed) return
       this.lastBackupTimestamp = data.lastBackupTimestamp || 0
 
       // loadOrDefault 已与 DEFAULT_BACKUP_SETTINGS 浅合并，字段保证完整
@@ -298,6 +304,7 @@ export class S3Backup {
   }
 
   public startAutoBackupTimer(backupFrequency: BackupFrequency, backupTime: string): void {
+    if (this.destroyed) return
     this.stopAutoBackupTimer()
 
     this.lastExecutedHour = -1
@@ -595,6 +602,7 @@ export class S3Backup {
   // ========== 生命周期 ==========
 
   destroy(): void {
+    this.destroyed = true
     this.stopAutoBackupTimer()
     this.stopNativeSyncStatusTimer()
     this.nativeSyncDetachRealtime?.()

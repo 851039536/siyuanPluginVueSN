@@ -272,7 +272,7 @@ const {
   exportOpml,
   importOpml,
   changeDetailFontSize,
-  stopAutoRefresh,
+  dispose,
 } = useRssReader(props.plugin)
 
 // ===== 添加订阅源 =====
@@ -411,7 +411,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  stopAutoRefresh()
+  dispose()
   document.removeEventListener("click", handleGlobalClick)
 })
 </script>

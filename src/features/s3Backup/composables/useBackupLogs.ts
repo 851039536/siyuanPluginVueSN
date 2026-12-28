@@ -19,7 +19,10 @@ export function useBackupLogs(deps: { persist: PersistFn }) {
   /** 同一毫秒内可能连续写入多条日志，Date.now() 单独做 id 会重复（v-for key 冲突、展开态错位） */
   let logSeq = 0
 
-  /** 追加一条日志（自动补 id/时间/主机名）并异步落盘，超出上限截断；落盘失败仅告警不产生 unhandled rejection */
+  /**
+   * 追加一条日志（自动补 id/时间/主机名）并异步落盘，超出上限截断；
+   * 落盘失败（含严格 persist 抛错）仅告警，不产生 unhandled rejection。
+   */
   function addLog(entry: BackupLogInput): void {
     const log: BackupLog = {
       ...entry,
@@ -40,9 +43,16 @@ export function useBackupLogs(deps: { persist: PersistFn }) {
     await deps.persist((s) => s.backupLogs.save({ logs: backupLogs.value }))
   }
 
+  /** 清空日志并落盘：落盘失败时恢复清空前的内存列表并向调用方抛错 */
   async function clearLogs(): Promise<void> {
+    const previous = [...backupLogs.value]
     backupLogs.value = []
-    await saveLogs()
+    try {
+      await saveLogs()
+    } catch (err: unknown) {
+      backupLogs.value = previous
+      throw err
+    }
   }
 
   return {

@@ -13,8 +13,8 @@ import type {
   GenerateOptions,
   SearchResult,
 } from "@/types/ai"
-import { PROVIDER_MODELS, DEEPSEEK_V4_MODEL_PREFIX } from "@/config/aiModels"
-import { resolveAiModelName } from "@/utils/aiConfigSource"
+import { PROVIDER_MODELS, supportsDeepThinking } from "@/config/aiModels"
+import { resolveAiConfig } from "@/utils/aiConfigSource"
 import {
   reportOperation,
   type OperationLogOutcome,
@@ -142,11 +142,12 @@ export function useGeneration(opts: UseGenerationOptions) {
   /** 全局设置（superPanel）解析出的模型：Dock 内未选模型时实际生效的那个 */
   const globalModel = ref("")
   const refreshProvider = () => {
-    const settings = (opts.plugin as any)?.settings || {}
-    const next = settings.aiApiProvider || "tongyi"
+    // 与请求层共用 resolveAiConfig：遗留 openai/zhipu 同样回落 tongyi，模型回落口径一致
+    const config = resolveAiConfig(opts.plugin)
+    const next = config.provider
     const changed = providerResolved && next !== providerRef.value
     providerRef.value = next
-    globalModel.value = resolveAiModelName(next, settings)
+    globalModel.value = config.model
     providerResolved = true
     if (changed) {
       // 换了供应商：上一家的回退判定不再成立，清空并通知模块重置
@@ -167,9 +168,9 @@ export function useGeneration(opts: UseGenerationOptions) {
       ? { model: opts.resolvedModel.value, source: "dock" }
       : { model: globalModel.value, source: "global" },
   )
+  // 有效 provider（已规范化）+ 有效 model（本地 override 优先，否则全局设置）与请求层同一判定
   const supportsThinking = computed(() =>
-    providerRef.value === "deepseek"
-    && opts.selectedModel.value.startsWith(DEEPSEEK_V4_MODEL_PREFIX),
+    supportsDeepThinking(providerRef.value, effectiveModelInfo.value.model),
   )
 
   // ===== 搜索稳定回调（避免每次 buildGenerateOptions 重新创建闭包） =====
@@ -420,18 +421,20 @@ export function useGeneration(opts: UseGenerationOptions) {
     // 绑定当前生成批次：旧批次迟到的流式/搜索回调不得写入新一批状态
     const runId = activeRunId
     const isActiveRun = () => runId !== null && runId === activeRunId
+    // 思考模式是否真正生效：开关与模型能力同时满足，预算/回调/请求字段共用这一口径
+    const thinkingEnabled = opts.enableThinking.value && supportsThinking.value
 
     return {
       userInput,
       systemPrompt,
       temperature: DEFAULT_TEMPERATURE,
-      maxTokens: opts.enableThinking.value ? THINKING_MAX_TOKENS : DEFAULT_MAX_TOKENS,
+      maxTokens: thinkingEnabled ? THINKING_MAX_TOKENS : DEFAULT_MAX_TOKENS,
       signal: abortController.value?.signal,
       onChunk: (chunk) => {
         if (!isActiveRun()) return
         defaultOnChunk(chunk)
       },
-      ...(opts.enableThinking.value
+      ...(thinkingEnabled
         ? {
             onReasoningChunk: (chunk: string) => {
               if (!isActiveRun()) return
@@ -444,7 +447,7 @@ export function useGeneration(opts: UseGenerationOptions) {
           }
         : {}),
       model: opts.resolvedModel.value || undefined,
-      enableThinking: opts.enableThinking.value,
+      enableThinking: thinkingEnabled,
       reasoningEffort: opts.reasoningEffort.value,
       webSearch: opts.webSearch.value,
       ...(searchQueryOverride ? { searchQuery: searchQueryOverride } : {}),

@@ -30,6 +30,8 @@ export function useChecksums(deps: { persist: PersistFn }) {
     checksum: string,
     persistNow = true,
   ): Promise<void> {
+    // 落盘失败时要能回滚到操作前的列表（含同名覆盖与上限截断造成的改动）
+    const previous = [...checksums.value]
     const item: FileChecksum = {
       fileName,
       filePath,
@@ -48,23 +50,42 @@ export function useChecksums(deps: { persist: PersistFn }) {
       checksums.value = checksums.value.slice(0, MAX_CHECKSUM_COUNT)
     }
     if (persistNow) {
-      await persistChecksums()
+      try {
+        await persistChecksums()
+      } catch (err: unknown) {
+        checksums.value = previous
+        throw err
+      }
     }
   }
 
-  /** 将当前内存中的校验值列表写入存储槽 */
+  /** 将当前内存中的校验值列表写入存储槽；落盘失败向上抛错（批量场景由调用方告警） */
   async function persistChecksums(): Promise<void> {
     await deps.persist((s) => s.checksums.save({ items: checksums.value }))
   }
 
+  /** 清空校验值并落盘：落盘失败时恢复清空前的内存列表并向上抛错 */
   async function clearChecksums(): Promise<void> {
+    const previous = [...checksums.value]
     checksums.value = []
-    await persistChecksums()
+    try {
+      await persistChecksums()
+    } catch (err: unknown) {
+      checksums.value = previous
+      throw err
+    }
   }
 
+  /** 删除单条校验值并落盘：落盘失败时恢复删除前的内存列表并向上抛错 */
   async function removeOneChecksum(fileName: string): Promise<void> {
+    const previous = [...checksums.value]
     checksums.value = checksums.value.filter((c) => c.fileName !== fileName)
-    await persistChecksums()
+    try {
+      await persistChecksums()
+    } catch (err: unknown) {
+      checksums.value = previous
+      throw err
+    }
   }
 
   return {

@@ -14,7 +14,6 @@ import type {
 } from "@/utils/sharedStorage/websiteStorage"
 import {
   closeSharedWebsiteStorage,
-  DEFAULT_CATEGORY_ID,
   getSharedWebsiteStorage,
   type WebsiteNavigationStorage,
 } from "@/utils/sharedStorage/websiteStorage"
@@ -73,38 +72,19 @@ export async function deleteEntry(id: string): Promise<boolean> {
 
 /** 新增分类；重名/空名称返回 false，持久化失败抛出异常 */
 export async function addCategory(name: string, color: string): Promise<boolean> {
-  const trimmed = name.trim()
-  if (!trimmed || categories.value.some((c) => c.name === trimmed)) {
-    return false
-  }
-
-  const cat: WebsiteCategory = {
-    id: Date.now().toString(),
-    name: trimmed,
-    color,
-  }
-  const next = [...categories.value, cat]
-  const ok = await requireStorage().saveCategories(next)
-  if (!ok) {
-    throw new Error("Failed to save categories")
-  }
-  categories.value = next
-  return true
+  // 校验与写盘都在存储的串行队列内完成，避免界面旧列表/并发新增造成重名或丢更新
+  const result = await requireStorage().addCategory(name, color)
+  // 即使本次因重名/空名未写入，也用存储最新列表纠正可能过期的界面状态
+  categories.value = result.categories
+  return result.added
 }
 
 /** 删除分类；有条目或删除默认分类返回 false，持久化失败抛出异常 */
 export async function removeCategory(id: string): Promise<boolean> {
-  if (id === DEFAULT_CATEGORY_ID || entries.value.some((e) => e.category === id)) {
-    return false
-  }
-
-  const next = categories.value.filter((c) => c.id !== id)
-  const ok = await requireStorage().saveCategories(next)
-  if (!ok) {
-    throw new Error("Failed to save categories")
-  }
-  categories.value = next
-  return true
+  // 默认分类/条目引用检查以存储内数据为准，不依赖界面是否已刷新 entries
+  const result = await requireStorage().removeCategory(id)
+  categories.value = result.categories
+  return result.removed
 }
 
 /**

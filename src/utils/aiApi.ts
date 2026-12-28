@@ -25,6 +25,7 @@ import {
   createTimeoutSignal,
   isAbortError,
 } from "@/utils/abortSignal"
+import { supportsDeepThinking } from "@/config/aiModels"
 import { resolveAiConfig } from "@/utils/aiConfigSource"
 import {
   computeRetryDelayMs,
@@ -139,13 +140,6 @@ export function extractResponseText(data: any): string {
 }
 
 /**
- * 判断模型是否支持思考模式（V4 系列均支持）
- */
-function supportsThinkingMode(model: string): boolean {
-  return model.startsWith("deepseek-v4-")
-}
-
-/**
  * 规范化自定义 API 端点：兼容 OpenAI Chat Completions 协议的基地址写法
  *
  * 规则（保守，向后兼容，仅请求时规范化、不改存储值）：
@@ -228,7 +222,7 @@ function buildRequestBody(
   }
 
   // DeepSeek 思考模式处理
-  const isDeepSeek = provider === "deepseek" && supportsThinkingMode(model)
+  const isDeepSeek = supportsDeepThinking(provider, model)
 
   // OpenAI / DeepSeek / Custom 共用字段
   const common: any = {
@@ -902,7 +896,7 @@ function buildToolRequestBody(
     ...(toolPayload ? { tools: toolPayload, tool_choice: toolChoice ?? "auto" } : {}),
   }
 
-  if (provider === "deepseek" && supportsThinkingMode(model)) {
+  if (supportsDeepThinking(provider, model)) {
     return {
       ...common,
       thinking: { type: "disabled" },

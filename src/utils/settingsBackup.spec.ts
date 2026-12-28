@@ -95,4 +95,36 @@ describe("restoreFromUpload", () => {
     expect(fs.readFileSync(path.join(targetDir, "website-navigation-entries"), "utf8")).toBe("[{\"id\":\"b\"}]")
     expect(fs.readFileSync(path.join(targetDir, "git-push-index", "b.commits.ndjson"), "utf8")).toBe("{\"h\":2}\n")
   })
+
+  it("拒绝含 .. 的反斜杠越界条目，且不写出任何其他条目", async () => {
+    const workspaceRoot = makeTempDir("backup-ws-")
+    const targetDir = path.join(workspaceRoot, "plugin-data")
+    fs.mkdirSync(targetDir)
+
+    const zip = new JSZip()
+    zip.file("ok.txt", "ok")
+    // Windows 下 path.join 会把该条目解析到 targetDir 的父目录，必须在写盘前拒绝
+    zip.file(["..", "escape.txt"].join("\\"), "evil")
+    const buffer = await zip.generateAsync({ type: "nodebuffer" })
+    const file = new File([new Uint8Array(buffer)], "evil.zip", { type: "application/zip" })
+    const plugin = { name: "test-plugin", dataDir: targetDir } as unknown as Plugin
+
+    await expect(restoreFromUpload(file, plugin, workspaceRoot)).rejects.toThrow("非法文件路径")
+    expect(fs.existsSync(path.join(workspaceRoot, "escape.txt"))).toBe(false)
+    expect(fs.existsSync(path.join(targetDir, "ok.txt"))).toBe(false)
+  })
+
+  it("拒绝带盘符的绝对路径条目", async () => {
+    const workspaceRoot = makeTempDir("backup-ws-")
+    const targetDir = path.join(workspaceRoot, "plugin-data")
+    fs.mkdirSync(targetDir)
+
+    const zip = new JSZip()
+    zip.file("C:/escape.txt", "evil")
+    const buffer = await zip.generateAsync({ type: "nodebuffer" })
+    const file = new File([new Uint8Array(buffer)], "evil.zip", { type: "application/zip" })
+    const plugin = { name: "test-plugin", dataDir: targetDir } as unknown as Plugin
+
+    await expect(restoreFromUpload(file, plugin, workspaceRoot)).rejects.toThrow("非法文件路径")
+  })
 })

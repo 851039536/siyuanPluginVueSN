@@ -7,7 +7,7 @@
 import { getErrorMessage } from "@/utils/stringUtils"
 import {
   getS3BackupInstance,
-  persistS3BackupStorage,
+  persistS3BackupStorageStrict,
 } from "../instance"
 import { useBackupLogs } from "./useBackupLogs"
 import { useChecksums } from "./useChecksums"
@@ -17,14 +17,14 @@ export function useBackupRecords() {
     backupLogs,
     addLog,
     clearLogs,
-  } = useBackupLogs({ persist: persistS3BackupStorage })
+  } = useBackupLogs({ persist: persistS3BackupStorageStrict })
   const {
     checksums,
     saveChecksum,
     persistChecksums,
     clearChecksums,
     removeOneChecksum,
-  } = useChecksums({ persist: persistS3BackupStorage })
+  } = useChecksums({ persist: persistS3BackupStorageStrict })
 
   /** 从存储水合日志/校验值；仅在内存为空时写入，避免覆盖初始化期间的新记录 */
   async function hydrate(): Promise<void> {
